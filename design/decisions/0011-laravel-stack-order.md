@@ -1,4 +1,4 @@
-# 9. Laravel stack order across async component mounts
+# 11. Laravel stack order across async component mounts
 
 Date: 2026-12-05. Supersedes the splice part of [decision 0008](0008-two-pass-render.md). Linear GIN-4847 part 2.
 
@@ -162,4 +162,4 @@ gap. A has the largest surface and the same gap.
     push after the `@stack` not seen, a parent push after the tag grouped as in Laravel, a non-deterministic
     tag structure failing closed;
   - a conformance case against the pinned Livewire app;
-  - a new decision 0009 superseding the splice part of 0008.
+  - a new decision (now 0011) superseding the splice part of 0008.

@@ -11,7 +11,7 @@ bag and the rendered slots, and write raw output.
 
 ## Decision
 
-[Decision 0009](0009-laravel-stack-order.md) supersedes the final placeholder splice for recorded and full-page initial renders. Discovery, updates, and the unrecorded release fallback still use the splice described here.
+[Decision 0011](0011-laravel-stack-order.md) supersedes the final placeholder splice for recorded and full-page initial renders. Discovery, updates, and the unrecorded release fallback still use the splice described here.
 
 Oxwire renders in two passes, with oxblade's current API:
 
@@ -54,4 +54,4 @@ component memo tracks which scripts that instance has seen. Asset keys
 remain shared for page-level deduplication. Explicit keys still use their
 own prefixed digest.
 
-See [decision 0009](0009-laravel-stack-order.md) for shared stacks and once keys on initial pages. Use `@assets` for head markup on updates.
+See [decision 0011](0011-laravel-stack-order.md) for shared stacks and once keys on initial pages. Use `@assets` for head markup on updates.
