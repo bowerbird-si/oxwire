@@ -26,5 +26,9 @@
     { "idle": true, "updates": 10 },
     { "query": "landing", "equals": "1" },
     { "text": "#count", "equals": "0" }
-  ]
+  ],
+  "negative": {
+    "trigger": "#quiet",
+    "checks": ["missing-json-argument", "denied-action"]
+  }
 }

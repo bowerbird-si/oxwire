@@ -68,6 +68,16 @@ impl ActionEffects {
         self.count = -99;
     }
 
+    #[json]
+    pub fn json_argument(&mut self, amount: i32) -> i32 {
+        amount
+    }
+
+    #[authorize(denied)]
+    pub fn denied_action(&mut self) {
+        self.count = -99;
+    }
+
     pub fn download(&mut self) -> oxwire::Download {
         oxwire::Download::new("notice.txt", b"hello".to_vec()).content_type("text/plain")
     }

@@ -4,6 +4,7 @@
     <button id="target" wire:click="targeted">Target</button>
     <button id="ref" wire:click="reference">Ref</button>
     <button id="el" wire:click="element">Element</button>
+    <button id="ping" wire:click="ping">Ping</button>
     <span id="sink" wire:ref="sink" x-on:ping="$wire.ping()"></span>
     <x-oxwire-event-receiver wire:key="receiver" @saved="$refresh" />
 </div>

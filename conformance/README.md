@@ -90,6 +90,12 @@ Livewire's error dialog). So Oxwire may answer an oversized body with 413 where
 Livewire answers 500, but a case that Livewire answers with 419 must also be 419.
 The fixtures keep the raw codes.
 
+The event fixture checks unlisted events (500) and malformed dispatch parameters
+(404). The action-effects fixture checks that a denied ordinary action fails the
+request with 403, while a JSON call missing a required argument returns HTTP
+200 with a null result and a call-local 500 status, without an HTML effect.
+The recorder checks those JSON effects before comparing the HTTP reaction class.
+
 ## Add a case
 
 1. Add a component, Blade view and route to the PHP app. Give mounted

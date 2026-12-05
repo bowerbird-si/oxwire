@@ -99,3 +99,16 @@ test('negative statuses compare by the client reaction, not the exact code', () 
   assert.deepEqual(compare(fixture, edits(run => { run.negative['lifecycle-hook'] = 404; })), []);
   assert.equal(compare(fixture, edits(run => { run.negative['locked-path'] = 500; })).length, 1);
 });
+
+test('unlisted events must open the error dialog instead of expiring the page', () => {
+  const oracle = JSON.parse(readFileSync(new URL('../fixtures/events.json', import.meta.url)));
+  const candidate = structuredClone(oracle);
+  for (const run of Object.values(oracle.bundles)) {
+    assert.equal(run.negative['unlisted-event'], 500);
+    assert.equal(run.negative['malformed-event-params'], 404);
+  }
+  candidate.bundles.normal.negative['unlisted-event'] = 419;
+  const failures = compare(oracle, candidate);
+  assert.equal(failures.length, 1);
+  assert.match(failures[0], /negative.*unlisted-event.*error-dialog.*expired/);
+});

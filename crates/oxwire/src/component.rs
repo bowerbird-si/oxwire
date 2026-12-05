@@ -630,7 +630,7 @@ impl<T: Component> Instance for T {
                     .iter()
                     .find(|(name, _)| name == &event)
                     .map(|(_, action)| action)
-                    .ok_or_else(|| protocol(Error::Snapshot))?;
+                    .ok_or_else(|| laravel::abort(500))?;
                 action(self, cx, params).await
             });
         }

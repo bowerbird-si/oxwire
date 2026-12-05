@@ -5,7 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { chromium } from 'playwright';
 import { initialMarkup, protocolMarkup } from './html.mjs';
-import { invalidBody, invalidCases } from './negative.mjs';
+import { invalidBody, negativeResult } from './negative.mjs';
 
 const { values: options } = parseArgs({
   options: {
@@ -266,7 +266,7 @@ async function record(bundle) {
 
   const negative = {};
   if (scenario.negative) {
-    for (const name of Object.keys(invalidCases)) {
+    for (const name of scenario.negative.checks) {
       negative[name] = await fixturePage(bundle, async ({ page, idle }) => {
         await page.locator(scenario.negative.trigger).click();
         const [exchange] = await idle(1);
@@ -279,9 +279,8 @@ async function record(bundle) {
         const control = await post(page, exchange, JSON.stringify(payload), true);
         assert.equal(control.status, 200, `${name}: valid control request was rejected`);
         const fresh = { request: exchange.request, response: { body: control.json } };
-        const { status } = await post(page, exchange, invalidBody(name, scenario.negative, fresh));
-        assert.ok(status >= 400, `${name}: expected rejection of the input, got HTTP ${status}`);
-        return status;
+        const result = await post(page, exchange, invalidBody(name, scenario.negative, fresh), name === 'missing-json-argument');
+        return negativeResult(name, result);
       });
     }
   }

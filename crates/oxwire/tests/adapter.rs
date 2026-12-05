@@ -1352,7 +1352,7 @@ async fn listener_binding_and_download_effects() -> TestResult {
         json!({"name":"bytes.bin", "contentType":"application/octet-stream", "content":"AP8="})
     );
     assert!(effects["html"].as_str().ok_or("no HTML")?.contains(">7"));
-    for (params, status) in [(json!(["unknown", []]), 419), (json!(["update.0", 1]), 404)] {
+    for (params, status) in [(json!(["unknown", []]), 500), (json!(["update.0", 1]), 404)] {
         let input = component(&page, json!({}), json!([action("__dispatch", params)]));
         assert_eq!(
             send(&router, &page, &page.token, vec![input]).await?.status(),

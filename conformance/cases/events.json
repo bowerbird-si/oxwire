@@ -24,5 +24,9 @@
     { "broadcast": "presence:presence:Notice", "payload": { "amount": 3 } },
     { "idle": true, "updates": 13 },
     { "text": "#count", "equals": "10" }
-  ]
+  ],
+  "negative": {
+    "trigger": "#ping",
+    "checks": ["unlisted-event", "malformed-event-params"]
+  }
 }

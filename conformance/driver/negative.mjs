@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 
 // These are invalid-input checks for the fixture app, not inputs for real apps.
-export const invalidCases = {
+const invalidCases = {
   'flipped-checksum'(component) {
     // Change the checksum's first byte without re-encoding the signed payload.
     const snapshot = JSON.parse(component.snapshot);
@@ -20,7 +20,38 @@ export const invalidCases = {
     component.updates[scenario.typedPath] = [1, { s: 'fixture-invalid' }];
   },
   'oversized-body'() {},
+  'unlisted-event'(component) {
+    component.calls.push(call('__dispatch', ['fixture-unlisted', []]));
+  },
+  'malformed-event-params'(component) {
+    component.calls.push(call('__dispatch', ['notice.7', 1]));
+  },
+  'missing-json-argument'(component) {
+    component.calls.push(call('json_argument', []));
+  },
+  'denied-action'(component) {
+    component.calls.push(call('denied_action', []));
+  },
 };
+
+const call = (method, params) => ({ method, params, metadata: {} });
+
+export function negativeResult(name, { status, json }) {
+  if (name === 'missing-json-argument') {
+    assert.equal(status, 200);
+    const effects = json.components[0].effects;
+    assert.deepEqual(effects.returns, [null]);
+    assert.deepEqual(effects.returnsMeta[0], { status: 500 });
+    assert.ok(!Object.hasOwn(effects, 'html'));
+  } else if (name === 'denied-action') {
+    assert.equal(status, 403);
+  } else if (name === 'malformed-event-params') {
+    assert.equal(status, 404);
+  } else {
+    assert.ok(status >= 400, `${name}: expected rejection of the input, got HTTP ${status}`);
+  }
+  return status;
+}
 
 export function invalidBody(name, scenario, exchange) {
   const body = structuredClone(exchange.request.body);

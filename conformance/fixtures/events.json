@@ -18,7 +18,7 @@
   "bundles": {
     "normal": {
       "assetSha384": "58df645dcf594e87a5c41c4e9351c87a6b29be42d09f9cd3aa24af008b03d7b3aa53da252c614e1f92edd48a8aaafda1",
-      "initial": "<div wire:key=\"events-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;count&quot;:0,&quot;topic&quot;:7},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;events&quot;,&quot;path&quot;:&quot;events&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;events&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:{&quot;receiver&quot;:[&quot;section&quot;,&quot;d827551709e1ad5e20ee&quot;]},&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;e307cfa7e6d47b646d9a889eac1dc2c2e00ff0ce5c753e8779914cc50f008a04&quot;}\" wire:effects=\"{&quot;listeners&quot;:[&quot;notice.7&quot;,&quot;echo:public,Notice&quot;,&quot;echo-private:private,Notice&quot;,&quot;echo-presence:presence,Notice&quot;]}\" wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">0</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:key=\"receiver\" wire:snapshot=\"{&quot;data&quot;:{&quot;received&quot;:0},&quot;memo&quot;:{&quot;id&quot;:&quot;d827551709e1ad5e20ee&quot;,&quot;name&quot;:&quot;event-receiver&quot;,&quot;path&quot;:&quot;events&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;events&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;generatedAttributes&quot;:{&quot;x-on:saved&quot;:&quot;$wire.$parent.$refresh&quot;},&quot;children&quot;:[],&quot;parent&quot;:[&quot;273fdd106845612e7594&quot;,&quot;receiver&quot;],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;d31a8a86d6b458d920ded1dd8c3967ad2efe11b6e0e5efd6752fff01425892ca&quot;}\" wire:effects=\"{&quot;listeners&quot;:[&quot;delivery&quot;]}\" x-on:saved=\"$wire.$parent.$refresh\" wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\"><p id=\"received\">0</p><button id=\"child-save\" wire:click=\"save\">Save</button></section>\n</div>\n",
+      "initial": "<div wire:key=\"events-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;count&quot;:0,&quot;topic&quot;:7},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;events&quot;,&quot;path&quot;:&quot;events&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;events&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:{&quot;receiver&quot;:[&quot;section&quot;,&quot;d827551709e1ad5e20ee&quot;]},&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;e307cfa7e6d47b646d9a889eac1dc2c2e00ff0ce5c753e8779914cc50f008a04&quot;}\" wire:effects=\"{&quot;listeners&quot;:[&quot;notice.7&quot;,&quot;echo:public,Notice&quot;,&quot;echo-private:private,Notice&quot;,&quot;echo-presence:presence,Notice&quot;]}\" wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">0</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <button id=\"ping\" wire:click=\"ping\">Ping</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:key=\"receiver\" wire:snapshot=\"{&quot;data&quot;:{&quot;received&quot;:0},&quot;memo&quot;:{&quot;id&quot;:&quot;d827551709e1ad5e20ee&quot;,&quot;name&quot;:&quot;event-receiver&quot;,&quot;path&quot;:&quot;events&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;events&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;generatedAttributes&quot;:{&quot;x-on:saved&quot;:&quot;$wire.$parent.$refresh&quot;},&quot;children&quot;:[],&quot;parent&quot;:[&quot;273fdd106845612e7594&quot;,&quot;receiver&quot;],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;d31a8a86d6b458d920ded1dd8c3967ad2efe11b6e0e5efd6752fff01425892ca&quot;}\" wire:effects=\"{&quot;listeners&quot;:[&quot;delivery&quot;]}\" x-on:saved=\"$wire.$parent.$refresh\" wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\"><p id=\"received\">0</p><button id=\"child-save\" wire:click=\"save\">Save</button></section>\n</div>\n",
       "updates": [
         {
           "request": {
@@ -54,7 +54,7 @@
                     "returns": [
                       null
                     ],
-                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">0</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n",
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">0</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <button id=\"ping\" wire:click=\"ping\">Ping</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n",
                     "dispatches": [
                       {
                         "name": "notice.7",
@@ -110,7 +110,7 @@
                     "returns": [
                       null
                     ],
-                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">2</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n"
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">2</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <button id=\"ping\" wire:click=\"ping\">Ping</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n"
                   }
                 }
               ],
@@ -152,7 +152,7 @@
                     "returns": [
                       null
                     ],
-                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">2</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n",
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">2</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <button id=\"ping\" wire:click=\"ping\">Ping</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n",
                     "dispatches": [
                       {
                         "name": "delivery",
@@ -250,7 +250,7 @@
                     "returns": [
                       null
                     ],
-                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">2</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n",
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">2</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <button id=\"ping\" wire:click=\"ping\">Ping</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n",
                     "dispatches": [
                       {
                         "name": "ping",
@@ -299,7 +299,7 @@
                     "returns": [
                       null
                     ],
-                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">3</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n"
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">3</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <button id=\"ping\" wire:click=\"ping\">Ping</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n"
                   }
                 }
               ],
@@ -341,7 +341,7 @@
                     "returns": [
                       null
                     ],
-                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">3</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n",
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">3</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <button id=\"ping\" wire:click=\"ping\">Ping</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n",
                     "dispatches": [
                       {
                         "name": "ping",
@@ -390,7 +390,7 @@
                     "returns": [
                       null
                     ],
-                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">4</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n"
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">4</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <button id=\"ping\" wire:click=\"ping\">Ping</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n"
                   }
                 }
               ],
@@ -480,7 +480,7 @@
                     "returns": [
                       null
                     ],
-                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">4</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n"
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">4</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <button id=\"ping\" wire:click=\"ping\">Ping</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n"
                   }
                 }
               ],
@@ -529,7 +529,7 @@
                     "returns": [
                       null
                     ],
-                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">5</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n"
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">5</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <button id=\"ping\" wire:click=\"ping\">Ping</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n"
                   }
                 }
               ],
@@ -578,7 +578,7 @@
                     "returns": [
                       null
                     ],
-                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">7</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n"
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">7</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <button id=\"ping\" wire:click=\"ping\">Ping</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n"
                   }
                 }
               ],
@@ -627,7 +627,7 @@
                     "returns": [
                       null
                     ],
-                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">10</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n"
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">10</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <button id=\"ping\" wire:click=\"ping\">Ping</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n"
                   }
                 }
               ],
@@ -636,11 +636,14 @@
           }
         }
       ],
-      "negative": {}
+      "negative": {
+        "unlisted-event": 500,
+        "malformed-event-params": 404
+      }
     },
     "csp": {
       "assetSha384": "0e1f20b7010c0e642526db47fb6c56c1e59acc8c337580596423d283f30468414fd168820a47ee0fb2eedeff4793965e",
-      "initial": "<div wire:key=\"events-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;count&quot;:0,&quot;topic&quot;:7},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;events&quot;,&quot;path&quot;:&quot;events&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;events&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:{&quot;receiver&quot;:[&quot;section&quot;,&quot;d827551709e1ad5e20ee&quot;]},&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;e307cfa7e6d47b646d9a889eac1dc2c2e00ff0ce5c753e8779914cc50f008a04&quot;}\" wire:effects=\"{&quot;listeners&quot;:[&quot;notice.7&quot;,&quot;echo:public,Notice&quot;,&quot;echo-private:private,Notice&quot;,&quot;echo-presence:presence,Notice&quot;]}\" wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">0</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:key=\"receiver\" wire:snapshot=\"{&quot;data&quot;:{&quot;received&quot;:0},&quot;memo&quot;:{&quot;id&quot;:&quot;d827551709e1ad5e20ee&quot;,&quot;name&quot;:&quot;event-receiver&quot;,&quot;path&quot;:&quot;events&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;events&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;generatedAttributes&quot;:{&quot;x-on:saved&quot;:&quot;$wire.$parent.$refresh&quot;},&quot;children&quot;:[],&quot;parent&quot;:[&quot;273fdd106845612e7594&quot;,&quot;receiver&quot;],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;d31a8a86d6b458d920ded1dd8c3967ad2efe11b6e0e5efd6752fff01425892ca&quot;}\" wire:effects=\"{&quot;listeners&quot;:[&quot;delivery&quot;]}\" x-on:saved=\"$wire.$parent.$refresh\" wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\"><p id=\"received\">0</p><button id=\"child-save\" wire:click=\"save\">Save</button></section>\n</div>\n",
+      "initial": "<div wire:key=\"events-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;count&quot;:0,&quot;topic&quot;:7},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;events&quot;,&quot;path&quot;:&quot;events&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;events&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:{&quot;receiver&quot;:[&quot;section&quot;,&quot;d827551709e1ad5e20ee&quot;]},&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;e307cfa7e6d47b646d9a889eac1dc2c2e00ff0ce5c753e8779914cc50f008a04&quot;}\" wire:effects=\"{&quot;listeners&quot;:[&quot;notice.7&quot;,&quot;echo:public,Notice&quot;,&quot;echo-private:private,Notice&quot;,&quot;echo-presence:presence,Notice&quot;]}\" wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">0</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <button id=\"ping\" wire:click=\"ping\">Ping</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:key=\"receiver\" wire:snapshot=\"{&quot;data&quot;:{&quot;received&quot;:0},&quot;memo&quot;:{&quot;id&quot;:&quot;d827551709e1ad5e20ee&quot;,&quot;name&quot;:&quot;event-receiver&quot;,&quot;path&quot;:&quot;events&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;events&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;generatedAttributes&quot;:{&quot;x-on:saved&quot;:&quot;$wire.$parent.$refresh&quot;},&quot;children&quot;:[],&quot;parent&quot;:[&quot;273fdd106845612e7594&quot;,&quot;receiver&quot;],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;d31a8a86d6b458d920ded1dd8c3967ad2efe11b6e0e5efd6752fff01425892ca&quot;}\" wire:effects=\"{&quot;listeners&quot;:[&quot;delivery&quot;]}\" x-on:saved=\"$wire.$parent.$refresh\" wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\"><p id=\"received\">0</p><button id=\"child-save\" wire:click=\"save\">Save</button></section>\n</div>\n",
       "updates": [
         {
           "request": {
@@ -676,7 +679,7 @@
                     "returns": [
                       null
                     ],
-                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">0</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n",
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">0</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <button id=\"ping\" wire:click=\"ping\">Ping</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n",
                     "dispatches": [
                       {
                         "name": "notice.7",
@@ -732,7 +735,7 @@
                     "returns": [
                       null
                     ],
-                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">2</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n"
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">2</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <button id=\"ping\" wire:click=\"ping\">Ping</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n"
                   }
                 }
               ],
@@ -774,7 +777,7 @@
                     "returns": [
                       null
                     ],
-                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">2</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n",
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">2</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <button id=\"ping\" wire:click=\"ping\">Ping</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n",
                     "dispatches": [
                       {
                         "name": "delivery",
@@ -872,7 +875,7 @@
                     "returns": [
                       null
                     ],
-                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">2</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n",
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">2</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <button id=\"ping\" wire:click=\"ping\">Ping</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n",
                     "dispatches": [
                       {
                         "name": "ping",
@@ -921,7 +924,7 @@
                     "returns": [
                       null
                     ],
-                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">3</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n"
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">3</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <button id=\"ping\" wire:click=\"ping\">Ping</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n"
                   }
                 }
               ],
@@ -963,7 +966,7 @@
                     "returns": [
                       null
                     ],
-                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">3</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n",
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">3</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <button id=\"ping\" wire:click=\"ping\">Ping</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n",
                     "dispatches": [
                       {
                         "name": "ping",
@@ -1012,7 +1015,7 @@
                     "returns": [
                       null
                     ],
-                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">4</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n"
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">4</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <button id=\"ping\" wire:click=\"ping\">Ping</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n"
                   }
                 }
               ],
@@ -1102,7 +1105,7 @@
                     "returns": [
                       null
                     ],
-                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">4</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n"
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">4</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <button id=\"ping\" wire:click=\"ping\">Ping</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n"
                   }
                 }
               ],
@@ -1151,7 +1154,7 @@
                     "returns": [
                       null
                     ],
-                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">5</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n"
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">5</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <button id=\"ping\" wire:click=\"ping\">Ping</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n"
                   }
                 }
               ],
@@ -1200,7 +1203,7 @@
                     "returns": [
                       null
                     ],
-                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">7</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n"
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">7</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <button id=\"ping\" wire:click=\"ping\">Ping</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n"
                   }
                 }
               ],
@@ -1249,7 +1252,7 @@
                     "returns": [
                       null
                     ],
-                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">10</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n"
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">10</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <button id=\"ping\" wire:click=\"ping\">Ping</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n"
                   }
                 }
               ],
@@ -1258,7 +1261,10 @@
           }
         }
       ],
-      "negative": {}
+      "negative": {
+        "unlisted-event": 500,
+        "malformed-event-params": 404
+      }
     }
   }
 }

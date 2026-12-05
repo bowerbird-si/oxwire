@@ -68,11 +68,24 @@ final class ActionEffects extends Component
         $this->count = -99;
     }
 
+    #[Json]
+    public function json_argument(int $amount): int
+    {
+        return $amount;
+    }
+
+    #[Authorize('fixture-denied-action')]
+    public function denied_action(): void
+    {
+        $this->count = -99;
+    }
+
     public function exception($e, $stopPropagation): void
     {
         // Livewire's authorization attribute uses the exception hook to
         // signal a denial back to its JSON dispatch hook.
-        if ($e instanceof \Illuminate\Auth\Access\AuthorizationException) {
+        if ($e instanceof \Illuminate\Auth\Access\AuthorizationException
+            && $e->getMessage() === 'JSON fixture denial') {
             $stopPropagation();
         }
     }

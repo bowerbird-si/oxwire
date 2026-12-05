@@ -13,6 +13,7 @@
   ],
   "negative": {
     "trigger": "button",
+    "checks": ["flipped-checksum", "locked-path", "lifecycle-hook", "tuple-update", "oversized-body"],
     "lockedPath": "label",
     "hook": "mount",
     "typedPath": "count",

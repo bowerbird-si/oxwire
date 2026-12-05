@@ -31,7 +31,8 @@ final class OracleServiceProvider extends ServiceProvider
         });
 
         \Illuminate\Support\Facades\Gate::define('fixture-permitted', static fn ($user = null) => true);
-        \Illuminate\Support\Facades\Gate::define('fixture-denied', static fn ($user = null) => false);
+        \Illuminate\Support\Facades\Gate::define('fixture-denied', static fn ($user = null) => \Illuminate\Auth\Access\Response::deny('JSON fixture denial'));
+        \Illuminate\Support\Facades\Gate::define('fixture-denied-action', static fn ($user = null) => false);
         Livewire::component('action-effects', ActionEffects::class);
         Livewire::component('events', Events::class);
         Livewire::component('event-receiver', EventReceiver::class);

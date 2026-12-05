@@ -1178,7 +1178,10 @@ request within Livewire's payload limits needs. The initial limits are 200 mount
 | Snapshot data that no longer decodes into the struct (a deploy changed it) | 419 | |
 | A locked, model or upload path written, or a container over them replaced | 419 | |
 | Unknown path, path into a leaf, a value that doesn't decode into the field or parameter type | 419 | as Livewire's type errors |
-| A call to something that isn't an action, or an event the component doesn't listen to | 419 | as Livewire's unknown method |
+| A call to something that isn't an action | 419 | as Livewire's unknown method |
+| Dispatch of an event the component does not listen to | 500 | error dialog, as Livewire's `EventHandlerDoesNotExist` |
+| Dispatch with malformed event parameters | 404 | |
+| Ordinary action policy denies | 403 | fails the whole request |
 | A direct call to the reserved `mount` lifecycle method | 500 | pinned Livewire rejects lifecycle calls separately |
 | Bad child or parent descriptors in a bundle: duplicate ids, a different component at a key, reordering | 419 | |
 | Origin mismatch, or the original route no longer resolves | 404 | as Livewire's persistent middleware |
@@ -1193,9 +1196,6 @@ request within Livewire's payload limits needs. The initial limits are 200 mount
 
 The client shows 419 as "This page has expired" and every other non-2xx in its error dialog, so production error
 pages carry no internals.
-
-Oxwire treats an unlisted event as an unknown invocation (419). Livewire's
-`SupportEvents` raises an application exception for that event instead.
 
 ### Order of checks
 
