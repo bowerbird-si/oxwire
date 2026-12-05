@@ -1461,7 +1461,7 @@ async fn bundled_json_errors_preserve_status_and_action_index() -> TestResult {
     let router = effects_router().await?;
     let page = page(&router, "/actions", None).await?;
     let initial: Value = serde_json::from_str(&page.snapshot)?;
-    assert_eq!(initial["memo"]["release"], "o2-a-2-p1");
+    assert_eq!(initial["memo"]["release"], "o3-a-2-p1");
     assert_eq!(initial["memo"]["isolate"], true);
     assert_eq!(
         initial["memo"]["json"],
@@ -1527,6 +1527,30 @@ async fn bundled_json_errors_preserve_status_and_action_index() -> TestResult {
             status,
             "{method}"
         );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn persistence_rejects_signed_snapshots_from_both_intermediate_formats() -> TestResult {
+    let router = effects_router().await?;
+    let page = page(&router, "/actions", None).await?;
+    let keys = oxwire::SnapshotKeys::new(b"0123456789abcdef0123456789abcdef", &[])?;
+    let snapshot = keys.verify(&page.snapshot)?;
+    assert_eq!(snapshot.memo().release, "o3-a-2-p1");
+    for release in ["o2-a-2-p1", "o3-a-2"] {
+        let mut memo = snapshot.memo().clone();
+        memo.release = release.to_owned();
+        let signed = keys.sign(&memo, snapshot.child_hints(), snapshot.encoded_data())?;
+        assert!(keys.verify(&signed).is_ok());
+        let response = send(
+            &router,
+            &page,
+            &page.token,
+            vec![json!({"snapshot": signed, "updates": {}, "calls": []})],
+        )
+        .await?;
+        assert_eq!(response.status().as_u16(), 419, "{release}");
     }
     Ok(())
 }

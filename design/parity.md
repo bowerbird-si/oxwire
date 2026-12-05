@@ -96,6 +96,8 @@ framework does not expose a trusted old-to-new session-ID migration hook.
 Parent-owned reactive fields ignore runtime URL contributions. A declared
 URL or session binding on a reactive root is a configuration error.
 URL JSON uses the bounded strict reader and falls back to literal text
-when decoding fails. Reset-all restores writable named descendants while
+when decoding fails. The update envelope also enforces the container-entry
+ceiling during parsing, even if the request byte cap is disabled.
+Reset-all restores writable named descendants while
 retaining protected values, and rejects protected containers it cannot reset
 safely rather than silently skipping their writable state.
