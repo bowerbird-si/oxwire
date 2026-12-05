@@ -1,0 +1,5 @@
+<section>
+    <h2>Streaming</h2>
+    <button wire:click="count_down" wire:loading.attr="disabled">Start count down</button>
+    <output wire:stream="progress" aria-live="polite"></output>
+</section>

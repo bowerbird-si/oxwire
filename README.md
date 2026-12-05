@@ -4,9 +4,9 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/oxwire/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/oxwire/actions/workflows/ci.yml) [![status: pre-release](https://img.shields.io/badge/status-pre--release-orange?style=flat)](#status-and-licence) [![docs](https://img.shields.io/badge/docs-guide-blue?style=flat&logo=readthedocs)](docs/index.md) [![MSRV 1.99](https://img.shields.io/badge/MSRV-1.99-blue?style=flat&logo=rust)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE)
 <!-- /kit:badges -->
 
-Server-driven, reactive components for Laravel for Rust, rendered with oxblade and driven by Livewire's own JavaScript (not affiliated with Livewire). Community package, not affiliated with Laravel.
-
-**Status:** the framework-free protocol core and `Wire` derive are in development. The Laravel adapter and browser bundle are not included yet.
+Oxwire renders server-driven Blade components in Laravel for Rust. It implements
+the Livewire 4.4.11 wire protocol in Rust, so the browser runs Livewire's
+unchanged JavaScript.
 
 ## Quick start
 
@@ -14,40 +14,39 @@ Server-driven, reactive components for Laravel for Rust, rendered with oxblade a
 [dependencies]
 oxwire = { git = "https://github.com/bowerbird-si/oxwire" }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
 ```
 
 ```rust
-//! Sign, verify and hydrate a component's state without a framework.
+use oxwire::prelude::*;
 
-use oxwire::{Memo, Path, SnapshotKeys, Wire, dehydrate};
-use serde::{Deserialize, Serialize};
-
-#[derive(Serialize, Deserialize, Wire)]
-struct Counter {
+#[oxwire::component(
+    template = r#"<section><h2>Counter</h2><button wire:click="increment">Count: {{ count }}</button></section>"#
+)]
+#[derive(Serialize, Deserialize, Default)]
+pub struct Counter {
     count: i32,
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut counter = Counter { count: 0 };
-    counter.set(&Path::parse("count")?, serde_json::json!("5"))?;
-
-    let keys = SnapshotKeys::new(&[7; 32], &[])?;
-    let snapshot = keys.sign(&Memo::default(), &Default::default(), &dehydrate(&counter)?)?;
-    let restored: Counter = keys.verify(&snapshot)?.hydrate()?;
-    assert_eq!(restored.count, 5);
-    Ok(())
+#[oxwire::actions]
+impl Counter {
+    pub fn increment(&mut self) {
+        self.count += 1;
+    }
 }
 ```
 
-The same program is [`crates/oxwire/examples/quickstart.rs`](crates/oxwire/examples/quickstart.rs);
-CI builds and runs it.
+Mount it with `<x-oxwire-counter />` in a Blade view. This component needs a
+Laravel for Rust app with the Blade and Oxwire service providers. It is not
+a standalone program.
+
+The same code is in the [demo](examples/demo/counter.rs), built and checked
+in CI. Run `cargo run --locked --example demo` and open the printed URL.
 
 ## Installation and configuration
 
-The Laravel adapter supports async mounts, typed state updates and plain actions
-with the unchanged Livewire bundle. See the [getting started guide](docs/getting-started.md)
-for provider registration and current limitations.
+See [getting started](docs/getting-started.md) for the application setup,
+[configuration](docs/configuration.md) for defaults, and
+[migrating from Livewire](docs/migrating-from-livewire.md) for what carries over.
 
 ## Compatibility
 
@@ -65,17 +64,21 @@ for provider registration and current limitations.
 
 ## Contributing
 
-Issues and pull requests are welcome, of any size: bug reports, failing test cases, docs fixes, new
-features. Contributions written with AI coding agents are welcome too; please say what you checked. Run
-`scripts/kit ci` before opening a pull request, and see [CONTRIBUTING.md](CONTRIBUTING.md). If you aren't
-sure, open an issue first.
+Issues and pull requests of any size are welcome. Please say what you checked.
+Run `scripts/kit ci` and see [CONTRIBUTING.md](CONTRIBUTING.md). If you are unsure
+where to start, open an issue.
 
 ## Credits
 
-Oxwire speaks the update and snapshot protocol of [Livewire 4.4.11](https://github.com/livewire/livewire/tree/v4.4.11), and the unmodified Livewire client drives it.
-See the [notices](NOTICE) for the bundled code and provenance, and the
-[conformance guide](conformance/README.md) to check protocol compatibility.
+The JavaScript bundles come unchanged from
+[`livewire/livewire` 4.4.11](https://github.com/livewire/livewire/tree/v4.4.11)
+(MIT). See [NOTICE](NOTICE) for bundled code and
+[the conformance guide](conformance/README.md) for the browser checks.
+Oxwire is not affiliated with Livewire.
 
 ## Status and licence
 
-Maintenance status: active. MIT licensed, see [LICENSE](LICENSE).
+Pre-release and actively maintained. Islands are not implemented.
+`@script`, `@assets` and component stack finalization are pending oxblade 0.3.x.
+
+Community package, not affiliated with Laravel. Licensed under the [MIT licence](LICENSE).

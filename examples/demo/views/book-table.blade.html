@@ -1,0 +1,15 @@
+<section>
+    <h2>Books</h2>
+    <label>Search titles <input type="search" wire:model.live.debounce.300ms="search"></label>
+    <table>
+        <thead><tr><th scope="col">Title</th></tr></thead>
+        <tbody>
+            @forelse (title in titles)
+                <tr><td>{{ title }}</td></tr>
+            @empty
+                <tr><td>No matches.</td></tr>
+            @endforelse
+        </tbody>
+    </table>
+    <div>{{ books.links('oxwire-pagination::bootstrap') }}</div>
+</section>

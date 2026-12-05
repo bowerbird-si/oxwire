@@ -1,0 +1,17 @@
+<section>
+    <h2>Tasks</h2>
+    <form wire:submit="add">
+        <label>New task <input wire:model="form.title"></label>
+        <button>Add</button>
+    </form>
+    <!--[if BLOCK]><![endif]-->
+    @error('form.title')
+        <p role="alert">{{ message }}</p>
+    @enderror
+    <!--[if ENDBLOCK]><![endif]-->
+    <ul>
+        @foreach (task in items)
+            <li>{{ task }}</li>
+        @endforeach
+    </ul>
+</section>

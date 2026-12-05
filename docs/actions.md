@@ -1,0 +1,40 @@
+# Actions
+
+Actions are the component methods a browser may call through a wire attribute or the Livewire JavaScript API.
+
+Put actions in a `#[oxwire::actions]` implementation block. Public
+methods are exposed unless reserved as hooks or marked for a separate role
+such as a listener. Keep internal methods private. A browser can call an
+exposed action even if there is no button for it.
+
+Use `wire:click="increment"` for no arguments or
+`wire:click="increment_by(2)"` for a positional argument. The update
+protocol also carries named arguments, such as named event parameters.
+The name must match the Rust parameter. Missing required arguments,
+arguments with the wrong type and unexpected arguments fail decoding.
+Use `Option<T>` for an optional argument.
+
+Add `#[cx] cx: &mut Cx` to receive the action context instead of a browser
+argument. It exposes validation, effects, sessions and extraction from
+the update request. Use `#[inject]` to extract a typed argument rather
+than decoding it from the browser. Actions can be async and return a
+serializable value or a `Result`.
+
+| Action attribute or method | Use |
+| --- | --- |
+| `#[renderless]` | Skip the HTML render for this action. Its state and other effects still return. |
+| `cx.skip_render()` | Skip the render conditionally. |
+| `#[json]` | Return call-local JSON results without an HTML effect. The client reads a per-call status on failure. |
+| `#[authorize(check)]` | Run an async authorization function taking `&mut Cx` before the action body. A denied ordinary call returns 403. |
+| `#[async_action]` | Advertise Livewire's asynchronous action behavior. Rust `async fn` alone does not set this client flag. |
+| `#[js]`, `cx.js(...)` | Send a client action or queue a client expression. Use trusted code, not user input. |
+
+The browser handles magic actions such as `$set`, `$toggle`, `$sync`,
+`$commit`, `$refresh`, `$parent` and `$dispatch*`. For example,
+`wire:click="$refresh"` requests a new render without a user action.
+These names do not give the client access to private Rust methods or
+locked properties.
+
+See [security](security.md) before taking an ID or invoking a protected
+operation from a client action. The action-effects example in the
+repository shows `#[json]`, `#[renderless]` and `#[authorize]` together.

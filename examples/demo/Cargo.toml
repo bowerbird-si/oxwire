@@ -1,0 +1,25 @@
+[package]
+name = "oxwire-demo"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+autobins = false
+
+[[example]]
+name = "demo"
+path = "main.rs"
+
+[dependencies]
+axum = "0.8"
+laravel = { package = "laravel-rust", version = "0.2", default-features = false, features = ["database-sqlite"] }
+oxblade-laravel = "0.2"
+oxwire = { version = "0.1", path = "../../crates/oxwire", features = ["database-sqlite"] }
+serde.workspace = true
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+tower = { version = "0.5", features = ["util"] }
+
+[lints]
+workspace = true

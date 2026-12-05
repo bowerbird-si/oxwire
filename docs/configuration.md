@@ -1,0 +1,58 @@
+# Configuration
+
+Set Oxwire options through Laravel's typed configuration section and use the defaults below when deciding which values to change.
+
+Change `config.section_mut::<OxwireConfig>()` in your
+`Application::configure().with_config(...)` hook.
+The dotted names below describe fields, not environment variable names.
+
+## Adapter
+
+| Field | Default | Use |
+| --- | --- | --- |
+| `oxwire.path` | `"/oxwire"` | Update, upload, preview and component module endpoint prefix. |
+| `oxwire.view_path` | `"oxwire"` | Default component view prefix. |
+| `oxwire.component_layout` | `"layouts::app"` | Default full-page layout. |
+| `oxwire.release` | `"a"` | Deployment identifier. Change it to expire old snapshots. |
+| `oxwire.csp` | `false` | Use Livewire's CSP bundle. |
+| `oxwire.inject_assets` | `true` | Inject styles and scripts into qualifying HTML documents. |
+| `oxwire.show_progress_bar` | `true` | Show the navigation progress bar. |
+| `oxwire.progress_bar_color` | `"#2299dd"` | Navigation progress bar color. |
+| `oxwire.render_on_redirect` | `false` | Render before returning a redirect effect. |
+| `oxwire.max_mounts` | `200` | Total mounts in a request, including nested mounts. |
+| `oxwire.max_mount_depth` | `10` | Maximum nested mount depth. |
+| `oxwire.concurrent_mounts` | `8` | Maximum simultaneous mount invocations. |
+| `oxwire.max_output_bytes` | `8388608` (8 MiB) | Aggregate rendered HTML budget. |
+| `oxwire.max_download_bytes` | `10485760` (10 MiB) | Maximum unencoded download bytes in one response. |
+| `oxwire.payload` | `Limits::default()` | Update envelope limits below. |
+| `oxwire.temporary_file_upload` | `UploadConfig::default()` | Temporary file settings below. |
+
+## Payload limits
+
+| Field | Default | Use |
+| --- | --- | --- |
+| `oxwire.payload.max_body_bytes` | `1048576` (1 MiB) | Raw update body size. |
+| `oxwire.payload.max_components` | `200` | Components in one update. |
+| `oxwire.payload.max_calls` | `50` | Action calls across the update. |
+| `oxwire.payload.max_path_depth` | `10` | Segments in an update path. |
+| `oxwire.payload.max_string_bytes` | `262144` (256 KiB) | Bytes in a decoded string or object key. |
+| `oxwire.payload.max_container_entries` | `16384` | Entries in an update or call parameter container. |
+
+## Temporary uploads
+
+| Field | Default | Use |
+| --- | --- | --- |
+| `oxwire.temporary_file_upload.disk` | `None` | Use Laravel's default disk unless set. |
+| `oxwire.temporary_file_upload.directory` | `"oxwire-tmp"` | Dedicated temporary prefix. |
+| `oxwire.temporary_file_upload.rules` | `File`, `MaxKilobytes(12288)` | Checks applied to all uploads. |
+| `oxwire.temporary_file_upload.requests_per_minute` | `60` | Multipart requests per client IP per minute. |
+| `oxwire.temporary_file_upload.preview_mimes` | `png, gif, bmp, svg, wav, mp4, mov, avi, wmv, mp3, m4a, jpg, jpeg, mpga, webp, wma` | Previewable detected extensions. |
+| `oxwire.temporary_file_upload.max_upload_time` | `5` | Lifetime in minutes for signed upload ingress. |
+| `oxwire.temporary_file_upload.max_direct_bytes` | `12582912` (12 MiB) | Maximum bytes read from a staged direct upload. |
+| `oxwire.temporary_file_upload.cleanup` | `true` | Let the cleanup command remove expired local files. |
+
+These tables list the fields of the current public configuration structs.
+Livewire's `navigate` table is flat here. Choose a pagination theme per
+view. Legacy model binding is an explicit wrapper. Global component
+locations, a default placeholder, a session binding switch, automatic
+morph markers and smart wire keys are not configurable.

@@ -1,7 +1,26 @@
-# oxwire
+# Oxwire
 
-Server-driven, reactive components for Laravel for Rust, rendered with oxblade and driven by Livewire's own JavaScript (not affiliated with Livewire). Community package, not affiliated with Laravel.
+Oxwire renders reactive Blade components in Laravel for Rust and uses Livewire's unchanged JavaScript to update them in the browser.
 
-| If you want to… | Read |
-| --- | --- |
-| Install the package and use it for the first time | [Getting started](getting-started.md) |
+Oxwire implements the server side of the Livewire 4.4.11 wire protocol. Write
+component state and actions in Rust, and render their views with oxblade.
+Oxwire is not affiliated with Livewire. Community package, not affiliated with Laravel.
+
+- [Getting started](getting-started.md)
+- [Components](components.md)
+- [Properties](properties.md)
+- [Actions](actions.md)
+- [Lifecycle](lifecycle.md)
+- [Validation and forms](validation.md)
+- [Events](events.md)
+- [Nesting, slots and lazy loading](nesting.md)
+- [Pages and layouts](pages.md)
+- [Uploads](uploads.md)
+- [Pagination](pagination.md)
+- [Navigation](navigation.md)
+- [Streaming](streaming.md)
+- [Testing](testing.md)
+- [Security](security.md)
+- [Configuration](configuration.md)
+- [The client](client.md)
+- [Migrating from Livewire](migrating-from-livewire.md)

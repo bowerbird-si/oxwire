@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Oxwire demo</title>
+    <style>
+        body { font: 1rem system-ui; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; }
+        section { border-top: 1px solid #ccc; padding-bottom: 1rem; }
+        button, input { font: inherit; }
+        [role=alert] { color: #a12020; }
+    </style>
+</head>
+<body>
+    <nav><a href="/about" wire:navigate>About this demo</a></nav>
+    <h1>Oxwire demo</h1>
+    <main>
+        <x-oxwire-counter />
+        <x-oxwire-todos />
+        <x-oxwire-book-table />
+        <x-oxwire-avatar />
+        <x-oxwire-notice-sender />
+        <x-oxwire-notice-receiver />
+        <x-oxwire-stream-demo />
+        <x-oxwire-lazy-tile />
+    </main>
+    <div x-persist="demo-footer"><footer>Rendered with Oxwire and oxblade.</footer></div>
+</body>
+</html>
