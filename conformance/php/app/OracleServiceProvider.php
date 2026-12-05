@@ -37,6 +37,12 @@ final class OracleServiceProvider extends ServiceProvider
         Livewire::component('events', Events::class);
         Livewire::component('nesting', Nesting::class);
         Livewire::component('nesting-child', NestingChild::class);
+        Livewire::component('reactivity', Reactivity::class);
+        Livewire::component('reactivity-child', ReactivityChild::class);
+        Livewire::component('slots', Slots::class);
+        Livewire::component('slot-panel', SlotPanel::class);
+        Livewire::component('modelable', Modelable::class);
+        Livewire::component('modelable-input', ModelableInput::class);
         Livewire::component('event-receiver', EventReceiver::class);
         Livewire::component('page-context', PageContext::class);
         Livewire::component('counter', Counter::class);

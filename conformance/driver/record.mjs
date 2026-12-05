@@ -218,6 +218,10 @@ async function record(bundle) {
         await page.waitForFunction(() => window.Livewire?.all().length > 0);
       } else if ('click' in step) {
         await page.locator(step.click).click();
+      } else if ('callTogether' in step) {
+        await page.evaluate(calls => Promise.all(calls.map(({ component, method }) =>
+          window.Livewire.getByName(component)[0][method]()
+        )), step.callTogether);
       } else if (step.idle === true) {
         await idle(step.updates);
       } else if ('broadcast' in step) {

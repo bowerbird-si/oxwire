@@ -924,6 +924,8 @@ pub fn routes(r: &mut Router) {
   forwarding** (unmatched props as `attributes`, `memo.attributes`), **`@event` listeners on child tags**
   (`<oxwire:edit-post @saved="$refresh" />`), **`wire:ref`**, **dynamic components**
   (`<oxwire:dynamic-component :is="name" />`) and **recursive components** behave as in Livewire 4.
+  With the current Oxblade tag spelling, pass named slots as `<x-oxwire-slot name="actions">` and
+  render them as `{{ slot_actions }}` in the child view. The default slot is `{{ slot }}`.
 - **Islands** (`@island(name: 'revenue', lazy: true) … @endisland`, `wire:island`, `.append` and `.prepend`,
   `$wire.$island`) need oxblade to compile each island into a separately renderable region that sees component
   state only.

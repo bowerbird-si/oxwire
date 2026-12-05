@@ -11,10 +11,12 @@ use laravel::{
     rate_limit::{self, Limit},
 };
 
+use serde_json::Value;
+
 use crate::{
     ComponentResponse, Error, Lifecycle, Path, Result, UpdateRequest, UpdateResponse, VerifiedSnapshot,
-    component::{Denied, protocol},
-    page::{Budget, Render, cache_headers, current_locale, restore_locale},
+    component::{Denied, Instance, protocol},
+    page::{Budget, Render, cache_headers, reactive_values, restore_locale},
     provider::Runtime,
     routes::{Reenter, Replay, ReplayOutcome},
     validate_bundle,
@@ -167,29 +169,90 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
         budget: Arc::new(Budget::new(&runtime.config)),
         request: &parts,
     };
-    // Finish typed writes in all components before running any browser calls.
+    // Validate all signed identities and browser write paths before application code.
     let mut prepared = Vec::with_capacity(verified.len());
     for ((snapshot, entry), component) in verified.iter().zip(&registry).zip(input.components) {
-        restore_locale(&snapshot.memo().locale)?;
-        let mut instance = (entry.hydrate)(snapshot)?;
-        let mut cx = render.cx(snapshot.memo(), entry);
-        cx.restore_errors(&snapshot.memo().errors);
+        let instance = (entry.hydrate)(snapshot)?;
+        for path in component.updates.keys() {
+            let path = checked_path(path, &runtime)?;
+            if path
+                .segments()
+                .first()
+                .is_some_and(|field| snapshot.memo().props.iter().any(|prop| prop == field))
+            {
+                return Err(laravel::abort_with(
+                    500,
+                    "Cannot mutate a reactive Oxwire property",
+                ));
+            }
+            if !instance.permits_path(&path) {
+                return Err(protocol(Error::Snapshot));
+            }
+        }
+        prepared.push(Some((instance, component)));
+    }
+
+    let mut responses: Vec<_> = (0..verified.len()).map(|_| None).collect();
+    let mut removed = BTreeSet::new();
+    let mut redirected = false;
+    for index in order {
+        let snapshot = &verified[index];
+        let entry = registry[index];
+        let (mut instance, component) = prepared[index].take().ok_or_else(|| protocol(Error::Child))?;
+        let mut memo = snapshot.memo().clone();
+        let seed = render.budget.take_seed(&memo.id)?;
+        let current = reactive_values(instance.as_ref(), &memo.props)?;
+        // Livewire v4.4.11, SupportReactiveProps::shouldSkipUpdate (MIT).
+        // No real call or client update can be suppressed by this optimization.
+        if !memo.props.is_empty()
+            && memo.bindings.is_empty()
+            && component.updates.is_empty()
+            && component.calls.iter().all(|call| call.method == "$commit")
+            && seed.as_ref().is_some_and(|seed| {
+                current
+                    .iter()
+                    .all(|(name, old)| seed.props.get(name).unwrap_or(&Value::Null) == old)
+            })
+        {
+            responses[index] = Some(ComponentResponse::Skipped { id: memo.id });
+            continue;
+        }
+        restore_locale(&memo.locale)?;
+        let mut cx = render.cx(&memo, entry);
+        cx.restore_errors(&memo.errors);
         #[cfg(feature = "testing")]
         if let Some(probe) = parts.extensions.get::<crate::test::Probe>() {
-            probe.restore_rules(snapshot.memo(), &mut cx);
+            probe.restore_rules(&memo, &mut cx);
         }
-        let updates = component
-            .updates
-            .iter()
-            .map(|(path, value)| {
-                let path = Path::parse_with_limit(path, runtime.config.payload.max_path_depth)
-                    .map_err(|error| protocol(error.into()))?;
-                if !instance.permits_path(&path) {
-                    return Err(protocol(Error::Snapshot));
+        let mut reactive_updates = Vec::new();
+        let mut model_seed = None;
+        if let Some(seed) = seed {
+            for (name, old) in current {
+                let value = seed.props.get(&name).cloned().unwrap_or(Value::Null);
+                if old != value {
+                    set_server(instance.as_mut(), &name, value.clone())?;
+                    reactive_updates.push((name, old, value));
                 }
-                Ok((path, value))
-            })
-            .collect::<Result<Vec<_>>>()?;
+            }
+            if let Some((outer, value)) = seed.model
+                && let Some(inner) = memo.bindings.get(&outer).and_then(Value::as_str)
+                && entry.modelable == Some(inner)
+            {
+                set_server(instance.as_mut(), inner, value.clone())?;
+                model_seed = Some((inner.to_owned(), value));
+            }
+        }
+        cx.reactive_values = reactive_values(instance.as_ref(), &memo.props)?;
+
+        let removed_by_parent = removed.contains(&memo.id)
+            || memo
+                .parent
+                .as_ref()
+                .is_some_and(|parent| removed.contains(&parent.0));
+        if removed_by_parent {
+            removed.insert(memo.id.clone());
+            cx.skip_render();
+        }
         instance.hook(Lifecycle::Boot, &mut cx).await?;
         instance.hook(Lifecycle::Hydrate, &mut cx).await?;
         for field in instance.wire_properties() {
@@ -200,40 +263,38 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
             }
         }
         instance.hook(Lifecycle::Booted, &mut cx).await?;
-
-        // Livewire v4.4.11, HandleComponents::updateProperties (MIT):
-        // each updating hook sees previous writes, but updated hooks see the whole batch.
-        for (path, value) in &updates {
-            instance.hook(Lifecycle::Updating(path, value), &mut cx).await?;
-            instance
-                .set(path, (*value).clone())
-                .map_err(|error| protocol(error.into()))?;
+        // SupportReactiveProps::provide (MIT): hydrate sees the new value,
+        // updating sees the old value, and updated sees the new value again.
+        for (name, old, new) in reactive_updates {
+            let path = checked_path(&name, &runtime)?;
+            set_server(instance.as_mut(), &name, old)?;
+            instance.hook(Lifecycle::Updating(&path, &new), &mut cx).await?;
+            set_server(instance.as_mut(), &name, new)?;
+            instance.hook(Lifecycle::Updated(&path), &mut cx).await?;
         }
-        for (path, _) in &updates {
+
+        // Livewire v4.4.11, HandleComponents::updateProperties (MIT).
+        // Run all updating hooks and writes before the updated hooks.
+        let mut paths = Vec::with_capacity(component.updates.len());
+        for (name, value) in &component.updates {
+            let path = checked_path(name, &runtime)?;
+            instance.hook(Lifecycle::Updating(&path, value), &mut cx).await?;
+            instance
+                .set(&path, value.clone())
+                .map_err(|error| protocol(error.into()))?;
+            paths.push(path);
+        }
+        for path in &paths {
+            if let Some((inner, value)) = &model_seed
+                && path.segments().first() == Some(&inner.as_str())
+            {
+                // BaseModelable::update (MIT). A stale browser write must
+                // not undo an update seeded by the parent in this bundle.
+                set_server(instance.as_mut(), inner, value.clone())?;
+            }
             instance.hook(Lifecycle::Updated(path), &mut cx).await?;
         }
-        prepared.push(Some((instance, cx, component.calls, current_locale())));
-    }
-
-    let mut responses: Vec<_> = (0..verified.len()).map(|_| None).collect();
-    let mut removed = BTreeSet::new();
-    let mut redirected = false;
-    for index in order {
-        let snapshot = &verified[index];
-        let entry = registry[index];
-        let (mut instance, mut cx, calls, locale) =
-            prepared[index].take().ok_or_else(|| protocol(Error::Child))?;
-        restore_locale(&locale)?;
-        let mut memo = snapshot.memo().clone();
-        let removed_by_parent = removed.contains(&memo.id)
-            || memo
-                .parent
-                .as_ref()
-                .is_some_and(|parent| removed.contains(&parent.0));
-        if removed_by_parent {
-            removed.insert(memo.id.clone());
-            cx.skip_render();
-        }
+        let calls = component.calls;
         let mut returns = Vec::with_capacity(calls.len());
         let mut all_renderless = !calls.is_empty();
         for (index, call) in calls.into_iter().enumerate() {
@@ -355,4 +416,13 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
         cache_headers(&mut response);
     }
     Ok(response)
+}
+
+fn checked_path<'a>(name: &'a str, runtime: &Runtime) -> Result<Path<'a>> {
+    Path::parse_with_limit(name, runtime.config.payload.max_path_depth)
+        .map_err(|error| protocol(error.into()))
+}
+
+fn set_server(instance: &mut dyn Instance, name: &str, value: Value) -> Result<()> {
+    instance.seed(name, value)
 }

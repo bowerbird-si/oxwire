@@ -6,6 +6,8 @@ use syn::{Attribute, Expr, LitBool, LitStr, Result, Token, spanned::Spanned as _
 pub(super) struct PropertyAttrs {
     pub session: Option<Option<LitStr>>,
     pub url: Option<Url>,
+    pub reactive: bool,
+    pub modelable: bool,
 }
 
 #[derive(Default)]
@@ -21,7 +23,20 @@ pub(super) fn take(attrs: &mut Vec<Attribute>) -> Result<PropertyAttrs> {
     let mut result = PropertyAttrs::default();
     let mut rest = Vec::new();
     for attr in std::mem::take(attrs) {
-        if attr.path().is_ident("session") {
+        if attr.path().is_ident("reactive") || attr.path().is_ident("modelable") {
+            let flag = if attr.path().is_ident("reactive") {
+                &mut result.reactive
+            } else {
+                &mut result.modelable
+            };
+            if *flag || !matches!(attr.meta, syn::Meta::Path(_)) {
+                return Err(syn::Error::new(
+                    attr.span(),
+                    "expected one bare composition attribute",
+                ));
+            }
+            *flag = true;
+        } else if attr.path().is_ident("session") {
             if result.session.is_some() {
                 return Err(syn::Error::new(attr.span(), "duplicate session attribute"));
             }

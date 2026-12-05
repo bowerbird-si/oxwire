@@ -1,0 +1,210 @@
+{
+  "schema": 1,
+  "case": "slots",
+  "provenance": {
+    "generator": "conformance/driver/record.mjs",
+    "backend": "php",
+    "origin": "http://127.0.0.1:19813",
+    "node": "v22.23.5",
+    "chromium": "159.0.8154.6",
+    "php": "8.4.27",
+    "framework": "v13.39.0",
+    "livewire": "v4.4.11",
+    "livewireCommit": "53f6c77b796cd7eb310300875afa877cfdf86bf5",
+    "composerLockSha256": "dbc0b427444f261c1d4ad61030ecef88c44ebe2cbe87614ad39de353378238bc",
+    "clock": "2026-12-04T10:00:00+00:00",
+    "debug": false
+  },
+  "bundles": {
+    "normal": {
+      "assetSha384": "58df645dcf594e87a5c41c4e9351c87a6b29be42d09f9cd3aa24af008b03d7b3aa53da252c614e1f92edd48a8aaafda1",
+      "initial": "<div wire:key=\"slots-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;caption&quot;:&quot;Original&quot;},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;slots&quot;,&quot;path&quot;:&quot;slots&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;slots&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:{&quot;slot-panel&quot;:[&quot;section&quot;,&quot;d827551709e1ad5e20ee&quot;]},&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;e1a3635faca628e83ef763806ac038e3f0c88b9ef63e5e195f1882070f982fd0&quot;}\" wire:effects=\"[]\" wire:id=\"273fdd106845612e7594\" wire:name=\"slots\"><button id=\"rename-slot\" wire:click=\"rename\">Rename</button><section wire:key=\"slot-panel\" wire:snapshot=\"{&quot;data&quot;:{&quot;own&quot;:0},&quot;memo&quot;:{&quot;id&quot;:&quot;d827551709e1ad5e20ee&quot;,&quot;name&quot;:&quot;slot-panel&quot;,&quot;path&quot;:&quot;slots&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;slots&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;attributes&quot;:{&quot;data-tone&quot;:&quot;light&quot;},&quot;children&quot;:[],&quot;parent&quot;:[&quot;273fdd106845612e7594&quot;,&quot;slot-panel&quot;],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;ref&quot;:&quot;frame&quot;,&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[],&quot;slots&quot;:[{&quot;name&quot;:&quot;caption&quot;,&quot;componentId&quot;:&quot;d827551709e1ad5e20ee&quot;,&quot;parentId&quot;:&quot;273fdd106845612e7594&quot;},{&quot;name&quot;:&quot;default&quot;,&quot;componentId&quot;:&quot;d827551709e1ad5e20ee&quot;,&quot;parentId&quot;:&quot;273fdd106845612e7594&quot;}]},&quot;checksum&quot;:&quot;93ca49d46e384cb6be02da2ea56f787db56767c48865bb3d8fbb82b3541deab5&quot;}\" wire:effects=\"[]\" wire:ref=\"frame\" wire:id=\"d827551709e1ad5e20ee\" wire:name=\"slot-panel\" data-tone=\"light\"><button id=\"slot-own\" wire:click=\"add_one\">0</button><!--[if FRAGMENT:name=caption|type=slot|id=d827551709e1ad5e20ee|token=319811615|mode=morph|parent=273fdd106845612e7594]><![endif]--><strong id=\"caption\">Original</strong><!--[if ENDFRAGMENT:name=caption|type=slot|id=d827551709e1ad5e20ee|token=319811615|mode=morph|parent=273fdd106845612e7594]><![endif]--><!--[if FRAGMENT:name=default|type=slot|id=d827551709e1ad5e20ee|token=2235807713|mode=morph|parent=273fdd106845612e7594]><![endif]--><em id=\"slot-default\">Original</em><!--[if ENDFRAGMENT:name=default|type=slot|id=d827551709e1ad5e20ee|token=2235807713|mode=morph|parent=273fdd106845612e7594]><![endif]--></section>\n</div>\n",
+      "updates": [
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"own\":0},\"memo\":{\"id\":\"d827551709e1ad5e20ee\",\"name\":\"slot-panel\",\"path\":\"slots\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"slots\",\"domain\":null},\"release\":\"a-a-a\",\"attributes\":{\"data-tone\":\"light\"},\"children\":[],\"parent\":[\"273fdd106845612e7594\",\"slot-panel\"],\"scripts\":[],\"assets\":[],\"errors\":[],\"ref\":\"frame\",\"locale\":\"en\",\"islands\":[],\"slots\":[{\"name\":\"caption\",\"componentId\":\"d827551709e1ad5e20ee\",\"parentId\":\"273fdd106845612e7594\"},{\"name\":\"default\",\"componentId\":\"d827551709e1ad5e20ee\",\"parentId\":\"273fdd106845612e7594\"}]},\"checksum\":\"93ca49d46e384cb6be02da2ea56f787db56767c48865bb3d8fbb82b3541deab5\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "add_one",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"own\":1},\"memo\":{\"id\":\"d827551709e1ad5e20ee\",\"name\":\"slot-panel\",\"path\":\"slots\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"slots\",\"domain\":null},\"release\":\"a-a-a\",\"attributes\":{\"data-tone\":\"light\"},\"children\":[],\"parent\":[\"273fdd106845612e7594\",\"slot-panel\"],\"scripts\":[],\"assets\":[],\"errors\":[],\"ref\":\"frame\",\"locale\":\"en\",\"islands\":[],\"slots\":[{\"name\":\"caption\",\"componentId\":\"d827551709e1ad5e20ee\",\"parentId\":\"273fdd106845612e7594\"},{\"name\":\"default\",\"componentId\":\"d827551709e1ad5e20ee\",\"parentId\":\"273fdd106845612e7594\"}]},\"checksum\":\"e2cc79a6c32d3573773a5122821717a8253d3fa1a8d5829fbc9683869b3a15f1\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<section wire:ref=\"frame\" wire:id=\"d827551709e1ad5e20ee\" wire:name=\"slot-panel\" data-tone=\"light\"><button id=\"slot-own\" wire:click=\"add_one\">1</button><!--[if FRAGMENT:name=caption|type=slot|id=d827551709e1ad5e20ee|token=319811615|mode=skip|parent=273fdd106845612e7594]><![endif]--><!--[if ENDFRAGMENT:name=caption|type=slot|id=d827551709e1ad5e20ee|token=319811615|mode=skip|parent=273fdd106845612e7594]><![endif]--><!--[if FRAGMENT:name=default|type=slot|id=d827551709e1ad5e20ee|token=2235807713|mode=skip|parent=273fdd106845612e7594]><![endif]--><!--[if ENDFRAGMENT:name=default|type=slot|id=d827551709e1ad5e20ee|token=2235807713|mode=skip|parent=273fdd106845612e7594]><![endif]--></section>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"caption\":\"Original\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"slots\",\"path\":\"slots\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"slots\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"slot-panel\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"e1a3635faca628e83ef763806ac038e3f0c88b9ef63e5e195f1882070f982fd0\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "rename",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"caption\":\"Updated\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"slots\",\"path\":\"slots\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"slots\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"slot-panel\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"49fe819b3cc43a753dfcb13c9497026fa9325a2ad26f36e7e092bac6e602517a\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"slots\"><button id=\"rename-slot\" wire:click=\"rename\">Rename</button><section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"slot-panel\" wire:key=\"slot-panel\"></section></div>\n",
+                    "slotFragments": [
+                      "<!--[if FRAGMENT:name=caption|type=slot|id=d827551709e1ad5e20ee|token=319811615|mode=morph|parent=273fdd106845612e7594]><![endif]--><strong id=\"caption\">Updated</strong><!--[if ENDFRAGMENT:name=caption|type=slot|id=d827551709e1ad5e20ee|token=319811615|mode=morph|parent=273fdd106845612e7594]><![endif]-->",
+                      "<!--[if FRAGMENT:name=default|type=slot|id=d827551709e1ad5e20ee|token=2235807713|mode=morph|parent=273fdd106845612e7594]><![endif]--><em id=\"slot-default\">Updated</em><!--[if ENDFRAGMENT:name=default|type=slot|id=d827551709e1ad5e20ee|token=2235807713|mode=morph|parent=273fdd106845612e7594]><![endif]-->"
+                    ]
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        }
+      ],
+      "negative": {}
+    },
+    "csp": {
+      "assetSha384": "0e1f20b7010c0e642526db47fb6c56c1e59acc8c337580596423d283f30468414fd168820a47ee0fb2eedeff4793965e",
+      "initial": "<div wire:key=\"slots-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;caption&quot;:&quot;Original&quot;},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;slots&quot;,&quot;path&quot;:&quot;slots&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;slots&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:{&quot;slot-panel&quot;:[&quot;section&quot;,&quot;d827551709e1ad5e20ee&quot;]},&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;e1a3635faca628e83ef763806ac038e3f0c88b9ef63e5e195f1882070f982fd0&quot;}\" wire:effects=\"[]\" wire:id=\"273fdd106845612e7594\" wire:name=\"slots\"><button id=\"rename-slot\" wire:click=\"rename\">Rename</button><section wire:key=\"slot-panel\" wire:snapshot=\"{&quot;data&quot;:{&quot;own&quot;:0},&quot;memo&quot;:{&quot;id&quot;:&quot;d827551709e1ad5e20ee&quot;,&quot;name&quot;:&quot;slot-panel&quot;,&quot;path&quot;:&quot;slots&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;slots&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;attributes&quot;:{&quot;data-tone&quot;:&quot;light&quot;},&quot;children&quot;:[],&quot;parent&quot;:[&quot;273fdd106845612e7594&quot;,&quot;slot-panel&quot;],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;ref&quot;:&quot;frame&quot;,&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[],&quot;slots&quot;:[{&quot;name&quot;:&quot;caption&quot;,&quot;componentId&quot;:&quot;d827551709e1ad5e20ee&quot;,&quot;parentId&quot;:&quot;273fdd106845612e7594&quot;},{&quot;name&quot;:&quot;default&quot;,&quot;componentId&quot;:&quot;d827551709e1ad5e20ee&quot;,&quot;parentId&quot;:&quot;273fdd106845612e7594&quot;}]},&quot;checksum&quot;:&quot;93ca49d46e384cb6be02da2ea56f787db56767c48865bb3d8fbb82b3541deab5&quot;}\" wire:effects=\"[]\" wire:ref=\"frame\" wire:id=\"d827551709e1ad5e20ee\" wire:name=\"slot-panel\" data-tone=\"light\"><button id=\"slot-own\" wire:click=\"add_one\">0</button><!--[if FRAGMENT:name=caption|type=slot|id=d827551709e1ad5e20ee|token=319811615|mode=morph|parent=273fdd106845612e7594]><![endif]--><strong id=\"caption\">Original</strong><!--[if ENDFRAGMENT:name=caption|type=slot|id=d827551709e1ad5e20ee|token=319811615|mode=morph|parent=273fdd106845612e7594]><![endif]--><!--[if FRAGMENT:name=default|type=slot|id=d827551709e1ad5e20ee|token=2235807713|mode=morph|parent=273fdd106845612e7594]><![endif]--><em id=\"slot-default\">Original</em><!--[if ENDFRAGMENT:name=default|type=slot|id=d827551709e1ad5e20ee|token=2235807713|mode=morph|parent=273fdd106845612e7594]><![endif]--></section>\n</div>\n",
+      "updates": [
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"own\":0},\"memo\":{\"id\":\"d827551709e1ad5e20ee\",\"name\":\"slot-panel\",\"path\":\"slots\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"slots\",\"domain\":null},\"release\":\"a-a-a\",\"attributes\":{\"data-tone\":\"light\"},\"children\":[],\"parent\":[\"273fdd106845612e7594\",\"slot-panel\"],\"scripts\":[],\"assets\":[],\"errors\":[],\"ref\":\"frame\",\"locale\":\"en\",\"islands\":[],\"slots\":[{\"name\":\"caption\",\"componentId\":\"d827551709e1ad5e20ee\",\"parentId\":\"273fdd106845612e7594\"},{\"name\":\"default\",\"componentId\":\"d827551709e1ad5e20ee\",\"parentId\":\"273fdd106845612e7594\"}]},\"checksum\":\"93ca49d46e384cb6be02da2ea56f787db56767c48865bb3d8fbb82b3541deab5\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "add_one",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"own\":1},\"memo\":{\"id\":\"d827551709e1ad5e20ee\",\"name\":\"slot-panel\",\"path\":\"slots\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"slots\",\"domain\":null},\"release\":\"a-a-a\",\"attributes\":{\"data-tone\":\"light\"},\"children\":[],\"parent\":[\"273fdd106845612e7594\",\"slot-panel\"],\"scripts\":[],\"assets\":[],\"errors\":[],\"ref\":\"frame\",\"locale\":\"en\",\"islands\":[],\"slots\":[{\"name\":\"caption\",\"componentId\":\"d827551709e1ad5e20ee\",\"parentId\":\"273fdd106845612e7594\"},{\"name\":\"default\",\"componentId\":\"d827551709e1ad5e20ee\",\"parentId\":\"273fdd106845612e7594\"}]},\"checksum\":\"e2cc79a6c32d3573773a5122821717a8253d3fa1a8d5829fbc9683869b3a15f1\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<section wire:ref=\"frame\" wire:id=\"d827551709e1ad5e20ee\" wire:name=\"slot-panel\" data-tone=\"light\"><button id=\"slot-own\" wire:click=\"add_one\">1</button><!--[if FRAGMENT:name=caption|type=slot|id=d827551709e1ad5e20ee|token=319811615|mode=skip|parent=273fdd106845612e7594]><![endif]--><!--[if ENDFRAGMENT:name=caption|type=slot|id=d827551709e1ad5e20ee|token=319811615|mode=skip|parent=273fdd106845612e7594]><![endif]--><!--[if FRAGMENT:name=default|type=slot|id=d827551709e1ad5e20ee|token=2235807713|mode=skip|parent=273fdd106845612e7594]><![endif]--><!--[if ENDFRAGMENT:name=default|type=slot|id=d827551709e1ad5e20ee|token=2235807713|mode=skip|parent=273fdd106845612e7594]><![endif]--></section>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"caption\":\"Original\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"slots\",\"path\":\"slots\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"slots\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"slot-panel\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"e1a3635faca628e83ef763806ac038e3f0c88b9ef63e5e195f1882070f982fd0\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "rename",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"caption\":\"Updated\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"slots\",\"path\":\"slots\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"slots\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"slot-panel\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"49fe819b3cc43a753dfcb13c9497026fa9325a2ad26f36e7e092bac6e602517a\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"slots\"><button id=\"rename-slot\" wire:click=\"rename\">Rename</button><section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"slot-panel\" wire:key=\"slot-panel\"></section></div>\n",
+                    "slotFragments": [
+                      "<!--[if FRAGMENT:name=caption|type=slot|id=d827551709e1ad5e20ee|token=319811615|mode=morph|parent=273fdd106845612e7594]><![endif]--><strong id=\"caption\">Updated</strong><!--[if ENDFRAGMENT:name=caption|type=slot|id=d827551709e1ad5e20ee|token=319811615|mode=morph|parent=273fdd106845612e7594]><![endif]-->",
+                      "<!--[if FRAGMENT:name=default|type=slot|id=d827551709e1ad5e20ee|token=2235807713|mode=morph|parent=273fdd106845612e7594]><![endif]--><em id=\"slot-default\">Updated</em><!--[if ENDFRAGMENT:name=default|type=slot|id=d827551709e1ad5e20ee|token=2235807713|mode=morph|parent=273fdd106845612e7594]><![endif]-->"
+                    ]
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        }
+      ],
+      "negative": {}
+    }
+  }
+}

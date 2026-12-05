@@ -24,7 +24,7 @@ pub fn session_key<T: Wire>(
     Ok(format!("_oxwire_session.k{}", URL_SAFE_NO_PAD.encode(key)))
 }
 
-fn crc32(bytes: impl Iterator<Item = u8>) -> u32 {
+pub(crate) fn crc32(bytes: impl Iterator<Item = u8>) -> u32 {
     let mut crc = !0_u32;
     for byte in bytes {
         crc ^= u32::from(byte);

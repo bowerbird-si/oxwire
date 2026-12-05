@@ -1,0 +1,1 @@
+<div><button id="number" wire:click="increment">{{ $number }}</button><button id="refresh" wire:click="$refresh">Refresh</button><livewire:reactivity-child :number="$number" wire:key="reactive-child" /></div>

@@ -20,6 +20,9 @@ const invalidCases = {
     component.updates[scenario.typedPath] = [1, { s: 'fixture-invalid' }];
   },
   'oversized-body'() {},
+  'reactive-mutation'(component) {
+    component.calls.push(call('mutate', []));
+  },
   'unlisted-event'(component) {
     component.calls.push(call('__dispatch', ['fixture-unlisted', []]));
   },

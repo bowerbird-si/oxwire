@@ -1,0 +1,1 @@
+<div><button id="rename-slot" wire:click="rename">Rename</button><livewire:dynamic-component :is="'slot-panel'" data-tone="light" wire:ref="frame" wire:key="slot-panel"><livewire:slot name="caption"><strong id="caption">{{ $caption }}</strong></livewire:slot><em id="slot-default">{{ $caption }}</em></livewire:dynamic-component></div>

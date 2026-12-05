@@ -124,15 +124,18 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
     let mut remove_props = Vec::new();
     let mut mount_attributes = Vec::new();
     let mut dehydrate_attributes = Vec::new();
+    let mut reactive = Vec::new();
+    let mut modelable = None;
+    let mut seeds = Vec::new();
     let rename = serde_names(&input.attrs, false, false)?;
     for field in &mut fields.named {
         let opts = options(&field.attrs, true)?;
         let attrs = super::attributes::take(&mut field.attrs)?;
         if opts.skip {
-            if attrs.session.is_some() || attrs.url.is_some() {
+            if attrs.session.is_some() || attrs.url.is_some() || attrs.reactive || attrs.modelable {
                 return Err(syn::Error::new(
                     field.span(),
-                    "a skipped field cannot use URL or session state",
+                    "a skipped field cannot use URL, session, reactive or modelable state",
                 ));
             }
             if !has_serde_skip(&field.attrs)? {
@@ -144,6 +147,28 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
             let name =
                 serde_names(&field.attrs, true, false)?.unwrap_or_else(|| apply_case(raw, rename.as_deref()));
             let kebab = name.to_kebab_case();
+            if attrs.reactive || attrs.modelable {
+                if opts.locked || attrs.reactive && attrs.modelable {
+                    return Err(syn::Error::new(
+                        field.span(),
+                        "a composition field cannot be locked or both reactive and modelable",
+                    ));
+                }
+                if attrs.reactive {
+                    reactive.push(name.clone());
+                } else if modelable.replace(LitStr::new(&name, field.span())).is_some() {
+                    return Err(syn::Error::new(
+                        field.span(),
+                        "only one modelable field is supported",
+                    ));
+                }
+                seeds.push(quote_spanned! {field.span()=>
+                    #name => {
+                        self.#field_name = #core::__adapter::prop(#name, value)?;
+                        Ok(())
+                    }
+                });
+            }
             live_fields.push(quote_spanned! {field.span()=>
                 if top == #name &&
                     let Some(plan) = #core::__adapter::RulesTarget(&self.#field_name)
@@ -194,6 +219,9 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
         }
     }
 
+    let modelable = option(modelable);
+    let capture_reactive =
+        (!reactive.is_empty()).then(|| quote!(#core::__adapter::capture_reactive(self, cx)?;));
     Ok(quote! {
         #[derive(#core::Wire)]
         #input
@@ -206,6 +234,18 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
             const ISOLATE: bool = #isolate;
             const LAYOUT: Option<&'static str> = #layout;
             const TITLE: Option<&'static str> = #title;
+            const REACTIVE: &'static [&'static str] = &[#(#reactive),*];
+            const MODELABLE: Option<&'static str> = #modelable;
+
+            fn set_composition_prop(&mut self, name: &str, value: #core::__adapter::Value) -> #core::Result<()> {
+                match name {
+                    #(#seeds,)*
+                    _ => {
+                        let _ = value;
+                        Err(#core::__adapter::protocol(#core::Error::Child))
+                    }
+                }
+            }
 
             fn __methods() -> &'static [#core::__adapter::MethodSpec] {
                 #[allow(unused_imports)]
@@ -235,6 +275,7 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                 Box::pin(async move {
                     #(#mount_fields)*
                     #(#mount_attributes)*
+                    #capture_reactive
                     <Self as #core::Component>::__hook(self, #core::Lifecycle::Boot, cx).await?;
                     let result = self.__oxwire_mount(cx, props).await?;
                     #(#remove_props)*

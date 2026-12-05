@@ -1,0 +1,412 @@
+{
+  "schema": 1,
+  "case": "reactivity",
+  "provenance": {
+    "generator": "conformance/driver/record.mjs",
+    "backend": "php",
+    "origin": "http://127.0.0.1:19813",
+    "node": "v22.23.5",
+    "chromium": "159.0.8154.6",
+    "php": "8.4.27",
+    "framework": "v13.39.0",
+    "livewire": "v4.4.11",
+    "livewireCommit": "53f6c77b796cd7eb310300875afa877cfdf86bf5",
+    "composerLockSha256": "dbc0b427444f261c1d4ad61030ecef88c44ebe2cbe87614ad39de353378238bc",
+    "clock": "2026-12-04T10:00:00+00:00",
+    "debug": false
+  },
+  "bundles": {
+    "normal": {
+      "assetSha384": "58df645dcf594e87a5c41c4e9351c87a6b29be42d09f9cd3aa24af008b03d7b3aa53da252c614e1f92edd48a8aaafda1",
+      "initial": "<div wire:key=\"reactivity-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;number&quot;:0},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;reactivity&quot;,&quot;path&quot;:&quot;reactivity&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;reactivity&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:{&quot;reactive-child&quot;:[&quot;div&quot;,&quot;d827551709e1ad5e20ee&quot;]},&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;d6a80d62be5177d374b11560921a44ae5fb7e03d4aa66a1f56acbf97c9253403&quot;}\" wire:effects=\"[]\" wire:id=\"273fdd106845612e7594\" wire:name=\"reactivity\"><button id=\"number\" wire:click=\"increment\">0</button><button id=\"refresh\" wire:click=\"$refresh\">Refresh</button><div wire:key=\"reactive-child\" wire:snapshot=\"{&quot;data&quot;:{&quot;number&quot;:0,&quot;before&quot;:0,&quot;after&quot;:0,&quot;own&quot;:0},&quot;memo&quot;:{&quot;id&quot;:&quot;d827551709e1ad5e20ee&quot;,&quot;name&quot;:&quot;reactivity-child&quot;,&quot;path&quot;:&quot;reactivity&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;reactivity&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;parent&quot;:[&quot;273fdd106845612e7594&quot;,&quot;reactive-child&quot;],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;props&quot;:[&quot;number&quot;],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;2305d5d8b39aeeb297a5d5e9cc453813f3031087d515ff1fcbb7e611c98bb9e5&quot;}\" wire:effects=\"[]\" wire:id=\"d827551709e1ad5e20ee\" wire:name=\"reactivity-child\"><span id=\"reactive-state\">0:0:0</span><button id=\"own-call\" wire:click=\"own_call\">Own 0</button><button id=\"mutate\" wire:click=\"mutate\">Mutate</button></div>\n</div>\n",
+      "updates": [
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"number\":0},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"reactivity\",\"path\":\"reactivity\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"reactivity\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"reactive-child\":[\"div\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d6a80d62be5177d374b11560921a44ae5fb7e03d4aa66a1f56acbf97c9253403\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "increment",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                },
+                {
+                  "snapshot": "{\"data\":{\"number\":0,\"before\":0,\"after\":0,\"own\":0},\"memo\":{\"id\":\"d827551709e1ad5e20ee\",\"name\":\"reactivity-child\",\"path\":\"reactivity\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"reactivity\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"parent\":[\"273fdd106845612e7594\",\"reactive-child\"],\"scripts\":[],\"assets\":[],\"props\":[\"number\"],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"2305d5d8b39aeeb297a5d5e9cc453813f3031087d515ff1fcbb7e611c98bb9e5\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "$commit",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"number\":1},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"reactivity\",\"path\":\"reactivity\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"reactivity\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"reactive-child\":[\"div\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"8df7cb51cffcc43c50c5f33272ef7a3bec40b604ddb5b14713162aeda3dff4d2\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"reactivity\"><button id=\"number\" wire:click=\"increment\">1</button><button id=\"refresh\" wire:click=\"$refresh\">Refresh</button><div wire:id=\"d827551709e1ad5e20ee\" wire:name=\"reactivity-child\" wire:key=\"reactive-child\"></div></div>\n"
+                  }
+                },
+                {
+                  "snapshot": "{\"data\":{\"number\":1,\"before\":0,\"after\":1,\"own\":0},\"memo\":{\"id\":\"d827551709e1ad5e20ee\",\"name\":\"reactivity-child\",\"path\":\"reactivity\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"reactivity\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"parent\":[\"273fdd106845612e7594\",\"reactive-child\"],\"scripts\":[],\"assets\":[],\"props\":[\"number\"],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"7a09ca707b249839b655f9eadac12f9b1634bcf6b269b73210ea68794f37d8a9\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"d827551709e1ad5e20ee\" wire:name=\"reactivity-child\"><span id=\"reactive-state\">1:0:1</span><button id=\"own-call\" wire:click=\"own_call\">Own 0</button><button id=\"mutate\" wire:click=\"mutate\">Mutate</button></div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"number\":1},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"reactivity\",\"path\":\"reactivity\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"reactivity\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"reactive-child\":[\"div\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"8df7cb51cffcc43c50c5f33272ef7a3bec40b604ddb5b14713162aeda3dff4d2\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "$refresh",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                },
+                {
+                  "snapshot": "{\"data\":{\"number\":1,\"before\":0,\"after\":1,\"own\":0},\"memo\":{\"id\":\"d827551709e1ad5e20ee\",\"name\":\"reactivity-child\",\"path\":\"reactivity\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"reactivity\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"parent\":[\"273fdd106845612e7594\",\"reactive-child\"],\"scripts\":[],\"assets\":[],\"props\":[\"number\"],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"7a09ca707b249839b655f9eadac12f9b1634bcf6b269b73210ea68794f37d8a9\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "$commit",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"number\":1},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"reactivity\",\"path\":\"reactivity\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"reactivity\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"reactive-child\":[\"div\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"8df7cb51cffcc43c50c5f33272ef7a3bec40b604ddb5b14713162aeda3dff4d2\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"reactivity\"><button id=\"number\" wire:click=\"increment\">1</button><button id=\"refresh\" wire:click=\"$refresh\">Refresh</button><div wire:id=\"d827551709e1ad5e20ee\" wire:name=\"reactivity-child\" wire:key=\"reactive-child\"></div></div>\n"
+                  }
+                },
+                {
+                  "skip": true,
+                  "id": "d827551709e1ad5e20ee"
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"number\":1},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"reactivity\",\"path\":\"reactivity\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"reactivity\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"reactive-child\":[\"div\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"8df7cb51cffcc43c50c5f33272ef7a3bec40b604ddb5b14713162aeda3dff4d2\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "$refresh",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                },
+                {
+                  "snapshot": "{\"data\":{\"number\":1,\"before\":0,\"after\":1,\"own\":0},\"memo\":{\"id\":\"d827551709e1ad5e20ee\",\"name\":\"reactivity-child\",\"path\":\"reactivity\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"reactivity\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"parent\":[\"273fdd106845612e7594\",\"reactive-child\"],\"scripts\":[],\"assets\":[],\"props\":[\"number\"],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"7a09ca707b249839b655f9eadac12f9b1634bcf6b269b73210ea68794f37d8a9\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "own_call",
+                      "params": [],
+                      "metadata": {}
+                    },
+                    {
+                      "method": "$commit",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"number\":1},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"reactivity\",\"path\":\"reactivity\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"reactivity\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"reactive-child\":[\"div\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"8df7cb51cffcc43c50c5f33272ef7a3bec40b604ddb5b14713162aeda3dff4d2\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"reactivity\"><button id=\"number\" wire:click=\"increment\">1</button><button id=\"refresh\" wire:click=\"$refresh\">Refresh</button><div wire:id=\"d827551709e1ad5e20ee\" wire:name=\"reactivity-child\" wire:key=\"reactive-child\"></div></div>\n"
+                  }
+                },
+                {
+                  "snapshot": "{\"data\":{\"number\":1,\"before\":0,\"after\":1,\"own\":1},\"memo\":{\"id\":\"d827551709e1ad5e20ee\",\"name\":\"reactivity-child\",\"path\":\"reactivity\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"reactivity\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"parent\":[\"273fdd106845612e7594\",\"reactive-child\"],\"scripts\":[],\"assets\":[],\"props\":[\"number\"],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"51cea3f7525aa4215f0ee3b1e9975c2f30d40b0dc75cf1bb7c4d6775a5609630\"}",
+                  "effects": {
+                    "returns": [
+                      null,
+                      null
+                    ],
+                    "html": "<div wire:id=\"d827551709e1ad5e20ee\" wire:name=\"reactivity-child\"><span id=\"reactive-state\">1:0:1</span><button id=\"own-call\" wire:click=\"own_call\">Own 1</button><button id=\"mutate\" wire:click=\"mutate\">Mutate</button></div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        }
+      ],
+      "negative": {
+        "reactive-mutation": 500
+      }
+    },
+    "csp": {
+      "assetSha384": "0e1f20b7010c0e642526db47fb6c56c1e59acc8c337580596423d283f30468414fd168820a47ee0fb2eedeff4793965e",
+      "initial": "<div wire:key=\"reactivity-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;number&quot;:0},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;reactivity&quot;,&quot;path&quot;:&quot;reactivity&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;reactivity&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:{&quot;reactive-child&quot;:[&quot;div&quot;,&quot;d827551709e1ad5e20ee&quot;]},&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;d6a80d62be5177d374b11560921a44ae5fb7e03d4aa66a1f56acbf97c9253403&quot;}\" wire:effects=\"[]\" wire:id=\"273fdd106845612e7594\" wire:name=\"reactivity\"><button id=\"number\" wire:click=\"increment\">0</button><button id=\"refresh\" wire:click=\"$refresh\">Refresh</button><div wire:key=\"reactive-child\" wire:snapshot=\"{&quot;data&quot;:{&quot;number&quot;:0,&quot;before&quot;:0,&quot;after&quot;:0,&quot;own&quot;:0},&quot;memo&quot;:{&quot;id&quot;:&quot;d827551709e1ad5e20ee&quot;,&quot;name&quot;:&quot;reactivity-child&quot;,&quot;path&quot;:&quot;reactivity&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;reactivity&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;parent&quot;:[&quot;273fdd106845612e7594&quot;,&quot;reactive-child&quot;],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;props&quot;:[&quot;number&quot;],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;2305d5d8b39aeeb297a5d5e9cc453813f3031087d515ff1fcbb7e611c98bb9e5&quot;}\" wire:effects=\"[]\" wire:id=\"d827551709e1ad5e20ee\" wire:name=\"reactivity-child\"><span id=\"reactive-state\">0:0:0</span><button id=\"own-call\" wire:click=\"own_call\">Own 0</button><button id=\"mutate\" wire:click=\"mutate\">Mutate</button></div>\n</div>\n",
+      "updates": [
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"number\":0},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"reactivity\",\"path\":\"reactivity\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"reactivity\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"reactive-child\":[\"div\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d6a80d62be5177d374b11560921a44ae5fb7e03d4aa66a1f56acbf97c9253403\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "increment",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                },
+                {
+                  "snapshot": "{\"data\":{\"number\":0,\"before\":0,\"after\":0,\"own\":0},\"memo\":{\"id\":\"d827551709e1ad5e20ee\",\"name\":\"reactivity-child\",\"path\":\"reactivity\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"reactivity\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"parent\":[\"273fdd106845612e7594\",\"reactive-child\"],\"scripts\":[],\"assets\":[],\"props\":[\"number\"],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"2305d5d8b39aeeb297a5d5e9cc453813f3031087d515ff1fcbb7e611c98bb9e5\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "$commit",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"number\":1},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"reactivity\",\"path\":\"reactivity\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"reactivity\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"reactive-child\":[\"div\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"8df7cb51cffcc43c50c5f33272ef7a3bec40b604ddb5b14713162aeda3dff4d2\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"reactivity\"><button id=\"number\" wire:click=\"increment\">1</button><button id=\"refresh\" wire:click=\"$refresh\">Refresh</button><div wire:id=\"d827551709e1ad5e20ee\" wire:name=\"reactivity-child\" wire:key=\"reactive-child\"></div></div>\n"
+                  }
+                },
+                {
+                  "snapshot": "{\"data\":{\"number\":1,\"before\":0,\"after\":1,\"own\":0},\"memo\":{\"id\":\"d827551709e1ad5e20ee\",\"name\":\"reactivity-child\",\"path\":\"reactivity\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"reactivity\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"parent\":[\"273fdd106845612e7594\",\"reactive-child\"],\"scripts\":[],\"assets\":[],\"props\":[\"number\"],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"7a09ca707b249839b655f9eadac12f9b1634bcf6b269b73210ea68794f37d8a9\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"d827551709e1ad5e20ee\" wire:name=\"reactivity-child\"><span id=\"reactive-state\">1:0:1</span><button id=\"own-call\" wire:click=\"own_call\">Own 0</button><button id=\"mutate\" wire:click=\"mutate\">Mutate</button></div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"number\":1},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"reactivity\",\"path\":\"reactivity\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"reactivity\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"reactive-child\":[\"div\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"8df7cb51cffcc43c50c5f33272ef7a3bec40b604ddb5b14713162aeda3dff4d2\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "$refresh",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                },
+                {
+                  "snapshot": "{\"data\":{\"number\":1,\"before\":0,\"after\":1,\"own\":0},\"memo\":{\"id\":\"d827551709e1ad5e20ee\",\"name\":\"reactivity-child\",\"path\":\"reactivity\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"reactivity\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"parent\":[\"273fdd106845612e7594\",\"reactive-child\"],\"scripts\":[],\"assets\":[],\"props\":[\"number\"],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"7a09ca707b249839b655f9eadac12f9b1634bcf6b269b73210ea68794f37d8a9\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "$commit",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"number\":1},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"reactivity\",\"path\":\"reactivity\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"reactivity\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"reactive-child\":[\"div\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"8df7cb51cffcc43c50c5f33272ef7a3bec40b604ddb5b14713162aeda3dff4d2\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"reactivity\"><button id=\"number\" wire:click=\"increment\">1</button><button id=\"refresh\" wire:click=\"$refresh\">Refresh</button><div wire:id=\"d827551709e1ad5e20ee\" wire:name=\"reactivity-child\" wire:key=\"reactive-child\"></div></div>\n"
+                  }
+                },
+                {
+                  "skip": true,
+                  "id": "d827551709e1ad5e20ee"
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"number\":1},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"reactivity\",\"path\":\"reactivity\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"reactivity\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"reactive-child\":[\"div\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"8df7cb51cffcc43c50c5f33272ef7a3bec40b604ddb5b14713162aeda3dff4d2\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "$refresh",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                },
+                {
+                  "snapshot": "{\"data\":{\"number\":1,\"before\":0,\"after\":1,\"own\":0},\"memo\":{\"id\":\"d827551709e1ad5e20ee\",\"name\":\"reactivity-child\",\"path\":\"reactivity\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"reactivity\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"parent\":[\"273fdd106845612e7594\",\"reactive-child\"],\"scripts\":[],\"assets\":[],\"props\":[\"number\"],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"7a09ca707b249839b655f9eadac12f9b1634bcf6b269b73210ea68794f37d8a9\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "own_call",
+                      "params": [],
+                      "metadata": {}
+                    },
+                    {
+                      "method": "$commit",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"number\":1},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"reactivity\",\"path\":\"reactivity\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"reactivity\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"reactive-child\":[\"div\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"8df7cb51cffcc43c50c5f33272ef7a3bec40b604ddb5b14713162aeda3dff4d2\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"reactivity\"><button id=\"number\" wire:click=\"increment\">1</button><button id=\"refresh\" wire:click=\"$refresh\">Refresh</button><div wire:id=\"d827551709e1ad5e20ee\" wire:name=\"reactivity-child\" wire:key=\"reactive-child\"></div></div>\n"
+                  }
+                },
+                {
+                  "snapshot": "{\"data\":{\"number\":1,\"before\":0,\"after\":1,\"own\":1},\"memo\":{\"id\":\"d827551709e1ad5e20ee\",\"name\":\"reactivity-child\",\"path\":\"reactivity\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"reactivity\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"parent\":[\"273fdd106845612e7594\",\"reactive-child\"],\"scripts\":[],\"assets\":[],\"props\":[\"number\"],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"51cea3f7525aa4215f0ee3b1e9975c2f30d40b0dc75cf1bb7c4d6775a5609630\"}",
+                  "effects": {
+                    "returns": [
+                      null,
+                      null
+                    ],
+                    "html": "<div wire:id=\"d827551709e1ad5e20ee\" wire:name=\"reactivity-child\"><span id=\"reactive-state\">1:0:1</span><button id=\"own-call\" wire:click=\"own_call\">Own 1</button><button id=\"mutate\" wire:click=\"mutate\">Mutate</button></div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        }
+      ],
+      "negative": {
+        "reactive-mutation": 500
+      }
+    }
+  }
+}

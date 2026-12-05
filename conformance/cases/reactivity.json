@@ -1,0 +1,23 @@
+{
+  "id": "reactivity",
+  "path": "/reactivity",
+  "steps": [
+    { "text": "#reactive-state", "equals": "0:0:0" },
+    { "click": "#number" },
+    { "idle": true, "updates": 1 },
+    { "text": "#reactive-state", "equals": "1:0:1" },
+    { "click": "#refresh" },
+    { "idle": true, "updates": 2 },
+    { "text": "#reactive-state", "equals": "1:0:1" },
+    { "callTogether": [
+      { "component": "reactivity", "method": "$refresh" },
+      { "component": "reactivity-child", "method": "own_call" }
+    ] },
+    { "idle": true, "updates": 3 },
+    { "text": "#own-call", "equals": "Own 1" }
+  ],
+  "negative": {
+    "trigger": "#own-call",
+    "checks": ["reactive-mutation"]
+  }
+}

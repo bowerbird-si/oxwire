@@ -1,0 +1,17 @@
+{
+  "id": "slots",
+  "path": "/slots",
+  "steps": [
+    { "text": "#caption", "equals": "Original" },
+    { "text": "#slot-default", "equals": "Original" },
+    { "click": "#slot-own" },
+    { "idle": true, "updates": 1 },
+    { "text": "#slot-own", "equals": "1" },
+    { "text": "#caption", "equals": "Original" },
+    { "click": "#rename-slot" },
+    { "idle": true, "updates": 2 },
+    { "text": "#caption", "equals": "Updated" },
+    { "text": "#slot-default", "equals": "Updated" },
+    { "text": "#slot-own", "equals": "1" }
+  ]
+}

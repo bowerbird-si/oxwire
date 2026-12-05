@@ -10,12 +10,18 @@ mod checkout;
 mod events;
 #[path = "counter-fixtures/lifecycle.rs"]
 mod lifecycle;
+#[path = "counter-fixtures/modelable.rs"]
+mod modelable;
 #[path = "counter-fixtures/nesting.rs"]
 mod nesting;
 #[path = "counter-fixtures/page-context.rs"]
 mod page_context;
 #[path = "counter-fixtures/preferences.rs"]
 mod preferences;
+#[path = "counter-fixtures/reactivity.rs"]
+mod reactivity;
+#[path = "counter-fixtures/slots.rs"]
+mod slots;
 
 use laravel::{Application, config::Env, http::Response, view::view};
 use oxblade_laravel::{BladeEngine, BladeServiceProvider};
@@ -85,6 +91,9 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
                 for (path, template) in [
                     ("/events", "counter-fixture::events-page"),
                     ("/nesting", "counter-fixture::nesting-page"),
+                    ("/reactivity", "counter-fixture::reactivity-page"),
+                    ("/slots", "counter-fixture::slots-page"),
+                    ("/modelable", "counter-fixture::modelable-page"),
                     ("/action-effects", "counter-fixture::action-effects-page"),
                     ("/counter", "counter-fixture::page"),
                     ("/cart", "counter-fixture::cart-page"),

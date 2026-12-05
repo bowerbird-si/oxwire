@@ -1,3 +1,4 @@
+import { crc32 } from 'node:zlib';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
@@ -38,6 +39,14 @@ function normalizeRun(run, { backend, origin }) {
     if (Array.isArray(normalizedMemo.parent) && normalizedMemo.parent.length === 2) {
       normalizedMemo.parent = [id(normalizedMemo.parent[0]), normalizedMemo.parent[1]];
     }
+    if (Array.isArray(normalizedMemo.slots)) {
+      normalizedMemo.slots = normalizedMemo.slots.map(slot => ({
+        ...slot,
+        componentId: id(slot.componentId),
+        parentId: slot.parentId === null ? null : id(slot.parentId),
+        ...(typeof slot.content === 'string' ? { content: markup(slot.content) } : {}),
+      }));
+    }
     if (origin && normalizedMemo.origin === origin) normalizedMemo.origin = '<fixture-origin>';
     if (children !== undefined) {
       // Only the two *empty* encodings are equivalent. Keep every nonempty
@@ -54,13 +63,18 @@ function normalizeRun(run, { backend, origin }) {
   function markup(value) {
     const parsed = protocolMarkup(value);
     for (const component of parsed.components) id(component.id);
+    const html = parsed.html.replace(/(\[if (?:END)?FRAGMENT:name=([\w.-]+)\|type=slot\|id=)([\w.-]+)\|token=(\d+)(\|mode=\w+)(?:\|parent=([\w.-]+))?\]/g,
+      (_, prefix, name, child, token, mode, parent) => {
+        assert.equal(Number(token), crc32(name + child + (parent ?? '')), 'invalid slot pairing token');
+        return prefix + child + '|token=<slot-token>' + mode + (parent ? '|parent=' + parent : '') + ']';
+      });
     // Replace remaining references such as ids in morph comments and wire:key,
     // respecting identifier boundaries. Do not normalize other markup.
     const re = ids.size === 0 ? null : new RegExp(
       '(?<![A-Za-z0-9])(?:' + [...ids.keys()].map(RegExp.escape ?? escapeRegExp).join('|') + ')(?![A-Za-z0-9])', 'g',
     );
     return {
-      html: re ? parsed.html.replace(re, match => ids.get(match)) : parsed.html,
+      html: re ? html.replace(re, match => ids.get(match)) : html,
       components: parsed.components.map(component => ({
         id: id(component.id),
         ...(component.snapshot === undefined ? {} : { snapshot: snapshot(component.snapshot) }),
@@ -70,7 +84,11 @@ function normalizeRun(run, { backend, origin }) {
   }
 
   function effects(value) {
-    return Array.isArray(value) ? value : mapValues(value, (entry, key) => key === 'html' ? markup(entry) : entry);
+    return Array.isArray(value) ? value : mapValues(value, (entry, key) => {
+      if (key === 'html') return markup(entry);
+      if (key === 'slotFragments') return entry.map(markup);
+      return entry;
+    });
   }
 
   const initial = markup(run.initial);
@@ -92,9 +110,9 @@ function normalizeRun(run, { backend, origin }) {
         ...response,
         body: {
           ...response.body,
-          components: response.body.components.map(component => ({
-            ...component, snapshot: snapshot(component.snapshot), effects: effects(component.effects),
-          })),
+          components: response.body.components.map(component => component.skip === true
+            ? { ...component, id: id(component.id) }
+            : { ...component, snapshot: snapshot(component.snapshot), effects: effects(component.effects) }),
         },
       },
     };

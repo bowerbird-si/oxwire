@@ -1,0 +1,12 @@
+{
+  "id": "modelable",
+  "path": "/modelable",
+  "steps": [
+    { "text": "#child-value", "equals": "start" },
+    { "type": "#child-input", "value": "edited" },
+    { "click": "#reset-draft" },
+    { "idle": true, "updates": 1 },
+    { "text": "#parent-draft", "equals": "reset" },
+    { "text": "#child-value", "equals": "reset" }
+  ]
+}

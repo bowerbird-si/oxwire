@@ -258,8 +258,14 @@ fn scan_attrs(attrs: &str, inserted: Option<&BTreeSet<String>>) -> Result<(usize
             return Err(Error::RootElement);
         }
         if let Some(inserted) = inserted {
-            let name = std::str::from_utf8(&bytes[..len]).map_err(|_| Error::RootElement)?;
-            if inserted.contains(&name.to_ascii_lowercase()) {
+            let name = std::str::from_utf8(&bytes[..len])
+                .map_err(|_| Error::RootElement)?
+                .to_ascii_lowercase();
+            // Livewire v4.4.11, SupportWireModelingNestedComponents::render (MIT).
+            // Different modifiers still bind the same root model directive.
+            if inserted.contains(&name)
+                || (model_directive(&name) && inserted.iter().any(|attr| model_directive(attr)))
+            {
                 return Err(Error::Attribute);
             }
         }
@@ -281,6 +287,10 @@ fn scan_attrs(attrs: &str, inserted: Option<&BTreeSet<String>>) -> Result<(usize
             }
         }
     }
+}
+
+fn model_directive(name: &str) -> bool {
+    name == "wire:model" || name.starts_with("wire:model.")
 }
 
 fn skip_ws(bytes: &[u8]) -> &[u8] {
