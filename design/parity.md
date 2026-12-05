@@ -53,10 +53,12 @@ Laravel's `assert_redirect_to(destination)`.
 
 ## Accepted differences
 
-Each difference here is deliberate, and none changes what a normal page does. Rows are reviewed again at every re-pin.
+Each difference here is deliberate. Component guards and snapshot binding are off unless the app opts in. Rows are reviewed again at every re-pin.
 
 | Area | Livewire 4.4.11 | Oxwire | Why |
 | --- | --- | --- | --- |
 | Oversized update body and lifecycle-hook calls | HTTP 500 | 413 for an oversized body, 404 for a hook call | The client shows the same error dialog for every non-419 failure, so the page behaves the same. The negative conformance cases compare by client reaction class. |
+| Component guards | No equivalent | Opt-in preflight on mount and update | Rust integration tests assert the denial status and ordering versus persistent middleware, model loads and hooks. |
+| Snapshot binding | No session or principal binding | `off` preserves parity, `session` and `strict` can expire a snapshot with 419 | Rust integration tests exercise the opt-in modes. Browser conformance runs with `off`. |
 | S3 upload previews | A bucket temporary URL | A signed Oxwire preview route that streams the object | Laravel for Rust 0.2 can't set per-URL response headers on a temporary URL. Oxwire needs `nosniff`, a sandbox CSP and attachment disposition for active types, so it serves the preview itself. The preview still works the same way in a page. |
 | Session writes during a streamed update on the cookie session driver | Lost: the session cookie can't be sent after the stream starts | Lost, for the same reason | Not a difference: both stacks behave the same. Other session drivers keep the writes. It's listed here so nobody mistakes it for a bug. |

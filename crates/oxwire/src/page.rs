@@ -122,7 +122,12 @@ impl<T: Component + 'static> Page<T> {
     ///
     /// Mount receives same-named route parameters. Use `#[route_model]` on a
     /// mount parameter to resolve the named parameter with Laravel's model binder.
-    pub fn handler(self) -> impl laravel::routing::Handler<()> + laravel::routing::RouteHandler<()> {
+    pub fn handler<M: 'static>(
+        self,
+    ) -> impl laravel::routing::Handler<(M, Request)> + laravel::routing::RouteHandler<(Request,)>
+    where
+        Request: axum::extract::FromRequest<(), M>,
+    {
         let Self {
             layout,
             title,
@@ -130,7 +135,8 @@ impl<T: Component + 'static> Page<T> {
             load,
             ..
         } = self;
-        move || async move {
+        move |request: Request| async move {
+            capture_security(&request.into_http());
             FRAME
                 .try_with(|frame| {
                     frame.borrow_mut().full_page = Some(FullPage {
@@ -173,9 +179,10 @@ impl Middleware for PageRender {
         let parts = clone_parts(&request);
         let runtime = &self.0;
         let budget = Arc::new(Budget::new(&runtime.config));
-        let frame = Frame::new(budget.clone(), facts.origin.clone(), token, true);
+        let mut frame = Frame::new(budget.clone(), facts.origin.clone(), token, true);
+        frame.capture_security = runtime.capture_security;
 
-        let (response, frame) = scoped(frame, next.run(Request::from_http(request))).await;
+        let (response, mut frame) = scoped(frame, next.run(Request::from_http(request))).await;
         if budget.exceeded.load(Ordering::Relaxed) {
             return Err(protocol(Error::Limit));
         }
@@ -200,10 +207,13 @@ impl Middleware for PageRender {
             locale: current_locale(),
             ..Default::default()
         };
+        let security_request = frame.security_request.take();
         let render = Render {
             runtime,
             budget: budget.clone(),
             request: &parts,
+            security_request: security_request.as_ref(),
+            security_context: None,
         };
         let rendered = render.page_document(html, frame, &memo).await;
         let (mut html, frame, rendered_component) = match rendered {
@@ -326,6 +336,15 @@ pub(crate) fn clone_parts(request: &axum::http::Request<Body>) -> Parts {
     *clone.headers_mut() = request.headers().clone();
     *clone.extensions_mut() = request.extensions().clone();
     clone.into_parts().0
+}
+
+pub(crate) fn capture_security(request: &axum::http::Request<Body>) {
+    let _ = FRAME.try_with(|frame| {
+        let mut frame = frame.borrow_mut();
+        if frame.capture_security {
+            frame.security_request = Some(clone_parts(request));
+        }
+    });
 }
 
 struct PageFacts {
@@ -451,6 +470,8 @@ struct Frame {
     page: bool,
     inline: Option<&'static str>,
     full_page: Option<FullPage>,
+    capture_security: bool,
+    security_request: Option<Parts>,
     layout_slots: Option<LayoutSlots>,
     computed: Option<RenderValues>,
 }
@@ -469,6 +490,8 @@ impl Frame {
             page,
             inline: None,
             full_page: None,
+            capture_security: false,
+            security_request: None,
             layout_slots: None,
             computed: None,
         }
@@ -839,6 +862,8 @@ pub(crate) struct Render<'a> {
     pub runtime: &'a Runtime,
     pub budget: Arc<Budget>,
     pub request: &'a Parts,
+    pub security_request: Option<&'a Parts>,
+    pub security_context: Option<&'a laravel::context::Context>,
 }
 
 impl Render<'_> {
@@ -1083,7 +1108,6 @@ impl Render<'_> {
         memo.parent = parent;
         memo.kids.clear();
         memo.extra.clear();
-        let mut instance = (registration.new)();
         let mut cx = self.cx(&memo, registration);
         cx.page_mount = item.page.is_some();
         let lazy = lazy_mode(&mut item.props, item.page, registration.lazy);
@@ -1108,6 +1132,27 @@ impl Render<'_> {
             memo.extra
                 .insert("generatedAttributes".into(), Value::Object(generated));
         }
+        let parts = self.security_request.unwrap_or(self.request);
+        crate::guard::scoped(self.security_context, async {
+            self.runtime
+                .guard(
+                    registration,
+                    crate::guard::GuardInput {
+                        parts,
+                        memo: &memo,
+                        data: &item.props,
+                        signed: false,
+                    },
+                )
+                .await?;
+            memo.bind = self.runtime.bind_mount(parts).await?;
+            Ok::<(), laravel::Error>(())
+        })
+        .await?;
+        if registration.guard.is_some() {
+            memo.extra.insert("guard".into(), Value::Bool(true));
+        }
+        let mut instance = (registration.new)();
         let placeholder = if let Some((defer, isolated)) = lazy {
             let params = Props::from_iter([
                 ("props".into(), Value::Object(item.props.clone())),

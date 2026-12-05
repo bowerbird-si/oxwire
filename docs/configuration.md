@@ -14,6 +14,7 @@ The dotted names below describe fields, not environment variable names.
 | `oxwire.view_path` | `"oxwire"` | Default component view prefix. |
 | `oxwire.component_layout` | `"layouts::app"` | Default full-page layout. |
 | `oxwire.release` | `"a"` | Deployment identifier. Change it to expire old snapshots. |
+| `oxwire.bind` | `BindMode::Off` | Snapshot binding mode (`off`, `session`, or `strict`). |
 | `oxwire.csp` | `false` | Use Livewire's CSP bundle. |
 | `oxwire.inject_assets` | `true` | Inject styles and scripts into qualifying HTML documents. |
 | `oxwire.show_progress_bar` | `true` | Show the navigation progress bar. |
@@ -26,6 +27,32 @@ The dotted names below describe fields, not environment variable names.
 | `oxwire.max_download_bytes` | `10485760` (10 MiB) | Maximum unencoded download bytes in one response. |
 | `oxwire.payload` | `Limits::default()` | Update envelope limits below. |
 | `oxwire.temporary_file_upload` | `UploadConfig::default()` | Temporary file settings below. |
+
+## Guards and snapshot binding
+
+Binding is opt-in. Set the typed configuration field in the application's
+configuration hook.
+
+```rust
+.with_config(|config, _| {
+    config.section_mut::<OxwireConfig>().bind = BindMode::Session;
+})
+```
+
+For `BindMode::Strict`, use `OxwireServiceProvider::binding_user::<User>()`
+to select the application's Laravel user type. Optionally add
+`binding_tenant(|request| ...)`, returning `Result<Option<String>>` with a
+stable tenant identifier read from trusted request state. Return an error if
+a required tenant is missing. For route-level authentication or tenancy,
+register those middleware for replay and capture their extensions on mount
+as described in [security](security.md#persistent-middleware-and-component-guards).
+Changing modes expires snapshots issued in a different mode.
+
+An app-wide component guard is optional and independent of binding.
+Register it on the provider with `default_guard(|cx| Box::pin(check(cx)))`,
+where `check` is an async function taking `&mut GuardCx` and returning
+`oxwire::Result<()>`. An app-wide guard and a component-specific guard
+both have to allow the request.
 
 ## Payload limits
 
@@ -54,5 +81,4 @@ The dotted names below describe fields, not environment variable names.
 These tables list the fields of the current public configuration structs.
 Livewire's `navigate` table is flat here. Choose a pagination theme per
 view. Legacy model binding is an explicit wrapper. Global component
-locations, a default placeholder, a session binding switch, automatic
-morph markers and smart wire keys are not configurable.
+locations, a default placeholder, automatic morph markers and smart wire keys are not configurable.

@@ -13,9 +13,11 @@ use laravel::{
 };
 
 use crate::{
-    BindingScope, OxwireConfig, PersistentMiddleware, Result, SnapshotKeys,
+    BindMode, BindingScope, GuardCx, GuardFuture, OxwireConfig, PersistentMiddleware, Result, SnapshotKeys,
+    binding,
     component::{Registration, protocol},
     endpoint::{Ingress, update},
+    guard,
     page::{PageRender, extensions},
     routes,
 };
@@ -38,6 +40,9 @@ use crate::{
 pub struct OxwireServiceProvider {
     persistent: HashMap<&'static str, MiddlewareGroup>,
     scopes: routes::Scopes,
+    default_guard: Option<guard::DefaultGuard>,
+    binding_user: Option<binding::User>,
+    binding_tenant: Option<binding::Tenant>,
 }
 
 impl Default for OxwireServiceProvider {
@@ -45,11 +50,56 @@ impl Default for OxwireServiceProvider {
         Self {
             persistent: routes::defaults(),
             scopes: routes::Scopes::new(),
+            default_guard: None,
+            binding_user: None,
+            binding_tenant: None,
         }
     }
 }
 
 impl OxwireServiceProvider {
+    /// Run an optional app-wide guard before each component's own guard.
+    ///
+    /// ```
+    /// let provider = oxwire::OxwireServiceProvider::default().default_guard(|cx| Box::pin(async move {
+    ///     if cx.page_url().ends_with("/disabled") { return Err(laravel::abort(403)); }
+    ///     Ok(())
+    /// }));
+    /// ```
+    pub fn default_guard(
+        mut self,
+        guard: impl for<'a> Fn(&'a mut GuardCx) -> GuardFuture<'a> + Send + Sync + 'static,
+    ) -> Self {
+        self.default_guard = Some(Arc::new(guard));
+        self
+    }
+
+    /// Set the Laravel user type whose ID is bound in strict mode.
+    ///
+    /// ```
+    /// fn provider<U: laravel::auth::Authenticatable>() -> oxwire::OxwireServiceProvider {
+    ///     oxwire::OxwireServiceProvider::default().binding_user::<U>()
+    /// }
+    /// ```
+    pub fn binding_user<U: laravel::auth::Authenticatable>(mut self) -> Self {
+        self.binding_user = Some(binding::user::<U>);
+        self
+    }
+
+    /// Read a stable tenant ID from trusted request state in strict mode.
+    ///
+    /// ```
+    /// #[derive(Clone)]
+    /// struct TenantId(String);
+    /// let provider = oxwire::OxwireServiceProvider::default().binding_tenant(|request| {
+    ///     Ok(request.extension::<TenantId>().map(|tenant| tenant.0.clone()))
+    /// });
+    /// ```
+    pub fn binding_tenant(mut self, resolve: fn(&laravel::http::Request) -> Result<Option<String>>) -> Self {
+        self.binding_tenant = Some(resolve);
+        self
+    }
+
     /// Add or replace replay middleware whose type occurs on the original
     /// route. Unregistered middleware is skipped, as in Livewire.
     pub fn persistent_middleware(
@@ -103,6 +153,10 @@ pub(crate) struct Runtime {
     scopes: routes::Scopes,
     persistent: HashMap<&'static str, MiddlewareGroup>,
     keys: OnceLock<SnapshotKeys>,
+    pub default_guard: Option<guard::DefaultGuard>,
+    pub binding_user: Option<binding::User>,
+    pub binding_tenant: Option<binding::Tenant>,
+    pub capture_security: bool,
 }
 
 impl Runtime {
@@ -137,6 +191,9 @@ impl ServiceProvider for OxwireServiceProvider {
         }
         app.views()
             .namespace("oxwire-pagination", laravel::embed!("assets/pagination"));
+        let capture_security = config.bind == BindMode::Strict
+            || self.default_guard.is_some()
+            || components.values().any(|entry| entry.guard.is_some());
         let runtime = Arc::new(Runtime {
             config,
             update_path: update_path.clone(),
@@ -144,6 +201,10 @@ impl ServiceProvider for OxwireServiceProvider {
             persistent: self.persistent.clone(),
             keys: OnceLock::new(),
             scopes: self.scopes.clone(),
+            default_guard: self.default_guard.clone(),
+            binding_user: self.binding_user,
+            binding_tenant: self.binding_tenant,
+            capture_security,
         });
         app.commands().add::<crate::upload::CleanUploads>();
         crate::commands::register(app.commands());
@@ -190,6 +251,12 @@ impl ServiceProvider for OxwireServiceProvider {
         }
         if runtime.config.temporary_file_upload.requests_per_minute == 0 {
             return Err(laravel::abort_with(500, "Oxwire upload quota must be nonzero"));
+        }
+        if runtime.config.bind == BindMode::Strict && runtime.binding_user.is_none() {
+            return Err(laravel::abort_with(
+                500,
+                "Oxwire strict binding requires binding_user::<User>()",
+            ));
         }
         let encrypter =
             Encrypter::from_config(&app.config().app).map_err(|error| laravel::Error::new(500, error))?;

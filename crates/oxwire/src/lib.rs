@@ -52,10 +52,12 @@ extern crate self as oxwire;
 pub use oxwire_core::*;
 pub use oxwire_macros::Wire;
 
+mod binding;
 mod commands;
 mod component;
 mod computed;
 mod effects;
+mod guard;
 mod legacy;
 mod lifecycle;
 mod model;
@@ -72,6 +74,7 @@ mod validation;
 
 pub use component::{Component, Cx, Result};
 pub use effects::{Dispatch, Download, Redirect};
+pub use guard::{CaptureGuardContext, GuardCx, GuardFuture};
 pub use legacy::{LegacyModel, LegacyPolicy, LegacyRules};
 pub use lifecycle::{Feature, Handled, Hooks, Lifecycle};
 pub use model::{Model, Models, WireModel};
@@ -123,7 +126,7 @@ mod pagination;
 mod provider;
 mod routes;
 
-pub use config::OxwireConfig;
+pub use config::{BindMode, OxwireConfig};
 pub use page::{Page, page};
 pub use pagination::Paginators;
 pub use provider::OxwireServiceProvider;

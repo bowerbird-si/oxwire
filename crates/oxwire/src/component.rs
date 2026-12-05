@@ -874,6 +874,8 @@ fn resolved_listeners<T: Component>(state: &T) -> Result<Vec<(String, Action<T>)
 
 /// An inventory entry with the type-erased state factory.
 pub struct Registration {
+    pub(crate) guard: Option<crate::guard::Guard>,
+    pub(crate) shape: fn() -> oxwire_core::__private::Shape,
     pub(crate) name: &'static str,
     pub(crate) view: Option<&'static str>,
     pub(crate) files: &'static [(&'static str, &'static [u8])],
@@ -897,6 +899,8 @@ impl Registration {
     /// Build an inventory entry for a concrete component type.
     pub const fn new<T: Component>(files: &'static [(&'static str, &'static [u8])]) -> Self {
         Self {
+            guard: None,
+            shape: T::shape,
             name: T::NAME,
             view: T::VIEW,
             files,
@@ -915,6 +919,11 @@ impl Registration {
             new: || Box::new(T::default()),
             hydrate: |snapshot| Ok(Box::new(snapshot.hydrate::<T>().map_err(protocol)?)),
         }
+    }
+    /// Register the component's preflight guard.
+    pub const fn with_guard(mut self, guard: crate::guard::Guard) -> Self {
+        self.guard = Some(guard);
+        self
     }
     /// Register the fields that accept temporary uploads.
     pub const fn with_uploads(mut self, uploads: &'static [crate::upload::UploadField]) -> Self {

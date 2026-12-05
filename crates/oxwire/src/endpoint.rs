@@ -15,9 +15,10 @@ use laravel::{
 use serde_json::Value;
 
 use crate::{
-    CallParams, ComponentResponse, Error, Lifecycle, Path, Result, UpdateRequest, UpdateResponse,
+    BindMode, CallParams, ComponentResponse, Error, Lifecycle, Path, Result, UpdateRequest, UpdateResponse,
     VerifiedSnapshot,
     component::{Denied, Instance, protocol},
+    guard::{GuardInput, bodyless, scoped},
     page::{Budget, Render, cache_headers, reactive_values, restore_locale},
     provider::Runtime,
     routes::{Reenter, Replay, ReplayOutcome},
@@ -141,7 +142,9 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
             .components
             .get(memo.name.as_str())
             .ok_or_else(|| protocol(Error::Snapshot))?;
-        if memo.release != runtime.release(entry) || memo.bind.is_some() {
+        if memo.release != runtime.release(entry)
+            || (runtime.config.bind == BindMode::Off) != memo.bind.is_none()
+        {
             return Err(protocol(Error::Snapshot));
         }
         verified.push(snapshot);
@@ -155,11 +158,21 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
     let (parts, _) = request.into_http().into_parts();
     let mut last_route = None;
     let mut lazy_mounts = Vec::with_capacity(verified.len());
-    for (snapshot, update) in verified.iter().zip(&input.components) {
+    let mut security = Vec::with_capacity(verified.len());
+    let mut last_security = None;
+    let mut bindings = Vec::with_capacity(verified.len());
+    for ((snapshot, entry), update) in verified.iter().zip(&registry).zip(&input.components) {
         let memo = snapshot.memo();
         if memo.origin != origin {
             return Err(laravel::abort(404));
         }
+        let mut binding = if runtime.config.bind == BindMode::Session {
+            runtime
+                .check_binding(&bodyless(&parts), memo.bind.as_deref())
+                .await?
+        } else {
+            None
+        };
         let lazy = if memo.extra.get("lazyLoaded") == Some(&Value::Bool(false)) {
             let [call] = update.calls.as_slice() else {
                 return Err(protocol(Error::Snapshot));
@@ -192,21 +205,54 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
         let capture_route = lazy.as_ref().is_some_and(|(_, page)| *page);
         let mut original_route = None;
         let route = (&memo.method, &memo.path, &memo.route);
-        if capture_route || last_route != Some(route) {
+        let current_security = if capture_route || last_route != Some(route) {
             match replay
-                .authorize(&parts, client, &runtime.update_path, memo, capture_route)
+                .authorize(
+                    &parts,
+                    client,
+                    &runtime.update_path,
+                    memo,
+                    capture_route,
+                    runtime.capture_security,
+                )
                 .await?
             {
-                ReplayOutcome::Skipped => {}
-                ReplayOutcome::Allowed(route_info) => {
+                ReplayOutcome::Skipped => None,
+                ReplayOutcome::Allowed(authorized) => {
                     last_route = Some(route);
                     if capture_route {
-                        original_route = Some(route_info);
+                        original_route = Some(authorized.route);
                     }
+                    last_security = authorized.security;
+                    last_security.clone()
                 }
                 ReplayOutcome::Denied(response) => return Ok(response),
             }
-        }
+        } else {
+            last_security.clone()
+        };
+        let security_parts = current_security.as_ref().map_or(&parts, |state| &state.parts);
+        scoped(current_security.as_ref().map(|state| &state.context), async {
+            if runtime.config.bind == BindMode::Strict {
+                binding = runtime
+                    .check_binding(&bodyless(security_parts), memo.bind.as_deref())
+                    .await?;
+            }
+            runtime
+                .guard(
+                    entry,
+                    GuardInput {
+                        parts: security_parts,
+                        memo,
+                        data: snapshot.encoded_data(),
+                        signed: true,
+                    },
+                )
+                .await
+        })
+        .await?;
+        security.push(current_security);
+        bindings.push(binding);
         lazy_mounts.push(lazy.map(|(props, _)| (props, original_route)));
     }
     validate_bundle(&verified).map_err(protocol)?;
@@ -216,6 +262,8 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
         runtime: &runtime,
         budget: Arc::new(Budget::new(&runtime.config)),
         request: &parts,
+        security_request: None,
+        security_context: None,
     };
     // Validate all signed identities and browser write paths before application code.
     let mut prepared = crate::model::hydrate(|| {
@@ -253,6 +301,15 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
         let entry = registry[index];
         let (mut instance, component) = prepared[index].take().ok_or_else(|| protocol(Error::Child))?;
         let mut memo = snapshot.memo().clone();
+        memo.bind = bindings[index].take();
+        let security = security[index].as_ref();
+        let render = Render {
+            runtime: render.runtime,
+            budget: render.budget.clone(),
+            request: render.request,
+            security_request: security.map(|state| &state.parts),
+            security_context: security.map(|state| &state.context),
+        };
         let seed = render.budget.take_seed(&memo.id)?;
         let current = reactive_values(instance.as_ref(), &memo.props)?;
         // Livewire v4.4.11, SupportReactiveProps::shouldSkipUpdate (MIT).

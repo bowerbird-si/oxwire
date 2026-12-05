@@ -1154,7 +1154,7 @@ run or anything renders:
 pub struct ProjectBoard { pub project: Model<Project>, … }
 
 async fn can_view_project(cx: &mut GuardCx) -> oxwire::Result<()> {
-    cx.require_auth()?;
+    cx.require_auth::<User>().await?;
     cx.authorize(policies::view_project, cx.key_of("project")?).await
 }
 ```
@@ -1257,9 +1257,9 @@ pages carry no internals.
 ### Order of checks
 
 For each request: the IP's failure quota (429, before any MAC work) → envelope structure and limits (404, 413)
-→ for each component: MAC (419, counted against the quota) → parse → release token (419) → session binding, when
-on (419) → component name in the registry (419) → origin and route (404), persistent middleware, the
-component's guard if any → child and parent descriptors (419) → decode data into the struct (419) → load models
+→ for each component: MAC (419, counted against the quota) → parse → component name and release token (419) → session binding,
+when in session mode (419) → origin and route (404), persistent middleware → strict binding, if enabled (419) →
+the optional app-wide and component guards → child and parent descriptors (419) → decode data into the struct (419) → load models
 → hooks → updates → calls → render.
 
 ### Limits

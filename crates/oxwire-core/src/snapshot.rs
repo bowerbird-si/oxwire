@@ -26,13 +26,15 @@ pub enum KeyPurpose {
     Lazy,
     /// Child attestations.
     Child,
+    /// Per-session binding secret initialization.
+    BindSeed,
 }
 
 /// Per-purpose keys derived from one application key. Not printable.
-pub struct DerivedKeys([[u8; 32]; 5]);
+pub struct DerivedKeys([[u8; 32]; 6]);
 
 impl DerivedKeys {
-    /// Derive the five Oxwire keys from the already-decoded application key bytes.
+    /// Derive the Oxwire keys from the already-decoded application key bytes.
     ///
     /// ```
     /// let keys = oxwire_core::DerivedKeys::new(&[1; 32])?;
@@ -41,13 +43,14 @@ impl DerivedKeys {
     /// ```
     pub fn new(app_key: &[u8]) -> Result<Self, Error> {
         let hkdf = Hkdf::<Sha256>::new(Some(b"oxwire"), app_key);
-        let mut keys = [[0; 32]; 5];
+        let mut keys = [[0; 32]; 6];
         for (key, label) in keys.iter_mut().zip([
             b"oxwire/snapshot/v1".as_slice(),
             b"oxwire/bind/v1",
             b"oxwire/upload/v1",
             b"oxwire/lazy/v1",
             b"oxwire/child/v1",
+            b"oxwire/bind-seed/v1",
         ]) {
             hkdf.expand(label, key).map_err(|_| Error::Dehydrate)?;
         }
@@ -62,6 +65,7 @@ impl DerivedKeys {
             KeyPurpose::Upload => 2,
             KeyPurpose::Lazy => 3,
             KeyPurpose::Child => 4,
+            KeyPurpose::BindSeed => 5,
         }]
     }
 }
@@ -175,21 +179,60 @@ impl SnapshotKeys {
         let memo = serde_json::from_value(Value::Object(memo)).map_err(|_| Error::Snapshot)?;
         Ok(VerifiedSnapshot { memo, children, data })
     }
+    /// Derive the same binding secret for concurrent readers of one established session.
+    ///
+    /// The seed must include the session ID and its current CSRF token. Persist
+    /// the secret in the session so ID and CSRF rotation do not change it.
+    ///
+    /// ```
+    /// let keys = oxwire_core::SnapshotKeys::new(&[1; 32], &[])?;
+    /// assert_eq!(keys.binding_secret(b"id:token")?, keys.binding_secret(b"id:token")?);
+    /// # Ok::<(), oxwire_core::Error>(())
+    /// ```
+    pub fn binding_secret(&self, seed: &[u8]) -> Result<String, Error> {
+        sign_scope(&self.current, KeyPurpose::BindSeed, seed)
+    }
+
+    /// Sign a session binding scope with the dedicated binding key.
+    ///
+    /// ```
+    /// let keys = oxwire_core::SnapshotKeys::new(&[1; 32], &[])?;
+    /// let tag = keys.sign_binding(b"binding scope")?;
+    /// assert!(keys.verify_binding(b"binding scope", &tag));
+    /// # Ok::<(), oxwire_core::Error>(())
+    /// ```
+    pub fn sign_binding(&self, scope: &[u8]) -> Result<String, Error> {
+        sign_scope(&self.current, KeyPurpose::Bind, scope)
+    }
+
+    /// Compare a binding MAC in constant time against current and previous keys.
+    ///
+    /// ```
+    /// let keys = oxwire_core::SnapshotKeys::new(&[1; 32], &[])?;
+    /// let tag = keys.sign_binding(b"original")?;
+    /// assert!(!keys.verify_binding(b"different", &tag));
+    /// # Ok::<(), oxwire_core::Error>(())
+    /// ```
+    pub fn verify_binding(&self, scope: &[u8], tag: &str) -> bool {
+        self.verify_scope(KeyPurpose::Bind, scope, tag)
+    }
+
     /// Sign a temporary upload reference with an application-supplied scope.
     ///
     /// The scope must cover the purpose, session, component instance, field and expiry.
     pub fn sign_upload(&self, scope: &[u8]) -> Result<String, Error> {
-        let mut mac =
-            Mac::new_from_slice(self.current.get(KeyPurpose::Upload)).map_err(|_| Error::Dehydrate)?;
-        mac.update(scope);
-        Ok(hex(&mac.finalize().into_bytes()))
+        sign_scope(&self.current, KeyPurpose::Upload, scope)
     }
 
     /// Verify a full-length upload MAC against the current and previous keys.
     pub fn verify_upload(&self, scope: &[u8], tag: &str) -> bool {
+        self.verify_scope(KeyPurpose::Upload, scope, tag)
+    }
+
+    fn verify_scope(&self, purpose: KeyPurpose, scope: &[u8], tag: &str) -> bool {
         let Some(tag) = decode_tag(tag) else { return false };
         std::iter::once(&self.current).chain(&self.previous).any(|keys| {
-            let Ok(mut mac) = Mac::new_from_slice(keys.get(KeyPurpose::Upload)) else {
+            let Ok(mut mac) = Mac::new_from_slice(keys.get(purpose)) else {
                 return false;
             };
             mac.update(scope);
@@ -244,6 +287,12 @@ impl SnapshotKeys {
             _ => Err(Error::Snapshot),
         }
     }
+}
+
+fn sign_scope(keys: &DerivedKeys, purpose: KeyPurpose, scope: &[u8]) -> Result<String, Error> {
+    let mut mac = Mac::new_from_slice(keys.get(purpose)).map_err(|_| Error::Dehydrate)?;
+    mac.update(scope);
+    Ok(hex(&mac.finalize().into_bytes()))
 }
 
 fn write_json(value: &impl serde::Serialize) -> Result<String, Error> {

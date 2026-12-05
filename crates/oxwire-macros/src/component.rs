@@ -27,6 +27,7 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
         ));
     };
 
+    let mut guard: Option<syn::Path> = None;
     let mut name: Option<LitStr> = None;
     let mut view: Option<LitStr> = None;
     let mut template: Option<LitStr> = None;
@@ -59,6 +60,13 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
     let mut features = Vec::<syn::Expr>::new();
     let mut validate_on_update = false;
     parser(|meta| {
+        if meta.path.is_ident("guard") {
+            if guard.is_some() {
+                return Err(meta.error("duplicate guard option"));
+            }
+            guard = Some(meta.value()?.parse()?);
+            return Ok(());
+        }
         if meta.path.is_ident("without_url_pagination") && !without_url_pagination {
             without_url_pagination = true;
             return Ok(());
@@ -177,6 +185,7 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
     };
     let template = option(template);
     let core = core();
+    let guard = guard.map(|path| quote!(.with_guard(|cx| Box::pin(#path(cx)))));
     let mut mount_fields = Vec::new();
     let mut live_fields = Vec::new();
     let mut remove_props = Vec::new();
@@ -487,7 +496,7 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
         }
 
         #core::__adapter::inventory::submit! {
-            #core::__adapter::Registration::new::<#ident>(#files).with_uploads(&[#(#uploads),*]).with_modules(#modules)
+            #core::__adapter::Registration::new::<#ident>(#files).with_uploads(&[#(#uploads),*]).with_modules(#modules) #guard
         }
     })
 }

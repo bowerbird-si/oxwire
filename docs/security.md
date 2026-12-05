@@ -61,20 +61,69 @@ unscoped route model binding, mirror the page setting with
 `OxwireServiceProvider::binding_scope`. Action context extractors see
 the update request, not the rebuilt page request.
 
-A component-wide `guard` callback is planned but not available. Use
-persistent middleware for page-level replay and `#[authorize(check)]`
-or an explicit policy check in every protected action and event listener.
-Check access at mount before exposing any protected data.
+Use a component guard to deny access before component models load or any
+component hook or render runs. A guard runs on initial mount, including
+lazy placeholders, and on every update after persistent middleware.
+
+```rust
+use oxwire::{GuardCx, Model, Result};
+
+#[oxwire::component(guard = can_view_project)]
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+struct ProjectBoard {
+    project: Option<Model<Project>>,
+}
+
+async fn can_view_project(cx: &mut GuardCx) -> Result<()> {
+    cx.require_auth::<User>().await?;
+    cx.authorize(ProjectPolicy::view, cx.key_of("project")?).await
+}
+```
+
+This example assumes the app's `User`, `Project`, and `ProjectPolicy`
+types and a policy accepting the project key as JSON. `key_of` reads a
+top-level model field without loading it. On update the key is signed.
+On mount, supply the key in an explicit server-selected prop if the guard
+needs it. A guard cannot read an identity that the component's mount hook
+only assigns later. Use Laravel's matched route parameters for a full-page
+guard when the key is in the route.
+
+`GuardCx::request()` exposes the bodyless request and `page_url()` gives
+the original origin and path. Full-page handlers capture route middleware
+state automatically. For a component embedded in a Blade view, put
+`CaptureGuardContext` after route middleware that sets the request
+extensions used by the guard. On updates, register that middleware for
+persistent replay so it resolves the current values again.
+
+A 403 denial produces Livewire's normal error dialog. Missing login through
+`require_auth::<User>()` gets Laravel's normal login redirect or 401.
+Use `OxwireServiceProvider::default_guard` for an optional app-wide check
+that runs before a component's own check. Continue to authorize each
+protected action and listener against the current data and principal.
 
 ## Session binding
 
-The current adapter checks the signature and the request's CSRF token,
-but does not bind snapshots to a particular session. The proposed
-`off`, `session` and `strict` modes are not selectable yet.
-`session` would tie a snapshot to its issuing session.
-`strict` would also bind it to the principal and tenant.
-Do not rely on a change of login or tenant to invalidate component state.
-Keep authorization checks tied to the current principal.
+The default `off` mode preserves Livewire behavior. Set `OxwireConfig::bind`
+to `BindMode::Session` (recommended when opting in) to reject snapshots
+from another session with 419. The session keeps a private binding secret
+across ID and CSRF regeneration, so logging in does not expire the page.
+Invalidating the session drops the secret and expires its snapshots.
+
+`BindMode::Strict` additionally checks the resolved user ID and the
+tenant ID returned by the optional provider tenant resolver. Configure the
+provider with the application's authentication user type. A login, user
+switch, or tenant switch expires pages carrying the old identity. Have
+tenant middleware resolve the current tenant on mount and update before
+the check. See [configuration](configuration.md#guards-and-snapshot-binding).
+
+Binding does not prevent replay of an older snapshot within the same
+session and identity. Authorize actions and make one-shot side effects
+idempotent. Laravel's cookie session driver cannot revoke a copied older
+cookie on the server. An old cookie and its matching snapshot may still
+work until the cookie expires. Use a server-side driver for revocation.
+Two tabs that already share a session cookie can initialize the binding
+concurrently. Requests sent before any session cookie is issued cannot be
+identified as the same session.
 
 ## Uploads
 

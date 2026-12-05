@@ -398,7 +398,7 @@ pub(crate) type Scopes = HashMap<(RouteIdentity, Method), BindingScope>;
 
 pub(crate) enum ReplayOutcome {
     Skipped,
-    Allowed(CurrentRoute),
+    Allowed(Authorized),
     Denied(Response),
 }
 
@@ -499,6 +499,7 @@ impl Replay {
         update_path: &str,
         memo: &Memo,
         capture_route: bool,
+        capture_security: bool,
     ) -> Result<ReplayOutcome> {
         let identity: RouteIdentity =
             serde_json::from_value(memo.route.clone().ok_or_else(|| laravel::abort(404))?)
@@ -516,7 +517,7 @@ impl Replay {
             )
             .filter(|(index, _)| self.matcher.entries[*index].identity == identity)
             .ok_or_else(|| laravel::abort(404))?;
-        if !capture_route && !self.matcher.entries[id].has_policy {
+        if !capture_route && !capture_security && !self.matcher.entries[id].has_policy {
             return Ok(ReplayOutcome::Skipped);
         }
         let matched = Arc::new(AtomicBool::new(false));
@@ -563,6 +564,7 @@ impl Replay {
                 id,
                 params,
                 matched: matched.clone(),
+                capture_security,
             },
         });
         let response = self
@@ -575,9 +577,9 @@ impl Replay {
             return Err(laravel::abort(404));
         }
         if response.status().is_success()
-            && let Some(Authorized(route)) = response.extensions().get::<Authorized>()
+            && let Some(authorized) = response.extensions().get::<Authorized>()
         {
-            return Ok(ReplayOutcome::Allowed(route.clone()));
+            return Ok(ReplayOutcome::Allowed(authorized.clone()));
         }
         Ok(ReplayOutcome::Denied(Response::from_http(response)))
     }
@@ -698,6 +700,7 @@ struct Expected {
     id: usize,
     params: Params,
     matched: Arc<AtomicBool>,
+    capture_security: bool,
 }
 
 struct CheckMatch(usize);
@@ -720,17 +723,35 @@ impl Middleware for CheckMatch {
 }
 
 #[derive(Clone)]
-struct Authorized(CurrentRoute);
+pub(crate) struct Authorized {
+    pub route: CurrentRoute,
+    pub security: Option<Arc<SecurityRequest>>,
+}
+
+pub(crate) struct SecurityRequest {
+    pub parts: axum::http::request::Parts,
+    pub context: Context,
+}
 
 async fn authorized(request: Request) -> Result<Response> {
     let route = request
         .current_route()
         .ok_or_else(|| laravel::abort(404))?
         .clone();
+    let security = if request
+        .extension::<Expected>()
+        .is_some_and(|expected| expected.capture_security)
+    {
+        let context = Context::current().ok_or_else(|| laravel::abort(500))?;
+        let (parts, _) = request.into_http().into_parts();
+        Some(Arc::new(SecurityRequest { parts, context }))
+    } else {
+        None
+    };
     let mut response = Response::default()
         .with_status(StatusCode::NO_CONTENT)
         .into_http();
-    response.extensions_mut().insert(Authorized(route));
+    response.extensions_mut().insert(Authorized { route, security });
     Ok(Response::from_http(response))
 }
 

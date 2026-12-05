@@ -43,6 +43,10 @@ fn independent_hkdf_and_mac_golden_vectors() {
             KeyPurpose::Child,
             "a41ad2c380315e58363a203d2fcf563b1c47e0d6a5af6244d923907d012b2cef",
         ),
+        (
+            KeyPurpose::BindSeed,
+            "4889412dc93c300c4a362a25ebb33d770b52171afdc12cd15cc181563b4f5ed1",
+        ),
     ] {
         let actual: String = derived.get(purpose).iter().map(|b| format!("{b:02x}")).collect();
         assert_eq!(actual, expected);
@@ -75,6 +79,26 @@ fn independent_hkdf_and_mac_golden_vectors() {
             .hydrate::<BTreeMap<String, Value>>(),
         Err(Error::Snapshot)
     ));
+}
+
+#[test]
+fn binding_secret_and_tag_match_reference_vectors_and_support_key_rotation() {
+    let keys = keys();
+    let secret = keys.binding_secret(b"fixture-session:fixture-token").unwrap();
+    assert_eq!(
+        secret,
+        "fb0a715b2bafadcc2587c0f6055866ceea01285321c2eb98e2a8913d3f0fe579"
+    );
+    let tag = keys.sign_binding(secret.as_bytes()).unwrap();
+    assert_eq!(
+        tag,
+        "8bc66b12528634500226b5a0cdfa044ec1fe1cde2571e87410c45dcea7654cc8"
+    );
+
+    let rotated = SnapshotKeys::new(&[8; 32], &[&[7; 32]]).unwrap();
+    assert!(rotated.verify_binding(secret.as_bytes(), &tag));
+    assert!(!rotated.verify_binding(b"a different session", &tag));
+    assert!(!rotated.verify_upload(secret.as_bytes(), &tag));
 }
 
 #[test]

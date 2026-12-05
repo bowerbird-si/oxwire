@@ -18,6 +18,8 @@ pub struct OxwireConfig {
     pub component_layout: String,
     /// Deployment release identifier. Change it to expire old snapshots.
     pub release: String,
+    /// Opt-in snapshot binding, off for Livewire parity.
+    pub bind: BindMode,
     /// Serve the CSP-safe client bundle.
     pub csp: bool,
     /// Inject styles and client scripts into qualifying HTML documents.
@@ -51,6 +53,7 @@ impl Default for OxwireConfig {
             view_path: "oxwire".into(),
             component_layout: "layouts::app".into(),
             release: "a".into(),
+            bind: BindMode::Off,
             csp: false,
             inject_assets: true,
             show_progress_bar: true,
@@ -71,4 +74,23 @@ impl OxwireConfig {
     pub(crate) fn update_path(&self) -> String {
         format!("{}/update", self.path)
     }
+}
+
+/// Snapshot binding policy. The default retains Livewire's cross-session behavior.
+///
+/// ```
+/// use oxwire::{BindMode, OxwireConfig};
+/// let config = OxwireConfig { bind: BindMode::Session, ..Default::default() };
+/// assert_eq!(config.bind, BindMode::Session);
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BindMode {
+    /// Omit the binding tag and accept only unbound snapshots.
+    #[default]
+    Off,
+    /// Bind to a secret kept in the current session.
+    Session,
+    /// Also bind to the resolved user and configured tenant.
+    Strict,
 }
