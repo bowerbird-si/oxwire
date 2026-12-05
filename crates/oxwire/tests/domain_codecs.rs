@@ -268,6 +268,53 @@ fn custom_domain_validation_is_atomic_and_legacy_rules_remain_in_force() {
     ));
 }
 
+#[test]
+fn legacy_edits_keep_other_row_allocations_and_protect_declared_identity() {
+    struct IdVisible;
+    impl LegacyPolicy for IdVisible {
+        const RELATION_CODECS: &'static [LegacyRelation] =
+            &[LegacyRelation::one("owner", "id", "probe-post")];
+        fn rules() -> LegacyRules {
+            LegacyRules::default().field("owner.id", [laravel::validation::Rule::required()])
+        }
+    }
+    let mut post = Post::new(12, "first");
+    post.owner = Some(Box::new(Post::new(3, "other")));
+    let mut view = LegacyModel::<Post, IdVisible>::new(post).unwrap();
+    let path = Path::parse("owner.id").unwrap();
+    assert_eq!(view.get(&path), Ok(json!(3)));
+    assert_eq!(view.set(&path, json!(4)), Err(PathError::Protected));
+    assert_eq!(
+        view.set(&Path::parse("owner").unwrap(), json!({"id":4})),
+        Err(PathError::Protected)
+    );
+    assert!(
+        serde_json::from_value::<LegacyModel<Post, IdVisible>>(json!({
+            "key": 12,
+            "attributes": {"owner": {"key": 3, "attributes": {"id": 4}}}
+        }))
+        .is_err()
+    );
+    let mut state = domain();
+    let other = || {
+        state.legacy_many.entries().get(0).unwrap().attributes()["title"]
+            .as_str()
+            .unwrap()
+            .as_ptr()
+    };
+    let before = other();
+    state
+        .set(&Path::parse("legacyMany.1.title").unwrap(), json!("updated"))
+        .unwrap();
+    assert_eq!(
+        state.legacy_many.entries().get(0).unwrap().attributes()["title"]
+            .as_str()
+            .unwrap()
+            .as_ptr(),
+        before
+    );
+}
+
 #[cfg(feature = "testing")]
 mod adapter {
     use super::*;
@@ -303,6 +350,66 @@ mod adapter {
         fn updated_tags(&mut self) {
             self.trace.push("updated:form.tags".into());
         }
+    }
+
+    #[oxwire::form]
+    #[derive(Serialize, Deserialize)]
+    struct OptionalForm {
+        #[locked]
+        owner: String,
+        title: String,
+        sibling: String,
+    }
+
+    #[oxwire::component(template = "<div>optional form</div>")]
+    #[derive(Serialize, Deserialize)]
+    struct OptionalFormProbe {
+        finished: Vec<String>,
+        form: Option<OptionalForm>,
+    }
+
+    impl Default for OptionalFormProbe {
+        fn default() -> Self {
+            Self {
+                finished: vec![],
+                form: Some(OptionalForm {
+                    owner: "owner".into(),
+                    title: "title".into(),
+                    sibling: "sibling".into(),
+                }),
+            }
+        }
+    }
+
+    #[oxwire::actions]
+    impl OptionalFormProbe {
+        #[updated(form.title)]
+        fn changed(&mut self) {
+            self.finished.push("form.title".into());
+        }
+    }
+
+    #[tokio::test]
+    async fn optional_form_preserves_siblings_literals_and_locked_echoes() {
+        let php = fixture();
+        assert_eq!(
+            php["protectedEdits"]["unchangedLockedEcho"],
+            "Livewire\\Features\\SupportLockedProperties\\CannotUpdateLockedPropertyException"
+        );
+        assert_eq!(php["protectedEdits"]["literalRemovalMarker"], "Exception");
+        let app = application();
+        let mut mounted = oxwire::test::<OptionalFormProbe>(&app).mount(()).await;
+        mounted
+            .set("form", json!({"title":"__rm__","owner":"owner"}))
+            .await
+            .assert_status(200);
+        assert_eq!(mounted.get("form.title"), Some(json!("__rm__")));
+        assert_eq!(mounted.get("form.sibling"), Some(json!("sibling")));
+        assert_eq!(mounted.get("finished"), Some(json!(["form.title"])));
+        mounted
+            .set("form", json!({"owner":"other"}))
+            .await
+            .assert_status(419);
     }
 
     #[oxwire::component(template = "<div>{{ count }}</div>")]

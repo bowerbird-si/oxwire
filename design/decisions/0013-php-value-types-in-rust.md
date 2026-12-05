@@ -535,3 +535,15 @@ including key-only and legacy models. A remount may resolve an unloaded row
 using the approved current representation, never a conflicting session
 representation. Unprotected persisted values are restored even when only
 iteration order changed.
+
+### Form and legacy model review amendments
+
+Rule visibility does not grant writes to declared legacy relation IDs. Signed
+relation keys take precedence over their projections. Hydration rejects a
+carrier whose visible ID contradicts the signed key.
+
+A consolidated update of an existing form, including an optional form that is
+present, assigns writable fields individually. An identical locked echo runs
+no hooks and a different value is rejected before any field is changed.
+Literal removal marker strings embedded in a consolidated value are assignments,
+not explicit dotted removals.

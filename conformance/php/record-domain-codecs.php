@@ -144,6 +144,33 @@ try {
     $missing['error'] = $e::class;
 }
 
+class ProbeLockedForm extends Form
+{
+    #[\Livewire\Attributes\Locked]
+    public string $owner = 'owner';
+    public string $title = 'before';
+}
+
+class ProbeLockedDomain extends Component
+{
+    public ProbeLockedForm $form;
+
+    public function render()
+    {
+        return '<div>{{ $form->title }}</div>';
+    }
+}
+
+$protectedEdits = [];
+foreach (['unchangedLockedEcho' => ['owner' => 'owner'], 'literalRemovalMarker' => ['title' => '__rm__']] as $case => $value) {
+    try {
+        \Livewire\Livewire::test(ProbeLockedDomain::class)->set('form', $value);
+        $protectedEdits[$case] = 'accepted';
+    } catch (Throwable $e) {
+        $protectedEdits[$case] = $e::class;
+    }
+}
+
 $out = [
     'provenance' => [
         'php' => PHP_VERSION,
@@ -154,5 +181,6 @@ $out = [
     'mountJson' => json_encode($mount, JSON_THROW_ON_ERROR),
     'trace' => $trace,
     'missing' => $missing,
+    'protectedEdits' => $protectedEdits,
 ];
 echo json_encode($out, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR).PHP_EOL;

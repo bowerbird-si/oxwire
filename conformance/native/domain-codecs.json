@@ -15,5 +15,9 @@
     "missing": {
         "deferred": true,
         "error": "Illuminate\\Database\\Eloquent\\ModelNotFoundException"
+    },
+    "protectedEdits": {
+        "unchangedLockedEcho": "Livewire\\Features\\SupportLockedProperties\\CannotUpdateLockedPropertyException",
+        "literalRemovalMarker": "Exception"
     }
 }

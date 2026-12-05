@@ -108,7 +108,7 @@ impl<T: WireModel + Serialize, P: LegacyPolicy> LegacyModel<T, P> {
         })
     }
 
-    fn restore(key: T::Key, mut attributes: Value, required: bool) -> Self {
+    fn restore(key: T::Key, mut attributes: Value, required: bool) -> std::result::Result<Self, PathError> {
         let mut relations = Map::new();
         if let Some(fields) = attributes.as_object_mut() {
             for relation in P::RELATION_CODECS {
@@ -116,17 +116,20 @@ impl<T: WireModel + Serialize, P: LegacyPolicy> LegacyModel<T, P> {
                     && !value.is_null()
                 {
                     let carrier = std::mem::take(value);
+                    if !relation_ids_match(relation, &carrier) {
+                        return Err(PathError::Protected);
+                    }
                     *value = relation_visible(relation, &carrier);
                     relations.insert(relation.name.into(), carrier);
                 }
             }
         }
-        Self {
+        Ok(Self {
             model: Model::from_key(key, required, load_policy::<P>()),
             attributes: project(&P::rules(), &attributes, &mut Vec::new()).unwrap_or_else(empty),
             relations,
             policy: PhantomData,
-        }
+        })
     }
 
     fn snapshot_attributes(&self) -> Value {
@@ -183,7 +186,7 @@ impl<T: WireModel + Serialize, P: LegacyPolicy> Serialize for LegacyModel<T, P> 
 impl<'de, T: WireModel + Serialize, P: LegacyPolicy> Deserialize<'de> for LegacyModel<T, P> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
         let data = Data::<T::Key>::deserialize(deserializer)?;
-        Ok(Self::restore(data.key, data.attributes, true))
+        Self::restore(data.key, data.attributes, true).map_err(D::Error::custom)
     }
 }
 
@@ -217,6 +220,9 @@ impl<T: WireModel + Serialize, P: LegacyPolicy> Wire for LegacyModel<T, P> {
             .find(|relation| path.first() == Some(&relation.name))
         {
             let minimum = if relation.codec.collection.is_some() { 3 } else { 2 };
+            if path.get(minimum - 1) == Some(&relation.key) {
+                return Err(PathError::Protected);
+            }
             if path.len() < minimum
                 || self
                     .get(&crate::Path::parse(&path[..minimum - 1].join("."))?)
@@ -389,7 +395,7 @@ impl<'de, T: WireModel + Serialize, P: LegacyPolicy> Deserialize<'de> for Legacy
             for (index, key) in data.keys.into_iter().enumerate() {
                 rows.insert(
                     i64::try_from(index).map_err(D::Error::custom)?,
-                    LegacyModel::<T, P>::restore(key, empty(), false),
+                    LegacyModel::<T, P>::restore(key, empty(), false).map_err(D::Error::custom)?,
                 );
             }
         } else {
@@ -406,7 +412,8 @@ impl<'de, T: WireModel + Serialize, P: LegacyPolicy> Deserialize<'de> for Legacy
             for (index, item) in data.attributes.iter() {
                 rows.insert(
                     index,
-                    LegacyModel::<T, P>::restore(item.key.clone(), item.attributes.clone(), false),
+                    LegacyModel::<T, P>::restore(item.key.clone(), item.attributes.clone(), false)
+                        .map_err(D::Error::custom)?,
                 );
             }
         }
@@ -450,13 +457,24 @@ impl<T: WireModel + Serialize, P: LegacyPolicy> Wire for LegacyModels<T, P> {
         if tail.is_empty() {
             return Err(PathError::Protected);
         }
-        let mut rows = self.entries().clone();
-        let mut row = rows.get(*head).cloned().ok_or(PathError::LegacyRule)?;
+        let mut row = self.entries().get(*head).cloned().ok_or(PathError::LegacyRule)?;
         row.edit(tail, value)?(&mut row);
-        rows.insert(*head, row);
+        let key = (*head).to_owned();
         Ok(Box::new(move |state| {
-            state.rows = rows;
-            state.filtered = Arc::default();
+            let filtered = std::mem::take(&mut state.filtered);
+            match Arc::try_unwrap(filtered) {
+                Ok(filtered) => {
+                    if let Some(rows) = filtered.into_inner() {
+                        state.rows = rows;
+                    }
+                }
+                Err(shared) => {
+                    if let Some(rows) = shared.get() {
+                        state.rows = rows.clone();
+                    }
+                }
+            }
+            state.rows.insert(key.as_str(), row);
         }))
     }
 }
@@ -479,6 +497,27 @@ fn relation_carrier(relation: &LegacyRelation, raw: &Value, attrs: &Value) -> Va
         serde_json::json!({"keys": keys, "attributes": rows})
     } else {
         serde_json::json!({"key": raw.get(relation.key), "attributes": attrs})
+    }
+}
+
+fn relation_ids_match(relation: &LegacyRelation, carrier: &Value) -> bool {
+    let matches_row = |row: &Value, key: Option<&Value>| {
+        row.get("attributes")
+            .and_then(|attrs| attrs.get(relation.key))
+            .is_none_or(|projected| Some(projected) == key)
+    };
+    if relation.codec.collection.is_some() {
+        let Some(keys) = carrier.get("keys").and_then(Value::as_array) else {
+            return false;
+        };
+        let Some(rows) = carrier.get("attributes").and_then(Value::as_array) else {
+            return false;
+        };
+        rows.iter().enumerate().all(|(i, row)| {
+            row.get("key") == keys.as_slice().get(i) && matches_row(row, keys.as_slice().get(i))
+        })
+    } else {
+        matches_row(carrier, carrier.get("key"))
     }
 }
 

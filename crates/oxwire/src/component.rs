@@ -912,13 +912,18 @@ pub(crate) trait Instance: Send {
     fn apply_mount_props(&mut self, cx: &Cx, props: &Props) -> Result<()>;
     fn mount<'a>(&'a mut self, cx: &'a mut Cx, props: &'a mut Props) -> ActionFuture<'a>;
     fn call<'a>(&'a mut self, cx: &'a mut Cx, call: Call) -> ActionFuture<'a>;
-    fn set(&mut self, path: &crate::Path<'_>, value: Value) -> std::result::Result<(), crate::PathError>;
+    fn set(
+        &mut self,
+        path: &crate::Path<'_>,
+        value: Value,
+        literal: bool,
+    ) -> std::result::Result<(), crate::PathError>;
     fn get(&self, path: &crate::Path<'_>) -> std::result::Result<Value, crate::PathError>;
     fn seed(&mut self, name: &str, value: Value) -> Result<()>;
     fn state(&self) -> Result<Value>;
     fn listener_names(&self) -> Result<Vec<String>>;
     fn client_js(&mut self) -> Props;
-    fn check_legacy_write(&self, path: &crate::Path<'_>, value: &Value) -> Result<()>;
+    fn check_legacy_write(&self, path: &crate::Path<'_>, value: &Value, literal: bool) -> Result<()>;
     fn permits_path(&self, path: &crate::Path<'_>) -> bool;
     fn hook<'a>(&'a mut self, phase: Lifecycle<'a>, cx: &'a mut Cx) -> HookFuture<'a>;
     fn wire_properties(&self) -> &'static [oxwire_core::__private::Field];
@@ -977,8 +982,19 @@ impl<T: Component> Instance for T {
         self.__client_js()
     }
 
-    fn set(&mut self, path: &crate::Path<'_>, value: Value) -> std::result::Result<(), crate::PathError> {
-        Wire::set(self, path, value)
+    fn set(
+        &mut self,
+        path: &crate::Path<'_>,
+        value: Value,
+        literal: bool,
+    ) -> std::result::Result<(), crate::PathError> {
+        if literal {
+            Self::shape().check_path(path.segments())?;
+            self.edit(path.segments(), Some(value))?(self);
+            Ok(())
+        } else {
+            Wire::set(self, path, value)
+        }
     }
 
     fn get(&self, path: &crate::Path<'_>) -> std::result::Result<Value, crate::PathError> {
@@ -993,9 +1009,9 @@ impl<T: Component> Instance for T {
         action_value(self)
     }
 
-    fn check_legacy_write(&self, path: &crate::Path<'_>, value: &Value) -> Result<()> {
+    fn check_legacy_write(&self, path: &crate::Path<'_>, value: &Value, literal: bool) -> Result<()> {
         if crate::legacy::contains_legacy(T::shape(), path.segments()) {
-            let removed = path.segments().len() > 1 && value.as_str() == Some("__rm__");
+            let removed = !literal && path.segments().len() > 1 && value.as_str() == Some("__rm__");
             let _ = self
                 .edit(path.segments(), (!removed).then(|| value.clone()))
                 .map_err(|error| protocol(error.into()))?;

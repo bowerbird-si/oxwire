@@ -270,9 +270,9 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
             let mut prepared = Vec::with_capacity(verified.len());
             for ((snapshot, entry), mut component) in verified.iter().zip(&registry).zip(input.components) {
                 let instance = (entry.hydrate)(snapshot)?;
-                expand_form_updates(instance.as_ref(), &mut component.updates, &runtime)?;
-                for (path, value) in &component.updates {
-                    let path = checked_path(path, &runtime)?;
+                let literals = expand_form_updates(instance.as_ref(), &mut component.updates, &runtime)?;
+                for (name, value) in &component.updates {
+                    let path = checked_path(name, &runtime)?;
                     if path
                         .segments()
                         .first()
@@ -291,9 +291,9 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
                     if !instance.permits_path(&path) {
                         return Err(protocol(Error::Snapshot));
                     }
-                    instance.check_legacy_write(&path, value)?;
+                    instance.check_legacy_write(&path, value, literals.contains(name))?;
                 }
-                prepared.push(Some((instance, component)));
+                prepared.push(Some((instance, component, literals)));
             }
             Ok(prepared)
         })
@@ -305,7 +305,8 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
     for index in order {
         let snapshot = &verified[index];
         let entry = registry[index];
-        let (mut instance, component) = prepared[index].take().ok_or_else(|| protocol(Error::Child))?;
+        let (mut instance, component, literals) =
+            prepared[index].take().ok_or_else(|| protocol(Error::Child))?;
         let mut memo = snapshot.memo().clone();
         memo.bind = bindings[index].take();
         let security = security[index].as_ref();
@@ -424,15 +425,16 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
         for (name, value) in &component.updates {
             let path = checked_path(name, &runtime)?;
             instance.hook(Lifecycle::Updating(&path, value), &mut cx).await?;
-            oxwire_core::with_date_timezone(zone.clone(), || instance.set(&path, value.clone())).map_err(
-                |error| {
-                    if error == crate::PathError::Value && laravel::config().app.debug {
-                        laravel::abort_with(500, "Invalid Oxwire property value type")
-                    } else {
-                        protocol(error.into())
-                    }
-                },
-            )?;
+            oxwire_core::with_date_timezone(zone.clone(), || {
+                instance.set(&path, value.clone(), literals.contains(name))
+            })
+            .map_err(|error| {
+                if error == crate::PathError::Value && laravel::config().app.debug {
+                    laravel::abort_with(500, "Invalid Oxwire property value type")
+                } else {
+                    protocol(error.into())
+                }
+            })?;
             paths.push(path);
         }
         for path in &paths {
@@ -644,26 +646,37 @@ fn expand_form_updates(
     instance: &dyn crate::component::Instance,
     updates: &mut serde_json::Map<String, Value>,
     runtime: &Runtime,
-) -> Result<()> {
-    use oxwire_core::__private::Shape;
-
+) -> Result<BTreeSet<String>> {
     let mut expanded = serde_json::Map::new();
+    let mut literals = BTreeSet::new();
     for (name, value) in std::mem::take(updates) {
         let is_form = instance
             .wire_properties()
             .iter()
-            .any(|field| field.name == name && matches!((field.shape)(), Shape::Tagged { form: true, .. }));
-        if is_form && let Value::Object(object) = value {
+            .any(|field| field.name == name && (field.shape)().is_form());
+        let root = checked_path(&name, runtime)?;
+        if is_form
+            && instance.permits_path(&root)
+            && instance.get(&root).is_ok_and(|value| !value.is_null())
+            && let Value::Object(object) = value
+        {
             for (field, child) in object {
                 let name = format!("{name}.{field}");
-                // Treat each submitted key as one member, never as injected path syntax.
                 if field.contains('.') {
                     return Err(protocol(Error::Snapshot));
                 }
-                checked_path(&name, runtime)?;
+                let path = checked_path(&name, runtime)?;
+                if !instance.permits_path(&path) {
+                    if instance.get(&path).is_ok_and(|original| original == child) {
+                        continue;
+                    }
+                    return Err(protocol(Error::Snapshot));
+                }
+                literals.insert(name.clone());
                 expanded.insert(name, child);
             }
         } else {
+            literals.remove(&name);
             expanded.insert(name, value);
         }
         if expanded.len() > runtime.config.payload.max_container_entries {
@@ -671,7 +684,7 @@ fn expand_form_updates(
         }
     }
     *updates = expanded;
-    Ok(())
+    Ok(literals)
 }
 
 fn checked_path<'a>(name: &'a str, runtime: &Runtime) -> Result<Path<'a>> {

@@ -121,3 +121,12 @@ unknown framing members and malformed framing types. It separately bounds
 retained framing and call metadata to 65,536 values and 16 MiB of encoded
 keys, strings, and number tokens. The configurable update and argument
 container budgets still apply only to payloads.
+
+### Form and legacy model review differences
+
+Declared legacy relation IDs are read-only even when a rule exposes them
+for display or validation. Form replacement expands only into writable
+members of an existing form. An unchanged locked member is a no-op echo;
+a changed one is rejected. Livewire's locked update hook rejects direct
+writes unconditionally. Literal strings in a consolidated form value are
+not dotted removal operations.
