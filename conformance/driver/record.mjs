@@ -216,6 +216,54 @@ async function record(bundle) {
         assert.equal(new URL(response.url()).origin, base.origin);
         assert.equal(response.status(), 200);
         await page.waitForFunction(() => window.Livewire?.all().length > 0);
+      } else if ('upload' in step) {
+        const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAen63NgAAAAASUVORK5CYII=', 'base64');
+        await page.locator(step.upload).setInputFiles(step.files.map(name => ({
+          name, mimeType: 'image/png', buffer: step.invalid ? Buffer.from('not an image') : png,
+        })));
+      } else if ('cancelUpload' in step) {
+        const observed = page.waitForRequest(request => request.method() === 'POST'
+          && /\/(?:upload|upload-file)\?/.test(request.url()));
+        const uploadRoute = /\/(?:upload|upload-file)\?/;
+        let release;
+        const held = new Promise(resolve => { release = resolve; });
+        await page.route(uploadRoute, async route => {
+          await held;
+          await route.abort().catch(() => {});
+        });
+        try {
+          await page.evaluate(field => {
+            document.querySelector('#' + field).addEventListener('livewire-upload-cancel', () => {
+              document.querySelector('#' + field).dataset.cancelled = 'yes';
+            }, { once: true });
+          }, step.cancelUpload);
+          await page.locator('#' + step.cancelUpload).setInputFiles({
+            name: 'cancel.png', mimeType: 'image/png', buffer: Buffer.from([1, 2, 3]),
+          });
+          await observed;
+          await page.evaluate(field => { window.Livewire.first().$cancelUpload(field); }, step.cancelUpload);
+          await page.waitForFunction(field => document.querySelector('#' + field).dataset.cancelled === 'yes', step.cancelUpload);
+        } finally {
+          release();
+          await page.unroute(uploadRoute);
+        }
+      } else if ('previewUpload' in step) {
+        const signed = await page.evaluate(() => window.Livewire.first().preview());
+        const url = new URL(signed, base);
+        assert.equal(url.origin, base.origin);
+        const preview = await page.request.get(url.href);
+        assert.equal(preview.status(), 200);
+        assert.match(preview.headers()['content-type'], /^image\/png/);
+        url.searchParams.set('signature', 'bogus');
+        assert.equal((await page.request.get(url.href)).status(), (options.php ? 401 : 403));
+      } else if ('removeUpload' in step) {
+        const uploads = await idle();
+        const dispatched = uploads.flatMap(exchange => exchange.response.body.components[0].effects.dispatches ?? [])
+          .findLast(event => event.name === 'upload:finished');
+        assert.ok(dispatched);
+        await page.evaluate(({ name, filename }) => new Promise(resolve => {
+          window.Livewire.first().$removeUpload(name, filename, resolve);
+        }), { name: step.removeUpload, filename: dispatched.params.tmpFilenames[0] });
       } else if ('click' in step) {
         await page.locator(step.click).click();
       } else if ('callTogether' in step) {

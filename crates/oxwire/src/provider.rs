@@ -143,12 +143,23 @@ impl ServiceProvider for OxwireServiceProvider {
             keys: OnceLock::new(),
             scopes: self.scopes.clone(),
         });
+        app.commands().add::<crate::upload::CleanUploads>();
         app.instance(runtime.clone());
         app.middleware().prepend(Ingress(runtime.clone()));
+        let upload_guard = crate::upload::Guard(runtime.clone());
         app.middleware().web(|web| {
             web.append(PageRender(runtime));
         });
+        let upload_path = format!("{}/upload", app.config().section::<OxwireConfig>().path);
+        let preview_path = format!(
+            "{}/preview/{{filename}}",
+            app.config().section::<OxwireConfig>().path
+        );
         app.routing().web(move |route| {
+            route
+                .post(&upload_path, crate::upload::upload)
+                .middleware(upload_guard);
+            route.get(&preview_path, crate::upload::preview);
             route
                 .post(&update_path, update)
                 .middleware(LimitBody::bytes(max_body));
@@ -169,6 +180,9 @@ impl ServiceProvider for OxwireServiceProvider {
             || runtime.config.concurrent_mounts > tokio::sync::Semaphore::MAX_PERMITS
         {
             return Err(laravel::abort_with(500, "invalid Oxwire mount concurrency"));
+        }
+        if runtime.config.temporary_file_upload.requests_per_minute == 0 {
+            return Err(laravel::abort_with(500, "Oxwire upload quota must be nonzero"));
         }
         let encrypter =
             Encrypter::from_config(&app.config().app).map_err(|error| laravel::Error::new(500, error))?;

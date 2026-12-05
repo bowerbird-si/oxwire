@@ -454,6 +454,66 @@ impl Response {
     }
 }
 
+/// A file to submit from Oxwire's in-process test browser.
+///
+/// ```
+/// let photo = oxwire::test::Upload::new("test.png", vec![1, 2, 3]).content_type("image/png");
+/// ```
+pub struct Upload {
+    name: String,
+    contents: Vec<u8>,
+    content_type: String,
+}
+
+impl Upload {
+    /// Construct a file with a name and exact bytes.
+    pub fn new(name: impl Into<String>, contents: impl Into<Vec<u8>>) -> Self {
+        Self {
+            name: name.into(),
+            contents: contents.into(),
+            content_type: "application/octet-stream".into(),
+        }
+    }
+
+    /// Set the browser-declared MIME type. This does not bypass content detection.
+    pub fn content_type(mut self, content_type: impl Into<String>) -> Self {
+        self.content_type = content_type.into();
+        self
+    }
+}
+
+fn multipart_request(url: &str, csrf: &str, files: &[Upload]) -> Result<Request<Body>> {
+    let boundary = laravel::str::random(48);
+    let mut body = Vec::new();
+    for file in files {
+        if file
+            .name
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '"' | '\u{005c}'))
+            || file.content_type.parse::<mime::Mime>().is_err()
+        {
+            return Err(laravel::abort(400));
+        }
+        let head = format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"files[]\"; filename=\"{}\"\r\nContent-Type: {}\r\n\r\n",
+            file.name, file.content_type,
+        );
+        body.extend_from_slice(head.as_bytes());
+        body.extend_from_slice(&file.contents);
+        body.extend_from_slice(b"\r\n");
+    }
+    body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+    Request::post(url)
+        .header(
+            header::CONTENT_TYPE,
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .header(header::ACCEPT, "application/json")
+        .header("x-csrf-token", csrf)
+        .body(Body::from(body))
+        .map_err(|error| laravel::Error::new(400, error))
+}
+
 /// A mounted component and the simulated browser driving it.
 /// See [`test()`] for a complete example.
 pub struct Testable<T> {
@@ -650,13 +710,49 @@ impl<T: Component> Testable<T> {
         self.call("__dispatch", json!([event, args])).await
     }
 
-    /// Upload is not implemented yet. For example, `.upload("photo", "photo.png").await`
-    /// returns an error until temporary uploads are available.
-    pub async fn upload(&mut self, _path: &str, _files: impl Serialize) -> Result<&mut Self> {
-        Err(laravel::abort_with(
-            501,
-            "Oxwire test uploads are unavailable until temporary uploads are implemented (M4)",
-        ))
+    /// Submit multipart files through the same handshake as Livewire.
+    ///
+    /// ```no_run
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) -> oxwire::Result<()> {
+    /// use oxwire::test::Upload;
+    /// component.upload("resume", [Upload::new("resume.txt", b"Work history".to_vec())]).await?;
+    /// # Ok(()) }
+    /// ```
+    pub async fn upload(&mut self, path: &str, files: impl IntoIterator<Item = Upload>) -> Result<&mut Self> {
+        let files = files.into_iter().collect::<Vec<_>>();
+        let multiple = files.len() > 1;
+        let info = files
+            .iter()
+            .map(|file| {
+                json!({
+                    "name": file.name,
+                    "size": file.contents.len(),
+                    "type": file.content_type,
+                })
+            })
+            .collect::<Vec<_>>();
+        self.call("_startUpload", json!([path, info, multiple])).await;
+        let url = self.effects["dispatches"]
+            .as_array()
+            .and_then(|events| {
+                events
+                    .iter()
+                    .find(|event| event["name"] == "upload:generatedSignedUrl")
+            })
+            .and_then(|event| event["params"]["url"].as_str())
+            .ok_or_else(|| laravel::abort_with(400, "test upload requires a local upload field"))?;
+        let response = self
+            .browser
+            .send(multipart_request(url, &self.csrf, &files)?)
+            .await;
+        if !response.status.is_success() {
+            let errors = (response.status == StatusCode::UNPROCESSABLE_ENTITY).then_some(response.body);
+            return Ok(self.call("_uploadErrored", json!([path, errors, multiple])).await);
+        }
+        let paths = decode(&response.body)["paths"].clone();
+        Ok(self
+            .call("_finishUpload", json!([path, paths, multiple, multiple]))
+            .await)
     }
 
     /// Attempt a cross-site POST with a real snapshot and session but no CSRF token.

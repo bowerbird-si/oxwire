@@ -137,11 +137,28 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
     let mut reactive = Vec::new();
     let mut modelable = None;
     let mut seeds = Vec::new();
+    let mut uploads = Vec::new();
     let mut paginators = None;
     let rename = serde_names(&input.attrs, false, false)?;
     for field in &mut fields.named {
         let opts = options(&field.attrs, true)?;
         let attrs = super::attributes::take(&mut field.attrs)?;
+        let rules = take_upload(&mut field.attrs)?;
+        if rules.is_some()
+            && (opts.skip
+                || opts.leaf
+                || opts.as_string
+                || attrs.reactive
+                || attrs.modelable
+                || attrs.url.is_some()
+                || attrs.session.is_some()
+                || has_serde_skip(&field.attrs)?)
+        {
+            return Err(syn::Error::new(
+                field.span(),
+                "upload fields cannot use composition, session, URL or Wire overrides",
+            ));
+        }
         if opts.skip {
             if attrs.session.is_some() || attrs.url.is_some() || attrs.reactive || attrs.modelable {
                 return Err(syn::Error::new(
@@ -166,6 +183,27 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                         #core::__adapter::PaginationTarget(&self.#field_name).values()
                     }
                 });
+            }
+
+            if let Some(rules) = rules {
+                let ty = &field.ty;
+                uploads.push(quote_spanned! {field.span()=>
+                    #core::__adapter::UploadField::new::<#ty>(#name, &[#(#rules),*])
+                });
+                if !opts.locked {
+                    field.attrs.push(syn::parse_quote!(#[locked]));
+                }
+                seeds.push(quote_spanned! {field.span()=>
+                    #name => {
+                        self.#field_name = #core::__adapter::prop(#name, value)?;
+                        Ok(())
+                    }
+                });
+                remove_props.push(quote! {
+                    props.shift_remove(#name);
+                    props.shift_remove(#kebab);
+                });
+                continue;
             }
 
             if attrs.reactive || attrs.modelable {
@@ -399,9 +437,59 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
         }
 
         #core::__adapter::inventory::submit! {
-            #core::__adapter::Registration::new::<#ident>(#files)
+            #core::__adapter::Registration::new::<#ident>(#files).with_uploads(&[#(#uploads),*])
         }
     })
+}
+
+fn take_upload(attrs: &mut Vec<Attribute>) -> Result<Option<Vec<Tokens>>> {
+    let core = core();
+    let mut upload = None;
+    for attr in std::mem::take(attrs) {
+        if !attr.path().is_ident("upload") {
+            attrs.push(attr);
+            continue;
+        }
+        if upload.is_some() {
+            return Err(syn::Error::new(attr.span(), "duplicate upload attribute"));
+        }
+        let mut rules = Vec::new();
+        if matches!(attr.meta, syn::Meta::List(_)) {
+            attr.parse_nested_meta(|meta| {
+                let p = quote!(#core::UploadRule);
+                let rule = if meta.path.is_ident("file") {
+                    quote!(#p::File)
+                } else if meta.path.is_ident("image") {
+                    quote!(#p::Image)
+                } else if meta.path.is_ident("max_kilobytes") || meta.path.is_ident("min_kilobytes") {
+                    let args;
+                    syn::parenthesized!(args in meta.input);
+                    let size: syn::LitInt = args.parse()?;
+                    if !args.is_empty() {
+                        return Err(args.error("expected a size in kilobytes"));
+                    }
+                    if meta.path.is_ident("max_kilobytes") {
+                        quote!(#p::MaxKilobytes(#size))
+                    } else {
+                        quote!(#p::MinKilobytes(#size))
+                    }
+                } else if meta.path.is_ident("mimes") {
+                    let args;
+                    syn::parenthesized!(args in meta.input);
+                    let mimes = args.parse_terminated(|input| input.parse::<LitStr>(), Token![,])?;
+                    quote!(#p::Mimes(&[#mimes]))
+                } else {
+                    return Err(meta.error("unsupported upload rule"));
+                };
+                rules.push(rule);
+                Ok(())
+            })?;
+        } else if !matches!(attr.meta, syn::Meta::Path(_)) {
+            return Err(syn::Error::new(attr.span(), "expected #[upload(...)]"));
+        }
+        upload = Some(rules);
+    }
+    Ok(upload)
 }
 
 fn set_literal(target: &mut Option<LitStr>, attr: &Attribute) -> Result<()> {

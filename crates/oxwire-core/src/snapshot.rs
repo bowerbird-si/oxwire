@@ -175,6 +175,28 @@ impl SnapshotKeys {
         let memo = serde_json::from_value(Value::Object(memo)).map_err(|_| Error::Snapshot)?;
         Ok(VerifiedSnapshot { memo, children, data })
     }
+    /// Sign a temporary upload reference with an application-supplied scope.
+    ///
+    /// The scope must cover the purpose, session, component instance, field and expiry.
+    pub fn sign_upload(&self, scope: &[u8]) -> Result<String, Error> {
+        let mut mac =
+            Mac::new_from_slice(self.current.get(KeyPurpose::Upload)).map_err(|_| Error::Dehydrate)?;
+        mac.update(scope);
+        Ok(hex(&mac.finalize().into_bytes()))
+    }
+
+    /// Verify a full-length upload MAC against the current and previous keys.
+    pub fn verify_upload(&self, scope: &[u8], tag: &str) -> bool {
+        let Some(tag) = decode_tag(tag) else { return false };
+        std::iter::once(&self.current).chain(&self.previous).any(|keys| {
+            let Ok(mut mac) = Mac::new_from_slice(keys.get(KeyPurpose::Upload)) else {
+                return false;
+            };
+            mac.update(scope);
+            mac.verify_slice(&tag).is_ok()
+        })
+    }
+
     /// Sign a throwaway lazy-mount container for one target instance and type.
     ///
     /// ```

@@ -27,6 +27,45 @@ function normalizeRun(run, { backend, origin }) {
     return ids.get(value);
   }
 
+  const uploads = new Map();
+  function upload(value, signed = true) {
+    assert.equal(typeof value, 'string', 'upload reference must be text');
+    let key = value;
+    if (backend === 'php') {
+      const match = signed
+        ? /^(?:livewire-file:)?[0-9a-f]{8}:\/?([a-zA-Z0-9.-]+)$/.exec(value)
+        : /^([a-zA-Z0-9.-]+)$/.exec(value);
+      assert.ok(match, 'invalid PHP upload reference');
+      key = match[1];
+    } else {
+      assert.match(value, /^[a-zA-Z0-9]{40}\.[0-9]+\.[0-9a-f]{64}$/);
+    }
+    if (!uploads.has(key)) uploads.set(key, '@upload-' + (uploads.size + 1));
+    return uploads.get(key);
+  }
+
+  function uploadData(value) {
+    if (Array.isArray(value)) {
+      if (value.length === 2 && ['fil', 'ox-upload'].includes(value[1]?.s)) return upload(value[0]);
+      return value.map(uploadData);
+    }
+    if (value !== null && typeof value === 'object') return mapValues(value, uploadData);
+    return value;
+  }
+
+  function uploadUrl(value, kind) {
+    const url = new URL(value);
+    assert.equal(url.origin, origin);
+    assert.match(url.searchParams.get('signature'), /^[0-9a-f]{64}$/);
+    assert.match(url.searchParams.get('expires'), /^[0-9]+$/);
+    const path = backend === 'php'
+      ? (kind === 'preview' ? /\/preview-file\/[^/]+$/ : /\/upload-file$/)
+      : (kind === 'preview' ? /\/preview\/[^/]+$/ : /\/upload$/);
+    assert.match(url.pathname, path);
+    if (kind === 'preview') upload(url.pathname.split('/').at(-1), false);
+    return '<signed-' + kind + '-url>';
+  }
+
   function snapshot(value) {
     const { checksum, data, memo, ...extra } = typeof value === 'string' ? JSON.parse(value) : value;
     assert.ok(typeof checksum === 'string' && checksum.length, 'snapshot must contain a checksum');
@@ -57,7 +96,7 @@ function normalizeRun(run, { backend, origin }) {
           ? [tuple[0], id(tuple[1])]
           : tuple);
     }
-    return { ...extra, data: extractData(data), memo: normalizedMemo };
+    return { ...extra, data: extractData(uploadData(data)), memo: normalizedMemo };
   }
 
   function lazyParams(argument, target) {
@@ -111,6 +150,24 @@ function normalizeRun(run, { backend, origin }) {
     return Array.isArray(value) ? value : mapValues(value, (entry, key) => {
       if (key === 'html') return markup(entry);
       if (key === 'slotFragments') return entry.map(markup);
+      if (key === 'dispatches') return entry.map(event => {
+        switch (event.name) {
+          case 'upload:finished':
+            return { ...event, params: { ...event.params, tmpFilenames: event.params.tmpFilenames.map(file => upload(file, false)) } };
+          case 'upload:removed':
+            return { ...event, params: { ...event.params, tmpFilename: upload(event.params.tmpFilename, false) } };
+          case 'upload:generatedSignedUrl':
+            return { ...event, params: { ...event.params, url: uploadUrl(event.params.url, 'upload') } };
+          default:
+            return event;
+        }
+      });
+      if (key === 'returns') return entry.map(value => {
+        if (typeof value === 'string' && /^https?:\/\/.*\/preview(?:-file)?\//.test(value)) {
+          return uploadUrl(value, 'preview');
+        }
+        return value;
+      });
       return entry;
     });
   }
@@ -128,10 +185,19 @@ function normalizeRun(run, { backend, origin }) {
         ...request,
         body: { ...requestBody, components: components.map(component => ({
           ...component, snapshot: snapshot(component.snapshot),
-          calls: component.calls.map(call => call.method === '__lazyLoad' ? {
-            ...call,
-            params: [lazyParams(call.params[0], JSON.parse(component.snapshot).memo)],
-          } : call),
+          calls: component.calls.map(call => {
+            if (call.method === '__lazyLoad') {
+              return { ...call, params: [lazyParams(call.params[0], JSON.parse(component.snapshot).memo)] };
+            }
+            if (call.method === '_finishUpload') {
+              const [name, paths, ...flags] = call.params;
+              return { ...call, params: [name, paths.map(path => upload(path)), ...flags] };
+            }
+            if (call.method === '_removeUpload') {
+              return { ...call, params: [call.params[0], upload(call.params[1], false)] };
+            }
+            return call;
+          }),
         })) },
       },
       response: {

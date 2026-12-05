@@ -60,7 +60,10 @@ mod lifecycle;
 mod model;
 mod properties;
 mod session;
+mod upload;
 mod url;
+
+pub use upload::{TemporaryUpload, UploadConfig, UploadRule, UploadStore, temporary_url};
 mod validation;
 
 pub use component::{Component, Cx, Result};
@@ -99,6 +102,7 @@ pub mod __adapter {
     pub use crate::lifecycle::{HookTarget, NoHooks, recover};
     pub use crate::pagination::{NoPagination, PaginationTarget};
     pub use crate::session::{restore as restore_session, session_key, store as store_session};
+    pub use crate::upload::UploadField;
     pub use crate::url::Url;
     pub use crate::validation::{NoRules, RulesTarget};
     pub use inventory;

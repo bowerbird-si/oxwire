@@ -34,6 +34,8 @@ pub struct OxwireConfig {
     pub max_mount_depth: usize,
     /// Maximum number of mounts executing concurrently.
     pub concurrent_mounts: usize,
+    /// Settings for multipart uploads and previews.
+    pub temporary_file_upload: crate::UploadConfig,
     /// Maximum unencoded download bytes in one component response.
     pub max_download_bytes: usize,
     /// Render a component before delivering its redirect (off by default).
@@ -57,6 +59,7 @@ impl Default for OxwireConfig {
             max_mounts: 200,
             max_mount_depth: 10,
             concurrent_mounts: 8,
+            temporary_file_upload: Default::default(),
             max_download_bytes: 10 * 1024 * 1024,
             render_on_redirect: false,
             max_output_bytes: 8 * 1024 * 1024,

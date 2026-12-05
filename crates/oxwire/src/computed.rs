@@ -34,8 +34,8 @@ pub type Compute<T> = fn(&T) -> Result<Value>;
 
 #[derive(Default)]
 pub(crate) struct ComputedState {
-    id: String,
-    component: String,
+    pub(crate) id: String,
+    pub(crate) component: String,
     specs: Vec<ComputedSpec>,
     values: BTreeMap<&'static str, Value>,
     // A cached miss is remembered separately from a computed null value.

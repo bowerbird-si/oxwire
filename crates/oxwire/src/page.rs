@@ -662,6 +662,21 @@ pub(crate) fn extensions(mut builder: BladeExtensions, config: &laravel::config:
             }),
         )
         .helper(
+            "oxwire::temporary_url",
+            Arc::new(|args| {
+                let [value] = args else {
+                    return Err(blade_error("expected one temporary upload"));
+                };
+                let json = oxblade::encode::json(value, None, None)
+                    .map_err(|_| blade_error("invalid temporary upload"))?;
+                let upload =
+                    serde_json::from_str(&json).map_err(|_| blade_error("invalid temporary upload"))?;
+                crate::temporary_url(&upload)
+                    .map(BladeValue::string)
+                    .map_err(|_| blade_error("temporary upload is not previewable"))
+            }),
+        )
+        .helper(
             "oxwirePaginationOptions",
             Arc::new(|args| {
                 let [name, cursor, scroll] = args else {

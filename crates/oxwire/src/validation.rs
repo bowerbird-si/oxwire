@@ -88,7 +88,17 @@ impl<'a> IntoFuture for Validate<'a> {
             if !self.only {
                 self.cx.clear_error_scope(&self.prefix);
             }
-            if plan.apply(self.cx, &self.prefix).await? {
+            let upload_input = plan.input.clone();
+            let upload_only = plan.only.clone();
+            let valid = plan.apply(self.cx, &self.prefix).await?;
+            let upload_valid = crate::upload::validate_metadata(
+                self.cx,
+                &upload_input,
+                upload_only.as_deref(),
+                &self.prefix,
+            )
+            .await?;
+            if valid && upload_valid {
                 Ok(())
             } else {
                 Err(laravel::Error::new(422, Rejected))
@@ -101,6 +111,7 @@ impl<'a> IntoFuture for Validate<'a> {
 pub struct ValidationPlan {
     rules: FrameworkRules,
     fields: Vec<&'static str>,
+    only: Option<String>,
     #[cfg(feature = "testing")]
     tagged: fn(Option<&str>, bool) -> Option<FrameworkRules>,
     #[cfg(feature = "testing")]
@@ -117,6 +128,7 @@ impl ValidationPlan {
         Ok(Self {
             rules,
             fields,
+            only: field.map(str::to_owned),
             input,
             #[cfg(feature = "testing")]
             tagged: T::__tagged_rules,

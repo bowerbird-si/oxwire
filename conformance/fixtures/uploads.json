@@ -1,0 +1,1332 @@
+{
+  "schema": 1,
+  "case": "uploads",
+  "provenance": {
+    "generator": "conformance/driver/record.mjs",
+    "backend": "php",
+    "origin": "http://127.0.0.1:19813",
+    "node": "v22.23.5",
+    "chromium": "159.0.8154.6",
+    "php": "8.4.27",
+    "framework": "v13.39.0",
+    "livewire": "v4.4.11",
+    "livewireCommit": "53f6c77b796cd7eb310300875afa877cfdf86bf5",
+    "composerLockSha256": "dbc0b427444f261c1d4ad61030ecef88c44ebe2cbe87614ad39de353378238bc",
+    "clock": "2026-12-04T10:00:00+00:00",
+    "debug": false
+  },
+  "bundles": {
+    "normal": {
+      "assetSha384": "58df645dcf594e87a5c41c4e9351c87a6b29be42d09f9cd3aa24af008b03d7b3aa53da252c614e1f92edd48a8aaafda1",
+      "initial": "<div wire:key=\"uploads-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;photo&quot;:null,&quot;photos&quot;:[[],{&quot;s&quot;:&quot;arr&quot;}],&quot;uploaded&quot;:&quot;&quot;},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;uploads&quot;,&quot;path&quot;:&quot;uploads&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;uploads&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;3724f00e7c7db3a013c06b87c0bc1e8f94fb627cd69ce4d303b22974b2c5a4c9&quot;}\" wire:effects=\"[]\" wire:id=\"273fdd106845612e7594\" wire:name=\"uploads\">\n    <input id=\"photo\" type=\"file\" wire:model=\"photo\">\n    <input id=\"photos\" type=\"file\" wire:model=\"photos\" multiple>\n    <button id=\"commit\" wire:click=\"$refresh\">Refresh</button>\n    <output id=\"uploaded\"></output>\n</div>\n",
+      "updates": [
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"3724f00e7c7db3a013c06b87c0bc1e8f94fb627cd69ce4d303b22974b2c5a4c9\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "_startUpload",
+                      "params": [
+                        "photo",
+                        [
+                          {
+                            "name": "pixel.png",
+                            "size": 68,
+                            "type": "image/png"
+                          }
+                        ],
+                        false
+                      ],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"3724f00e7c7db3a013c06b87c0bc1e8f94fb627cd69ce4d303b22974b2c5a4c9\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "dispatches": [
+                      {
+                        "name": "upload:generatedSignedUrl",
+                        "params": {
+                          "name": "photo",
+                          "url": "http://127.0.0.1:19813/livewire-30f092fe/upload-file?expires=1796378700&signature=4984d087b0a7bebaab230498e5266dc893f7569fee10d579b6318b657b6b53f1"
+                        },
+                        "self": true
+                      }
+                    ]
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"3724f00e7c7db3a013c06b87c0bc1e8f94fb627cd69ce4d303b22974b2c5a4c9\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "_finishUpload",
+                      "params": [
+                        "photo",
+                        [
+                          "3aef412f:/d0465c8c8824af37fa24566532ea93506eb07a85.bin"
+                        ],
+                        false,
+                        false
+                      ],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":[\"livewire-file:d08faca3:d0465c8c8824af37fa24566532ea93506eb07a85.bin\",{\"s\":\"fil\"}],\"photos\":[[],{\"s\":\"arr\"}],\"uploaded\":\"pixel.png\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"8f4be4e38d8175ec98ed1cedb274aa38d5c4388f5c056f7b14f1fd1a116b3d96\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"uploads\">\n    <input id=\"photo\" type=\"file\" wire:model=\"photo\">\n    <input id=\"photos\" type=\"file\" wire:model=\"photos\" multiple>\n    <button id=\"commit\" wire:click=\"$refresh\">Refresh</button>\n    <output id=\"uploaded\">pixel.png</output>\n</div>\n",
+                    "dispatches": [
+                      {
+                        "name": "upload:finished",
+                        "params": {
+                          "name": "photo",
+                          "tmpFilenames": [
+                            "d0465c8c8824af37fa24566532ea93506eb07a85.bin"
+                          ]
+                        },
+                        "self": true
+                      }
+                    ]
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":[\"livewire-file:d08faca3:d0465c8c8824af37fa24566532ea93506eb07a85.bin\",{\"s\":\"fil\"}],\"photos\":[[],{\"s\":\"arr\"}],\"uploaded\":\"pixel.png\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"8f4be4e38d8175ec98ed1cedb274aa38d5c4388f5c056f7b14f1fd1a116b3d96\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "preview",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":[\"livewire-file:d08faca3:d0465c8c8824af37fa24566532ea93506eb07a85.bin\",{\"s\":\"fil\"}],\"photos\":[[],{\"s\":\"arr\"}],\"uploaded\":\"pixel.png\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"8f4be4e38d8175ec98ed1cedb274aa38d5c4388f5c056f7b14f1fd1a116b3d96\"}",
+                  "effects": {
+                    "returns": [
+                      "http://127.0.0.1:19813/livewire-30f092fe/preview-file/d0465c8c8824af37fa24566532ea93506eb07a85.bin?expires=1796381999&signature=9a10fa43f91b44e55c422b5d47d675f85afe5251dc71644377e39fe57660f68a"
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"uploads\">\n    <input id=\"photo\" type=\"file\" wire:model=\"photo\">\n    <input id=\"photos\" type=\"file\" wire:model=\"photos\" multiple>\n    <button id=\"commit\" wire:click=\"$refresh\">Refresh</button>\n    <output id=\"uploaded\">pixel.png</output>\n</div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":[\"livewire-file:d08faca3:d0465c8c8824af37fa24566532ea93506eb07a85.bin\",{\"s\":\"fil\"}],\"photos\":[[],{\"s\":\"arr\"}],\"uploaded\":\"pixel.png\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"8f4be4e38d8175ec98ed1cedb274aa38d5c4388f5c056f7b14f1fd1a116b3d96\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "_removeUpload",
+                      "params": [
+                        "photo",
+                        "d0465c8c8824af37fa24566532ea93506eb07a85.bin"
+                      ],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"3724f00e7c7db3a013c06b87c0bc1e8f94fb627cd69ce4d303b22974b2c5a4c9\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"uploads\">\n    <input id=\"photo\" type=\"file\" wire:model=\"photo\">\n    <input id=\"photos\" type=\"file\" wire:model=\"photos\" multiple>\n    <button id=\"commit\" wire:click=\"$refresh\">Refresh</button>\n    <output id=\"uploaded\"></output>\n</div>\n",
+                    "dispatches": [
+                      {
+                        "name": "upload:removed",
+                        "params": {
+                          "name": "photo",
+                          "tmpFilename": "d0465c8c8824af37fa24566532ea93506eb07a85.bin"
+                        },
+                        "self": true
+                      }
+                    ]
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"3724f00e7c7db3a013c06b87c0bc1e8f94fb627cd69ce4d303b22974b2c5a4c9\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "_startUpload",
+                      "params": [
+                        "photos",
+                        [
+                          {
+                            "name": "one.png",
+                            "size": 68,
+                            "type": "image/png"
+                          },
+                          {
+                            "name": "two.png",
+                            "size": 68,
+                            "type": "image/png"
+                          }
+                        ],
+                        true
+                      ],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"3724f00e7c7db3a013c06b87c0bc1e8f94fb627cd69ce4d303b22974b2c5a4c9\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "dispatches": [
+                      {
+                        "name": "upload:generatedSignedUrl",
+                        "params": {
+                          "name": "photos",
+                          "url": "http://127.0.0.1:19813/livewire-30f092fe/upload-file?expires=1796378700&signature=4984d087b0a7bebaab230498e5266dc893f7569fee10d579b6318b657b6b53f1"
+                        },
+                        "self": true
+                      }
+                    ]
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"3724f00e7c7db3a013c06b87c0bc1e8f94fb627cd69ce4d303b22974b2c5a4c9\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "_finishUpload",
+                      "params": [
+                        "photos",
+                        [
+                          "3b8eb83c:/02f3f5eb5b84ea6f625063be322dc05e4930c709.bin",
+                          "777affd1:/2e142ab9243831f5367df9689c4bf26f40f1316f.bin"
+                        ],
+                        true,
+                        true
+                      ],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[[\"livewire-file:13bf2b7d:02f3f5eb5b84ea6f625063be322dc05e4930c709.bin\",{\"s\":\"fil\"}],[\"livewire-file:fd06e61f:2e142ab9243831f5367df9689c4bf26f40f1316f.bin\",{\"s\":\"fil\"}]],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"dd203b2c64ee7f7e3d57e0be577f3a1213f3c3f186c9dc82deefeeaa4c7d760d\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"uploads\">\n    <input id=\"photo\" type=\"file\" wire:model=\"photo\">\n    <input id=\"photos\" type=\"file\" wire:model=\"photos\" multiple>\n    <button id=\"commit\" wire:click=\"$refresh\">Refresh</button>\n    <output id=\"uploaded\"></output>\n</div>\n",
+                    "dispatches": [
+                      {
+                        "name": "upload:finished",
+                        "params": {
+                          "name": "photos",
+                          "tmpFilenames": [
+                            "02f3f5eb5b84ea6f625063be322dc05e4930c709.bin",
+                            "2e142ab9243831f5367df9689c4bf26f40f1316f.bin"
+                          ]
+                        },
+                        "self": true
+                      }
+                    ]
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[[\"livewire-file:13bf2b7d:02f3f5eb5b84ea6f625063be322dc05e4930c709.bin\",{\"s\":\"fil\"}],[\"livewire-file:fd06e61f:2e142ab9243831f5367df9689c4bf26f40f1316f.bin\",{\"s\":\"fil\"}]],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"dd203b2c64ee7f7e3d57e0be577f3a1213f3c3f186c9dc82deefeeaa4c7d760d\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "_startUpload",
+                      "params": [
+                        "photos",
+                        [
+                          {
+                            "name": "three.png",
+                            "size": 68,
+                            "type": "image/png"
+                          }
+                        ],
+                        true
+                      ],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[[\"livewire-file:13bf2b7d:02f3f5eb5b84ea6f625063be322dc05e4930c709.bin\",{\"s\":\"fil\"}],[\"livewire-file:fd06e61f:2e142ab9243831f5367df9689c4bf26f40f1316f.bin\",{\"s\":\"fil\"}]],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"dd203b2c64ee7f7e3d57e0be577f3a1213f3c3f186c9dc82deefeeaa4c7d760d\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "dispatches": [
+                      {
+                        "name": "upload:generatedSignedUrl",
+                        "params": {
+                          "name": "photos",
+                          "url": "http://127.0.0.1:19813/livewire-30f092fe/upload-file?expires=1796378700&signature=4984d087b0a7bebaab230498e5266dc893f7569fee10d579b6318b657b6b53f1"
+                        },
+                        "self": true
+                      }
+                    ]
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[[\"livewire-file:13bf2b7d:02f3f5eb5b84ea6f625063be322dc05e4930c709.bin\",{\"s\":\"fil\"}],[\"livewire-file:fd06e61f:2e142ab9243831f5367df9689c4bf26f40f1316f.bin\",{\"s\":\"fil\"}]],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"dd203b2c64ee7f7e3d57e0be577f3a1213f3c3f186c9dc82deefeeaa4c7d760d\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "_finishUpload",
+                      "params": [
+                        "photos",
+                        [
+                          "7b0a9538:/85ca46534c7bbfaec83680d4ba296f18adaac19d.bin"
+                        ],
+                        true,
+                        true
+                      ],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[[\"livewire-file:13bf2b7d:02f3f5eb5b84ea6f625063be322dc05e4930c709.bin\",{\"s\":\"fil\"}],[\"livewire-file:fd06e61f:2e142ab9243831f5367df9689c4bf26f40f1316f.bin\",{\"s\":\"fil\"}],[\"livewire-file:b5d2bb74:85ca46534c7bbfaec83680d4ba296f18adaac19d.bin\",{\"s\":\"fil\"}]],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"6a00d34fede9545d4a342e48ef12c0f224613eaab063ce6d850798e8b2cd102c\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"uploads\">\n    <input id=\"photo\" type=\"file\" wire:model=\"photo\">\n    <input id=\"photos\" type=\"file\" wire:model=\"photos\" multiple>\n    <button id=\"commit\" wire:click=\"$refresh\">Refresh</button>\n    <output id=\"uploaded\"></output>\n</div>\n",
+                    "dispatches": [
+                      {
+                        "name": "upload:finished",
+                        "params": {
+                          "name": "photos",
+                          "tmpFilenames": [
+                            "85ca46534c7bbfaec83680d4ba296f18adaac19d.bin"
+                          ]
+                        },
+                        "self": true
+                      }
+                    ]
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[[\"livewire-file:13bf2b7d:02f3f5eb5b84ea6f625063be322dc05e4930c709.bin\",{\"s\":\"fil\"}],[\"livewire-file:fd06e61f:2e142ab9243831f5367df9689c4bf26f40f1316f.bin\",{\"s\":\"fil\"}],[\"livewire-file:b5d2bb74:85ca46534c7bbfaec83680d4ba296f18adaac19d.bin\",{\"s\":\"fil\"}]],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"6a00d34fede9545d4a342e48ef12c0f224613eaab063ce6d850798e8b2cd102c\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "_startUpload",
+                      "params": [
+                        "photo",
+                        [
+                          {
+                            "name": "spoofed.png",
+                            "size": 12,
+                            "type": "image/png"
+                          }
+                        ],
+                        false
+                      ],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[[\"livewire-file:13bf2b7d:02f3f5eb5b84ea6f625063be322dc05e4930c709.bin\",{\"s\":\"fil\"}],[\"livewire-file:fd06e61f:2e142ab9243831f5367df9689c4bf26f40f1316f.bin\",{\"s\":\"fil\"}],[\"livewire-file:b5d2bb74:85ca46534c7bbfaec83680d4ba296f18adaac19d.bin\",{\"s\":\"fil\"}]],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"6a00d34fede9545d4a342e48ef12c0f224613eaab063ce6d850798e8b2cd102c\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "dispatches": [
+                      {
+                        "name": "upload:generatedSignedUrl",
+                        "params": {
+                          "name": "photo",
+                          "url": "http://127.0.0.1:19813/livewire-30f092fe/upload-file?expires=1796378700&signature=4984d087b0a7bebaab230498e5266dc893f7569fee10d579b6318b657b6b53f1"
+                        },
+                        "self": true
+                      }
+                    ]
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[[\"livewire-file:13bf2b7d:02f3f5eb5b84ea6f625063be322dc05e4930c709.bin\",{\"s\":\"fil\"}],[\"livewire-file:fd06e61f:2e142ab9243831f5367df9689c4bf26f40f1316f.bin\",{\"s\":\"fil\"}],[\"livewire-file:b5d2bb74:85ca46534c7bbfaec83680d4ba296f18adaac19d.bin\",{\"s\":\"fil\"}]],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"6a00d34fede9545d4a342e48ef12c0f224613eaab063ce6d850798e8b2cd102c\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "_uploadErrored",
+                      "params": [
+                        "photo",
+                        "{\"message\":\"The files.0 field must be an image.\",\"errors\":{\"files.0\":[\"The files.0 field must be an image.\"]}}",
+                        false
+                      ],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[[\"livewire-file:13bf2b7d:02f3f5eb5b84ea6f625063be322dc05e4930c709.bin\",{\"s\":\"fil\"}],[\"livewire-file:fd06e61f:2e142ab9243831f5367df9689c4bf26f40f1316f.bin\",{\"s\":\"fil\"}],[\"livewire-file:b5d2bb74:85ca46534c7bbfaec83680d4ba296f18adaac19d.bin\",{\"s\":\"fil\"}]],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"photo\":[\"The photo field must be an image.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"49ba02cef91000952ac04bd09543aad40bb5a55b3c6ec6df360be8ee24be9a13\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"uploads\">\n    <input id=\"photo\" type=\"file\" wire:model=\"photo\">\n    <input id=\"photos\" type=\"file\" wire:model=\"photos\" multiple>\n    <button id=\"commit\" wire:click=\"$refresh\">Refresh</button>\n    <output id=\"uploaded\"></output>\n</div>\n",
+                    "dispatches": [
+                      {
+                        "name": "upload:errored",
+                        "params": {
+                          "name": "photo"
+                        },
+                        "self": true
+                      }
+                    ]
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[[\"livewire-file:13bf2b7d:02f3f5eb5b84ea6f625063be322dc05e4930c709.bin\",{\"s\":\"fil\"}],[\"livewire-file:fd06e61f:2e142ab9243831f5367df9689c4bf26f40f1316f.bin\",{\"s\":\"fil\"}],[\"livewire-file:b5d2bb74:85ca46534c7bbfaec83680d4ba296f18adaac19d.bin\",{\"s\":\"fil\"}]],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"photo\":[\"The photo field must be an image.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"49ba02cef91000952ac04bd09543aad40bb5a55b3c6ec6df360be8ee24be9a13\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "_startUpload",
+                      "params": [
+                        "photo",
+                        [
+                          {
+                            "name": "cancel.png",
+                            "size": 3,
+                            "type": "image/png"
+                          }
+                        ],
+                        false
+                      ],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[[\"livewire-file:13bf2b7d:02f3f5eb5b84ea6f625063be322dc05e4930c709.bin\",{\"s\":\"fil\"}],[\"livewire-file:fd06e61f:2e142ab9243831f5367df9689c4bf26f40f1316f.bin\",{\"s\":\"fil\"}],[\"livewire-file:b5d2bb74:85ca46534c7bbfaec83680d4ba296f18adaac19d.bin\",{\"s\":\"fil\"}]],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"photo\":[\"The photo field must be an image.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"49ba02cef91000952ac04bd09543aad40bb5a55b3c6ec6df360be8ee24be9a13\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "dispatches": [
+                      {
+                        "name": "upload:generatedSignedUrl",
+                        "params": {
+                          "name": "photo",
+                          "url": "http://127.0.0.1:19813/livewire-30f092fe/upload-file?expires=1796378700&signature=4984d087b0a7bebaab230498e5266dc893f7569fee10d579b6318b657b6b53f1"
+                        },
+                        "self": true
+                      }
+                    ]
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        }
+      ],
+      "negative": {
+        "invalid-upload-handle": 403
+      }
+    },
+    "csp": {
+      "assetSha384": "0e1f20b7010c0e642526db47fb6c56c1e59acc8c337580596423d283f30468414fd168820a47ee0fb2eedeff4793965e",
+      "initial": "<div wire:key=\"uploads-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;photo&quot;:null,&quot;photos&quot;:[[],{&quot;s&quot;:&quot;arr&quot;}],&quot;uploaded&quot;:&quot;&quot;},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;uploads&quot;,&quot;path&quot;:&quot;uploads&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;uploads&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;3724f00e7c7db3a013c06b87c0bc1e8f94fb627cd69ce4d303b22974b2c5a4c9&quot;}\" wire:effects=\"[]\" wire:id=\"273fdd106845612e7594\" wire:name=\"uploads\">\n    <input id=\"photo\" type=\"file\" wire:model=\"photo\">\n    <input id=\"photos\" type=\"file\" wire:model=\"photos\" multiple>\n    <button id=\"commit\" wire:click=\"$refresh\">Refresh</button>\n    <output id=\"uploaded\"></output>\n</div>\n",
+      "updates": [
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"3724f00e7c7db3a013c06b87c0bc1e8f94fb627cd69ce4d303b22974b2c5a4c9\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "_startUpload",
+                      "params": [
+                        "photo",
+                        [
+                          {
+                            "name": "pixel.png",
+                            "size": 68,
+                            "type": "image/png"
+                          }
+                        ],
+                        false
+                      ],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"3724f00e7c7db3a013c06b87c0bc1e8f94fb627cd69ce4d303b22974b2c5a4c9\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "dispatches": [
+                      {
+                        "name": "upload:generatedSignedUrl",
+                        "params": {
+                          "name": "photo",
+                          "url": "http://127.0.0.1:19813/livewire-30f092fe/upload-file?expires=1796378700&signature=4984d087b0a7bebaab230498e5266dc893f7569fee10d579b6318b657b6b53f1"
+                        },
+                        "self": true
+                      }
+                    ]
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"3724f00e7c7db3a013c06b87c0bc1e8f94fb627cd69ce4d303b22974b2c5a4c9\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "_finishUpload",
+                      "params": [
+                        "photo",
+                        [
+                          "f837568b:/0031df1fbe1aaad13babe11519daeb5f347c2f49.bin"
+                        ],
+                        false,
+                        false
+                      ],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":[\"livewire-file:df8ad7e3:0031df1fbe1aaad13babe11519daeb5f347c2f49.bin\",{\"s\":\"fil\"}],\"photos\":[[],{\"s\":\"arr\"}],\"uploaded\":\"pixel.png\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d50328e751d921450efe48486a6e7a163839b910d8a2612b02695704a96982cf\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"uploads\">\n    <input id=\"photo\" type=\"file\" wire:model=\"photo\">\n    <input id=\"photos\" type=\"file\" wire:model=\"photos\" multiple>\n    <button id=\"commit\" wire:click=\"$refresh\">Refresh</button>\n    <output id=\"uploaded\">pixel.png</output>\n</div>\n",
+                    "dispatches": [
+                      {
+                        "name": "upload:finished",
+                        "params": {
+                          "name": "photo",
+                          "tmpFilenames": [
+                            "0031df1fbe1aaad13babe11519daeb5f347c2f49.bin"
+                          ]
+                        },
+                        "self": true
+                      }
+                    ]
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":[\"livewire-file:df8ad7e3:0031df1fbe1aaad13babe11519daeb5f347c2f49.bin\",{\"s\":\"fil\"}],\"photos\":[[],{\"s\":\"arr\"}],\"uploaded\":\"pixel.png\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d50328e751d921450efe48486a6e7a163839b910d8a2612b02695704a96982cf\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "preview",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":[\"livewire-file:df8ad7e3:0031df1fbe1aaad13babe11519daeb5f347c2f49.bin\",{\"s\":\"fil\"}],\"photos\":[[],{\"s\":\"arr\"}],\"uploaded\":\"pixel.png\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d50328e751d921450efe48486a6e7a163839b910d8a2612b02695704a96982cf\"}",
+                  "effects": {
+                    "returns": [
+                      "http://127.0.0.1:19813/livewire-30f092fe/preview-file/0031df1fbe1aaad13babe11519daeb5f347c2f49.bin?expires=1796381999&signature=beca01457801b38662d6efff28053cc59a00d7cea6dfb2abd579877e2e914bb5"
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"uploads\">\n    <input id=\"photo\" type=\"file\" wire:model=\"photo\">\n    <input id=\"photos\" type=\"file\" wire:model=\"photos\" multiple>\n    <button id=\"commit\" wire:click=\"$refresh\">Refresh</button>\n    <output id=\"uploaded\">pixel.png</output>\n</div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":[\"livewire-file:df8ad7e3:0031df1fbe1aaad13babe11519daeb5f347c2f49.bin\",{\"s\":\"fil\"}],\"photos\":[[],{\"s\":\"arr\"}],\"uploaded\":\"pixel.png\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d50328e751d921450efe48486a6e7a163839b910d8a2612b02695704a96982cf\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "_removeUpload",
+                      "params": [
+                        "photo",
+                        "0031df1fbe1aaad13babe11519daeb5f347c2f49.bin"
+                      ],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"3724f00e7c7db3a013c06b87c0bc1e8f94fb627cd69ce4d303b22974b2c5a4c9\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"uploads\">\n    <input id=\"photo\" type=\"file\" wire:model=\"photo\">\n    <input id=\"photos\" type=\"file\" wire:model=\"photos\" multiple>\n    <button id=\"commit\" wire:click=\"$refresh\">Refresh</button>\n    <output id=\"uploaded\"></output>\n</div>\n",
+                    "dispatches": [
+                      {
+                        "name": "upload:removed",
+                        "params": {
+                          "name": "photo",
+                          "tmpFilename": "0031df1fbe1aaad13babe11519daeb5f347c2f49.bin"
+                        },
+                        "self": true
+                      }
+                    ]
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"3724f00e7c7db3a013c06b87c0bc1e8f94fb627cd69ce4d303b22974b2c5a4c9\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "_startUpload",
+                      "params": [
+                        "photos",
+                        [
+                          {
+                            "name": "one.png",
+                            "size": 68,
+                            "type": "image/png"
+                          },
+                          {
+                            "name": "two.png",
+                            "size": 68,
+                            "type": "image/png"
+                          }
+                        ],
+                        true
+                      ],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"3724f00e7c7db3a013c06b87c0bc1e8f94fb627cd69ce4d303b22974b2c5a4c9\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "dispatches": [
+                      {
+                        "name": "upload:generatedSignedUrl",
+                        "params": {
+                          "name": "photos",
+                          "url": "http://127.0.0.1:19813/livewire-30f092fe/upload-file?expires=1796378700&signature=4984d087b0a7bebaab230498e5266dc893f7569fee10d579b6318b657b6b53f1"
+                        },
+                        "self": true
+                      }
+                    ]
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"3724f00e7c7db3a013c06b87c0bc1e8f94fb627cd69ce4d303b22974b2c5a4c9\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "_finishUpload",
+                      "params": [
+                        "photos",
+                        [
+                          "960028a3:/5fc3cd9b4910f1c4f613d316fd0c65cf12305361.bin",
+                          "101808e8:/c5d0c681fe491c08e58b68246d2cd128a19344a2.bin"
+                        ],
+                        true,
+                        true
+                      ],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[[\"livewire-file:d31af51e:5fc3cd9b4910f1c4f613d316fd0c65cf12305361.bin\",{\"s\":\"fil\"}],[\"livewire-file:52ade66f:c5d0c681fe491c08e58b68246d2cd128a19344a2.bin\",{\"s\":\"fil\"}]],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"a5765e06b73b323ce1bd1d3b4c88a4d75fe3b3dd6a6fa9885baae3cab7804e83\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"uploads\">\n    <input id=\"photo\" type=\"file\" wire:model=\"photo\">\n    <input id=\"photos\" type=\"file\" wire:model=\"photos\" multiple>\n    <button id=\"commit\" wire:click=\"$refresh\">Refresh</button>\n    <output id=\"uploaded\"></output>\n</div>\n",
+                    "dispatches": [
+                      {
+                        "name": "upload:finished",
+                        "params": {
+                          "name": "photos",
+                          "tmpFilenames": [
+                            "5fc3cd9b4910f1c4f613d316fd0c65cf12305361.bin",
+                            "c5d0c681fe491c08e58b68246d2cd128a19344a2.bin"
+                          ]
+                        },
+                        "self": true
+                      }
+                    ]
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[[\"livewire-file:d31af51e:5fc3cd9b4910f1c4f613d316fd0c65cf12305361.bin\",{\"s\":\"fil\"}],[\"livewire-file:52ade66f:c5d0c681fe491c08e58b68246d2cd128a19344a2.bin\",{\"s\":\"fil\"}]],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"a5765e06b73b323ce1bd1d3b4c88a4d75fe3b3dd6a6fa9885baae3cab7804e83\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "_startUpload",
+                      "params": [
+                        "photos",
+                        [
+                          {
+                            "name": "three.png",
+                            "size": 68,
+                            "type": "image/png"
+                          }
+                        ],
+                        true
+                      ],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[[\"livewire-file:d31af51e:5fc3cd9b4910f1c4f613d316fd0c65cf12305361.bin\",{\"s\":\"fil\"}],[\"livewire-file:52ade66f:c5d0c681fe491c08e58b68246d2cd128a19344a2.bin\",{\"s\":\"fil\"}]],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"a5765e06b73b323ce1bd1d3b4c88a4d75fe3b3dd6a6fa9885baae3cab7804e83\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "dispatches": [
+                      {
+                        "name": "upload:generatedSignedUrl",
+                        "params": {
+                          "name": "photos",
+                          "url": "http://127.0.0.1:19813/livewire-30f092fe/upload-file?expires=1796378700&signature=4984d087b0a7bebaab230498e5266dc893f7569fee10d579b6318b657b6b53f1"
+                        },
+                        "self": true
+                      }
+                    ]
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[[\"livewire-file:d31af51e:5fc3cd9b4910f1c4f613d316fd0c65cf12305361.bin\",{\"s\":\"fil\"}],[\"livewire-file:52ade66f:c5d0c681fe491c08e58b68246d2cd128a19344a2.bin\",{\"s\":\"fil\"}]],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"a5765e06b73b323ce1bd1d3b4c88a4d75fe3b3dd6a6fa9885baae3cab7804e83\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "_finishUpload",
+                      "params": [
+                        "photos",
+                        [
+                          "07eacde5:/99a2b25bffd0eab5e85140a8d1c4f1f22b88a085.bin"
+                        ],
+                        true,
+                        true
+                      ],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[[\"livewire-file:d31af51e:5fc3cd9b4910f1c4f613d316fd0c65cf12305361.bin\",{\"s\":\"fil\"}],[\"livewire-file:52ade66f:c5d0c681fe491c08e58b68246d2cd128a19344a2.bin\",{\"s\":\"fil\"}],[\"livewire-file:c48f556c:99a2b25bffd0eab5e85140a8d1c4f1f22b88a085.bin\",{\"s\":\"fil\"}]],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"10418c38c2a8b44b91ada1c547811fe043dd95146826b94da38bf034a8cf042f\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"uploads\">\n    <input id=\"photo\" type=\"file\" wire:model=\"photo\">\n    <input id=\"photos\" type=\"file\" wire:model=\"photos\" multiple>\n    <button id=\"commit\" wire:click=\"$refresh\">Refresh</button>\n    <output id=\"uploaded\"></output>\n</div>\n",
+                    "dispatches": [
+                      {
+                        "name": "upload:finished",
+                        "params": {
+                          "name": "photos",
+                          "tmpFilenames": [
+                            "99a2b25bffd0eab5e85140a8d1c4f1f22b88a085.bin"
+                          ]
+                        },
+                        "self": true
+                      }
+                    ]
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[[\"livewire-file:d31af51e:5fc3cd9b4910f1c4f613d316fd0c65cf12305361.bin\",{\"s\":\"fil\"}],[\"livewire-file:52ade66f:c5d0c681fe491c08e58b68246d2cd128a19344a2.bin\",{\"s\":\"fil\"}],[\"livewire-file:c48f556c:99a2b25bffd0eab5e85140a8d1c4f1f22b88a085.bin\",{\"s\":\"fil\"}]],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"10418c38c2a8b44b91ada1c547811fe043dd95146826b94da38bf034a8cf042f\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "_startUpload",
+                      "params": [
+                        "photo",
+                        [
+                          {
+                            "name": "spoofed.png",
+                            "size": 12,
+                            "type": "image/png"
+                          }
+                        ],
+                        false
+                      ],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[[\"livewire-file:d31af51e:5fc3cd9b4910f1c4f613d316fd0c65cf12305361.bin\",{\"s\":\"fil\"}],[\"livewire-file:52ade66f:c5d0c681fe491c08e58b68246d2cd128a19344a2.bin\",{\"s\":\"fil\"}],[\"livewire-file:c48f556c:99a2b25bffd0eab5e85140a8d1c4f1f22b88a085.bin\",{\"s\":\"fil\"}]],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"10418c38c2a8b44b91ada1c547811fe043dd95146826b94da38bf034a8cf042f\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "dispatches": [
+                      {
+                        "name": "upload:generatedSignedUrl",
+                        "params": {
+                          "name": "photo",
+                          "url": "http://127.0.0.1:19813/livewire-30f092fe/upload-file?expires=1796378700&signature=4984d087b0a7bebaab230498e5266dc893f7569fee10d579b6318b657b6b53f1"
+                        },
+                        "self": true
+                      }
+                    ]
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[[\"livewire-file:d31af51e:5fc3cd9b4910f1c4f613d316fd0c65cf12305361.bin\",{\"s\":\"fil\"}],[\"livewire-file:52ade66f:c5d0c681fe491c08e58b68246d2cd128a19344a2.bin\",{\"s\":\"fil\"}],[\"livewire-file:c48f556c:99a2b25bffd0eab5e85140a8d1c4f1f22b88a085.bin\",{\"s\":\"fil\"}]],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"10418c38c2a8b44b91ada1c547811fe043dd95146826b94da38bf034a8cf042f\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "_uploadErrored",
+                      "params": [
+                        "photo",
+                        "{\"message\":\"The files.0 field must be an image.\",\"errors\":{\"files.0\":[\"The files.0 field must be an image.\"]}}",
+                        false
+                      ],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[[\"livewire-file:d31af51e:5fc3cd9b4910f1c4f613d316fd0c65cf12305361.bin\",{\"s\":\"fil\"}],[\"livewire-file:52ade66f:c5d0c681fe491c08e58b68246d2cd128a19344a2.bin\",{\"s\":\"fil\"}],[\"livewire-file:c48f556c:99a2b25bffd0eab5e85140a8d1c4f1f22b88a085.bin\",{\"s\":\"fil\"}]],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"photo\":[\"The photo field must be an image.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"7883dd2f6e4445c28d6d688957649e726ea6577348d23ae65de4acf4df3c56d5\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"uploads\">\n    <input id=\"photo\" type=\"file\" wire:model=\"photo\">\n    <input id=\"photos\" type=\"file\" wire:model=\"photos\" multiple>\n    <button id=\"commit\" wire:click=\"$refresh\">Refresh</button>\n    <output id=\"uploaded\"></output>\n</div>\n",
+                    "dispatches": [
+                      {
+                        "name": "upload:errored",
+                        "params": {
+                          "name": "photo"
+                        },
+                        "self": true
+                      }
+                    ]
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[[\"livewire-file:d31af51e:5fc3cd9b4910f1c4f613d316fd0c65cf12305361.bin\",{\"s\":\"fil\"}],[\"livewire-file:52ade66f:c5d0c681fe491c08e58b68246d2cd128a19344a2.bin\",{\"s\":\"fil\"}],[\"livewire-file:c48f556c:99a2b25bffd0eab5e85140a8d1c4f1f22b88a085.bin\",{\"s\":\"fil\"}]],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"photo\":[\"The photo field must be an image.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"7883dd2f6e4445c28d6d688957649e726ea6577348d23ae65de4acf4df3c56d5\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "_startUpload",
+                      "params": [
+                        "photo",
+                        [
+                          {
+                            "name": "cancel.png",
+                            "size": 3,
+                            "type": "image/png"
+                          }
+                        ],
+                        false
+                      ],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"photo\":null,\"photos\":[[[\"livewire-file:d31af51e:5fc3cd9b4910f1c4f613d316fd0c65cf12305361.bin\",{\"s\":\"fil\"}],[\"livewire-file:52ade66f:c5d0c681fe491c08e58b68246d2cd128a19344a2.bin\",{\"s\":\"fil\"}],[\"livewire-file:c48f556c:99a2b25bffd0eab5e85140a8d1c4f1f22b88a085.bin\",{\"s\":\"fil\"}]],{\"s\":\"arr\"}],\"uploaded\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"uploads\",\"path\":\"uploads\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"uploads\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"photo\":[\"The photo field must be an image.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"7883dd2f6e4445c28d6d688957649e726ea6577348d23ae65de4acf4df3c56d5\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "dispatches": [
+                      {
+                        "name": "upload:generatedSignedUrl",
+                        "params": {
+                          "name": "photo",
+                          "url": "http://127.0.0.1:19813/livewire-30f092fe/upload-file?expires=1796378700&signature=4984d087b0a7bebaab230498e5266dc893f7569fee10d579b6318b657b6b53f1"
+                        },
+                        "self": true
+                      }
+                    ]
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        }
+      ],
+      "negative": {
+        "invalid-upload-handle": 403
+      }
+    }
+  }
+}

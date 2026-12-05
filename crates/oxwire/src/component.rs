@@ -883,6 +883,7 @@ pub struct Registration {
     pub(crate) placeholder: fn() -> &'static str,
     pub(crate) reactive: &'static [&'static str],
     pub(crate) modelable: Option<&'static str>,
+    pub(crate) uploads: &'static [crate::upload::UploadField],
     pub(crate) methods: fn() -> &'static [MethodSpec],
     pub(crate) computed: fn() -> Vec<crate::__adapter::ComputedSpec>,
     pub(crate) new: fn() -> Box<dyn Instance>,
@@ -904,11 +905,17 @@ impl Registration {
             placeholder: T::placeholder,
             reactive: T::REACTIVE,
             modelable: T::MODELABLE,
+            uploads: &[],
             methods: T::__methods,
             computed: || T::__computed().iter().map(|(spec, _)| *spec).collect(),
             new: || Box::new(T::default()),
             hydrate: |snapshot| Ok(Box::new(snapshot.hydrate::<T>().map_err(protocol)?)),
         }
+    }
+    /// Register the fields that accept temporary uploads.
+    pub const fn with_uploads(mut self, uploads: &'static [crate::upload::UploadField]) -> Self {
+        self.uploads = uploads;
+        self
     }
 }
 

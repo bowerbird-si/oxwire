@@ -1,0 +1,24 @@
+{
+  "id": "uploads",
+  "path": "/uploads",
+  "negative": { "trigger": "#commit", "checks": ["invalid-upload-handle"] },
+  "steps": [
+    { "upload": "#photo", "files": ["pixel.png"] },
+    { "idle": true, "updates": 2 },
+    { "text": "#uploaded", "equals": "pixel.png" },
+    { "previewUpload": true },
+    { "idle": true, "updates": 3 },
+    { "removeUpload": "photo" },
+    { "idle": true, "updates": 4 },
+    { "text": "#uploaded", "equals": "" },
+    { "upload": "#photos", "files": ["one.png", "two.png"] },
+    { "idle": true, "updates": 6 },
+    { "upload": "#photos", "files": ["three.png"] },
+    { "idle": true, "updates": 8 },
+    { "upload": "#photo", "files": ["spoofed.png"], "invalid": true },
+    { "idle": true, "updates": 10 },
+    { "error": "photo", "equals": "The photo field must be an image." },
+    { "cancelUpload": "photo" },
+    { "idle": true, "updates": 11 }
+  ]
+}

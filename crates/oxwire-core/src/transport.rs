@@ -209,10 +209,39 @@ fn transform(
         };
     }
     if let Shape::Upload = shape {
-        return if value.is_string() {
-            Ok(value)
-        } else {
-            Err(direction.error())
+        // Preserve the plain opaque-string transport for custom Wire upload
+        // types. TemporaryUpload uses a tuple with authenticated metadata.
+        if value.is_string() {
+            return Ok(value);
+        }
+        return match direction {
+            Direction::Encode => {
+                let Value::Object(mut meta) = value else {
+                    return Err(Error::Dehydrate);
+                };
+                let Some(Value::String(handle)) = meta.shift_remove("handle") else {
+                    return Err(Error::Dehydrate);
+                };
+                if meta
+                    .insert("s".into(), Value::String("ox-upload".into()))
+                    .is_some()
+                {
+                    return Err(Error::Dehydrate);
+                }
+                Ok(json!([handle, meta]))
+            }
+            Direction::Decode => {
+                let (handle, mut meta) = unwrap(value)?;
+                if !handle.is_string()
+                    || meta.shift_remove("s").as_ref().and_then(Value::as_str) != Some("ox-upload")
+                {
+                    return Err(Error::Snapshot);
+                }
+                if meta.insert("handle".into(), handle).is_some() {
+                    return Err(Error::Snapshot);
+                }
+                Ok(Value::Object(meta))
+            }
         };
     }
     let wrapped = matches!(direction, Direction::Decode) && value.is_array();

@@ -29,6 +29,8 @@ mod preferences;
 mod reactivity;
 #[path = "counter-fixtures/slots.rs"]
 mod slots;
+#[path = "counter-fixtures/uploads.rs"]
+mod uploads;
 
 use laravel::{Application, config::Env, http::Response, view::view};
 use oxblade_laravel::{BladeEngine, BladeServiceProvider};
@@ -87,6 +89,12 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
             config.database.default = "fixture".into();
             config.database.add_connection("fixture", connection);
             config.section_mut::<OxwireConfig>().csp = csp;
+            if let Some(directory) = std::env::var_os("OXWIRE_FIXTURE_STORAGE") {
+                config.filesystems.add_disk(
+                    "local",
+                    laravel::config::filesystems::LocalDisk::new(std::path::PathBuf::from(directory)),
+                );
+            }
         })
         .with_views(|views, _| {
             views.namespace("counter-fixture", laravel::embed!("examples/counter-views"));
@@ -114,6 +122,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
                     ("/slots", "counter-fixture::slots-page"),
                     ("/modelable", "counter-fixture::modelable-page"),
                     ("/action-effects", "counter-fixture::action-effects-page"),
+                    ("/uploads", "counter-fixture::uploads-page"),
                     ("/counter", "counter-fixture::page"),
                     ("/cart", "counter-fixture::cart-page"),
                     ("/checkout", "counter-fixture::checkout-page"),

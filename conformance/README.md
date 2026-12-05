@@ -91,6 +91,12 @@ snapshots and effects. The only transformations are:
   ignore client-visible model or upload values, request arguments, or effect
   fields. Requests are not tuple-decoded.
 
+The uploads case checks real multipart requests through the pinned browser bundles,
+single and multiple files, append, preview, removal, invalid content, and client-side
+cancellation. Comparisons validate the shape of signed URLs and handles before
+normalizing them. File identities are matched consistently across calls, effects and
+snapshots. The preview check also requests the signed URL and verifies its MIME type.
+
 For each invalid-input case, the recorder makes a valid control update,
 takes its fresh snapshot within that same browser session, and checks only
 the next response status. It never writes the invalid requests or error

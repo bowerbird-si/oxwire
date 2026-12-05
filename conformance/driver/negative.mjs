@@ -35,6 +35,9 @@ const invalidCases = {
   'missing-json-argument'(component) {
     component.calls.push(call('json_argument', []));
   },
+  'invalid-upload-handle'(component) {
+    component.calls.push(call('_finishUpload', ['photo', ['fixture-invalid'], false, false]));
+  },
   'denied-action'(component) {
     component.calls.push(call('denied_action', []));
   },
@@ -49,7 +52,7 @@ export function negativeResult(name, { status, json }) {
     assert.deepEqual(effects.returns, [null]);
     assert.deepEqual(effects.returnsMeta[0], { status: 500 });
     assert.ok(!Object.hasOwn(effects, 'html'));
-  } else if (name === 'denied-action') {
+  } else if (['denied-action', 'invalid-upload-handle'].includes(name)) {
     assert.equal(status, 403);
   } else if (name === 'malformed-event-params') {
     assert.equal(status, 404);

@@ -1,5 +1,8 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
@@ -7,10 +10,14 @@ const [out, binary = fileURLToPath(new URL('../../target/debug/examples/counter'
 if (!out || process.argv.length > 5) throw new Error('usage: record-rust.mjs OUTPUT [COUNTER_BINARY] [CASE]');
 
 const servers = [];
+const storageDir = await mkdtemp(join(tmpdir(), 'oxwire-fixture-'));
 try {
   const origins = [];
   for (const bundle of ['normal', 'csp']) {
-    const server = spawn(binary, [bundle], { stdio: ['ignore', 'pipe', 'inherit'] });
+    const server = spawn(binary, [bundle], {
+      stdio: ['ignore', 'pipe', 'inherit'],
+      env: { ...process.env, OXWIRE_FIXTURE_STORAGE: join(storageDir, bundle) },
+    });
     const exit = once(server, 'close');
     // Keep an early startup failure observable while the second backend starts.
     exit.catch(() => {});
@@ -43,4 +50,5 @@ try {
 } finally {
   for (const { server } of servers) server.kill();
   await Promise.allSettled(servers.map(({ exit }) => exit));
+  await rm(storageDir, { recursive: true, force: true });
 }

@@ -1,0 +1,998 @@
+use std::{
+    future::{Future, IntoFuture},
+    pin::Pin,
+    time::Duration,
+};
+
+use laravel::{
+    config::filesystems::DiskConfig,
+    console::{Console, clap},
+    container::Inject,
+    http::{HeaderValue, IntoResponse, Json, Request, Response, UploadedFile, header},
+    rate_limit::{self, Limit},
+    storage::{self, Disk},
+    validation::{Rule, Rules, ValidatesRequest},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use tokio::io::AsyncReadExt as _;
+
+use crate::{
+    Call, CallParams, Cx, Lifecycle, Memo, Path, Result, SnapshotKeys,
+    component::{Instance, Registration, protocol},
+    provider::Runtime,
+};
+
+const DAY: u64 = 86_400;
+const OCTET_STREAM: &str = "application/octet-stream";
+const MAX_FILES: usize = 20;
+
+/// The server-side checks that apply to temporary uploads.
+/// ```
+/// use oxwire::UploadRule;
+/// let rules = [UploadRule::Image, UploadRule::MaxKilobytes(1024)];
+/// ```
+#[derive(Clone, Copy, Debug)]
+pub enum UploadRule {
+    /// Require that the multipart part is a file.
+    File,
+    /// Require an image recognized by Laravel (excluding SVG).
+    Image,
+    /// Check the detected format, e.g. `Mimes(&["jpg", "image/png"])`.
+    Mimes(&'static [&'static str]),
+    /// Minimum length in units of 1,024 bytes.
+    MinKilobytes(usize),
+    /// Maximum length in units of 1,024 bytes.
+    MaxKilobytes(usize),
+}
+
+impl UploadRule {
+    fn framework(self) -> Rule {
+        match self {
+            Self::File => Rule::file(),
+            Self::Image => Rule::image(),
+            Self::Mimes(kinds) => Rule::mimes(kinds.iter().copied()),
+            Self::MinKilobytes(size) => Rule::min_kilobytes(size),
+            Self::MaxKilobytes(size) => Rule::max_kilobytes(size),
+        }
+    }
+}
+
+/// Settings for the temporary upload disk, rules, and previews.
+/// ```
+/// let mut config = oxwire::OxwireConfig::default();
+/// config.temporary_file_upload.rules.push(oxwire::UploadRule::MaxKilobytes(2048));
+/// ```
+#[derive(Clone, Debug)]
+pub struct UploadConfig {
+    /// Private temporary disk. `None` selects the app's configured default.
+    pub disk: Option<String>,
+    /// Dedicated storage prefix, such as `"oxwire-tmp"`.
+    pub directory: String,
+    /// Additional rules applied to every file, before any file in the request is stored.
+    pub rules: Vec<UploadRule>,
+    /// Maximum number of upload requests per minute per client IP.
+    pub requests_per_minute: u32,
+    /// Previewable detected extensions, such as `"png"` and `"jpeg"`.
+    pub preview_mimes: Vec<String>,
+    /// Lifetime of the signed ingress URL, in minutes.
+    pub max_upload_time: u64,
+    /// Whether the cleanup command removes this disk's expired uploads.
+    pub cleanup: bool,
+}
+
+impl Default for UploadConfig {
+    fn default() -> Self {
+        Self {
+            disk: None,
+            directory: "oxwire-tmp".into(),
+            rules: vec![UploadRule::File, UploadRule::MaxKilobytes(12_288)],
+            requests_per_minute: 60,
+            preview_mimes: [
+                "png", "gif", "bmp", "svg", "wav", "mp4", "mov", "avi", "wmv", "mp3", "m4a", "jpg", "jpeg",
+                "mpga", "webp", "wma",
+            ]
+            .map(str::to_owned)
+            .into(),
+            max_upload_time: 5,
+            cleanup: true,
+        }
+    }
+}
+
+impl UploadConfig {
+    fn disk(&self) -> Result<Disk> {
+        let config = laravel::config();
+        let name = self.disk.as_deref().unwrap_or(&config.filesystems.default);
+        if !matches!(config.filesystems.disks.get(name), Some(DiskConfig::Local(local)) if !local.public) {
+            return Err(laravel::abort_with(
+                500,
+                "Oxwire temporary uploads require a private disk",
+            ));
+        }
+        storage::disk(name)
+    }
+
+    fn key(&self, id: &str) -> String {
+        format!("{}/{}", self.directory.trim_end_matches('/'), id)
+    }
+}
+
+/// Information verified at ingress, not copied from the upload's declared MIME type.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+struct Metadata {
+    name: String,
+    size: u64,
+    content_type: String,
+    extension: Option<String>,
+}
+
+/// A validated temporary file held by a component.
+/// ```
+/// # async fn save(file: &oxwire::TemporaryUpload) -> oxwire::Result<String> {
+/// file.store("avatars").disk("public").await
+/// # }
+/// ```
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct TemporaryUpload {
+    handle: String,
+    scope: Field,
+    seal: String,
+    meta: Metadata,
+}
+
+impl TemporaryUpload {
+    /// The original filename, e.g. `avatar.png`. Never use it as an unchecked storage path.
+    pub fn client_name(&self) -> &str {
+        &self.meta.name
+    }
+
+    /// Verified file length, in bytes.
+    pub fn size(&self) -> u64 {
+        self.meta.size
+    }
+
+    /// Detected media type, or `application/octet-stream` for unrecognized bytes.
+    pub fn content_type(&self) -> &str {
+        &self.meta.content_type
+    }
+
+    /// Copy the file to a generated name in `directory`, e.g. `file.store("avatars").await`.
+    pub fn store(&self, directory: impl Into<String>) -> UploadStore<'_> {
+        let mut name = random_name();
+        if let Some(ext) = &self.meta.extension
+            && ext.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        {
+            name.push('.');
+            name.push_str(ext);
+        }
+        self.store_as(directory, name)
+    }
+
+    /// Copy the file under an application-chosen name, e.g. `file.store_as("avatars", "user.png").await`.
+    pub fn store_as(&self, directory: impl Into<String>, name: impl Into<String>) -> UploadStore<'_> {
+        UploadStore {
+            file: self,
+            directory: directory.into(),
+            name: name.into(),
+            disk: None,
+        }
+    }
+
+    /// Delete the temporary file and its validation metadata.
+    pub async fn delete(&self) -> Result<()> {
+        let config = laravel::config();
+        let settings = &config.section::<crate::OxwireConfig>().temporary_file_upload;
+        let key = self.key(settings).await?;
+        let disk = settings.disk()?;
+        disk.delete(&key).await?;
+        disk.delete(&sidecar(&key)).await
+    }
+
+    async fn key(&self, settings: &UploadConfig) -> Result<String> {
+        let runtime = laravel::resolve::<std::sync::Arc<Runtime>>().await?;
+        let session = laravel::session::csrf_token()?;
+        let (id, expires, _) = parse_handle(&self.handle)?;
+        let payload = self.scope.mac("storage", &session, id, expires)?;
+        if !runtime.keys()?.verify_upload(&payload, &self.seal) || now() >= expires {
+            return Err(forbidden());
+        }
+        Ok(settings.key(id))
+    }
+}
+
+impl crate::Wire for TemporaryUpload {
+    fn shape() -> oxwire_core::__private::Shape {
+        oxwire_core::__private::Shape::Upload
+    }
+
+    fn read(&self, path: &[&str]) -> std::result::Result<Value, crate::PathError> {
+        oxwire_core::__private::leaf_get(self, path)
+    }
+
+    fn edit(
+        &self,
+        _: &[&str],
+        _: Option<Value>,
+    ) -> std::result::Result<oxwire_core::__private::Edit<Self>, crate::PathError> {
+        Err(crate::PathError::Protected)
+    }
+}
+
+/// A pending copy from temporary storage to a durable disk.
+/// ```
+/// # async fn save(file: &oxwire::TemporaryUpload) -> oxwire::Result<String> {
+/// file.store_as("avatars", "profile.png").disk("public").await
+/// # }
+/// ```
+pub struct UploadStore<'a> {
+    file: &'a TemporaryUpload,
+    directory: String,
+    name: String,
+    disk: Option<String>,
+}
+
+impl UploadStore<'_> {
+    /// Choose a named destination disk, e.g. `.disk("public")`.
+    pub fn disk(mut self, disk: impl Into<String>) -> Self {
+        self.disk = Some(disk.into());
+        self
+    }
+}
+
+impl<'a> IntoFuture for UploadStore<'a> {
+    type Output = Result<String>;
+    type IntoFuture = Pin<Box<dyn Future<Output = Self::Output> + Send + 'a>>;
+
+    fn into_future(self) -> Self::IntoFuture {
+        Box::pin(async move {
+            let config = laravel::config();
+            let settings = &config.section::<crate::OxwireConfig>().temporary_file_upload;
+            let source = settings.disk()?;
+            let key = self.file.key(settings).await?;
+            let target = storage::disk(self.disk.as_deref().unwrap_or(&config.filesystems.default))?;
+            if self.name.is_empty()
+                || self.name.contains(['/', '\\'])
+                || matches!(self.name.as_str(), "." | "..")
+            {
+                return Err(laravel::abort(400));
+            }
+            let directory = self.directory.trim_end_matches('/');
+            let destination = if directory.is_empty() {
+                self.name
+            } else {
+                format!("{directory}/{}", self.name)
+            };
+            source.copy_to_disk_as(&target, &key, &destination).await?;
+            Ok(destination)
+        })
+    }
+}
+
+/// A type accepted by an upload field.
+pub trait UploadSlot {
+    /// Whether single-file selection appends to this field.
+    const LIST: bool;
+}
+
+impl UploadSlot for Option<TemporaryUpload> {
+    const LIST: bool = false;
+}
+
+impl UploadSlot for Vec<TemporaryUpload> {
+    const LIST: bool = true;
+}
+
+/// The component macro's static upload field descriptor.
+pub struct UploadField {
+    name: &'static str,
+    rules: &'static [UploadRule],
+    list: bool,
+}
+
+impl UploadField {
+    /// Declare an upload field's wire name, Rust shape and ingress rules.
+    pub const fn new<T: UploadSlot>(name: &'static str, rules: &'static [UploadRule]) -> Self {
+        Self {
+            name,
+            rules,
+            list: T::LIST,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+struct Field {
+    component: String,
+    instance: String,
+    field: String,
+}
+
+impl Field {
+    fn from_memo(memo: &Memo, field: &str) -> Self {
+        Self {
+            component: memo.name.clone(),
+            instance: memo.id.clone(),
+            field: field.into(),
+        }
+    }
+
+    fn from_query(request: &Request) -> Result<Self> {
+        let query = crate::url::query(request.uri());
+        let get = |key| {
+            query
+                .get(key)
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .ok_or_else(forbidden)
+        };
+        Ok(Self {
+            component: get("component")?,
+            instance: get("instance")?,
+            field: get("field")?,
+        })
+    }
+
+    fn params(&self) -> [(&str, &str); 3] {
+        [
+            ("component", &self.component),
+            ("instance", &self.instance),
+            ("field", &self.field),
+        ]
+    }
+
+    fn mac(&self, purpose: &str, session: &str, id: &str, expires: u64) -> Result<Vec<u8>> {
+        crate::component::action_value((
+            purpose,
+            session,
+            &self.component,
+            &self.instance,
+            &self.field,
+            id,
+            expires,
+        ))
+        .and_then(|value| serde_json::to_vec(&value).map_err(|error| laravel::Error::new(500, error)))
+    }
+}
+
+fn forbidden() -> laravel::Error {
+    laravel::abort(403)
+}
+
+fn random_name() -> String {
+    use rand::Rng as _;
+    rand::rng()
+        .sample_iter(rand::distr::Alphanumeric)
+        .take(40)
+        .map(char::from)
+        .collect()
+}
+
+fn now() -> u64 {
+    laravel::now().timestamp().as_second().unsigned_abs()
+}
+
+fn expiration(seconds: u64) -> Result<laravel::time::Timestamp> {
+    let seconds = i64::try_from(seconds).map_err(|error| laravel::Error::new(500, error))?;
+    laravel::time::Timestamp::from_second(seconds).map_err(|error| laravel::Error::new(500, error))
+}
+
+fn handle(
+    keys: &SnapshotKeys,
+    purpose: &str,
+    scope: &Field,
+    session: &str,
+    id: &str,
+    expires: u64,
+) -> Result<String> {
+    let tag = keys
+        .sign_upload(&scope.mac(purpose, session, id, expires)?)
+        .map_err(protocol)?;
+    Ok(format!("{id}.{expires}.{tag}"))
+}
+
+fn valid_id(id: &str) -> bool {
+    id.len() == 40 && id.bytes().all(|byte| byte.is_ascii_alphanumeric())
+}
+
+fn parse_handle(handle: &str) -> Result<(&str, u64, &str)> {
+    let (id, claims) = handle.split_once('.').ok_or_else(forbidden)?;
+    let (expires, tag) = claims.split_once('.').ok_or_else(forbidden)?;
+    if !valid_id(id) || tag.len() != 64 {
+        return Err(forbidden());
+    }
+    let timestamp: u64 = expires.parse().map_err(|_| forbidden())?;
+    if expires != timestamp.to_string() {
+        return Err(forbidden());
+    }
+    Ok((id, timestamp, tag))
+}
+
+fn verify<'a>(
+    keys: &SnapshotKeys,
+    purpose: &str,
+    scope: &Field,
+    session: &str,
+    token: &'a str,
+) -> Result<&'a str> {
+    let (id, expires, tag) = parse_handle(token)?;
+    if !keys.verify_upload(&scope.mac(purpose, session, id, expires)?, tag) || now() >= expires {
+        return Err(forbidden());
+    }
+    Ok(id)
+}
+
+fn sidecar(key: &str) -> String {
+    format!("{key}.json")
+}
+
+fn upload_field<'a>(entry: &'a Registration, name: &str) -> Result<&'a UploadField> {
+    entry
+        .uploads
+        .iter()
+        .find(|field| field.name == name)
+        .ok_or_else(forbidden)
+}
+
+#[derive(Clone)]
+struct IngressRules(Vec<UploadRule>);
+
+#[derive(Deserialize, laravel::validation::Validate)]
+struct MultipartFiles {
+    files: Vec<UploadedFile>,
+}
+
+impl ValidatesRequest for MultipartFiles {
+    async fn authorize(_: &Request) -> Result<bool> {
+        Ok(true)
+    }
+
+    async fn rules(&self, request: &Request, rules: Rules) -> Result<Rules> {
+        let definitions = request
+            .extension::<IngressRules>()
+            .ok_or_else(|| laravel::abort(500))?;
+        let mut file = vec![Rule::required(), Rule::file()];
+        file.extend(definitions.0.iter().map(|rule| rule.framework()));
+        Ok(rules.field("files", [Rule::required()]).each_value("files", file))
+    }
+}
+
+async fn metadata(file: &UploadedFile) -> Result<Metadata> {
+    let mut content_type = file.content_type().unwrap_or(OCTET_STREAM);
+    let mut extension = file.extension();
+    if extension.is_none() {
+        // Laravel recognizes binary image signatures. SVG is previewable
+        // only as an attachment, never as inline active content.
+        let mut first = Vec::new();
+        tokio::fs::File::open(file.path())
+            .await?
+            .take(4096)
+            .read_to_end(&mut first)
+            .await?;
+        if let Ok(text) = std::str::from_utf8(&first) {
+            let text = text.trim_start_matches('\u{feff}').trim_start();
+            let root = text
+                .strip_prefix("<?xml")
+                .and_then(|s| s.split_once("?>").map(|(_, rest)| rest.trim_start()))
+                .unwrap_or(text);
+            if root
+                .strip_prefix("<svg")
+                .and_then(|s| s.chars().next())
+                .is_some_and(|c| c.is_ascii_whitespace() || matches!(c, '>' | '/'))
+            {
+                content_type = "image/svg+xml";
+                extension = Some("svg");
+            }
+        }
+    }
+    Ok(Metadata {
+        name: file.client_name().into(),
+        size: file.size(),
+        content_type: content_type.into(),
+        extension: extension.map(str::to_owned),
+    })
+}
+
+#[derive(Clone)]
+pub(crate) struct Guard(pub std::sync::Arc<Runtime>);
+
+#[derive(Clone)]
+struct AuthorizedUpload {
+    scope: Field,
+    session: String,
+    list: bool,
+}
+
+impl laravel::http::Middleware for Guard {
+    async fn handle(&self, mut request: Request, next: laravel::http::Next) -> Result<Response> {
+        let runtime = &self.0;
+        let settings = &runtime.config.temporary_file_upload;
+        rate_limit::attempt(
+            &format!("oxwire:upload:{}", request.ip()),
+            Limit::per(settings.requests_per_minute, Duration::from_secs(60)),
+        )
+        .await??;
+        if !request.has_valid_signature() {
+            return Err(forbidden());
+        }
+        let scope = Field::from_query(&request)?;
+        let entry = runtime
+            .components
+            .get(scope.component.as_str())
+            .ok_or_else(forbidden)?;
+        let field = upload_field(entry, &scope.field)?;
+        let query = crate::url::query(request.uri());
+        let token = query
+            .get("ticket")
+            .and_then(Value::as_str)
+            .ok_or_else(forbidden)?;
+        let session = request.session()?.id();
+        verify(runtime.keys()?, "ingress", &scope, &session, token)?;
+
+        let rules = settings.rules.iter().chain(field.rules).copied().collect();
+        request.extensions_mut().insert(IngressRules(rules));
+        request.extensions_mut().insert(AuthorizedUpload {
+            scope,
+            session,
+            list: field.list,
+        });
+        Ok(next.run(request).await)
+    }
+}
+
+pub(crate) async fn upload(runtime: Inject<std::sync::Arc<Runtime>>, request: Request) -> Result<Response> {
+    let AuthorizedUpload { scope, session, list } = request
+        .extension::<AuthorizedUpload>()
+        .cloned()
+        .ok_or_else(forbidden)?;
+    let settings = &runtime.config.temporary_file_upload;
+    let disk = settings.disk()?;
+    let MultipartFiles { files } = request.validate().await?;
+    if files.is_empty() || files.len() > if list { MAX_FILES } else { 1 } {
+        return Ok((
+            laravel::http::StatusCode::UNPROCESSABLE_ENTITY,
+            Json(json!({
+                "message": "Invalid number of uploads.",
+                "errors": { "files.0": ["Invalid number of uploads."] }
+            })),
+        )
+            .into_response());
+    }
+    let expires = now().saturating_add(DAY);
+    let mut paths = Vec::with_capacity(files.len());
+    for file in files {
+        let id = random_name();
+        let token = handle(runtime.keys()?, "file", &scope, &session, &id, expires)?;
+        let meta = metadata(&file).await?;
+        let key = disk.put_file_as(&settings.directory, &file, &id).await?;
+        disk.put(&sidecar(&key), serde_json::to_vec(&meta)?).await?;
+        paths.push(token);
+    }
+    Ok(Json(json!({"paths": paths})).into_response())
+}
+
+fn preview_allowed(settings: &UploadConfig, meta: &Metadata) -> bool {
+    meta.extension.as_ref().is_some_and(|ext| {
+        settings.preview_mimes.iter().any(|allowed| {
+            allowed.eq_ignore_ascii_case(ext) || (ext == "jpg" && allowed.eq_ignore_ascii_case("jpeg"))
+        })
+    })
+}
+
+/// Generate the signed URL of an allowed preview inside a web request.
+/// ```
+/// # fn avatar(file: &oxwire::TemporaryUpload) -> oxwire::Result<String> {
+/// oxwire::temporary_url(file)
+/// # }
+/// ```
+pub fn temporary_url(upload: &TemporaryUpload) -> Result<String> {
+    let config = laravel::config();
+    let settings = &config.section::<crate::OxwireConfig>().temporary_file_upload;
+    if !preview_allowed(settings, &upload.meta) {
+        return Err(laravel::abort(404));
+    }
+    // Livewire 4.4.11, TemporaryUploadedFile::temporaryUrl (MIT).
+    let expires = now().saturating_add(1800).div_ceil(3600) * 3600;
+    let mut params = upload.scope.params().to_vec();
+    params.push(("filename", &upload.handle));
+    laravel::url::temporary_signed_route(preview, expiration(expires)?, params)
+}
+
+pub(crate) async fn preview(runtime: Inject<std::sync::Arc<Runtime>>, request: Request) -> Result<Response> {
+    if !request.has_valid_signature() {
+        return Err(forbidden());
+    }
+    let scope = Field::from_query(&request)?;
+    let token = request.route("filename").ok_or_else(forbidden)?;
+    let id = verify(runtime.keys()?, "file", &scope, &request.session()?.id(), token)?;
+    let settings = &runtime.config.temporary_file_upload;
+    let key = settings.key(id);
+    let disk = settings.disk()?;
+    if !disk.exists(&sidecar(&key)).await? || !disk.exists(&key).await? {
+        return Err(laravel::abort(404));
+    }
+    let meta: Metadata = disk.json(&sidecar(&key)).await.map_err(|error| {
+        if error.downcast_ref::<storage::NotFound>().is_some() {
+            laravel::abort(404)
+        } else {
+            error
+        }
+    })?;
+    if !preview_allowed(settings, &meta) {
+        return Err(laravel::abort(404));
+    }
+    let file = if matches!(
+        meta.content_type.as_str(),
+        "image/svg+xml" | "text/html" | "application/xhtml+xml"
+    ) {
+        disk.download(&key)?.name("preview")
+    } else {
+        disk.response(&key)?
+    };
+    let mut response = file.content_type(meta.content_type).into_response();
+    response
+        .headers_mut()
+        .insert("x-content-type-options", HeaderValue::from_static("nosniff"));
+    response.headers_mut().insert(
+        "content-security-policy",
+        HeaderValue::from_static("sandbox; default-src 'none'"),
+    );
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, no-store"),
+    );
+    Ok(response)
+}
+
+// Livewire v4.4.11, SupportFileUploads/WithFileUploads.php (MIT).
+pub(crate) async fn call(
+    entry: &Registration,
+    instance: &mut dyn Instance,
+    runtime: &Runtime,
+    memo: &Memo,
+    cx: &mut Cx,
+    call: &Call,
+) -> Result<Value> {
+    let CallParams::Positional(args) = &call.params else {
+        return Err(forbidden());
+    };
+    let Some(name) = args.first().and_then(Value::as_str) else {
+        return Err(forbidden());
+    };
+    let field = upload_field(entry, name)?;
+    let field_path = Path::parse(name).map_err(|_| forbidden())?;
+    let scope = Field::from_memo(memo, name);
+    let session = cx.session().ok_or_else(forbidden)?.id();
+    let settings = &runtime.config.temporary_file_upload;
+    match (call.method.as_str(), args.as_slice()) {
+        ("_startUpload", [_, Value::Array(files), Value::Bool(multiple)]) => {
+            if files.is_empty()
+                || files.len() > MAX_FILES
+                || (!multiple && files.len() != 1)
+                || (*multiple && !field.list)
+            {
+                return Err(forbidden());
+            }
+            let _ = settings.disk()?;
+            let expires = now().saturating_add(settings.max_upload_time.saturating_mul(60));
+            let ticket = handle(
+                runtime.keys()?,
+                "ingress",
+                &scope,
+                &session,
+                &random_name(),
+                expires,
+            )?;
+            let mut params = scope.params().to_vec();
+            params.push(("ticket", &ticket));
+            let url = laravel::url::temporary_signed_route(upload, expiration(expires)?, params)?;
+            cx.dispatch("upload:generatedSignedUrl")
+                .with(json!({"name": name, "url": url}))
+                .to_self();
+            cx.renderless_call();
+        }
+        ("_finishUpload", [_, Value::Array(paths), Value::Bool(multiple), tail @ ..]) => {
+            let append = match tail {
+                [] => true,
+                [Value::Bool(append)] => *append,
+                _ => return Err(forbidden()),
+            };
+            if paths.is_empty()
+                || paths.len() > MAX_FILES
+                || (!multiple && paths.len() != 1)
+                || (*multiple && !field.list)
+            {
+                return Err(forbidden());
+            }
+            let disk = settings.disk()?;
+            let mut uploads = Vec::with_capacity(paths.len());
+            let mut names = Vec::with_capacity(paths.len());
+            for token in paths {
+                let token = token.as_str().ok_or_else(forbidden)?;
+                let id = verify(runtime.keys()?, "file", &scope, &session, token)?;
+                let key = settings.key(id);
+                let meta: Metadata = disk.json(&sidecar(&key)).await.map_err(|error| {
+                    if error.downcast_ref::<storage::NotFound>().is_some() {
+                        forbidden()
+                    } else {
+                        error
+                    }
+                })?;
+                if !disk.exists(&key).await? {
+                    return Err(forbidden());
+                }
+                let (_, expires, _) = parse_handle(token)?;
+                let proof = scope.mac("storage", &laravel::session::csrf_token()?, id, expires)?;
+                let seal = runtime.keys()?.sign_upload(&proof).map_err(protocol)?;
+                uploads.push(crate::component::action_value(TemporaryUpload {
+                    handle: token.into(),
+                    scope: scope.clone(),
+                    seal,
+                    meta,
+                })?);
+                names.push(token.to_owned());
+            }
+            let value = if field.list {
+                if append || !multiple {
+                    let mut old = current_files(instance, &field_path)?;
+                    old.append(&mut uploads);
+                    uploads = old;
+                }
+                Value::Array(uploads)
+            } else {
+                uploads.pop().ok_or_else(forbidden)?
+            };
+            cx.dispatch("upload:finished")
+                .with(json!({"name": name, "tmpFilenames": names}))
+                .to_self();
+            write(instance, cx, &field_path, name, value).await?;
+        }
+        ("_removeUpload", [_, Value::String(token)]) => {
+            let mut values = current_files(instance, &field_path)?;
+            let Some(index) = values
+                .iter()
+                .position(|file| file["handle"].as_str() == Some(token))
+            else {
+                return Ok(Value::Null);
+            };
+            verify(runtime.keys()?, "file", &scope, &session, token)?;
+            let upload: TemporaryUpload = serde_json::from_value(values.remove(index))?;
+            // A repeated finish may have appended this same file twice.
+            // Match Livewire's filter and discard every copy, in order.
+            values.retain(|file| file["handle"].as_str() != Some(token));
+            upload.delete().await?;
+            let value = if field.list {
+                Value::Array(values)
+            } else {
+                Value::Null
+            };
+            cx.dispatch("upload:removed")
+                .with(json!({"name": name, "tmpFilename": token}))
+                .to_self();
+            write(instance, cx, &field_path, name, value).await?;
+        }
+        ("_uploadErrored", [_, errors, Value::Bool(multiple)]) => {
+            cx.dispatch("upload:errored")
+                .with(json!({"name": name}))
+                .to_self();
+            let messages = errors
+                .as_str()
+                .and_then(|value| serde_json::from_str::<Value>(value).ok())
+                .and_then(|mut value| value.get_mut("errors").map(Value::take));
+            let mut added = false;
+            if let Some(Value::Object(messages)) = messages {
+                for (path, list) in messages {
+                    let Some(index) = path
+                        .strip_prefix("files.")
+                        .and_then(|id| id.parse::<usize>().ok())
+                    else {
+                        continue;
+                    };
+                    if let Value::Array(list) = list {
+                        let path = if *multiple {
+                            format!("{name}.{index}")
+                        } else {
+                            name.to_owned()
+                        };
+                        for message in list.iter().filter_map(Value::as_str) {
+                            cx.add_error(path.clone(), message.replace(&format!("files.{index}"), &path));
+                            added = true;
+                        }
+                    }
+                }
+            }
+            if !added {
+                cx.add_error(name.to_owned(), format!("The {name} failed to upload."));
+            }
+        }
+        _ => return Err(forbidden()),
+    }
+    Ok(Value::Null)
+}
+
+// Only re-check files which were validated at ingress. Never reinterpret an
+// arbitrary client value as an UploadedFile or read its indicated path.
+pub(crate) async fn validate_metadata(
+    cx: &mut Cx,
+    input: &crate::component::Props,
+    only: Option<&str>,
+    prefix: &str,
+) -> Result<bool> {
+    if !prefix.is_empty() {
+        return Ok(true);
+    }
+    let runtime = laravel::resolve::<std::sync::Arc<Runtime>>().await?;
+    let Some(entry) = runtime.components.get(cx.computed_state.component.as_str()) else {
+        return Ok(true);
+    };
+    let mut valid = true;
+    for field in entry
+        .uploads
+        .iter()
+        .filter(|field| only.is_none_or(|name| name == field.name))
+    {
+        let Some(value) = input.get(field.name).filter(|value| !value.is_null()) else {
+            continue;
+        };
+        let files = value
+            .as_array()
+            .map_or_else(|| std::slice::from_ref(value), Vec::as_slice);
+        let mut field_valid = true;
+        for value in files {
+            let check = async {
+                let file: TemporaryUpload = serde_json::from_value(value.clone())?;
+                if file.scope.field != field.name || file.scope.instance != cx.computed_state.id {
+                    return Ok(false);
+                }
+                let settings = &runtime.config.temporary_file_upload;
+                let disk = settings.disk()?;
+                let key = file.key(settings).await?;
+                let valid: Metadata = disk.json(&sidecar(&key)).await?;
+                Ok::<_, laravel::Error>(valid == file.meta && disk.exists(&key).await?)
+            };
+            match check.await {
+                Ok(true) => {}
+                Ok(false) => field_valid = false,
+                Err(error)
+                    if error.status() == 403 || error.downcast_ref::<storage::NotFound>().is_some() =>
+                {
+                    field_valid = false;
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        if !field_valid {
+            valid = false;
+            cx.add_error(field.name, format!("The {} failed to upload.", field.name));
+        }
+    }
+    Ok(valid)
+}
+
+fn current_files(instance: &dyn Instance, path: &Path<'_>) -> Result<Vec<Value>> {
+    Ok(match instance.get(path).map_err(|err| protocol(err.into()))? {
+        Value::Array(files) => files,
+        Value::Null => Vec::new(),
+        file => vec![file],
+    })
+}
+
+async fn write(
+    instance: &mut dyn Instance,
+    cx: &mut Cx,
+    path: &Path<'_>,
+    name: &str,
+    value: Value,
+) -> Result<()> {
+    instance.hook(Lifecycle::Updating(path, &value), cx).await?;
+    instance.seed(name, value)?;
+    instance.hook(Lifecycle::Updated(path), cx).await
+}
+
+/// Remove expired files from the private temporary upload directory.
+#[derive(clap::Parser)]
+#[command(name = "oxwire:clean-uploads")]
+pub(crate) struct CleanUploads;
+
+#[laravel::console::command]
+impl CleanUploads {
+    async fn handle(self, console: &mut Console) -> Result<()> {
+        use futures_util::TryStreamExt as _;
+        let config = laravel::config();
+        let settings = &config.section::<crate::OxwireConfig>().temporary_file_upload;
+        if !settings.cleanup {
+            return Ok(());
+        }
+        let disk = settings.disk()?;
+        if !disk.directory_exists(&settings.directory).await? {
+            return Ok(());
+        }
+        let cutoff = std::time::SystemTime::now() - Duration::from_secs(DAY);
+        let mut files = disk.files(&settings.directory);
+        let mut removed = 0;
+        while let Some(file) = files.try_next().await? {
+            let name = file.rsplit('/').next().unwrap_or_default();
+            if !valid_id(name.strip_suffix(".json").unwrap_or(name)) {
+                continue;
+            }
+            match disk.last_modified(&file).await {
+                Ok(Some(modified)) if modified < cutoff => {
+                    disk.delete(&file).await?;
+                    removed += 1;
+                }
+                Ok(_) => {}
+                Err(error) if error.downcast_ref::<storage::NotFound>().is_some() => {}
+                Err(error) => return Err(error),
+            }
+        }
+        console.info(format!("Removed {removed} expired temporary upload entries."));
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn upload_handles_only_authenticate_in_their_original_scope() -> Result<()> {
+        laravel::Application::configure()
+            .replace_env(laravel::config::Env::default())
+            .create()
+            .scope(async || check_handles())
+            .await
+    }
+
+    fn check_handles() -> Result<()> {
+        let keys = SnapshotKeys::new(&[1; 32], &[]).map_err(protocol)?;
+        let scope = Field {
+            component: "avatar".into(),
+            instance: "one".into(),
+            field: "photo".into(),
+        };
+        let id = random_name();
+        let token = handle(&keys, "file", &scope, "session", &id, u64::MAX)?;
+        assert_eq!(verify(&keys, "file", &scope, "session", &token)?, id);
+        assert!(verify(&keys, "file", &scope, "other", &token).is_err());
+        assert!(verify(&keys, "ingress", &scope, "session", &token).is_err());
+        assert!(
+            verify(
+                &keys,
+                "file",
+                &Field {
+                    instance: "two".into(),
+                    ..scope.clone()
+                },
+                "session",
+                &token
+            )
+            .is_err()
+        );
+        assert!(
+            verify(
+                &keys,
+                "file",
+                &Field {
+                    field: "other".into(),
+                    ..scope.clone()
+                },
+                "session",
+                &token
+            )
+            .is_err()
+        );
+        assert!(verify(&keys, "file", &scope, "session", &token[..token.len() - 1]).is_err());
+        assert!(
+            verify(
+                &keys,
+                "file",
+                &scope,
+                "session",
+                &handle(&keys, "file", &scope, "session", &id, 1)?
+            )
+            .is_err()
+        );
+        assert!(parse_handle(&format!("../{token}")).is_err());
+        Ok(())
+    }
+}

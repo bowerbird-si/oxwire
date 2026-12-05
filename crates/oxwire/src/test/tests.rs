@@ -275,7 +275,12 @@ async fn real_mount_updates_preserve_the_browser_and_typed_instance() {
         .await
         .assert_ok()
         .assert_render_not_skipped();
-    assert!(panel.upload("photo", "photo.png").await.is_err());
+    assert!(
+        panel
+            .upload("photo", [Upload::new("photo.png", Vec::new())])
+            .await
+            .is_err()
+    );
 }
 
 #[tokio::test]
@@ -498,4 +503,157 @@ async fn response_assertions_and_private_mount_route() {
         .headers
         .insert("x-test-empty", HeaderValue::from_static("1"));
     panel.commit().await.assert_no_content();
+}
+
+#[crate::component(
+    template = r#"<div>@if(!empty(photo))<a href="{{ oxwire::temporary_url(photo) }}">Preview</a>@endif</div>"#
+)]
+#[derive(Default, Serialize, Deserialize, crate::Rules)]
+struct UploadPanel {
+    #[upload]
+    photo: Option<crate::TemporaryUpload>,
+    #[upload(image)]
+    checked: Option<crate::TemporaryUpload>,
+}
+
+#[crate::actions]
+impl UploadPanel {
+    pub async fn save(&mut self, #[cx] cx: &mut Cx) -> Result<Option<String>> {
+        cx.validate(self).await?;
+        if let Some(photo) = &self.photo {
+            return photo.store_as("avatars", "avatar.svg").await.map(Some);
+        }
+        Ok(None)
+    }
+}
+
+#[tokio::test]
+async fn temporary_files_are_scoped_and_served_as_attachments() -> Result<()> {
+    let path = std::env::temp_dir().join(format!("oxwire-test-{}", laravel::str::random(32)));
+    struct Directory(std::path::PathBuf);
+    impl Drop for Directory {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let dir = Directory(path);
+    let setting = dir.0.clone();
+    let app = Application::configure()
+        .replace_env(Env::default())
+        .with_env("APP_URL", "https://test.example")
+        .with_env("APP_ENV", "testing")
+        .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+        .with_providers(|providers| {
+            providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+            providers.add(OxwireServiceProvider::default());
+        })
+        .with_config(move |config, _| {
+            config
+                .filesystems
+                .add_disk("local", laravel::config::filesystems::LocalDisk::new(&setting));
+        })
+        .create();
+    let mut panel = test::<UploadPanel>(&app).mount(()).await;
+    let mut another = test::<UploadPanel>(&app).mount(()).await;
+    assert_eq!(
+        panel.response().status(),
+        StatusCode::OK,
+        "{}",
+        panel.response().body()
+    );
+    another.assert_ok();
+    let svg = || {
+        Upload::new(
+            "safe-name.svg",
+            b"<svg xmlns='http://www.w3.org/2000/svg'></svg>".to_vec(),
+        )
+    };
+    let info = json!([{"name":"safe-name.svg","type":"image/svg+xml","size":45}]);
+    panel
+        .call("_startUpload", json!(["photo", info, false]))
+        .await
+        .assert_ok();
+    let url = panel.effects["dispatches"][0]["params"]["url"]
+        .as_str()
+        .ok_or_else(|| laravel::abort(500))?
+        .to_owned();
+    let response = another
+        .browser
+        .send(multipart_request(&url, &another.csrf, &[svg()])?)
+        .await;
+    assert_eq!(response.status, StatusCode::FORBIDDEN);
+    let response = panel
+        .browser
+        .send(multipart_request(&url, "invalid", &[svg()])?)
+        .await;
+    assert_eq!(response.status.as_u16(), 419);
+
+    panel
+        .upload("checked", [svg()])
+        .await?
+        .assert_ok()
+        .assert_has_errors(["checked"]);
+    panel.upload("photo", [svg()]).await?;
+    assert_eq!(
+        panel.response().status(),
+        StatusCode::OK,
+        "{}",
+        panel.response().body()
+    );
+    let handle = panel.effects["dispatches"][0]["params"]["tmpFilenames"][0]
+        .as_str()
+        .ok_or_else(|| laravel::abort(500))?
+        .to_owned();
+    panel.set("photo", Value::Null).await;
+    assert_eq!(panel.response().status().as_u16(), 419);
+    panel
+        .call("_finishUpload", json!(["checked", [handle], false, false]))
+        .await;
+    assert_eq!(panel.response().status(), StatusCode::FORBIDDEN);
+
+    let document = scraper::Html::parse_fragment(panel.html());
+    let selector = scraper::Selector::parse("a").map_err(|error| laravel::Error::msg(error.to_string()))?;
+    let preview = document
+        .select(&selector)
+        .next()
+        .and_then(|a| a.value().attr("href"))
+        .ok_or_else(|| laravel::abort(500))?;
+    let response = panel
+        .browser
+        .send(Request::get(preview).body(Body::empty())?)
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+    assert_eq!(
+        response.headers()["content-security-policy"],
+        "sandbox; default-src 'none'"
+    );
+    assert!(
+        response.headers()[header::CONTENT_DISPOSITION]
+            .to_str()?
+            .starts_with("attachment")
+    );
+    let other = another
+        .browser
+        .send(Request::get(preview).body(Body::empty())?)
+        .await;
+    assert_eq!(other.status(), StatusCode::FORBIDDEN);
+
+    panel.call("save", ()).await.assert_ok();
+    assert!(dir.0.join("avatars/avatar.svg").is_file());
+    panel
+        .call("_removeUpload", json!(["checked", handle]))
+        .await
+        .assert_ok();
+    panel
+        .call("_removeUpload", json!(["photo", handle]))
+        .await
+        .assert_ok();
+    assert!(panel.instance().photo.is_none());
+    let missing = panel
+        .browser
+        .send(Request::get(preview).body(Body::empty())?)
+        .await;
+    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+    Ok(())
 }

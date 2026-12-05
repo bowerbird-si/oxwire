@@ -431,6 +431,9 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
                     // Livewire 4.4.11 rejects a direct lifecycle call before
                     // searching its action table.
                     "mount" => return Err(laravel::abort(500)),
+                    "_startUpload" | "_finishUpload" | "_uploadErrored" | "_removeUpload" => {
+                        crate::upload::call(entry, instance.as_mut(), &runtime, &memo, &mut cx, &call).await?
+                    }
                     _ => instance.call(&mut cx, call).await?,
                 }
             };
