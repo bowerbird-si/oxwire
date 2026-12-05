@@ -1,0 +1,5 @@
+error: cache tags aren't supported by the framework cache yet
+ --> tests/ui/computed_tags.rs:5:23
+  |
+5 |     #[computed(cache, tags = ["inventory"])]
+  |                       ^^^^

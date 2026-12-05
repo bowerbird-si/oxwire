@@ -1,6 +1,6 @@
 use heck::ToLowerCamelCase as _;
 use quote::quote;
-use syn::{FnArg, ImplItemFn, LitInt, LitStr, Result, Token, parse::ParseStream, spanned::Spanned as _};
+use syn::{FnArg, ImplItemFn, LitInt, LitStr, Result, spanned::Spanned as _};
 
 use super::Tokens;
 
@@ -12,7 +12,6 @@ pub(super) fn take(method: &mut ImplItemFn, core: &Tokens) -> Result<Option<Toke
     let mut scope = None;
     let mut key = None;
     let mut seconds = None;
-    let mut tags = None;
     if !matches!(attr.meta, syn::Meta::Path(_)) {
         attr.parse_nested_meta(|meta| {
             if (meta.path.is_ident("cache") || meta.path.is_ident("persist")) && scope.is_none() {
@@ -25,20 +24,15 @@ pub(super) fn take(method: &mut ImplItemFn, core: &Tokens) -> Result<Option<Toke
                 key = Some(meta.value()?.parse::<LitStr>()?);
             } else if meta.path.is_ident("seconds") && seconds.is_none() {
                 seconds = Some(meta.value()?.parse::<LitInt>()?.base10_parse::<u64>()?);
-            } else if meta.path.is_ident("tags") && tags.is_none() {
-                let content;
-                let input = meta.value()?;
-                syn::bracketed!(content in input);
-                tags = Some(
-                    content.parse_terminated(|input: ParseStream<'_>| input.parse::<LitStr>(), Token![,])?,
-                );
+            } else if meta.path.is_ident("tags") {
+                return Err(meta.error("cache tags aren't supported by the framework cache yet"));
             } else {
                 return Err(meta.error("unexpected or repeated computed option"));
             }
             Ok(())
         })?;
     }
-    if scope.is_none() && (key.is_some() || seconds.is_some() || tags.is_some()) {
+    if scope.is_none() && (key.is_some() || seconds.is_some()) {
         return Err(syn::Error::new(
             attr.span(),
             "computed cache options need either persist or cache",

@@ -128,7 +128,11 @@ The event fixture checks unlisted events (500) and malformed dispatch parameters
 (404). The action-effects fixture checks that a denied ordinary action fails the
 request with 403, while a JSON call missing a required argument returns HTTP
 200 with a null result and a call-local 500 status, without an HTML effect.
-The recorder checks those JSON effects before comparing the HTTP reaction class.
+A JSON action that aborts with 404 also returns HTTP 200 but reports 404 for
+that call. The recorder checks those JSON effects before comparing the HTTP reaction class.
+
+The `lazy-bundle` fixture also checks that PHP-falsy bound loading flags leave
+an ordinary component eager without adding a resume request.
 
 ## Add a case
 

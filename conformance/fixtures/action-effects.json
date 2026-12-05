@@ -11,14 +11,14 @@
     "framework": "v13.39.0",
     "livewire": "v4.4.11",
     "livewireCommit": "53f6c77b796cd7eb310300875afa877cfdf86bf5",
-    "composerLockSha256": "dbc0b427444f261c1d4ad61030ecef88c44ebe2cbe87614ad39de353378238bc",
+    "composerLockSha256": "16699587bb8b318bd7d38c7f56a0e4d18786ab5695f8b71eb4b2100468209de7",
     "clock": "2026-12-04T10:00:00+00:00",
     "debug": false
   },
   "bundles": {
     "normal": {
       "assetSha384": "58df645dcf594e87a5c41c4e9351c87a6b29be42d09f9cd3aa24af008b03d7b3aa53da252c614e1f92edd48a8aaafda1",
-      "initial": "<div wire:key=\"action-effects-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;count&quot;:0},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;action-effects&quot;,&quot;path&quot;:&quot;action-effects&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;action-effects&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;async&quot;:[&quot;bump&quot;,&quot;read&quot;,&quot;invalid&quot;,&quot;fail&quot;,&quot;restricted&quot;,&quot;json_argument&quot;],&quot;json&quot;:[&quot;read&quot;,&quot;invalid&quot;,&quot;fail&quot;,&quot;restricted&quot;,&quot;json_argument&quot;],&quot;errors&quot;:[],&quot;isolate&quot;:true,&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;2706c5a916c9e34241d8d853ef981fd30df0d879f39a3f2bde847b2595a61d1b&quot;}\" wire:effects=\"{&quot;js&quot;:{&quot;client_bump&quot;:&quot;$wire.bump()&quot;}}\" wire:id=\"273fdd106845612e7594\" wire:name=\"action-effects\">\n    <p id=\"count\">0</p>\n    <button id=\"quiet\" wire:click=\"quiet\">Quiet</button>\n    <button id=\"client\" wire:click=\"client_bump\">Client</button>\n    <button id=\"execute\" wire:click=\"execute\">Execute</button>\n    <button id=\"read\" wire:click=\"read\">Read</button>\n    <button id=\"download\" wire:click=\"download\">Download</button>\n    <button id=\"leave\" wire:click=\"leave\">Leave</button>\n</div>\n",
+      "initial": "<div wire:key=\"action-effects-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;count&quot;:0},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;action-effects&quot;,&quot;path&quot;:&quot;action-effects&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;action-effects&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;async&quot;:[&quot;bump&quot;,&quot;read&quot;,&quot;invalid&quot;,&quot;fail&quot;,&quot;not_found&quot;,&quot;restricted&quot;,&quot;json_argument&quot;],&quot;json&quot;:[&quot;read&quot;,&quot;invalid&quot;,&quot;fail&quot;,&quot;not_found&quot;,&quot;restricted&quot;,&quot;json_argument&quot;],&quot;errors&quot;:[],&quot;isolate&quot;:true,&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;68b8ff5168c68a37222c2e043e93019356bc76cc554ff69a675ca923e19c97f1&quot;}\" wire:effects=\"{&quot;js&quot;:{&quot;client_bump&quot;:&quot;$wire.bump()&quot;}}\" wire:id=\"273fdd106845612e7594\" wire:name=\"action-effects\">\n    <p id=\"count\">0</p>\n    <button id=\"quiet\" wire:click=\"quiet\">Quiet</button>\n    <button id=\"client\" wire:click=\"client_bump\">Client</button>\n    <button id=\"execute\" wire:click=\"execute\">Execute</button>\n    <button id=\"read\" wire:click=\"read\">Read</button>\n    <button id=\"download\" wire:click=\"download\">Download</button>\n    <button id=\"leave\" wire:click=\"leave\">Leave</button>\n</div>\n",
       "updates": [
         {
           "request": {
@@ -31,7 +31,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":0},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"2706c5a916c9e34241d8d853ef981fd30df0d879f39a3f2bde847b2595a61d1b\"}",
+                  "snapshot": "{\"data\":{\"count\":0},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"68b8ff5168c68a37222c2e043e93019356bc76cc554ff69a675ca923e19c97f1\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -49,7 +49,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":2},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"a7d3b597f91a608364b85d96b6ec52309b6547ba444e1253287bf6664aec6025\"}",
+                  "snapshot": "{\"data\":{\"count\":2},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"5e7edec0870015fc1c591fab7c4cf054a64bbbee556d89f5a51e93e2deaddeca\"}",
                   "effects": {
                     "returns": [
                       null
@@ -78,7 +78,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":2},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"a7d3b597f91a608364b85d96b6ec52309b6547ba444e1253287bf6664aec6025\"}",
+                  "snapshot": "{\"data\":{\"count\":2},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"5e7edec0870015fc1c591fab7c4cf054a64bbbee556d89f5a51e93e2deaddeca\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -96,7 +96,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":3},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"be6f7003d1e7f9c13f222024c7ee0c05010218ec14c3dd61208988bae79ab9bc\"}",
+                  "snapshot": "{\"data\":{\"count\":3},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"7e856400e64b03bf5b2a517b1c58e474965686c17dd13d4c5142b1f9abe723e5\"}",
                   "effects": {
                     "returns": [
                       3
@@ -126,7 +126,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":3},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"be6f7003d1e7f9c13f222024c7ee0c05010218ec14c3dd61208988bae79ab9bc\"}",
+                  "snapshot": "{\"data\":{\"count\":3},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"7e856400e64b03bf5b2a517b1c58e474965686c17dd13d4c5142b1f9abe723e5\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -144,7 +144,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":3},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"be6f7003d1e7f9c13f222024c7ee0c05010218ec14c3dd61208988bae79ab9bc\"}",
+                  "snapshot": "{\"data\":{\"count\":3},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"7e856400e64b03bf5b2a517b1c58e474965686c17dd13d4c5142b1f9abe723e5\"}",
                   "effects": {
                     "returns": [
                       null
@@ -176,7 +176,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":3},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"be6f7003d1e7f9c13f222024c7ee0c05010218ec14c3dd61208988bae79ab9bc\"}",
+                  "snapshot": "{\"data\":{\"count\":3},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"7e856400e64b03bf5b2a517b1c58e474965686c17dd13d4c5142b1f9abe723e5\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -194,7 +194,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"257ca768cbe64c21d5fe15220e19a4095b2e35fae40abbd2ad22363e12f78c4a\"}",
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"5fce699e27e98bc236ee833113ebbd4b4b7a2545fef6949dc0d76d6728b12d01\"}",
                   "effects": {
                     "returns": [
                       4
@@ -224,7 +224,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"257ca768cbe64c21d5fe15220e19a4095b2e35fae40abbd2ad22363e12f78c4a\"}",
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"5fce699e27e98bc236ee833113ebbd4b4b7a2545fef6949dc0d76d6728b12d01\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -242,7 +242,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"257ca768cbe64c21d5fe15220e19a4095b2e35fae40abbd2ad22363e12f78c4a\"}",
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"5fce699e27e98bc236ee833113ebbd4b4b7a2545fef6949dc0d76d6728b12d01\"}",
                   "effects": {
                     "returns": [
                       4
@@ -268,7 +268,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"257ca768cbe64c21d5fe15220e19a4095b2e35fae40abbd2ad22363e12f78c4a\"}",
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"5fce699e27e98bc236ee833113ebbd4b4b7a2545fef6949dc0d76d6728b12d01\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -286,7 +286,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"257ca768cbe64c21d5fe15220e19a4095b2e35fae40abbd2ad22363e12f78c4a\"}",
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"5fce699e27e98bc236ee833113ebbd4b4b7a2545fef6949dc0d76d6728b12d01\"}",
                   "effects": {
                     "returnsMeta": [
                       {
@@ -321,7 +321,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"257ca768cbe64c21d5fe15220e19a4095b2e35fae40abbd2ad22363e12f78c4a\"}",
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"5fce699e27e98bc236ee833113ebbd4b4b7a2545fef6949dc0d76d6728b12d01\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -339,7 +339,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"257ca768cbe64c21d5fe15220e19a4095b2e35fae40abbd2ad22363e12f78c4a\"}",
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"5fce699e27e98bc236ee833113ebbd4b4b7a2545fef6949dc0d76d6728b12d01\"}",
                   "effects": {
                     "returnsMeta": [
                       {
@@ -370,7 +370,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"257ca768cbe64c21d5fe15220e19a4095b2e35fae40abbd2ad22363e12f78c4a\"}",
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"5fce699e27e98bc236ee833113ebbd4b4b7a2545fef6949dc0d76d6728b12d01\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -388,7 +388,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"257ca768cbe64c21d5fe15220e19a4095b2e35fae40abbd2ad22363e12f78c4a\"}",
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"5fce699e27e98bc236ee833113ebbd4b4b7a2545fef6949dc0d76d6728b12d01\"}",
                   "effects": {
                     "returnsMeta": [
                       {
@@ -419,7 +419,56 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"257ca768cbe64c21d5fe15220e19a4095b2e35fae40abbd2ad22363e12f78c4a\"}",
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"5fce699e27e98bc236ee833113ebbd4b4b7a2545fef6949dc0d76d6728b12d01\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "not_found",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"5fce699e27e98bc236ee833113ebbd4b4b7a2545fef6949dc0d76d6728b12d01\"}",
+                  "effects": {
+                    "returnsMeta": [
+                      {
+                        "status": 404
+                      }
+                    ],
+                    "returns": [
+                      null
+                    ],
+                    "js": {
+                      "client_bump": "$wire.bump()"
+                    }
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"5fce699e27e98bc236ee833113ebbd4b4b7a2545fef6949dc0d76d6728b12d01\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -437,7 +486,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"257ca768cbe64c21d5fe15220e19a4095b2e35fae40abbd2ad22363e12f78c4a\"}",
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"5fce699e27e98bc236ee833113ebbd4b4b7a2545fef6949dc0d76d6728b12d01\"}",
                   "effects": {
                     "returns": [
                       null
@@ -469,7 +518,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"257ca768cbe64c21d5fe15220e19a4095b2e35fae40abbd2ad22363e12f78c4a\"}",
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"5fce699e27e98bc236ee833113ebbd4b4b7a2545fef6949dc0d76d6728b12d01\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -487,7 +536,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"257ca768cbe64c21d5fe15220e19a4095b2e35fae40abbd2ad22363e12f78c4a\"}",
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"5fce699e27e98bc236ee833113ebbd4b4b7a2545fef6949dc0d76d6728b12d01\"}",
                   "effects": {
                     "returns": [
                       null
@@ -512,7 +561,7 @@
     },
     "csp": {
       "assetSha384": "0e1f20b7010c0e642526db47fb6c56c1e59acc8c337580596423d283f30468414fd168820a47ee0fb2eedeff4793965e",
-      "initial": "<div wire:key=\"action-effects-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;count&quot;:0},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;action-effects&quot;,&quot;path&quot;:&quot;action-effects&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;action-effects&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;async&quot;:[&quot;bump&quot;,&quot;read&quot;,&quot;invalid&quot;,&quot;fail&quot;,&quot;restricted&quot;,&quot;json_argument&quot;],&quot;json&quot;:[&quot;read&quot;,&quot;invalid&quot;,&quot;fail&quot;,&quot;restricted&quot;,&quot;json_argument&quot;],&quot;errors&quot;:[],&quot;isolate&quot;:true,&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;2706c5a916c9e34241d8d853ef981fd30df0d879f39a3f2bde847b2595a61d1b&quot;}\" wire:effects=\"{&quot;js&quot;:{&quot;client_bump&quot;:&quot;$wire.bump()&quot;}}\" wire:id=\"273fdd106845612e7594\" wire:name=\"action-effects\">\n    <p id=\"count\">0</p>\n    <button id=\"quiet\" wire:click=\"quiet\">Quiet</button>\n    <button id=\"client\" wire:click=\"client_bump\">Client</button>\n    <button id=\"execute\" wire:click=\"execute\">Execute</button>\n    <button id=\"read\" wire:click=\"read\">Read</button>\n    <button id=\"download\" wire:click=\"download\">Download</button>\n    <button id=\"leave\" wire:click=\"leave\">Leave</button>\n</div>\n",
+      "initial": "<div wire:key=\"action-effects-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;count&quot;:0},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;action-effects&quot;,&quot;path&quot;:&quot;action-effects&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;action-effects&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;async&quot;:[&quot;bump&quot;,&quot;read&quot;,&quot;invalid&quot;,&quot;fail&quot;,&quot;not_found&quot;,&quot;restricted&quot;,&quot;json_argument&quot;],&quot;json&quot;:[&quot;read&quot;,&quot;invalid&quot;,&quot;fail&quot;,&quot;not_found&quot;,&quot;restricted&quot;,&quot;json_argument&quot;],&quot;errors&quot;:[],&quot;isolate&quot;:true,&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;68b8ff5168c68a37222c2e043e93019356bc76cc554ff69a675ca923e19c97f1&quot;}\" wire:effects=\"{&quot;js&quot;:{&quot;client_bump&quot;:&quot;$wire.bump()&quot;}}\" wire:id=\"273fdd106845612e7594\" wire:name=\"action-effects\">\n    <p id=\"count\">0</p>\n    <button id=\"quiet\" wire:click=\"quiet\">Quiet</button>\n    <button id=\"client\" wire:click=\"client_bump\">Client</button>\n    <button id=\"execute\" wire:click=\"execute\">Execute</button>\n    <button id=\"read\" wire:click=\"read\">Read</button>\n    <button id=\"download\" wire:click=\"download\">Download</button>\n    <button id=\"leave\" wire:click=\"leave\">Leave</button>\n</div>\n",
       "updates": [
         {
           "request": {
@@ -525,7 +574,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":0},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"2706c5a916c9e34241d8d853ef981fd30df0d879f39a3f2bde847b2595a61d1b\"}",
+                  "snapshot": "{\"data\":{\"count\":0},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"68b8ff5168c68a37222c2e043e93019356bc76cc554ff69a675ca923e19c97f1\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -543,7 +592,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":2},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"a7d3b597f91a608364b85d96b6ec52309b6547ba444e1253287bf6664aec6025\"}",
+                  "snapshot": "{\"data\":{\"count\":2},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"5e7edec0870015fc1c591fab7c4cf054a64bbbee556d89f5a51e93e2deaddeca\"}",
                   "effects": {
                     "returns": [
                       null
@@ -572,7 +621,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":2},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"a7d3b597f91a608364b85d96b6ec52309b6547ba444e1253287bf6664aec6025\"}",
+                  "snapshot": "{\"data\":{\"count\":2},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"5e7edec0870015fc1c591fab7c4cf054a64bbbee556d89f5a51e93e2deaddeca\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -590,7 +639,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":3},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"be6f7003d1e7f9c13f222024c7ee0c05010218ec14c3dd61208988bae79ab9bc\"}",
+                  "snapshot": "{\"data\":{\"count\":3},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"7e856400e64b03bf5b2a517b1c58e474965686c17dd13d4c5142b1f9abe723e5\"}",
                   "effects": {
                     "returns": [
                       3
@@ -620,7 +669,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":3},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"be6f7003d1e7f9c13f222024c7ee0c05010218ec14c3dd61208988bae79ab9bc\"}",
+                  "snapshot": "{\"data\":{\"count\":3},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"7e856400e64b03bf5b2a517b1c58e474965686c17dd13d4c5142b1f9abe723e5\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -638,7 +687,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":3},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"be6f7003d1e7f9c13f222024c7ee0c05010218ec14c3dd61208988bae79ab9bc\"}",
+                  "snapshot": "{\"data\":{\"count\":3},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"7e856400e64b03bf5b2a517b1c58e474965686c17dd13d4c5142b1f9abe723e5\"}",
                   "effects": {
                     "returns": [
                       null
@@ -670,7 +719,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":3},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"be6f7003d1e7f9c13f222024c7ee0c05010218ec14c3dd61208988bae79ab9bc\"}",
+                  "snapshot": "{\"data\":{\"count\":3},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"7e856400e64b03bf5b2a517b1c58e474965686c17dd13d4c5142b1f9abe723e5\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -688,7 +737,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"257ca768cbe64c21d5fe15220e19a4095b2e35fae40abbd2ad22363e12f78c4a\"}",
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"5fce699e27e98bc236ee833113ebbd4b4b7a2545fef6949dc0d76d6728b12d01\"}",
                   "effects": {
                     "returns": [
                       4
@@ -718,7 +767,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"257ca768cbe64c21d5fe15220e19a4095b2e35fae40abbd2ad22363e12f78c4a\"}",
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"5fce699e27e98bc236ee833113ebbd4b4b7a2545fef6949dc0d76d6728b12d01\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -736,7 +785,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"257ca768cbe64c21d5fe15220e19a4095b2e35fae40abbd2ad22363e12f78c4a\"}",
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"5fce699e27e98bc236ee833113ebbd4b4b7a2545fef6949dc0d76d6728b12d01\"}",
                   "effects": {
                     "returns": [
                       4
@@ -762,7 +811,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"257ca768cbe64c21d5fe15220e19a4095b2e35fae40abbd2ad22363e12f78c4a\"}",
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"5fce699e27e98bc236ee833113ebbd4b4b7a2545fef6949dc0d76d6728b12d01\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -780,7 +829,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"257ca768cbe64c21d5fe15220e19a4095b2e35fae40abbd2ad22363e12f78c4a\"}",
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"5fce699e27e98bc236ee833113ebbd4b4b7a2545fef6949dc0d76d6728b12d01\"}",
                   "effects": {
                     "returnsMeta": [
                       {
@@ -815,7 +864,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"257ca768cbe64c21d5fe15220e19a4095b2e35fae40abbd2ad22363e12f78c4a\"}",
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"5fce699e27e98bc236ee833113ebbd4b4b7a2545fef6949dc0d76d6728b12d01\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -833,7 +882,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"257ca768cbe64c21d5fe15220e19a4095b2e35fae40abbd2ad22363e12f78c4a\"}",
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"5fce699e27e98bc236ee833113ebbd4b4b7a2545fef6949dc0d76d6728b12d01\"}",
                   "effects": {
                     "returnsMeta": [
                       {
@@ -864,7 +913,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"257ca768cbe64c21d5fe15220e19a4095b2e35fae40abbd2ad22363e12f78c4a\"}",
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"5fce699e27e98bc236ee833113ebbd4b4b7a2545fef6949dc0d76d6728b12d01\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -882,7 +931,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"257ca768cbe64c21d5fe15220e19a4095b2e35fae40abbd2ad22363e12f78c4a\"}",
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"5fce699e27e98bc236ee833113ebbd4b4b7a2545fef6949dc0d76d6728b12d01\"}",
                   "effects": {
                     "returnsMeta": [
                       {
@@ -913,7 +962,56 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"257ca768cbe64c21d5fe15220e19a4095b2e35fae40abbd2ad22363e12f78c4a\"}",
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"5fce699e27e98bc236ee833113ebbd4b4b7a2545fef6949dc0d76d6728b12d01\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "not_found",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"5fce699e27e98bc236ee833113ebbd4b4b7a2545fef6949dc0d76d6728b12d01\"}",
+                  "effects": {
+                    "returnsMeta": [
+                      {
+                        "status": 404
+                      }
+                    ],
+                    "returns": [
+                      null
+                    ],
+                    "js": {
+                      "client_bump": "$wire.bump()"
+                    }
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"5fce699e27e98bc236ee833113ebbd4b4b7a2545fef6949dc0d76d6728b12d01\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -931,7 +1029,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"257ca768cbe64c21d5fe15220e19a4095b2e35fae40abbd2ad22363e12f78c4a\"}",
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"5fce699e27e98bc236ee833113ebbd4b4b7a2545fef6949dc0d76d6728b12d01\"}",
                   "effects": {
                     "returns": [
                       null
@@ -963,7 +1061,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"257ca768cbe64c21d5fe15220e19a4095b2e35fae40abbd2ad22363e12f78c4a\"}",
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"5fce699e27e98bc236ee833113ebbd4b4b7a2545fef6949dc0d76d6728b12d01\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -981,7 +1079,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"257ca768cbe64c21d5fe15220e19a4095b2e35fae40abbd2ad22363e12f78c4a\"}",
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"json\":[\"read\",\"invalid\",\"fail\",\"not_found\",\"restricted\",\"json_argument\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"5fce699e27e98bc236ee833113ebbd4b4b7a2545fef6949dc0d76d6728b12d01\"}",
                   "effects": {
                     "returns": [
                       null

@@ -2128,10 +2128,14 @@ fn lazy_mode(props: &mut Props, page: Option<PageLoad>, default_lazy: bool) -> O
     let deferred = props.shift_remove("defer");
     let lazy_bundle = props.shift_remove("lazy.bundle");
     let defer_bundle = props.shift_remove("defer.bundle");
-    let enabled = |value: &Option<Value>| {
-        value
-            .as_ref()
-            .is_some_and(|v| !v.is_null() && v != &Value::Bool(false))
+    let enabled = |value: &Option<Value>| match value.as_ref() {
+        None | Some(Value::Null | Value::Bool(false)) => false,
+        Some(Value::Bool(true)) => true,
+        Some(Value::Number(value)) => value.as_f64() != Some(0.0),
+        Some(Value::String(value)) => !matches!(value.as_str(), "" | "0"),
+        Some(Value::Array(value)) => !value.is_empty(),
+        // JSON maps are the Rust representation of associative arrays.
+        Some(Value::Object(value)) => !value.is_empty(),
     };
     let bundled = enabled(&lazy_bundle) || enabled(&defer_bundle);
     let load_now = matches!(page, Some(PageLoad::Defer))
@@ -2150,6 +2154,53 @@ fn lazy_mode(props: &mut Props, page: Option<PageLoad>, default_lazy: bool) -> O
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lazy_tag_flags_use_php_truthiness() {
+        for (flag, mode) in [
+            ("lazy", (false, true)),
+            ("lazy.bundle", (false, false)),
+            ("defer", (true, true)),
+            ("defer.bundle", (true, false)),
+        ] {
+            for value in [
+                json!(null),
+                json!(false),
+                json!(0),
+                json!(-0.0),
+                json!(""),
+                json!("0"),
+                json!([]),
+                json!({}),
+            ] {
+                let mut props = Props::from_iter([(flag.into(), value.clone())]);
+                assert_eq!(lazy_mode(&mut props, None, false), None, "{flag}={value}");
+                assert!(props.is_empty());
+            }
+            for value in [
+                json!(true),
+                json!(-1),
+                json!(0.01),
+                json!("00"),
+                json!("false"),
+                json!([false]),
+                json!({"a": 0}),
+            ] {
+                let mut props = Props::from_iter([(flag.into(), value.clone())]);
+                assert_eq!(lazy_mode(&mut props, None, false), Some(mode), "{flag}={value}");
+            }
+        }
+
+        for (flag, isolate) in [("lazy", true), ("lazy.bundle", false)] {
+            let mut props = Props::from_iter([(flag.into(), json!("on-load"))]);
+            assert_eq!(lazy_mode(&mut props, None, false), Some((true, isolate)));
+        }
+
+        let mut props = Props::from_iter([("lazy".into(), json!(0))]);
+        assert_eq!(lazy_mode(&mut props, None, true), Some((false, true)));
+        let mut props = Props::from_iter([("lazy".into(), json!(false))]);
+        assert_eq!(lazy_mode(&mut props, None, true), None);
+    }
 
     #[test]
     fn generated_root_attributes_follow_livewire_render_hook_order() -> Result<()> {

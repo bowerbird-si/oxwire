@@ -17,7 +17,7 @@ use serde_json::Value;
 use crate::{
     BindMode, CallParams, ComponentResponse, Error, Lifecycle, Memo, Path, Result, SnapshotKeys,
     UpdateRequest, VerifiedSnapshot,
-    component::{Denied, Instance, protocol},
+    component::{Denied, Instance, InvalidArguments, protocol},
     guard::{GuardInput, bodyless, scoped},
     page::{Budget, Render, cache_headers, reactive_values, restore_locale},
     provider::Runtime,
@@ -445,8 +445,8 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
                     return Err(protocol(Error::Snapshot));
                 }
 
-                // Livewire v4.4.11, SupportJson (MIT). Oxwire intentionally
-                // suppresses every non-validation error other than a policy denial.
+                // Livewire v4.4.11, SupportJson (MIT): action errors are returned
+                // as call-local metadata, never as the update status.
                 cx.skip_render();
                 #[cfg(feature = "testing")]
                 let previous_rules = std::mem::take(&mut cx.failed_rules);
@@ -469,8 +469,11 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
                             error.downcast_ref::<laravel::validation::InvalidInput>()
                         {
                             serde_json::json!({"errors": invalid.errors()})
-                        } else {
+                        } else if error.is::<InvalidArguments>() {
+                            // Livewire catches argument binding failures as non-HTTP errors.
                             serde_json::json!({"status": 500})
+                        } else {
+                            serde_json::json!({"status": error.status().as_u16()})
                         };
                         cx.effects.returns_meta.insert(index, meta);
                         serde_json::Value::Null

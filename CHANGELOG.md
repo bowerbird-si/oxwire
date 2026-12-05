@@ -53,7 +53,14 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   `$serde_json::private::RawValue` key, as they already refused its number
   key, so client data is never read as embedded JSON text.
 
+- **Breaking:** `#[computed(tags = [...])]` now fails to compile. Remove
+  `tags` from the attribute to keep using the untagged cache while the
+  framework cache has no tag support.
+
 ### Fixed
+
+- Preserve HTTP action error statuses in JSON call metadata and apply
+  PHP truthiness to bound lazy and defer flags, matching Livewire 4.4.11.
 
 - Key `@script` and `@assets` by template position by default, as Livewire
   does. Interpolated blocks no longer rerun when their content changes, and

@@ -58,7 +58,13 @@ final class ActionEffects extends Component
     #[Json]
     public function fail(): void
     {
-        abort(500, 'fixture only');
+        throw new \RuntimeException('fixture only');
+    }
+
+    #[Json]
+    public function not_found(): void
+    {
+        abort(404);
     }
 
     #[Json]

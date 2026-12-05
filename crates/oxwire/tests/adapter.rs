@@ -1303,7 +1303,12 @@ impl JsonPanel {
 
     #[json]
     pub fn internal_error(&mut self) -> Result<()> {
-        Err(laravel::abort_with(418, "never return this message"))
+        Err(laravel::Error::msg("never return this message"))
+    }
+
+    #[json]
+    pub fn not_found(&mut self) -> Result<()> {
+        Err(laravel::abort(404))
     }
 
     #[json]
@@ -1452,7 +1457,7 @@ fn action(method: &str, params: Value) -> Value {
 }
 
 #[tokio::test]
-async fn bundled_json_denial_cannot_run_the_action_or_shift_returns() -> TestResult {
+async fn bundled_json_errors_preserve_status_and_action_index() -> TestResult {
     let router = effects_router().await?;
     let page = page(&router, "/actions", None).await?;
     let initial: Value = serde_json::from_str(&page.snapshot)?;
@@ -1460,11 +1465,11 @@ async fn bundled_json_denial_cannot_run_the_action_or_shift_returns() -> TestRes
     assert_eq!(initial["memo"]["isolate"], true);
     assert_eq!(
         initial["memo"]["json"],
-        json!(["forbidden", "internal_error", "invalid"])
+        json!(["forbidden", "internal_error", "not_found", "invalid"])
     );
     assert_eq!(
         initial["memo"]["async"],
-        json!(["forbidden", "add", "internal_error", "invalid"])
+        json!(["forbidden", "add", "internal_error", "not_found", "invalid"])
     );
     assert!(initial["memo"]["kids"].is_object());
     let result = update(
@@ -1477,6 +1482,8 @@ async fn bundled_json_denial_cannot_run_the_action_or_shift_returns() -> TestRes
                 action("add", json!([3])),
                 action("forbidden", json!([])),
                 action("internal_error", json!([])),
+                action("not_found", json!([])),
+                action("not_found", json!([1])),
                 action("invalid", json!([])),
                 action("session_side_effect", json!([])),
                 action("add", json!({"count": 2})),
@@ -1491,18 +1498,24 @@ async fn bundled_json_denial_cannot_run_the_action_or_shift_returns() -> TestRes
     assert_eq!(snapshot["memo"]["children"], initial["memo"]["children"]);
     assert_eq!(snapshot["memo"]["errors"], json!([]));
     let effects = &result["effects"];
-    assert_eq!(effects["returns"], json!([3, null, null, null, false, 5]));
+    assert_eq!(
+        effects["returns"],
+        json!([3, null, null, null, null, null, false, 5])
+    );
     assert_eq!(
         effects["returnsMeta"],
         json!({
             "1": {"status": 403}, "2": {"status": 500},
-            "3": {"errors": {"form.confirmation": ["The email confirmation must match."]}},
+            "3": {"status": 404},
+            "4": {"status": 500},
+            "5": {"errors": {"form.confirmation": ["The email confirmation must match."]}},
         })
     );
     assert!(!effects.as_object().ok_or("effects missing")?.contains_key("html"));
     assert_eq!(effects["js"]["client_only"], "return 7");
 
     for (method, status) in [
+        ("add", 419),
         ("listen", 419),
         ("client_only", 419),
         ("forbidden_normal", 403),

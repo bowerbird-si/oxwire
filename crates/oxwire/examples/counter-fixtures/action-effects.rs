@@ -59,7 +59,12 @@ impl ActionEffects {
 
     #[json]
     pub fn fail(&mut self) -> Result<()> {
-        Err(laravel::abort_with(500, "fixture only"))
+        Err(laravel::Error::msg("fixture only"))
+    }
+
+    #[json]
+    pub fn not_found(&mut self) -> Result<()> {
+        Err(laravel::abort(404))
     }
 
     #[json]

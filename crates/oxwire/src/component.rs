@@ -588,6 +588,23 @@ pub trait Defaults: Sized + 'static {
 }
 impl<T: Component> Defaults for T {}
 
+#[derive(Debug)]
+pub(crate) struct InvalidArguments;
+
+impl std::fmt::Display for InvalidArguments {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str("Page Expired")
+    }
+}
+
+impl std::error::Error for InvalidArguments {}
+
+impl InvalidArguments {
+    fn error() -> laravel::Error {
+        laravel::Error::new(Error::Snapshot.status(), Self)
+    }
+}
+
 /// An invocation’s positional or named argument binder.
 pub struct Arguments {
     values: CallParams,
@@ -610,9 +627,9 @@ impl Arguments {
         serde_json::from_value(match value {
             Some(value) => value,
             None if optional => Value::Null,
-            None => return Err(protocol(Error::Snapshot)),
+            None => return Err(InvalidArguments::error()),
         })
-        .map_err(|_| protocol(Error::Snapshot))
+        .map_err(|_| InvalidArguments::error())
     }
 
     /// Reject extra positional or named arguments.
@@ -622,7 +639,7 @@ impl Arguments {
             CallParams::Named(values) => !values.is_empty(),
         };
         if extra {
-            Err(protocol(Error::Snapshot))
+            Err(InvalidArguments::error())
         } else {
             Ok(())
         }

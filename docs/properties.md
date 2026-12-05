@@ -30,7 +30,8 @@ method named `total`. Oxwire evaluates it on first use and reuses the result
 for the request. Use `persist` for a cache tied to this component instance
 or `cache` for a shared value. Do not share user-specific values through
 a shared cache key. Call `cx.forget_computed("total").await` to invalidate
-the entry. The cart fixture shows all three cache scopes.
+the entry. The cart fixture shows all three cache scopes. The framework cache
+does not support tags. Leave `tags` out of `#[computed(...)]`.
 
 ## URL and session
 

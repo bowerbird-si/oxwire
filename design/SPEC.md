@@ -748,11 +748,11 @@ impl Shop {
   `{{ this.total }}` through oxblade's render-local component object. Bare public properties
   remain available as `{{ count }}`, and `this.count` reads the component value. Use
   `cx.forget_computed("total").await?` for Livewire's `unset($this->total)`.
-  `#[computed(persist, seconds = 3600)]` and `#[computed(cache, key = "…", tags = [..])]` use the framework
+  `#[computed(persist, seconds = 3600)]` and `#[computed(cache, key = "…")]` use the framework
   cache with Livewire's key scheme. Cache reads are prepared before synchronous Blade rendering, but an
-  unused method is never evaluated. Laravel for Rust's cache stores do not support tags, so the tag list is
-  ignored as it is by Livewire on a store without tag support. Use `cache` only for results that can be shared
-  across users. For results unique to a mounted component, use `persist` instead.
+  unused method is never evaluated. The framework cache does not support tags, so the `tags` option is
+  rejected at compile time. Use `cache` only for results that can be shared across users. For results
+  unique to a mounted component, use `persist` instead.
 - **Property helpers** come from the `Properties` trait on `Wire + Default` state. Use `fill`, `reset`,
   `reset_except`, `pull`, `pull_one`, `only`, `except` and `all`. These path-based helpers respect the
   write policy even in actions, so change locked fields directly in Rust.
