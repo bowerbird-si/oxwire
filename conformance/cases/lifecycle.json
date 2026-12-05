@@ -1,0 +1,13 @@
+{
+  "id": "lifecycle",
+  "path": "/lifecycle",
+  "steps": [
+    { "text": "h1", "equals": "Lifecycle" },
+    { "text": "#trace", "equals": "boot|feature|mount|booted" },
+    { "type": "#first", "value": "x" },
+    { "type": "#title", "value": "y" },
+    { "click": "button" },
+    { "idle": true, "updates": 1 },
+    { "text": "#trace", "equals": "boot|feature|hydrate|hydrate-first|booted|before-first-a|before-form.title-x|before-form|before-title|after-first-y|after-form.title-y|after-form|after-title|save|exception" }
+  ]
+}

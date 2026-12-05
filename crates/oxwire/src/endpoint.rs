@@ -8,7 +8,7 @@ use laravel::{
 };
 
 use crate::{
-    ComponentResponse, Effects, Error, Path, Result, UpdateRequest, UpdateResponse,
+    ComponentResponse, Effects, Error, Lifecycle, Path, Result, UpdateRequest, UpdateResponse,
     component::protocol,
     page::{Budget, Render},
     provider::Runtime,
@@ -130,32 +130,56 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
     }
     validate_bundle(&verified).map_err(protocol)?;
 
-    // Validate typed updates across the bundle before running any calls.
-    let mut instances = Vec::with_capacity(verified.len());
-    let mut calls = Vec::with_capacity(verified.len());
-    for ((snapshot, entry), component) in verified.iter().zip(&registry).zip(input.components) {
-        let mut instance = (entry.hydrate)(snapshot)?;
-        for (path, value) in component.updates {
-            let path = Path::parse_with_limit(&path, runtime.config.payload.max_path_depth)
-                .map_err(|error| protocol(error.into()))?;
-            instance
-                .set(&path, value)
-                .map_err(|error| protocol(error.into()))?;
-        }
-        instances.push(instance);
-        calls.push(component.calls);
-    }
-
     let render = Render {
         runtime: &runtime,
         budget: Arc::new(Budget::new(&runtime.config)),
         request: &parts,
     };
+    // Finish typed writes in all components before running any browser calls.
+    let mut prepared = Vec::with_capacity(verified.len());
+    for ((snapshot, entry), component) in verified.iter().zip(&registry).zip(input.components) {
+        let mut instance = (entry.hydrate)(snapshot)?;
+        let mut cx = render.cx(snapshot.memo());
+        let updates = component
+            .updates
+            .iter()
+            .map(|(path, value)| {
+                let path = Path::parse_with_limit(path, runtime.config.payload.max_path_depth)
+                    .map_err(|error| protocol(error.into()))?;
+                if !instance.permits_path(&path) {
+                    return Err(protocol(Error::Snapshot));
+                }
+                Ok((path, value))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        instance.hook(Lifecycle::Boot, &mut cx).await?;
+        instance.hook(Lifecycle::Hydrate, &mut cx).await?;
+        for field in instance.wire_properties() {
+            if !matches!((field.shape)(), oxwire_core::__private::Shape::Skip) {
+                instance
+                    .hook(Lifecycle::HydrateProperty(field.name), &mut cx)
+                    .await?;
+            }
+        }
+        instance.hook(Lifecycle::Booted, &mut cx).await?;
+
+        // Livewire v4.4.11, HandleComponents::updateProperties (MIT):
+        // each updating hook sees previous writes, but updated hooks see the whole batch.
+        for (path, value) in &updates {
+            instance.hook(Lifecycle::Updating(path, value), &mut cx).await?;
+            instance
+                .set(path, (*value).clone())
+                .map_err(|error| protocol(error.into()))?;
+        }
+        for (path, _) in &updates {
+            instance.hook(Lifecycle::Updated(path), &mut cx).await?;
+        }
+        prepared.push((instance, cx, component.calls));
+    }
+
     let mut responses = Vec::with_capacity(verified.len());
-    for (((snapshot, entry), mut instance), calls) in verified.iter().zip(registry).zip(instances).zip(calls)
-    {
+    for ((snapshot, entry), (mut instance, mut cx, calls)) in verified.iter().zip(registry).zip(prepared) {
         let mut memo = snapshot.memo().clone();
-        let mut cx = render.cx(&memo);
         let mut returns = Vec::with_capacity(calls.len());
         for call in calls {
             let result = match call.method.as_str() {
@@ -172,7 +196,7 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
             .map(|(key, child)| (key.to_owned(), child.clone()))
             .collect();
         let (html, hints) = render
-            .update(entry, instance.as_mut(), &mut memo, &retained)
+            .update(entry, instance.as_mut(), &mut cx, &mut memo, &retained)
             .await?;
         let effects = Effects {
             html: Some(html),

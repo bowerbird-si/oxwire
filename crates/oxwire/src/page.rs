@@ -31,7 +31,7 @@ use serde_json::{Value, json};
 use tokio::sync::Semaphore;
 
 use crate::{
-    ChildDescriptor, ChildHint, Cx, Effects, Error, Memo, OxwireConfig, ParentLink, Result,
+    ChildDescriptor, ChildHint, Cx, Effects, Error, Lifecycle, Memo, OxwireConfig, ParentLink, Result,
     assets::{self, Scripts},
     component::{Instance, Props, Registration, protocol},
     escape_attribute, mount_html,
@@ -538,6 +538,7 @@ impl Render<'_> {
         memo.kids.clear();
         memo.extra.clear();
         let mut instance = (registration.new)();
+        let mut cx = self.cx(&memo);
         {
             let _permit = self
                 .budget
@@ -545,7 +546,10 @@ impl Render<'_> {
                 .acquire()
                 .await
                 .map_err(|_| protocol(Error::Limit))?;
-            instance.mount(&mut self.cx(&memo), &mut item.props).await?;
+            instance.hook(Lifecycle::Boot, &mut cx).await?;
+            instance.mount(&mut cx, &mut item.props).await?;
+            instance.hook(Lifecycle::Mount, &mut cx).await?;
+            instance.hook(Lifecycle::Booted, &mut cx).await?;
         }
         if !item.props.is_empty() {
             memo.extra.insert("attributes".into(), Value::Object(item.props));
@@ -553,13 +557,18 @@ impl Render<'_> {
         if !item.slot.is_empty() {
             memo.extra.insert("oxwireSlot".into(), Value::String(item.slot));
         }
-        let (html, pending) = self.view(registration, instance.as_ref(), &memo)?;
+        let data = instance.view_data(&mut cx).await?;
+        instance.hook(Lifecycle::Rendering, &mut cx).await?;
+        let (html, pending) = self.view(registration, data, &memo)?;
         let existing = Kids::new();
         let (html, kids, hints) = self
             .expand(html, pending, &memo, Some((&memo.id, &existing)), depth + 1)
             .await?;
         memo.kids = kids;
         let tag = root_tag(&html).map_err(protocol)?.to_owned();
+        let for_hook = update_html(&html, &memo.id, &memo.name).map_err(protocol)?;
+        instance.hook(Lifecycle::Rendered(&for_hook), &mut cx).await?;
+        dehydrate_hooks(instance.as_mut(), &mut cx).await?;
         let snapshot = self
             .runtime
             .keys()?
@@ -586,23 +595,28 @@ impl Render<'_> {
         &self,
         registration: &Registration,
         instance: &mut dyn Instance,
+        cx: &mut Cx,
         memo: &mut Memo,
         retained: &Kids,
     ) -> Result<(String, Hints)> {
-        let (html, pending) = self.view(registration, instance, memo)?;
+        let data = instance.view_data(cx).await?;
+        instance.hook(Lifecycle::Rendering, cx).await?;
+        let (html, pending) = self.view(registration, data, memo)?;
         let (html, kids, hints) = self
             .expand(html, pending, memo, Some((&memo.id, retained)), 1)
             .await?;
         memo.kids = kids;
         let html = update_html(&html, &memo.id, &memo.name).map_err(protocol)?;
         self.budget.charge(html.len())?;
+        instance.hook(Lifecycle::Rendered(&html), cx).await?;
+        dehydrate_hooks(instance, cx).await?;
         Ok((html, hints))
     }
 
     fn view(
         &self,
         registration: &Registration,
-        instance: &dyn Instance,
+        mut data: Value,
         memo: &Memo,
     ) -> Result<(String, Vec<Pending>)> {
         let inline = registration
@@ -619,7 +633,6 @@ impl Render<'_> {
                 str::to_owned,
             )
         };
-        let mut data = instance.view_data()?;
         if let Some(data) = data.as_object_mut()
             && let Some(attributes) = memo.extra.get("attributes")
         {
@@ -648,6 +661,19 @@ impl Render<'_> {
         }
         Ok((rendered?.into_string(), frame.pending))
     }
+}
+
+// Livewire v4.4.11, SupportLifecycleHooks::dehydrate (MIT).
+async fn dehydrate_hooks(instance: &mut dyn Instance, cx: &mut Cx) -> Result<()> {
+    instance.hook(Lifecycle::Dehydrate, cx).await?;
+    for field in instance.wire_properties() {
+        if !matches!((field.shape)(), oxwire_core::__private::Shape::Skip) {
+            instance
+                .hook(Lifecycle::DehydrateProperty(field.name), cx)
+                .await?;
+        }
+    }
+    Ok(())
 }
 
 fn stub(child: &ChildDescriptor, key: &str) -> String {

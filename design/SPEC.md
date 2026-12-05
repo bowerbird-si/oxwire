@@ -633,7 +633,7 @@ impl oxwire::Hooks for Profile {
     fn updated(&mut self, path: &Path, cx: &mut Cx) -> oxwire::Result<()> { Ok(()) }
     fn rendering(&mut self, cx: &mut Cx) {}
     fn dehydrate(&mut self, cx: &mut Cx) {}
-    fn exception(&mut self, error: &oxwire::Error, cx: &mut Cx) -> Handled { Handled::No }
+    fn exception(&mut self, error: &laravel::Error, cx: &mut Cx) -> Handled { Handled::No }
 }
 
 #[oxwire::actions]
@@ -648,14 +648,20 @@ impl Profile {
 
 The order follows Livewire's:
 
-- **Mount:** `boot` → `mount` → `booted` → render → `dehydrate`.
-- **Update:** `boot` → `hydrate` → `booted` → for each update, `updating` (all), then the write, then `updated`
-  (all, in the same order) → calls → `rendering` → render → `rendered` → `dehydrate`.
+- **Mount:** `boot` → `mount` → `booted` → `rendering` → render → `rendered` → `dehydrate` → per-property dehydration.
+- **Update:** `boot` → `hydrate` → per-property hydration → `booted` → each `updating` followed immediately by
+  its write → all `updated` hooks in write order → calls → `rendering` → render → `rendered` → `dehydrate` →
+  per-property dehydration. The second `updating` hook sees the first write, and the first `updated` hook
+  sees all the writes.
 
-Per-field hooks are explicit attributes (`#[updating(path)]`, `#[updated(path)]`, a prefix match on nested
-paths) instead of method-name magic. Hook methods are `pub(crate)`, so they can never be actions. Every hook is a
-no-op by default. Reusable hooks (Livewire's trait hooks) are composable `Hooks` implementations; custom
-attributes are Oxwire `Feature`s.
+Per-field hooks are explicit non-public methods in the actions block. Use `#[hydrate(field)]` and
+`#[dehydrate(field)]` on top-level properties, and `#[updating(path)]` and `#[updated(path)]` on a path or path
+prefix. Matches are by whole path segments, from the least specific to the most specific. These methods take
+no browser parameters and are never actions. Every hook defaults to a no-op. Use
+`#[oxwire::component(features(Audit, Metrics))]` to compose `Feature` implementations. The component's callback
+runs first, then its features in declaration order, then the attributed callbacks for the property.
+`exception` handles errors returned by application callbacks. `Handled::Yes` stops propagation and resumes the
+lifecycle at the next callback. It does not intercept protocol failures.
 
 ### Properties
 

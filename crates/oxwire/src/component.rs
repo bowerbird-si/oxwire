@@ -5,7 +5,7 @@ use laravel::{http::Request, session::Session};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
 
-use crate::{Call, CallParams, Error, Wire};
+use crate::{Call, CallParams, Error, Handled, Lifecycle, Wire};
 
 /// A result from a component's mount or action.
 ///
@@ -82,6 +82,21 @@ pub trait Component: Wire + Default + Send {
     fn __mount<'a>(&'a mut self, cx: &'a mut Cx, props: &'a mut Props) -> ActionFuture<'a>;
 
     #[doc(hidden)]
+    fn __hook<'a>(&'a mut self, _: Lifecycle<'a>, _: &'a mut Cx) -> HookFuture<'a> {
+        Box::pin(async { Ok(()) })
+    }
+
+    #[doc(hidden)]
+    fn __exception(&mut self, _: &laravel::Error, _: &mut Cx) -> Handled {
+        Handled::No
+    }
+
+    #[doc(hidden)]
+    fn __with<'a>(&'a mut self, _: &'a mut Cx) -> ActionFuture<'a> {
+        Box::pin(async { Ok(Value::Null) })
+    }
+
+    #[doc(hidden)]
     fn __dispatch<'a>(&'a mut self, cx: &'a mut Cx, call: Call) -> ActionFuture<'a>;
 }
 
@@ -91,6 +106,9 @@ pub type Props = Map<String, Value>;
 /// A boxed component invocation borrowing state and request context.
 pub type ActionFuture<'a> = Pin<Box<dyn Future<Output = Result<Value>> + Send + 'a>>;
 
+/// A boxed callback for a lifecycle phase.
+pub type HookFuture<'a> = Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>>;
+
 /// A statically declared action shim.
 pub type Action<T> = for<'a> fn(&'a mut T, &'a mut Cx, CallParams) -> ActionFuture<'a>;
 
@@ -98,6 +116,16 @@ pub type Action<T> = for<'a> fn(&'a mut T, &'a mut Cx, CallParams) -> ActionFutu
 pub trait Defaults {
     /// Default mount when the component does not declare one.
     fn __oxwire_mount<'a>(&'a mut self, _: &'a mut Cx, _: &'a mut Props) -> ActionFuture<'a> {
+        Box::pin(async { Ok(Value::Null) })
+    }
+
+    /// No attributed lifecycle hooks.
+    fn __oxwire_property_hooks<'a>(&'a mut self, _: Lifecycle<'a>, _: &'a mut Cx) -> HookFuture<'a> {
+        Box::pin(async { Ok(()) })
+    }
+
+    /// No additional async view data.
+    fn __oxwire_with<'a>(&'a mut self, _: &'a mut Cx) -> ActionFuture<'a> {
         Box::pin(async { Ok(Value::Null) })
     }
 
@@ -189,7 +217,10 @@ pub(crate) trait Instance: Send {
     fn mount<'a>(&'a mut self, cx: &'a mut Cx, props: &'a mut Props) -> ActionFuture<'a>;
     fn call<'a>(&'a mut self, cx: &'a mut Cx, call: Call) -> ActionFuture<'a>;
     fn set(&mut self, path: &crate::Path<'_>, value: Value) -> std::result::Result<(), crate::PathError>;
-    fn view_data(&self) -> Result<Value>;
+    fn permits_path(&self, path: &crate::Path<'_>) -> bool;
+    fn hook<'a>(&'a mut self, phase: Lifecycle<'a>, cx: &'a mut Cx) -> HookFuture<'a>;
+    fn wire_properties(&self) -> &'static [oxwire_core::__private::Field];
+    fn view_data<'a>(&'a mut self, cx: &'a mut Cx) -> ActionFuture<'a>;
     fn dehydrate(&self) -> Result<Props>;
 }
 
@@ -206,8 +237,38 @@ impl<T: Component> Instance for T {
         Wire::set(self, path, value)
     }
 
-    fn view_data(&self) -> Result<Value> {
-        action_value(self)
+    fn permits_path(&self, path: &crate::Path<'_>) -> bool {
+        !T::locked(path)
+    }
+
+    fn hook<'a>(&'a mut self, phase: Lifecycle<'a>, cx: &'a mut Cx) -> HookFuture<'a> {
+        self.__hook(phase, cx)
+    }
+
+    fn wire_properties(&self) -> &'static [oxwire_core::__private::Field] {
+        match T::shape() {
+            oxwire_core::__private::Shape::Struct { fields, .. } => fields,
+            _ => &[],
+        }
+    }
+
+    fn view_data<'a>(&'a mut self, cx: &'a mut Cx) -> ActionFuture<'a> {
+        Box::pin(async move {
+            let Value::Object(mut data) = action_value(&*self)? else {
+                return Err(protocol(Error::Dehydrate));
+            };
+            match self.__with(cx).await? {
+                Value::Null => {}
+                Value::Object(additional) => data.extend(additional),
+                _ => {
+                    return Err(laravel::abort_with(
+                        500,
+                        "Oxwire with() must return a view-data object",
+                    ));
+                }
+            }
+            Ok(Value::Object(data))
+        })
     }
 
     fn dehydrate(&self) -> Result<Props> {

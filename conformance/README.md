@@ -19,6 +19,9 @@ PHP_BIN=php8.4 node conformance/driver/record-php.mjs conformance/fixtures/count
 cargo build --locked -p oxwire --example counter
 node conformance/driver/record-rust.mjs /tmp/oxwire-rust-counter.json
 node conformance/driver/compare.mjs conformance/fixtures/counter.json /tmp/oxwire-rust-counter.json
+PHP_BIN=php8.4 node conformance/driver/record-php.mjs conformance/fixtures/lifecycle.json lifecycle
+node conformance/driver/record-rust.mjs /tmp/oxwire-rust-lifecycle.json target/debug/examples/counter lifecycle
+node conformance/driver/compare.mjs conformance/fixtures/lifecycle.json /tmp/oxwire-rust-lifecycle.json
 npm test --prefix conformance/driver
 ```
 

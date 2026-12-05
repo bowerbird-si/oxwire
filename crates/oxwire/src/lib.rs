@@ -53,8 +53,10 @@ pub use oxwire_core::*;
 pub use oxwire_macros::Wire;
 
 mod component;
+mod lifecycle;
 
 pub use component::{Component, Cx, Result};
+pub use lifecycle::{Feature, Handled, Hooks, Lifecycle};
 pub use oxwire_macros::{actions, component};
 
 /// Common imports for declaring Oxwire components and actions.
@@ -75,10 +77,13 @@ pub mod prelude {
 #[doc(hidden)]
 pub mod __adapter {
     pub use crate::component::{
-        Action, ActionFuture, Arguments, Defaults, Props, Registration, action_value, mount_arg, prop,
-        protocol,
+        Action, ActionFuture, Arguments, Defaults, HookFuture, Props, Registration, action_value, mount_arg,
+        prop, protocol,
     };
+    pub use crate::lifecycle::{HookTarget, NoHooks, recover};
     pub use inventory;
+    pub use laravel::Error as ApplicationError;
+    pub use serde_json::Value;
 }
 
 mod assets;

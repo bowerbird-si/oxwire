@@ -5,20 +5,22 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use OxwireOracle\OracleServiceProvider;
 
-Route::get('/counter', static function (Request $request) {
-    $bundle = $request->query('bundle', 'normal');
-    abort_unless(in_array($bundle, ['normal', 'csp'], true), 404);
-    $csp = $bundle === 'csp';
-    config(['livewire.csp_safe' => $csp]);
+foreach (['/counter' => 'page', '/lifecycle' => 'lifecycle-page'] as $path => $template) {
+    Route::get($path, static function (Request $request) use ($template) {
+        $bundle = $request->query('bundle', 'normal');
+        abort_unless(in_array($bundle, ['normal', 'csp'], true), 404);
+        $csp = $bundle === 'csp';
+        config(['livewire.csp_safe' => $csp]);
 
-    $response = response()->view('page', [
-        'assetUrl' => $csp ? '/fixture-assets/livewire.csp.min.js' : '/fixture-assets/livewire.min.js',
-    ]);
+        $response = response()->view($template, [
+            'assetUrl' => $csp ? '/fixture-assets/livewire.csp.min.js' : '/fixture-assets/livewire.min.js',
+        ]);
 
-    return $csp
-        ? $response->header('Content-Security-Policy', "script-src 'self'; object-src 'none'; base-uri 'none'")
-        : $response;
-});
+        return $csp
+            ? $response->header('Content-Security-Policy', "script-src 'self'; object-src 'none'; base-uri 'none'")
+            : $response;
+    });
+}
 
 Route::get('/fixture-assets/{file}', static function (string $file) {
     abort_unless(in_array($file, ['livewire.min.js', 'livewire.csp.min.js'], true), 404);

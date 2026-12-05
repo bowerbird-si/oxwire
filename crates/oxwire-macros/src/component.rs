@@ -1,8 +1,8 @@
 use heck::ToKebabCase as _;
 use quote::{format_ident, quote, quote_spanned};
 use syn::{
-    FnArg, ImplItem, ImplItemFn, ItemImpl, Pat, ReturnType, Type, Visibility, meta::parser,
-    parse::Parser as _,
+    FnArg, ImplItem, ImplItemFn, ItemImpl, Pat, ReturnType, Type, Visibility, ext::IdentExt as _,
+    meta::parser, parse::Parser as _,
 };
 
 use super::*;
@@ -30,7 +30,14 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
     let mut name: Option<LitStr> = None;
     let mut view: Option<LitStr> = None;
     let mut template: Option<LitStr> = None;
+    let mut features = Vec::<syn::Expr>::new();
     parser(|meta| {
+        if meta.path.is_ident("features") {
+            let content;
+            syn::parenthesized!(content in meta.input);
+            features.extend(content.parse_terminated(|input| input.parse(), Token![,])?);
+            return Ok(());
+        }
         let target = if meta.path.is_ident("name") {
             &mut name
         } else if meta.path.is_ident("view") {
@@ -38,7 +45,7 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
         } else if meta.path.is_ident("template") {
             &mut template
         } else {
-            return Err(meta.error("expected name, view or template"));
+            return Err(meta.error("expected name, view, template or features"));
         };
         if target.is_some() {
             return Err(meta.error("duplicate component option"));
@@ -116,6 +123,47 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                 })
             }
 
+            fn __hook<'a>(
+                &'a mut self,
+                phase: #core::Lifecycle<'a>,
+                cx: &'a mut #core::Cx,
+            ) -> #core::__adapter::HookFuture<'a> {
+                #[allow(unused_imports)]
+                use #core::__adapter::{Defaults as _, NoHooks as _};
+                Box::pin(async move {
+                    let result = #core::__adapter::HookTarget(&mut *self).invoke(phase, cx);
+                    #core::__adapter::recover(self, cx, result)?;
+                    #(
+                        let result = #core::Feature::hook(&(#features), self, phase, cx);
+                        #core::__adapter::recover(self, cx, result)?;
+                    )*
+                    self.__oxwire_property_hooks(phase, cx).await
+                })
+            }
+
+            fn __exception(&mut self, error: &#core::__adapter::ApplicationError, cx: &mut #core::Cx) -> #core::Handled {
+                #[allow(unused_imports)]
+                use #core::__adapter::NoHooks as _;
+                if #core::__adapter::HookTarget(&mut *self).caught(error, cx) == #core::Handled::Yes {
+                    return #core::Handled::Yes;
+                }
+                #(
+                    if #core::Feature::exception(&(#features), self, error, cx) == #core::Handled::Yes {
+                        return #core::Handled::Yes;
+                    }
+                )*
+                #core::Handled::No
+            }
+
+            fn __with<'a>(
+                &'a mut self,
+                cx: &'a mut #core::Cx,
+            ) -> #core::__adapter::ActionFuture<'a> {
+                #[allow(unused_imports)]
+                use #core::__adapter::Defaults as _;
+                self.__oxwire_with(cx)
+            }
+
             fn __dispatch<'a>(
                 &'a mut self,
                 cx: &'a mut #core::Cx,
@@ -148,16 +196,36 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
     let core = core();
     let mut arms = Vec::new();
     let mut mount = None;
+    let mut with = None;
+    let mut hooks = Vec::new();
     for item in &mut input.items {
         let ImplItem::Fn(method) = item else {
             continue;
         };
         let name = method.sig.ident.to_string();
+        let name = name.strip_prefix("r#").unwrap_or(&name);
+        if let Some(hook) = property_hook(method, &core)? {
+            hooks.push(hook);
+            continue;
+        }
+        if name == "with" {
+            let cfg: Vec<_> = method
+                .attrs
+                .iter()
+                .filter(|a| a.path().is_ident("cfg"))
+                .cloned()
+                .collect();
+            let call = callback(method, &core, false)?;
+            with = Some(quote! {
+                #(#cfg)*
+                fn __oxwire_with<'a>(&'a mut self, cx: &'a mut #core::Cx) -> #core::__adapter::ActionFuture<'a> {
+                    Box::pin(async move { #call })
+                }
+            });
+            continue;
+        }
         let is_mount = name == "mount";
-        if !is_mount
-            && (!matches!(method.vis, Visibility::Public(_))
-                || matches!(name.as_str(), "placeholder" | "with" | "render"))
-        {
+        if !is_mount && (!matches!(method.vis, Visibility::Public(_)) || reserved(name)) {
             continue;
         }
         let call = shim(method, &core, is_mount)?;
@@ -180,7 +248,6 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
                 }
             });
         } else {
-            let name = name.strip_prefix("r#").unwrap_or(&name);
             arms.push(quote! {
                 #(#cfg)*
                 (#name, |state, cx, params| Box::pin(async move { #call })),
@@ -188,6 +255,8 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
         }
     }
 
+    hooks.sort_by_key(|(depth, _)| *depth);
+    let hooks = hooks.into_iter().map(|(_, hook)| hook);
     let ty = &input.self_ty;
     let cfg = input.attrs.iter().filter(|a| a.path().is_ident("cfg"));
     Ok(quote! {
@@ -196,6 +265,18 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
         #(#cfg)*
         impl #ty {
             #mount
+            #with
+
+            fn __oxwire_property_hooks<'a>(
+                &'a mut self,
+                phase: #core::Lifecycle<'a>,
+                cx: &'a mut #core::Cx,
+            ) -> #core::__adapter::HookFuture<'a> {
+                Box::pin(async move {
+                    #(#hooks)*
+                    Ok(())
+                })
+            }
 
             const __OXWIRE_ACTIONS: &'static [(&'static str, #core::__adapter::Action<Self>)] = &[
                 #(#arms)*
@@ -329,23 +410,205 @@ fn shim(method: &mut ImplItemFn, core: &Tokens, mount: bool) -> Result<Tokens> {
 
     let ident = &sig.ident;
     let await_ = sig.asyncness.map(|_| quote!(.await));
-    let propagate = match &sig.output {
-        ReturnType::Type(_, ty)
-            if matches!(ty.as_ref(), Type::Path(p)
-            if p.path.segments.last().is_some_and(|s| s.ident == "Result")) =>
-        {
-            quote!(?)
-        }
-        _ => quote!(),
-    };
     let args = (!mount).then(|| quote!(let mut args = #core::__adapter::Arguments::new(params);));
     let finish = (!mount).then(|| quote!(args.finish()?;));
     let state = if mount { quote!(self) } else { quote!(state) };
+    let expression = quote!(#state.#ident(#(#pass),*) #await_);
+    let serialize = if returns_result(&sig.output) {
+        serialize_callback(core, state, expression)
+    } else {
+        quote!(#core::__adapter::action_value(#expression))
+    };
     Ok(quote! {
         #args
         #(#bind)*
         #finish
-        let result = #state.#ident(#(#pass),*) #await_ #propagate;
-        #core::__adapter::action_value(result)
+        #serialize
     })
+}
+
+fn returns_result(output: &ReturnType) -> bool {
+    matches!(output, ReturnType::Type(_, ty) if matches!(ty.as_ref(), Type::Path(p)
+        if p.path.segments.last().is_some_and(|s| s.ident == "Result")))
+}
+
+fn reserved(name: &str) -> bool {
+    matches!(
+        name,
+        "boot"
+            | "booted"
+            | "exception"
+            | "rendering"
+            | "rendered"
+            | "scriptSrc"
+            | "script_src"
+            | "placeholder"
+            | "render"
+    ) || ["hydrate", "dehydrate", "updating", "updated"]
+        .iter()
+        .any(|prefix| name.starts_with(prefix))
+}
+
+fn property_hook(method: &mut ImplItemFn, core: &Tokens) -> Result<Option<(usize, Tokens)>> {
+    let mut hook = None;
+    for (index, attr) in method.attrs.iter().enumerate() {
+        for name in ["hydrate", "dehydrate", "updating", "updated"] {
+            if attr.path().is_ident(name) {
+                if hook.is_some() {
+                    return Err(syn::Error::new(
+                        attr.span(),
+                        "only one lifecycle attribute per method",
+                    ));
+                }
+                hook = Some((index, name));
+            }
+        }
+    }
+    let Some((index, kind)) = hook else {
+        return Ok(None);
+    };
+    let attr = method.attrs.remove(index);
+    if matches!(method.vis, Visibility::Public(_)) {
+        return Err(syn::Error::new(
+            method.vis.span(),
+            "property hooks must not be public",
+        ));
+    }
+    let segments = attr.parse_args_with(|input: syn::parse::ParseStream<'_>| {
+        if input.peek(LitStr) {
+            let path: LitStr = input.parse()?;
+            return parse_hook_path(&path.value(), path.span());
+        }
+        let parts = input.parse_terminated(syn::Ident::parse_any, Token![.])?;
+        if parts.trailing_punct() {
+            return Err(input.error("a property path cannot end in a dot"));
+        }
+        let path = parts
+            .iter()
+            .map(|ident| ident.to_string().trim_start_matches("r#").to_owned())
+            .collect::<Vec<_>>()
+            .join(".");
+        parse_hook_path(&path, input.span())
+    })?;
+    if matches!(kind, "hydrate" | "dehydrate") && segments.len() != 1 {
+        return Err(syn::Error::new(
+            attr.span(),
+            "hydration hooks name a top-level wire property",
+        ));
+    }
+    let property = &segments[0];
+    let predicate = match kind {
+        "hydrate" => quote!(matches!(phase, #core::Lifecycle::HydrateProperty(#property))),
+        "dehydrate" => quote!(matches!(phase, #core::Lifecycle::DehydrateProperty(#property))),
+        "updating" => quote!(
+            matches!(phase, #core::Lifecycle::Updating(path, _) if path.segments().starts_with(&[#(#segments),*]))
+        ),
+        _ => quote!(
+            matches!(phase, #core::Lifecycle::Updated(path) if path.segments().starts_with(&[#(#segments),*]))
+        ),
+    };
+    let cfg: Vec<_> = method
+        .attrs
+        .iter()
+        .filter(|a| a.path().is_ident("cfg"))
+        .cloned()
+        .collect();
+    let call = callback(method, core, true)?;
+    Ok(Some((
+        segments.len(),
+        quote! { #(#cfg)* if #predicate { #call } },
+    )))
+}
+
+fn parse_hook_path(path: &str, span: Span) -> Result<Vec<String>> {
+    let parts: Vec<_> = path.split('.').map(str::to_owned).collect();
+    if parts
+        .iter()
+        .any(|p| p.is_empty() || p.chars().any(char::is_control))
+    {
+        Err(syn::Error::new(
+            span,
+            "expected a non-empty dot-separated property path",
+        ))
+    } else {
+        Ok(parts)
+    }
+}
+
+fn callback(method: &mut ImplItemFn, core: &Tokens, property: bool) -> Result<Tokens> {
+    let sig = &mut method.sig;
+    let Some(FnArg::Receiver(receiver)) = sig.inputs.first() else {
+        return Err(syn::Error::new(sig.span(), "expected a borrowed self receiver"));
+    };
+    if !matches!(receiver.kind, syn::ReceiverKind::Reference(_, None, _))
+        || !sig.generics.params.is_empty()
+        || sig.generics.where_clause.is_some()
+    {
+        return Err(syn::Error::new(
+            sig.span(),
+            "expected a non-generic method with &self or &mut self",
+        ));
+    }
+    if method.attrs.iter().any(|a| {
+        ["computed", "on", "json", "renderless"]
+            .iter()
+            .any(|n| a.path().is_ident(n))
+    }) {
+        return Err(syn::Error::new(
+            sig.span(),
+            "conflicting Oxwire method attributes",
+        ));
+    }
+    let mut pass = Vec::new();
+    for arg in sig.inputs.iter_mut().skip(1) {
+        let FnArg::Typed(arg) = arg else {
+            return Err(syn::Error::new(arg.span(), "expected #[cx] cx: &mut Cx"));
+        };
+        if !pass.is_empty()
+            || arg.attrs.len() != 1
+            || !arg.attrs[0].path().is_ident("cx")
+            || !matches!(arg.attrs[0].meta, syn::Meta::Path(_))
+            || !matches!(arg.ty.as_ref(), Type::Reference(r) if r.mutability.is_some() && r.lifetime.is_none())
+        {
+            return Err(syn::Error::new(
+                arg.span(),
+                "expected one optional #[cx] parameter of type &mut Cx",
+            ));
+        }
+        arg.attrs.clear();
+        pass.push(quote!(cx));
+    }
+    let ident = &sig.ident;
+    let await_ = sig.asyncness.map(|_| quote!(.await));
+    let expression = quote!(self.#ident(#(#pass),*) #await_);
+    let fallible = returns_result(&sig.output);
+    if property {
+        if fallible {
+            Ok(quote! {
+                let result = #expression;
+                let _: Option<()> = #core::__adapter::recover(self, cx, result)?;
+            })
+        } else {
+            Ok(quote!(let (): () = #expression;))
+        }
+    } else if fallible {
+        Ok(serialize_callback(core, quote!(self), expression))
+    } else {
+        Ok(quote!(#core::__adapter::action_value(#expression)))
+    }
+}
+
+// Serialize successes before borrowing the state or context again. In Rust 2024
+// a Result<impl Serialize> may capture either borrow, even if it is an Err.
+fn serialize_callback(core: &Tokens, state: Tokens, expression: Tokens) -> Tokens {
+    quote! {
+        let error = {
+            match #expression {
+                Ok(value) => return #core::__adapter::action_value(value),
+                Err(error) => error,
+            }
+        };
+        #core::__adapter::recover(#state, cx, Err::<(), _>(error))?;
+        Ok(#core::__adapter::Value::Null)
+    }
 }

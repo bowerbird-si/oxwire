@@ -42,6 +42,15 @@ impl Panel {
         Ok(())
     }
 
+    #[updated(note)]
+    fn note_changed(&mut self) {}
+
+    #[expect(
+        dead_code,
+        reason = "an inherent lifecycle name is deliberately excluded from dispatch"
+    )]
+    pub fn rendering(&mut self) {}
+
     pub async fn add(&mut self, #[cx] cx: &mut Cx, value: i32, more: Option<i32>) -> Result<Value> {
         let session = cx.extract::<laravel::session::Session>().await?;
         self.amount += value + more.unwrap_or_default();
@@ -710,5 +719,23 @@ async fn replayed_request_guard_supplies_the_principal_to_later_policies() -> Te
             json!({ "_token": page.token, "components": payload }).to_string(),
         ))?;
     assert_eq!(current.oneshot(authenticated).await?.status(), 200);
+    Ok(())
+}
+
+#[tokio::test]
+async fn lifecycle_callbacks_are_not_actions() -> TestResult {
+    let router = router(None, false, false).await?;
+    let page = page(&router, "/two", None).await?;
+    for (method, status) in [("mount", 500), ("rendering", 419), ("note_changed", 419)] {
+        let request = component(
+            &page,
+            json!({}),
+            json!([{
+                "method": method, "params": [], "metadata": {}
+            }]),
+        );
+        let response = send(&router, &page, &page.token, vec![request]).await?;
+        assert_eq!(response.status(), status, "{method}");
+    }
     Ok(())
 }

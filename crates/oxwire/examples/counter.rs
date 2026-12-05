@@ -1,4 +1,7 @@
-//! Loopback-only counter application for the differential browser harness.
+//! Loopback-only example application for the differential browser harness.
+
+#[path = "counter-fixtures/lifecycle.rs"]
+mod lifecycle;
 
 use laravel::{Application, config::Env, http::Response, view::view};
 use oxblade_laravel::{BladeEngine, BladeServiceProvider};
@@ -59,18 +62,23 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         })
         .with_routing(move |routing, _| {
             routing.web(move |routes| {
-                routes.get("/counter", move || async move {
-                    let mut response = Response::new(view("counter-fixture::page", ()));
-                    if csp {
-                        response.headers_mut().insert(
-                            "content-security-policy",
-                            laravel::http::HeaderValue::from_static(
-                                "script-src 'self'; object-src 'none'; base-uri 'none'",
-                            ),
-                        );
-                    }
-                    response
-                });
+                for (path, template) in [
+                    ("/counter", "counter-fixture::page"),
+                    ("/lifecycle", "counter-fixture::lifecycle-page"),
+                ] {
+                    routes.get(path, move || async move {
+                        let mut response = Response::new(view(template, ()));
+                        if csp {
+                            response.headers_mut().insert(
+                                "content-security-policy",
+                                laravel::http::HeaderValue::from_static(
+                                    "script-src 'self'; object-src 'none'; base-uri 'none'",
+                                ),
+                            );
+                        }
+                        response
+                    });
+                }
             });
         })
         .try_create()?;

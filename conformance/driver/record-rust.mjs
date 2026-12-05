@@ -3,8 +3,8 @@ import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
-const [out, binary = fileURLToPath(new URL('../../target/debug/examples/counter', import.meta.url))] = process.argv.slice(2);
-if (!out || process.argv.length > 4) throw new Error('usage: record-rust.mjs OUTPUT [COUNTER_BINARY]');
+const [out, binary = fileURLToPath(new URL('../../target/debug/examples/counter', import.meta.url)), caseId = 'counter'] = process.argv.slice(2);
+if (!out || process.argv.length > 5) throw new Error('usage: record-rust.mjs OUTPUT [COUNTER_BINARY] [CASE]');
 
 const servers = [];
 try {
@@ -36,7 +36,7 @@ try {
   }
   const driver = spawn(process.execPath, [
     fileURLToPath(new URL('./record.mjs', import.meta.url)), '--base', origins[0],
-    '--csp-base', origins[1], '--out', out,
+    '--csp-base', origins[1], '--out', out, '--case', caseId,
   ], { stdio: 'inherit' });
   const [code] = await once(driver, 'exit');
   if (code !== 0) throw new Error(`recorder exited (${code})`);
