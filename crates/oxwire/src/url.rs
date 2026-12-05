@@ -305,7 +305,8 @@ fn insert(slot: &mut Value, remaining: &[&str], value: Value, max_entries: usize
         match largest {
             Some(number) => {
                 let Some(next) = number.checked_add(1) else {
-                    return false;
+                    // Ignore only this append. The existing map is still valid.
+                    return true;
                 };
                 next.to_string()
             }
@@ -429,6 +430,17 @@ mod tests {
             .mount(&mut cx, "value", &mut state)
             .unwrap();
         assert_eq!(state.value, Some(2.0));
+    }
+
+    #[test]
+    fn overflowing_append_preserves_earlier_and_later_named_siblings() {
+        let uri = "/?q%5Bfirst%5D=a&q%5B9223372036854775807%5D=max&q%5B%5D=ignored&q%5Blast%5D=b"
+            .parse()
+            .unwrap();
+        assert_eq!(
+            component_query(&uri, false, &crate::Limits::default())["q"],
+            serde_json::json!({"first":"a","9223372036854775807":"max","last":"b"})
+        );
     }
 
     #[test]

@@ -144,10 +144,16 @@ fn reset_top<T: Properties>(state: &mut T, defaults: &T, except: &[&str]) -> Res
         while let Shape::Option(inner) = shape {
             shape = inner();
         }
-        if let Shape::List(element) = shape
+        if let Shape::List(element) | Shape::Ordered(_, element) = shape
             && matches!(element(), Shape::Struct { key: Some(_), .. })
         {
-            if current.as_array().map(Vec::len) != default.as_array().map(Vec::len) {
+            let entries = |value: &Value| {
+                value
+                    .as_array()
+                    .map(Vec::len)
+                    .or_else(|| value.as_object().map(serde_json::Map::len))
+            };
+            if entries(&current) != entries(&default) {
                 return Err(PathError::Protected);
             }
             edits.push(state.edit(path, Some(default))?);

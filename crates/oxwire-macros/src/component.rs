@@ -321,6 +321,12 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                     return Err(syn::Error::new(literal.span(), "colliding Oxwire session key"));
                 }
                 let owner = quote!(&format!("{}.{}", Self::NAME, #name));
+                let shape = if opts.leaf {
+                    quote!(#core::__private::Shape::Leaf(#core::__private::Leaf::Opaque))
+                } else {
+                    let ty = &field.ty;
+                    quote!(<#ty as #core::Wire>::shape())
+                };
 
                 let key = custom.map_or_else(|| quote!(None), |key| quote!(Some(#key)));
                 session_declarations.push(quote!((#name, #key)));
@@ -328,7 +334,7 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                 mount_attributes.push(quote_spanned! {field.span()=>
                     if let Some(session) = cx.session() {
                         let key = #key;
-                        #core::__adapter::restore_session(cx, &session, &key, #owner, &mut self.#field_name).await?;
+                        #core::__adapter::restore_session(cx, &session, &key, #owner, #shape, &mut self.#field_name).await?;
                     }
                 });
                 dehydrate_attributes.push(quote_spanned! {field.span()=>

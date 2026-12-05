@@ -465,6 +465,30 @@ mod adapter {
             .assert_status(403);
     }
 
+    #[derive(Serialize, Deserialize, Default)]
+    struct Opaque(String, u32);
+
+    #[oxwire::component(template = "<div>opaque session</div>")]
+    #[derive(Serialize, Deserialize, Default)]
+    struct OpaqueSession {
+        #[wire(leaf)]
+        #[session]
+        value: Opaque,
+    }
+
+    #[tokio::test]
+    async fn serde_only_opaque_field_can_persist_in_the_session() {
+        let app = app();
+        let mut first = oxwire::test::<OpaqueSession>(&app).mount(()).await;
+        first.set("value", json!(["saved", 4])).await.assert_status(200);
+        let cookie = cookies(&first);
+        let second = oxwire::test::<OpaqueSession>(&app)
+            .with_headers([("cookie", &cookie)])
+            .mount(())
+            .await;
+        assert_eq!(second.get("value"), Some(json!(["saved", 4])));
+    }
+
     struct ReadableRow(u32);
 
     impl oxwire::WireModel for ReadableRow {
@@ -672,4 +696,46 @@ fn reset_uses_the_keyed_policy_and_rejects_incompatible_membership() {
     state.rows[0].title = "untouched".into();
     assert_eq!(state.reset(&[]), Err(oxwire::PathError::Protected));
     assert_eq!(state.rows[0].title, "untouched");
+}
+
+#[test]
+fn reset_reuses_ordered_keyed_policy_for_php_arrays_and_collections() {
+    #[derive(Deserialize, Serialize, Wire)]
+    #[wire(key = "id")]
+    struct Row {
+        id: u32,
+        #[locked]
+        owner: String,
+        title: String,
+    }
+
+    #[derive(Deserialize, Serialize, Wire)]
+    struct State {
+        sparse: PhpArray<Row>,
+        mixed: oxwire::Collection<Row>,
+    }
+
+    impl Default for State {
+        fn default() -> Self {
+            serde_json::from_value(json!({
+                "sparse":{"5":{"id":1,"owner":"owner","title":"default"}},
+                "mixed":{"7":{"id":2,"owner":"owner","title":"default"},
+                         "named":{"id":3,"owner":"owner","title":"default"}}
+            }))
+            .unwrap()
+        }
+    }
+
+    let mut state = State::default();
+    state
+        .fill([
+            ("sparse.5.title", json!("edited")),
+            ("mixed.named.title", json!("edited")),
+        ])
+        .unwrap();
+    state.reset(&[]).unwrap();
+    let projection = serde_json::to_value(state).unwrap();
+    assert_eq!(projection["sparse"]["5"]["title"], "default");
+    assert_eq!(projection["mixed"]["named"]["title"], "default");
+    assert_eq!(projection["mixed"]["named"]["owner"], "owner");
 }

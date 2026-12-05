@@ -1,6 +1,7 @@
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use laravel::session::Session;
-use serde::Serialize;
+use oxwire_core::__private::Shape;
+use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 use crate::{Path, Result, Wire};
@@ -101,12 +102,47 @@ fn scope_for(id: &str, key: &str, instance: &str) -> serde_json::Result<String> 
     serde_json::to_string(&(id, key, instance))
 }
 
+// Compare named fields and maps by key, not serialization order. Ordered
+// containers preserve both their wire keys and their iteration order.
+fn same_mount_value(shape: Shape, a: &Value, b: &Value) -> bool {
+    match (shape, a, b) {
+        (Shape::Option(inner), a, b) => same_mount_value(inner(), a, b),
+        (Shape::Ordered(_, inner), Value::Object(a), Value::Object(b)) => {
+            a.len() == b.len()
+                && a.iter()
+                    .zip(b)
+                    .all(|((ka, a), (kb, b))| ka == kb && same_mount_value(inner(), a, b))
+        }
+        (Shape::List(inner) | Shape::Ordered(_, inner), Value::Array(a), Value::Array(b)) => {
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same_mount_value(inner(), a, b))
+        }
+        (Shape::Map(inner), Value::Object(a), Value::Object(b)) => {
+            a.len() == b.len()
+                && a.iter()
+                    .all(|(k, a)| b.get(k).is_some_and(|b| same_mount_value(inner(), a, b)))
+        }
+        (Shape::Struct { fields, .. }, Value::Object(a), Value::Object(b)) => {
+            a.len() == b.len()
+                && a.iter().all(|(k, a)| {
+                    b.get(k).is_some_and(|b| {
+                        fields
+                            .iter()
+                            .find(|f| f.name == k)
+                            .map_or_else(|| a == b, |f| same_mount_value((f.shape)(), a, b))
+                    })
+                })
+        }
+        (_, a, b) => a == b,
+    }
+}
+
 /// Read and discard incompatible persisted values without touching the field default.
-pub async fn restore<T: Wire + Send>(
+pub async fn restore<T: Serialize + DeserializeOwned + Send>(
     cx: &mut crate::Cx,
     session: &Session,
     key: &str,
     owner: &str,
+    shape: Shape,
     field: &mut T,
 ) -> Result<()> {
     claim(cx, key, owner)?;
@@ -119,11 +155,11 @@ pub async fn restore<T: Wire + Send>(
             .get("value")
             .and_then(|sealed| keys.open("session", &scoped, &kind::<T>(owner), sealed));
         let decoded = match value {
-            Some(value) if T::shape().contains_model_identity() => {
+            Some(value) if shape.contains_model_identity() => {
                 let (current, unresolved) = crate::model::mount_value(&*field)?;
                 // Check the whole representation, including ordered collection membership.
                 // This comparison decides authority, not whether ordinary values are restored.
-                if current.to_string() != value.to_string() {
+                if !same_mount_value(shape, &current, &value) {
                     return Err(laravel::abort_with(
                         403,
                         "Session restore cannot substitute a mount model",
@@ -181,6 +217,19 @@ pub fn store<T: Serialize>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn model_identity_comparison_respects_declared_container_order() {
+        type Key = crate::ModelKey<u32>;
+        let first = serde_json::json!({"a": 1, "b": 2});
+        let reordered = serde_json::json!({"b": 2, "a": 1});
+        let different = serde_json::json!({"a": 1, "b": 3});
+        let map = std::collections::HashMap::<String, Key>::shape();
+        assert!(same_mount_value(map, &first, &reordered));
+        assert!(!same_mount_value(map, &first, &different));
+        let ordered = crate::PhpArray::<Key>::shape();
+        assert!(!same_mount_value(ordered, &first, &reordered));
+    }
 
     #[test]
     fn copied_session_envelope_does_not_authenticate() -> Result<()> {

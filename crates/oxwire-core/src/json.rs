@@ -30,19 +30,39 @@ enum Scope<'a> {
     Component(&'a crate::Limits),
     Calls(&'a crate::Limits),
     Call(&'a crate::Limits),
+    Text,
+    Metadata,
     Unbounded,
 }
 
 impl<'a> Scope<'a> {
-    fn member(self, key: &str) -> Self {
-        match (self, key) {
+    fn member(self, key: &str) -> Result<Self, Invalid> {
+        Ok(match (self, key) {
             (Self::Envelope(limits), "components") => Self::Components(limits),
             (Self::Component(limits), "calls") => Self::Calls(limits),
             (Self::Component(limits), "updates") | (Self::Call(limits), "params") => {
                 Self::Payload(limits.max_container_entries)
             }
+            (Self::Envelope(_), "_token") | (Self::Component(_), "snapshot") | (Self::Call(_), "method") => {
+                Self::Text
+            }
+            (Self::Call(_), "metadata") | (Self::Metadata, _) => Self::Metadata,
             (Self::Payload(_), _) => self,
-            _ => Self::Unbounded,
+            (Self::Unbounded, _) => Self::Unbounded,
+            _ => return Err(Invalid::Syntax),
+        })
+    }
+
+    fn framing(self) -> bool {
+        !matches!(self, Self::Payload(_) | Self::Unbounded)
+    }
+
+    fn accepts(self, first: Option<u8>) -> bool {
+        match self {
+            Self::Envelope(_) | Self::Component(_) | Self::Call(_) => first == Some(b'{'),
+            Self::Components(_) | Self::Calls(_) => first == Some(b'['),
+            Self::Text => first == Some(b'"'),
+            _ => true,
         }
     }
 
@@ -50,7 +70,7 @@ impl<'a> Scope<'a> {
         match self {
             Self::Components(limits) => Self::Component(limits),
             Self::Calls(limits) => Self::Call(limits),
-            Self::Payload(_) => self,
+            Self::Payload(_) | Self::Metadata => self,
             _ => Self::Unbounded,
         }
     }
@@ -82,7 +102,13 @@ pub(crate) fn parse_update(bytes: &[u8], limits: &crate::Limits) -> Result<Value
 }
 
 fn parse_scoped(bytes: &[u8], scope: Scope<'_>) -> Result<Value, Invalid> {
-    let mut reader = Reader { remaining: bytes };
+    let mut reader = Reader {
+        remaining: bytes,
+        // A request can disable the configured byte and count budgets, not
+        // the allocation ceiling for its envelope and metadata.
+        framing_nodes: 65_536,
+        framing_bytes: 16 * 1024 * 1024,
+    };
     let value = reader.value(0, scope)?;
     reader.ws();
     if reader.remaining.is_empty() {
@@ -94,6 +120,8 @@ fn parse_scoped(bytes: &[u8], scope: Scope<'_>) -> Result<Value, Invalid> {
 
 struct Reader<'a> {
     remaining: &'a [u8],
+    framing_nodes: usize,
+    framing_bytes: usize,
 }
 
 impl<'a> Reader<'a> {
@@ -113,7 +141,7 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn string(&mut self) -> Result<String, Invalid> {
+    fn string(&mut self, framing: bool) -> Result<String, Invalid> {
         self.ws();
         let [b'"', tail @ ..] = self.remaining else {
             return Err(Invalid::Syntax);
@@ -122,6 +150,9 @@ impl<'a> Reader<'a> {
         for (i, &byte) in tail.iter().enumerate() {
             if !escaped && byte == b'"' {
                 let (token, rest) = self.remaining.split_at(i + 2);
+                if framing {
+                    self.charge_bytes(token.len())?;
+                }
                 self.remaining = rest;
                 return serde_json::from_slice(token).map_err(|_| Invalid::Syntax);
             }
@@ -130,23 +161,36 @@ impl<'a> Reader<'a> {
         Err(Invalid::Syntax)
     }
 
+    fn charge_bytes(&mut self, bytes: usize) -> Result<(), Invalid> {
+        self.framing_bytes = self.framing_bytes.checked_sub(bytes).ok_or(Invalid::Depth)?;
+        Ok(())
+    }
+
     fn value(&mut self, depth: u8, scope: Scope<'_>) -> Result<Value, Invalid> {
         if depth >= 128 {
             return Err(Invalid::Depth);
         }
         self.ws();
-        match self.remaining.first().copied() {
+        let first = self.remaining.first().copied();
+        if !scope.accepts(first) {
+            return Err(Invalid::Syntax);
+        }
+        let framing = scope.framing();
+        if framing {
+            self.framing_nodes = self.framing_nodes.checked_sub(1).ok_or(Invalid::Depth)?;
+        }
+        match first {
             Some(b'{') => {
                 self.remaining = &self.remaining[1..];
                 let mut object = Map::new();
                 if !self.eat(b'}') {
                     loop {
                         scope.check(object.len(), false)?;
-                        let key = self.string()?;
+                        let key = self.string(framing)?;
                         if reserved_key(&key) || object.contains_key(&key) || !self.eat(b':') {
                             return Err(Invalid::Syntax);
                         }
-                        let child = self.value(depth + 1, scope.member(&key))?;
+                        let child = self.value(depth + 1, scope.member(&key)?)?;
                         object.insert(key, child);
                         if self.eat(b'}') {
                             break;
@@ -175,7 +219,7 @@ impl<'a> Reader<'a> {
                 }
                 Ok(Value::Array(list))
             }
-            Some(b'"') => self.string().map(Value::String),
+            Some(b'"') => self.string(framing).map(Value::String),
             Some(b't') => self.literal(b"true", Value::Bool(true)),
             Some(b'f') => self.literal(b"false", Value::Bool(false)),
             Some(b'n') => self.literal(b"null", Value::Null),
@@ -186,6 +230,9 @@ impl<'a> Reader<'a> {
                     .take_while(|b| matches!(b, b'0'..=b'9' | b'-' | b'+' | b'.' | b'e' | b'E'))
                     .count();
                 let (token, rest) = self.remaining.split_at(end);
+                if framing {
+                    self.charge_bytes(token.len())?;
+                }
                 self.remaining = rest;
                 serde_json::from_slice::<Number>(token)
                     .map(Value::Number)

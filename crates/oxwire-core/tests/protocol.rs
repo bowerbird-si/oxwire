@@ -305,7 +305,7 @@ fn request_shape_and_budgets_are_validated_across_the_whole_envelope() {
         );
     }
     let too_deep = format!(
-        r#"{{"_token":"csrf","components":[],"extra":{0}null{1}}}"#,
+        r#"{{"components":[{{"snapshot":"s","updates":{{}},"calls":[{{"method":"x","params":[],"metadata":{0}null{1}}}]}}]}}"#,
         "[".repeat(130),
         "]".repeat(130)
     );
@@ -508,5 +508,33 @@ fn small_payload_budget_does_not_count_update_protocol_framing() {
     assert!(matches!(
         oxwire_core::UpdateRequest::parse(params, &limits),
         Err(oxwire_core::Error::Limit)
+    ));
+}
+
+#[test]
+fn update_framing_has_a_hard_budget_without_the_raw_cap() {
+    let limits = Limits {
+        max_body_bytes: None,
+        max_components: None,
+        max_calls: None,
+        ..Limits::default()
+    };
+    let wide = format!(
+        r#"{{"components":[{{"snapshot":"s","updates":{{}},"calls":[{{"method":"x","params":[],"metadata":{{"wide":[{}null]}}}}]}}]}}"#,
+        "null,".repeat(65_536)
+    );
+    assert!(matches!(
+        UpdateRequest::parse(wide.as_bytes(), &limits),
+        Err(Error::Limit)
+    ));
+    let wrong = br#"{"components":{"anything":[]}}"#;
+    assert!(matches!(
+        UpdateRequest::parse(wrong, &limits),
+        Err(Error::Malformed)
+    ));
+    let unknown = br#"{"extra":{"anything":[]},"components":[]}"#;
+    assert!(matches!(
+        UpdateRequest::parse(unknown, &limits),
+        Err(Error::Malformed)
     ));
 }

@@ -110,3 +110,11 @@ including key-only model fields. Only an approved matching identity may
 load on a remount. Plain persisted values restore even when only their
 key order changed. Reset-all can restore keyed collections whose default
 projection has compatible membership and protected values.
+
+### Update framing ceiling
+
+Even with the configured body limit disabled, the update reader rejects
+unknown framing members and malformed framing types. It separately bounds
+retained framing and call metadata to 65,536 values and 16 MiB of encoded
+keys, strings, and number tokens. The configurable update and argument
+container budgets still apply only to payloads.
