@@ -5,6 +5,7 @@ mod counter;
 use laravel::{Application, config::Env, model::model, view::view};
 use oxblade_laravel::{BladeEngine, BladeServiceProvider};
 use oxwire::{OxwireConfig, OxwireServiceProvider, Paginators, TemporaryUpload, prelude::*};
+use serde::{Deserialize, Serialize};
 use tower::ServiceExt;
 
 #[derive(Default, Serialize, Deserialize, Wire, oxwire::Rules)]
