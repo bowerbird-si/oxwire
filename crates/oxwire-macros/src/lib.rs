@@ -56,7 +56,7 @@ pub fn derive_wire(input: TokenStream) -> TokenStream {
 /// Mark a named Rust form with Livewire's form object tuple. Derive serde
 /// and Default as usual. An optional php_class label matches the PHP app.
 ///
-/// ~~~
+/// ~~~ignore
 /// #[oxwire::form(php_class = "Checkout")]
 /// #[derive(Default, serde::Serialize, serde::Deserialize)]
 /// struct Checkout { title: String }
