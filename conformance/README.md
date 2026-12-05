@@ -1,0 +1,106 @@
+# Livewire conformance
+
+The reference backend is Laravel 13 with Livewire 4.4.11, pinned by
+[Composer](php/composer.lock). The Rust backend is not implemented yet.
+Chromium runs the same user interactions for each backend and bundle. It
+gets all snapshots, checksums and session tokens from the backend under test.
+A PHP recording is never replayed against Oxwire.
+
+## Install and record
+
+Use PHP 8.4 with the extensions required by Composer, Composer 2 and Node 22
+or newer. From the repository root:
+
+```sh
+composer install --working-dir=conformance/php --no-interaction
+npm ci --prefix conformance/driver
+PLAYWRIGHT_SKIP_BROWSER_GC=1 npm exec --prefix conformance/driver -- playwright install --only-shell chromium
+PHP_BIN=php8.4 node conformance/driver/record-php.mjs conformance/fixtures/counter.json
+node conformance/driver/compare.mjs conformance/fixtures/counter.json conformance/fixtures/counter.json
+npm test --prefix conformance/driver
+```
+
+Omit `PHP_BIN` if `php` already points to PHP 8.4. The recorder starts and
+stops a native PHP server on loopback with an isolated file session directory.
+Use `OXWIRE_ORACLE_PORT` to change the default port (19813), or set it to
+`0` for an available port. Use the default when updating the tracked recording
+to keep the recorded origin and its signatures stable.
+
+To run the oracle separately, start `php artisan serve --host=127.0.0.1 --port=19813`
+in `conformance/php/`. This app uses a public fixture key, a frozen Laravel clock
+and deterministic component IDs. It is for local tests only.
+
+For a separate backend, run the recorder against its fixture origin:
+
+```sh
+node conformance/driver/record.mjs --base http://127.0.0.1:19813 --php --out /tmp/oxwire-php-counter.json
+node conformance/driver/record.mjs --base http://127.0.0.1:3000 --out /tmp/oxwire-rust-counter.json
+node conformance/driver/compare.mjs /tmp/oxwire-php-counter.json /tmp/oxwire-rust-counter.json
+```
+
+The `--php` flag records PHP, Laravel and Livewire versions, the Composer
+lock hash and oracle settings, read from `/fixture-provenance`. Each recording
+contains the original initial component markup, the browser's JSON exchanges
+in request order, the served bundle hash and the invalid-input statuses.
+The recorder redacts CSRF tokens, drops endpoints and headers specific to the
+session, and does not save cookies or error bodies.
+
+## What the comparator checks
+
+It compares requests (including `updates`, `calls` and their metadata),
+HTTP status, the initial component region and update HTML, plus the decoded
+snapshots and effects. The only transformations are:
+
+- Remove `wire:id`, `wire:snapshot` and `wire:effects` from HTML start tags
+  after decoding and retaining their contents for structured comparison. Keep
+  every other byte, including HTML comments.
+- Match component IDs in discovery order and replace references in snapshot
+  IDs, child descriptors and markup. Compare a snapshot's own request origin
+  as a fixture-relative value. An unrelated origin is not normalized.
+- Ignore the opaque snapshot `checksum` and `memo.release`. Normalize
+  empty `memo.children` as `{}` or `[]`, but compare nonempty child maps.
+  Ignore only Oxwire's `memo.bind` and `memo.kids`.
+- Project snapshot `data` through Livewire's client tuple rule, recursively
+  taking the value from `[value, {s: …}]`. This drops synthesizer metadata,
+  including model keys and upload metadata inside those tuples. It does not
+  ignore client-visible model or upload values, request arguments, or effect
+  fields. Requests are not tuple-decoded.
+
+For each invalid-input case, the recorder makes a valid control update,
+takes its fresh snapshot within that same browser session, and checks only
+the next response status. It never writes the invalid requests or error
+bodies into the fixtures. Livewire currently returns 419 for the checksum,
+locked property and invalid typed value checks, and 500 for the lifecycle
+hook and body limit checks. Those are observations, not the desired design
+of Oxwire's error handling. Any intentional difference must be decided
+explicitly before it is added to comparison.
+
+## Add a case
+
+1. Add a component, Blade view and route to the PHP app. Give mounted
+   components literal keys so the HTML is independent of checkout paths.
+2. Add `cases/<id>.json` with that ID, a path and an ordered list of steps.
+   A step can type into a selector, click a selector, wait for idle with the
+   expected cumulative update count, or assert exact text at a selector.
+   See [counter.json](cases/counter.json) for examples. The runner appends
+   `?bundle=normal` or `?bundle=csp`. Both fixture routes must serve the
+   pinned script in a `script[src][data-update-uri]` tag and put their
+   component markup inside one `data-oxwire-case="<id>"` region. The shell
+   and script URLs aren't compared.
+3. For an invalid-input case, configure a trigger that sends a single
+   successful action, the fixture's locked and typed paths, a no-op lifecycle
+   hook and the body cap. This part of the driver requires loopback.
+4. Record with `record-php.mjs conformance/fixtures/<id>.json <id>`. Add the
+   matching Oxwire fixture route when available, and update the
+   [parity matrix](../design/parity.md). Add server-side assertions for any
+   invariants the browser can't observe.
+
+## Re-pin Livewire
+
+Update the Composer lock, vendored assets and their [provenance](../crates/oxwire/assets/livewire/PROVENANCE.toml),
+and notices together. Run `scripts/verify-livewire-assets` to compare SHA-384
+with the tag, then `node conformance/driver/surface.mjs` to regenerate the
+client surface inventory and re-record the cases. The surface extraction
+looks for static property references and strings in both bundle ASTs.
+It is a review aid and cannot detect arbitrary behavioral changes or
+server-only keys.

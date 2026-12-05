@@ -1,0 +1,216 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFile, writeFile } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
+import { parseArgs } from 'node:util';
+import { chromium } from 'playwright';
+import { initialMarkup, protocolMarkup } from './html.mjs';
+import { invalidBody, invalidCases } from './negative.mjs';
+
+const { values: options } = parseArgs({
+  options: {
+    base: { type: 'string' },
+    case: { type: 'string', default: 'counter' },
+    out: { type: 'string' },
+    php: { type: 'boolean', default: false },
+  },
+});
+assert.ok(options.base && options.out, 'usage: record.mjs --base URL --out FILE [--case ID] [--php]');
+assert.match(options.case, /^[a-z0-9-]+$/);
+const base = new URL(options.base);
+assert.ok(['http:', 'https:'].includes(base.protocol) && !base.username && !base.password, 'expected an HTTP(S) fixture origin');
+const scenario = JSON.parse(await readFile(new URL(`../cases/${options.case}.json`, import.meta.url), 'utf8'));
+assert.equal(scenario.id, options.case);
+assert.equal(new URL(scenario.path, base).origin, base.origin, 'scenario path must stay on the fixture origin');
+if (scenario.negative) {
+  assert.ok(['127.0.0.1', '[::1]', 'localhost'].includes(base.hostname),
+    'cases with invalid-input checks require a loopback fixture server');
+}
+
+const sha384 = bytes => createHash('sha384').update(bytes).digest('hex');
+const browser = await chromium.launch();
+const provenance = {
+  generator: 'conformance/driver/record.mjs',
+  backend: options.php ? 'php' : 'oxwire',
+  origin: base.origin,
+  node: process.version,
+  chromium: browser.version(),
+};
+
+try {
+  if (options.php) {
+    const response = await fetch(new URL('/fixture-provenance', base), { redirect: 'error' });
+    assert.ok(response.ok, 'PHP oracle provenance endpoint is unavailable');
+    Object.assign(provenance, await response.json());
+    assert.match(provenance.framework, /^v?13\./);
+    assert.equal(provenance.debug, false, 'oracle must report production errors');
+  }
+
+  const bundles = {};
+  for (const bundle of ['normal', 'csp']) {
+    bundles[bundle] = await record(bundle);
+  }
+  await writeFile(options.out, JSON.stringify({ schema: 1, case: scenario.id, provenance, bundles }, null, 2) + '\n');
+} finally {
+  await browser.close();
+}
+
+async function fixturePage(bundle, inspect) {
+  const context = await browser.newContext({ locale: 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(10_000);
+    const scripts = new Map();
+    const updates = [];
+    const errors = [];
+    const inFlight = new Set();
+    let lastNetwork = performance.now();
+    const done = request => {
+      inFlight.delete(request);
+      lastNetwork = performance.now();
+    };
+    page.on('requestfinished', done);
+    page.on('requestfailed', done);
+    page.on('pageerror', error => errors.push(error.message));
+    page.on('response', response => {
+      if (response.request().resourceType() === 'script') scripts.set(response.url(), response);
+    });
+    page.on('request', request => {
+      inFlight.add(request);
+      lastNetwork = performance.now();
+      const headers = request.headers();
+      if (request.method() !== 'POST' || !('x-livewire' in headers)) return;
+      // Keep requests in dispatch order even when their responses finish in a different order.
+      updates.push(capture(request, headers).catch(error => ({ error })));
+    });
+
+    const url = new URL(scenario.path, base);
+    url.searchParams.set('bundle', bundle);
+    const response = await page.goto(url.href);
+    assert.equal(new URL(response.url()).origin, base.origin, 'fixture navigated to a different origin');
+    assert.equal(response.status(), 200, `${scenario.id} (${bundle}): initial page`);
+    const markup = initialMarkup(await response.text(), scenario.id);
+    assert.ok(protocolMarkup(markup).components.some(component => component.snapshot), 'initial snapshot missing');
+    const script = page.locator('script[src][data-update-uri]');
+    const assetUrl = new URL(await script.getAttribute('src'), response.url());
+    assert.equal(assetUrl.origin, base.origin, 'backend must serve its own Livewire bundle');
+    const asset = scripts.get(assetUrl.href);
+    assert.ok(asset?.ok(), 'browser did not load the Livewire asset');
+    const assetSha384 = sha384(await asset.body());
+    const filename = bundle === 'csp' ? 'livewire.csp.min.js' : 'livewire.min.js';
+    const vendored = await readFile(new URL(`../../crates/oxwire/assets/livewire/${filename}`, import.meta.url));
+    assert.equal(assetSha384, sha384(vendored), `${bundle} asset differs from the checked-in bundle`);
+    await page.waitForFunction(() => window.Livewire?.all().length > 0);
+    const idle = async expected => {
+      const deadline = performance.now() + 10_000;
+      do {
+        if (!inFlight.size && performance.now() - lastNetwork >= 500
+            && (expected === undefined || updates.length >= expected)) {
+          return completedUpdates(updates, expected);
+        }
+        await delay(25);
+      } while (performance.now() < deadline);
+      throw new Error(`network did not settle (expected updates: ${expected ?? 'any'}, saw: ${updates.length})`);
+    };
+    const result = await inspect({ page, markup, assetSha384, idle });
+    assert.deepEqual(errors, [], `${scenario.id} (${bundle}): browser errors`);
+    return result;
+  } finally {
+    await context.close();
+  }
+}
+
+async function capture(request, headers) {
+  const response = await request.response();
+  assert.ok(response, 'update has no HTTP response');
+  const data = await response.text();
+  let body;
+  try {
+    body = JSON.parse(data);
+  } catch {
+    // Do not leak an accidental exception page into a committed fixture.
+    throw new Error(`update returned non-JSON (HTTP ${response.status()})`);
+  }
+  return {
+    url: request.url(),
+    request: {
+      method: request.method(),
+      headers: { 'content-type': headers['content-type'], 'x-livewire': headers['x-livewire'] },
+      body: request.postDataJSON(),
+    },
+    response: { status: response.status(), body },
+  };
+}
+
+async function completedUpdates(updates, expected) {
+  if (expected !== undefined) assert.equal(updates.length, expected, 'unexpected extra update');
+  const exchanges = await Promise.all(updates);
+  for (const exchange of exchanges) {
+    if (exchange.error) throw exchange.error;
+    assert.equal(exchange.response.status, 200, 'browser update status');
+    assert.ok(Array.isArray(exchange.response.body.components), 'update did not return components');
+  }
+  return exchanges;
+}
+
+async function record(bundle) {
+  const positive = await fixturePage(bundle, async ({ page, idle, markup, assetSha384 }) => {
+    for (const step of scenario.steps) {
+      if ('type' in step) {
+        const input = page.locator(step.type);
+        await input.selectText();
+        await input.pressSequentially(step.value);
+      } else if ('click' in step) {
+        await page.locator(step.click).click();
+      } else if (step.idle === true) {
+        await idle(step.updates);
+      } else if ('text' in step) {
+        // Wait for the DOM morph, not only for the HTTP exchange to finish.
+        await page.waitForFunction(({ selector, value }) =>
+          document.querySelector(selector)?.textContent === value, { selector: step.text, value: step.equals });
+      } else {
+        throw new Error(`unknown scenario step: ${JSON.stringify(step)}`);
+      }
+    }
+    const exchanges = await idle();
+    assert.ok(exchanges.length > 0, 'case did not generate any updates');
+    return {
+      assetSha384,
+      initial: markup,
+      updates: exchanges.map(({ request, response }) => {
+        assert.equal(typeof request.body._token, 'string', 'browser update did not send a CSRF token');
+        return { request: { ...request, body: { ...request.body, _token: '<session>' } }, response };
+      }),
+    };
+  });
+
+  const negative = {};
+  if (scenario.negative) {
+    for (const name of Object.keys(invalidCases)) {
+      negative[name] = await fixturePage(bundle, async ({ page, idle }) => {
+        await page.locator(scenario.negative.trigger).click();
+        const [exchange] = await idle(1);
+        assert.equal(new URL(exchange.url).origin, base.origin, 'invalid-input check must remain on the fixture origin');
+        const payload = structuredClone(exchange.request.body);
+        const first = payload.components[0];
+        first.snapshot = exchange.response.body.components[0].snapshot;
+        first.updates = {};
+        first.calls = [];
+        const control = await post(page, exchange, JSON.stringify(payload), true);
+        assert.equal(control.status, 200, `${name}: valid control request was rejected`);
+        const fresh = { request: exchange.request, response: { body: control.json } };
+        const { status } = await post(page, exchange, invalidBody(name, scenario.negative, fresh));
+        assert.ok(status >= 400, `${name}: expected rejection of the input, got HTTP ${status}`);
+        return status;
+      });
+    }
+  }
+  return { ...positive, negative };
+}
+
+function post(page, exchange, body, readJson = false) {
+  return page.evaluate(async ({ url, headers, body, readJson }) => {
+    const response = await fetch(url, { method: 'POST', headers, body, redirect: 'error' });
+    return { status: response.status, json: readJson && response.ok ? await response.json() : null };
+  }, { url: exchange.url, headers: exchange.request.headers, body, readJson });
+}

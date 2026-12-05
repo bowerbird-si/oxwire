@@ -1,0 +1,22 @@
+{
+    "name": "bowerbird-si/oxwire-conformance",
+    "description": "Development-only Livewire oracle for Oxwire",
+    "type": "project",
+    "license": "MIT",
+    "require": {
+        "php": "^8.4",
+        "laravel/framework": "13.39.0",
+        "livewire/livewire": "4.4.11"
+    },
+    "autoload": {
+        "psr-4": {
+            "OxwireOracle\\": "app/"
+        }
+    },
+    "config": {
+        "platform": {
+            "php": "8.4.0"
+        },
+        "sort-packages": true
+    }
+}

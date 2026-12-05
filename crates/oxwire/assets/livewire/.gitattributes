@@ -1,0 +1,4 @@
+*.min.js -text -diff
+manifest.json -text
+LICENSE-livewire.md -text whitespace=cr-at-eol
+THIRD-PARTY-NOTICES.txt -text whitespace=cr-at-eol,-blank-at-eof

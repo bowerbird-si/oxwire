@@ -1,0 +1,222 @@
+{
+  "schema": 1,
+  "case": "counter",
+  "provenance": {
+    "generator": "conformance/driver/record.mjs",
+    "backend": "php",
+    "origin": "http://127.0.0.1:19813",
+    "node": "v22.23.5",
+    "chromium": "159.0.8154.6",
+    "php": "8.4.27",
+    "framework": "v13.39.0",
+    "livewire": "v4.4.11",
+    "livewireCommit": "53f6c77b796cd7eb310300875afa877cfdf86bf5",
+    "composerLockSha256": "dbc0b427444f261c1d4ad61030ecef88c44ebe2cbe87614ad39de353378238bc",
+    "clock": "2026-12-04T10:00:00+00:00",
+    "debug": false
+  },
+  "bundles": {
+    "normal": {
+      "assetSha384": "58df645dcf594e87a5c41c4e9351c87a6b29be42d09f9cd3aa24af008b03d7b3aa53da252c614e1f92edd48a8aaafda1",
+      "initial": "<div wire:key=\"counter-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;count&quot;:0,&quot;label&quot;:&quot;Counter&quot;},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;counter&quot;,&quot;path&quot;:&quot;counter&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;counter&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;a29030061493057bed79ef404c88a708b028b7ebc2572c26f3015cc7e04a56cb&quot;}\" wire:effects=\"[]\" wire:id=\"273fdd106845612e7594\" wire:name=\"counter\">\n    <label for=\"count\">Counter</label>\n    <input id=\"count\" type=\"text\" wire:model.live=\"count\">\n    <button type=\"button\" wire:click=\"increment\">Increment</button>\n    <output id=\"result\">0</output>\n    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></div>\n",
+      "updates": [
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":0,\"label\":\"Counter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"counter\",\"path\":\"counter\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"counter\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"a29030061493057bed79ef404c88a708b028b7ebc2572c26f3015cc7e04a56cb\"}",
+                  "updates": {
+                    "count": "3"
+                  },
+                  "calls": [
+                    {
+                      "method": "$commit",
+                      "params": [],
+                      "metadata": {
+                        "type": "model.live"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":3,\"label\":\"Counter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"counter\",\"path\":\"counter\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"counter\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"7c73dcd8853e16e38e1878b0f698187c45f9ceeb03d7f8a456ac64d15e2defc0\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"counter\">\n    <label for=\"count\">Counter</label>\n    <input id=\"count\" type=\"text\" wire:model.live=\"count\">\n    <button type=\"button\" wire:click=\"increment\">Increment</button>\n    <output id=\"result\">3</output>\n    <!--[if BLOCK]><![endif]-->        <span id=\"positive\">Positive</span>\n    <!--[if ENDBLOCK]><![endif]--></div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":3,\"label\":\"Counter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"counter\",\"path\":\"counter\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"counter\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"7c73dcd8853e16e38e1878b0f698187c45f9ceeb03d7f8a456ac64d15e2defc0\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "increment",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":4,\"label\":\"Counter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"counter\",\"path\":\"counter\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"counter\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"88f6973f403a56cee82f68a547a54364d66ce9031cb9f8f5fe925889bfdea9f0\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"counter\">\n    <label for=\"count\">Counter</label>\n    <input id=\"count\" type=\"text\" wire:model.live=\"count\">\n    <button type=\"button\" wire:click=\"increment\">Increment</button>\n    <output id=\"result\">4</output>\n    <!--[if BLOCK]><![endif]-->        <span id=\"positive\">Positive</span>\n    <!--[if ENDBLOCK]><![endif]--></div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        }
+      ],
+      "negative": {
+        "flipped-checksum": 419,
+        "locked-path": 419,
+        "lifecycle-hook": 500,
+        "tuple-update": 419,
+        "oversized-body": 500
+      }
+    },
+    "csp": {
+      "assetSha384": "0e1f20b7010c0e642526db47fb6c56c1e59acc8c337580596423d283f30468414fd168820a47ee0fb2eedeff4793965e",
+      "initial": "<div wire:key=\"counter-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;count&quot;:0,&quot;label&quot;:&quot;Counter&quot;},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;counter&quot;,&quot;path&quot;:&quot;counter&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;counter&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;a29030061493057bed79ef404c88a708b028b7ebc2572c26f3015cc7e04a56cb&quot;}\" wire:effects=\"[]\" wire:id=\"273fdd106845612e7594\" wire:name=\"counter\">\n    <label for=\"count\">Counter</label>\n    <input id=\"count\" type=\"text\" wire:model.live=\"count\">\n    <button type=\"button\" wire:click=\"increment\">Increment</button>\n    <output id=\"result\">0</output>\n    <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></div>\n",
+      "updates": [
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":0,\"label\":\"Counter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"counter\",\"path\":\"counter\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"counter\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"a29030061493057bed79ef404c88a708b028b7ebc2572c26f3015cc7e04a56cb\"}",
+                  "updates": {
+                    "count": "3"
+                  },
+                  "calls": [
+                    {
+                      "method": "$commit",
+                      "params": [],
+                      "metadata": {
+                        "type": "model.live"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":3,\"label\":\"Counter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"counter\",\"path\":\"counter\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"counter\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"7c73dcd8853e16e38e1878b0f698187c45f9ceeb03d7f8a456ac64d15e2defc0\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"counter\">\n    <label for=\"count\">Counter</label>\n    <input id=\"count\" type=\"text\" wire:model.live=\"count\">\n    <button type=\"button\" wire:click=\"increment\">Increment</button>\n    <output id=\"result\">3</output>\n    <!--[if BLOCK]><![endif]-->        <span id=\"positive\">Positive</span>\n    <!--[if ENDBLOCK]><![endif]--></div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":3,\"label\":\"Counter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"counter\",\"path\":\"counter\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"counter\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"7c73dcd8853e16e38e1878b0f698187c45f9ceeb03d7f8a456ac64d15e2defc0\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "increment",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":4,\"label\":\"Counter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"counter\",\"path\":\"counter\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"counter\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"88f6973f403a56cee82f68a547a54364d66ce9031cb9f8f5fe925889bfdea9f0\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"counter\">\n    <label for=\"count\">Counter</label>\n    <input id=\"count\" type=\"text\" wire:model.live=\"count\">\n    <button type=\"button\" wire:click=\"increment\">Increment</button>\n    <output id=\"result\">4</output>\n    <!--[if BLOCK]><![endif]-->        <span id=\"positive\">Positive</span>\n    <!--[if ENDBLOCK]><![endif]--></div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        }
+      ],
+      "negative": {
+        "flipped-checksum": 419,
+        "locked-path": 419,
+        "lifecycle-hook": 500,
+        "tuple-update": 419,
+        "oversized-body": 500
+      }
+    }
+  }
+}

@@ -2,3 +2,6 @@
 /conformance/php/vendor
 /fuzz/target
 /fuzz/corpus/*/.*
+/conformance/driver/node_modules
+/conformance/php/.env
+/conformance/php/storage/logs

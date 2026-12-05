@@ -1,0 +1,21 @@
+{
+  "id": "counter",
+  "path": "/counter",
+  "steps": [
+    { "text": "#result", "equals": "0" },
+    { "type": "#count", "value": "3" },
+    { "idle": true, "updates": 1 },
+    { "text": "#result", "equals": "3" },
+    { "text": "#positive", "equals": "Positive" },
+    { "click": "button" },
+    { "idle": true, "updates": 2 },
+    { "text": "#result", "equals": "4" }
+  ],
+  "negative": {
+    "trigger": "button",
+    "lockedPath": "label",
+    "hook": "mount",
+    "typedPath": "count",
+    "maxBodyBytes": 1048576
+  }
+}

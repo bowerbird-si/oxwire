@@ -1,0 +1,160 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
+import { protocolMarkup } from './html.mjs';
+
+const mapValues = (object, transform) =>
+  Object.fromEntries(Object.entries(object).map(([key, value]) => [key, transform(value, key)]));
+
+/** Project dehydrated data to the client-visible values, as extractData does. */
+export function extractData(value) {
+  if (Array.isArray(value) && value.length === 2 && value[1] !== null
+      && typeof value[1] === 'object' && Object.hasOwn(value[1], 's')) {
+    [value] = value;
+  }
+  if (Array.isArray(value)) return value.map(extractData);
+  if (value !== null && typeof value === 'object') return mapValues(value, extractData);
+  return value;
+}
+
+function normalizeRun(run, { backend, origin }) {
+  const ids = new Map();
+  function id(value) {
+    assert.equal(typeof value, 'string', 'component id must be a string');
+    assert.ok(value, 'component id must not be empty');
+    if (!ids.has(value)) ids.set(value, '@component-' + (ids.size + 1));
+    return ids.get(value);
+  }
+
+  function snapshot(value) {
+    const { checksum, data, memo, ...extra } = typeof value === 'string' ? JSON.parse(value) : value;
+    assert.ok(typeof checksum === 'string' && checksum.length, 'snapshot must contain a checksum');
+    const { release, id: componentId, children, ...rest } = memo;
+    if (backend === 'oxwire') {
+      delete rest.bind;
+      delete rest.kids;
+    }
+    const normalizedMemo = { ...rest, id: id(componentId) };
+    if (origin && normalizedMemo.origin === origin) normalizedMemo.origin = '<fixture-origin>';
+    if (children !== undefined) {
+      // Only the two *empty* encodings are equivalent. Keep every nonempty
+      // child key and tag, and normalize the child id in the pair.
+      normalizedMemo.children = Array.isArray(children)
+        ? (children.length === 0 ? {} : children)
+        : mapValues(children, tuple => Array.isArray(tuple) && tuple.length === 2
+          ? [tuple[0], id(tuple[1])]
+          : tuple);
+    }
+    return { ...extra, data: extractData(data), memo: normalizedMemo };
+  }
+
+  function markup(value) {
+    const parsed = protocolMarkup(value);
+    for (const component of parsed.components) id(component.id);
+    // Replace remaining references such as ids in morph comments and wire:key,
+    // respecting identifier boundaries. Do not normalize other markup.
+    const re = ids.size === 0 ? null : new RegExp(
+      '(?<![A-Za-z0-9])(?:' + [...ids.keys()].map(RegExp.escape ?? escapeRegExp).join('|') + ')(?![A-Za-z0-9])', 'g',
+    );
+    return {
+      html: re ? parsed.html.replace(re, match => ids.get(match)) : parsed.html,
+      components: parsed.components.map(component => ({
+        id: id(component.id),
+        ...(component.snapshot === undefined ? {} : { snapshot: snapshot(component.snapshot) }),
+        ...(component.effects === undefined ? {} : { effects: effects(component.effects) }),
+      })),
+    };
+  }
+
+  function effects(value) {
+    return Array.isArray(value) ? value : mapValues(value, (entry, key) => key === 'html' ? markup(entry) : entry);
+  }
+
+  const initial = markup(run.initial);
+  assert.ok(initial.components.some(component => component.snapshot), 'recording has no initial snapshot');
+  assert.ok(run.updates.length > 0, 'recording has no updates');
+  const updates = run.updates.map(exchange => {
+    const { request, response } = exchange;
+    const { _token, components, ...requestBody } = request.body;
+    assert.equal(_token, '<session>', 'recording must redact the real CSRF token');
+    assert.ok(components.length > 0, 'update has no request components');
+    return {
+      request: {
+        ...request,
+        body: { ...requestBody, components: components.map(component => ({
+          ...component, snapshot: snapshot(component.snapshot),
+        })) },
+      },
+      response: {
+        ...response,
+        body: {
+          ...response.body,
+          components: response.body.components.map(component => ({
+            ...component, snapshot: snapshot(component.snapshot), effects: effects(component.effects),
+          })),
+        },
+      },
+    };
+  });
+  return { assetSha384: run.assetSha384, initial, updates, negative: run.negative };
+}
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// Return the first mismatch. Object order is unobservable JSON structure; list
+// order and every byte of the remaining HTML are checked.
+function difference(left, right, path) {
+  if (Object.is(left, right)) return null;
+  if (left !== null && right !== null && typeof left === 'object' && typeof right === 'object'
+      && Array.isArray(left) === Array.isArray(right)) {
+    if (Array.isArray(left) && left.length !== right.length) {
+      return `${path}: list length ${left.length} != ${right.length}`;
+    }
+    for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) {
+      const field = `${path}[${JSON.stringify(key)}]`;
+      if (!Object.hasOwn(left, key)) return `${field}: missing in first recording`;
+      if (!Object.hasOwn(right, key)) return `${field}: missing in second recording`;
+      const mismatch = difference(left[key], right[key], field);
+      if (mismatch) return mismatch;
+    }
+    return null;
+  }
+  if (path.endsWith('["html"]') && typeof left === 'string' && typeof right === 'string') {
+    const a = Buffer.from(left);
+    const b = Buffer.from(right);
+    let offset = 0;
+    while (offset < a.length && offset < b.length && a[offset] === b[offset]) offset++;
+    return `${path}: HTML differs at byte ${offset}; ${JSON.stringify(a.subarray(offset, offset + 40).toString())} != ${JSON.stringify(b.subarray(offset, offset + 40).toString())}`;
+  }
+  return `${path}: ${JSON.stringify(left)} != ${JSON.stringify(right)}`;
+}
+
+export function compare(left, right) {
+  for (const recording of [left, right]) {
+    assert.equal(recording.schema, 1, 'unsupported recording schema');
+    assert.ok(['php', 'oxwire'].includes(recording.provenance.backend), 'unexpected backend');
+    assert.deepEqual(Object.keys(recording.bundles).sort(), ['csp', 'normal']);
+  }
+  assert.equal(left.case, right.case, 'compare two recordings of the same case');
+  return ['normal', 'csp'].flatMap(bundle => {
+    const a = normalizeRun(left.bundles[bundle], left.provenance);
+    const b = normalizeRun(right.bundles[bundle], right.provenance);
+    const mismatch = difference(a, b, `${left.case}/${bundle}`);
+    return mismatch ? [mismatch] : [];
+  });
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const paths = process.argv.slice(2);
+  assert.equal(paths.length, 2, 'usage: compare.mjs ORACLE.json CANDIDATE.json');
+  const recordings = await Promise.all(paths.map(async path => JSON.parse(await readFile(path, 'utf8'))));
+  const failures = compare(...recordings);
+  if (failures.length) {
+    console.error(failures.join('\n'));
+    process.exitCode = 1;
+  } else {
+    console.log(`${recordings[0].case}: normal and CSP recordings match`);
+  }
+}

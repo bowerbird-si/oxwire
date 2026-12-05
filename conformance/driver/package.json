@@ -1,0 +1,17 @@
+{
+  "name": "oxwire-conformance",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test",
+    "record": "node record.mjs",
+    "compare": "node compare.mjs",
+    "surface": "node surface.mjs"
+  },
+  "dependencies": {
+    "acorn": "8.15.0",
+    "parse5": "8.0.0",
+    "playwright": "1.65.2"
+  }
+}

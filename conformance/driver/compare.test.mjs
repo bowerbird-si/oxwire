@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { compare, extractData } from './compare.mjs';
+import { protocolMarkup } from './html.mjs';
+
+const fixture = JSON.parse(readFileSync(new URL('../fixtures/counter.json', import.meta.url)));
+const edits = change => {
+  const recording = structuredClone(fixture);
+  change(recording.bundles.normal, recording);
+  return recording;
+};
+
+test('both pinned browser recordings compare against themselves', () => {
+  assert.deepEqual(compare(fixture, fixture), []);
+  for (const run of Object.values(fixture.bundles)) {
+    assert.equal(run.updates.length, 2);
+    assert.deepEqual(run.updates[0].request.body.components[0].updates, { count: '3' });
+    assert.equal(run.updates[1].request.body.components[0].calls[0].method, 'increment');
+    assert.deepEqual(run.negative, {
+      'flipped-checksum': 419, 'locked-path': 419, 'lifecycle-hook': 500, 'tuple-update': 419, 'oversized-body': 500,
+    });
+  }
+  assert.notEqual(fixture.bundles.normal.assetSha384, fixture.bundles.csp.assetSha384);
+});
+
+test('unwrap only snapshot data tuples, recursively', () => {
+  assert.deepEqual(extractData([{ nested: [[null, { s: 'mdl', key: 42 }], [1, null]] }, { s: 'arr' }]),
+    { nested: [null, [1, null]] });
+  assert.deepEqual(extractData([1, { notASynth: true }]), [1, { notASynth: true }]);
+});
+
+test('strip real protocol attributes without changing HTML or comments', () => {
+  const html = `<div title='wire:id="fake"' wire:id = "real"\n wire:effects='[]'>\r\n<!--[if BLOCK]><![endif]--></div>`;
+  assert.deepEqual(protocolMarkup(html), {
+    html: `<div title='wire:id="fake"'>\r\n<!--[if BLOCK]><![endif]--></div>`,
+    components: [{ id: 'real', effects: [] }],
+  });
+});
+
+test('allow documented memo differences and backend-local identities only', () => {
+  const candidate = structuredClone(fixture);
+  candidate.provenance.backend = 'oxwire';
+  const originalOrigin = candidate.provenance.origin;
+  const newOrigin = 'http://localhost:9000';
+  candidate.provenance.origin = newOrigin;
+  for (const run of Object.values(candidate.bundles)) {
+    run.initial = run.initial.replaceAll(fixture.provenance.origin.replaceAll('/', '\\/'), newOrigin.replaceAll('/', '\\/'));
+    const originalId = protocolMarkup(run.initial).components[0].id;
+    const substituteId = 'another-component-id';
+    run.initial = run.initial.replaceAll(originalId, substituteId);
+    for (const exchange of run.updates) {
+      for (const component of [...exchange.request.body.components, ...exchange.response.body.components]) {
+        const snap = JSON.parse(component.snapshot);
+        if (snap.memo.origin === originalOrigin) snap.memo.origin = newOrigin;
+        snap.checksum = 'replacement';
+        snap.memo.id = substituteId;
+        snap.memo.release = 'another-version';
+        snap.memo.children = {};
+        snap.memo.bind = { session: 'opaque' };
+        snap.memo.kids = {};
+        component.snapshot = JSON.stringify(snap);
+        if (typeof component.effects?.html === 'string') {
+          component.effects.html = component.effects.html.replaceAll(originalId, substituteId);
+        }
+      }
+    }
+  }
+  assert.deepEqual(compare(fixture, candidate), []);
+});
+
+test('report request, HTML, snapshot, effect and status regressions', () => {
+  const changes = [
+    [run => { run.updates[0].request.body.components[0].updates.count = '9'; }, /request.*updates.*count/],
+    [run => { run.updates[1].request.body.components[0].calls[0].method = 'other'; }, /request.*calls.*method/],
+    [run => { run.initial = run.initial.replace('<!--[if BLOCK]>', '<!--[if OTHER]>'); }, /HTML differs at byte/],
+    [run => { run.initial = run.initial.replace('&quot;count&quot;:0', '&quot;count&quot;:9'); }, /snapshot.*data.*count/],
+    [run => { run.updates[0].response.body.components[0].effects.extra = 'effect'; }, /effects.*extra/],
+    [run => { run.negative['flipped-checksum'] = 400; }, /negative.*flipped-checksum/],
+    [run => {
+      const component = run.updates[0].response.body.components[0];
+      const snap = JSON.parse(component.snapshot);
+      snap.memo.guard = 'not-allowlisted';
+      component.snapshot = JSON.stringify(snap);
+    }, /memo.*guard/],
+  ];
+  for (const [change, expected] of changes) {
+    const failures = compare(fixture, edits(change));
+    assert.equal(failures.length, 1);
+    assert.match(failures[0], expected);
+  }
+});

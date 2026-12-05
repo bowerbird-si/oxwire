@@ -1,0 +1,39 @@
+<?php
+
+use Composer\InstalledVersions;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
+use OxwireOracle\OracleServiceProvider;
+
+Route::get('/counter', static function (Request $request) {
+    $bundle = $request->query('bundle', 'normal');
+    abort_unless(in_array($bundle, ['normal', 'csp'], true), 404);
+    $csp = $bundle === 'csp';
+    config(['livewire.csp_safe' => $csp]);
+
+    $response = response()->view('page', [
+        'assetUrl' => $csp ? '/fixture-assets/livewire.csp.min.js' : '/fixture-assets/livewire.min.js',
+    ]);
+
+    return $csp
+        ? $response->header('Content-Security-Policy', "script-src 'self'; object-src 'none'; base-uri 'none'")
+        : $response;
+});
+
+Route::get('/fixture-assets/{file}', static function (string $file) {
+    abort_unless(in_array($file, ['livewire.min.js', 'livewire.csp.min.js'], true), 404);
+
+    return response()->file(InstalledVersions::getInstallPath('livewire/livewire').'/dist/'.$file, [
+        'Content-Type' => 'text/javascript',
+    ]);
+});
+
+Route::get('/fixture-provenance', static fn () => [
+    'php' => PHP_VERSION,
+    'framework' => InstalledVersions::getPrettyVersion('laravel/framework'),
+    'livewire' => InstalledVersions::getPrettyVersion('livewire/livewire'),
+    'livewireCommit' => InstalledVersions::getReference('livewire/livewire'),
+    'composerLockSha256' => hash_file('sha256', base_path('composer.lock')),
+    'clock' => OracleServiceProvider::CLOCK,
+    'debug' => config('app.debug'),
+]);

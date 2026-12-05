@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+"""Verify the bundled files against their SHA-384 pins and the upstream tag."""
+
+import hashlib
+from pathlib import Path
+import subprocess
+import tomllib
+import urllib.request
+
+assets = Path(__file__).resolve().parents[1] / "crates/oxwire/assets/livewire"
+pin = tomllib.loads((assets / "PROVENANCE.toml").read_text())
+tag = f"refs/tags/{pin['tag']}"
+refs = subprocess.check_output(
+    ["git", "ls-remote", "--exit-code", pin["repository"] + ".git", tag, tag + "^{}"],
+    text=True,
+    timeout=30,
+)
+commits = {ref: commit for commit, ref in (line.split() for line in refs.splitlines())}
+if (actual := commits.get(tag + "^{}", commits.get(tag))) != pin["commit"]:
+    raise SystemExit(f"{tag}: expected {pin['commit']}, fetched {actual}")
+
+base = f"https://raw.githubusercontent.com/livewire/livewire/{pin['tag']}"
+paths = {
+    "livewire.min.js": "dist/livewire.min.js",
+    "livewire.csp.min.js": "dist/livewire.csp.min.js",
+    "manifest.json": "dist/manifest.json",
+    "LICENSE-livewire.md": "LICENSE.md",
+}
+if paths.keys() != pin["sha384"].keys():
+    raise SystemExit("Provenance must pin every vendored upstream file")
+
+for name, path in paths.items():
+    expected = pin["sha384"][name]
+    local = hashlib.sha384((assets / name).read_bytes()).hexdigest()
+    if local != expected:
+        raise SystemExit(f"{name}: vendored SHA-384 {local} does not match {expected}")
+    with urllib.request.urlopen(f"{base}/{path}", timeout=30) as response:
+        remote = hashlib.sha384(response.read()).hexdigest()
+    if remote != expected:
+        raise SystemExit(f"{name}: upstream SHA-384 {remote} does not match {expected}")
+    print(f"{name}: matches {pin['tag']} ({expected})")

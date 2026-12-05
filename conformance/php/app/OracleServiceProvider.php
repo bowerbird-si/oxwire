@@ -1,0 +1,32 @@
+<?php
+
+namespace OxwireOracle;
+
+use Illuminate\Support\Facades\Date;
+use Illuminate\Support\ServiceProvider;
+use Illuminate\Support\Str;
+use Livewire\Livewire;
+
+/** Boot the deterministic, development-only reference app. */
+final class OracleServiceProvider extends ServiceProvider
+{
+    public const CLOCK = '2026-12-04T10:00:00+00:00';
+
+    public function boot(): void
+    {
+        Date::setTestNow(self::CLOCK);
+
+        $sequence = 0;
+        Str::createRandomStringsUsing(static function (int $length) use (&$sequence): string {
+            // Livewire uses Str::random(20) for component IDs. Let Laravel
+            // still generate genuine session IDs and CSRF tokens.
+            if ($length !== 20) {
+                return substr(bin2hex(random_bytes((int) ceil($length / 2))), 0, $length);
+            }
+
+            return substr(hash('sha256', 'component-'.++$sequence), 0, $length);
+        });
+
+        Livewire::component('counter', Counter::class);
+    }
+}

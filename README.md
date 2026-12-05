@@ -51,7 +51,9 @@ sure, open an issue first.
 
 ## Credits
 
-Built for Rust.
+The [Livewire](https://github.com/livewire/livewire) client drives Oxwire.
+See the [third-party notices](NOTICE) for the bundled code and
+the [conformance guide](conformance/README.md) to check protocol compatibility.
 
 ## Status and licence
 
