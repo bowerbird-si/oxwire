@@ -114,6 +114,45 @@ fn transform(
             _ => Err(direction.error()),
         };
     }
+    if let Shape::Tagged {
+        key,
+        form,
+        class,
+        inner,
+    } = shape
+    {
+        if !(if form {
+            key == "form"
+        } else {
+            crate::synth::valid_tag(key)
+        }) || class.is_empty()
+        {
+            return Err(direction.error());
+        }
+        let meta = Map::from_iter([("class".into(), class.into()), ("s".into(), key.into())]);
+        let inner = inner();
+        let inner_meta = match inner {
+            Shape::Ordered(kind, _) => kind.meta(),
+            Shape::Struct { .. } | Shape::Map(_) | Shape::List(_) => {
+                Map::from_iter([("s".into(), "arr".into())])
+            }
+            _ => return Err(direction.error()),
+        };
+        return match direction {
+            Direction::Encode => {
+                let (payload, _) = unwrap(transform(inner, value, path, false, direction)?)
+                    .map_err(|_| direction.error())?;
+                Ok(json!([payload, meta]))
+            }
+            Direction::Decode => {
+                let (payload, actual) = unwrap(value)?;
+                if actual != meta {
+                    return Err(Error::Snapshot);
+                }
+                transform(inner, json!([payload, inner_meta]), path, false, direction)
+            }
+        };
+    }
     if matches!(shape, Shape::Dynamic) {
         return transform_dynamic(value, path, direction);
     }
@@ -173,6 +212,9 @@ fn transform(
             Direction::Encode => json!([payload, expected]),
             Direction::Decode => payload,
         });
+    }
+    if let Shape::TypedModel(codec) = shape {
+        return typed_model(codec, value, path, direction);
     }
     if let Shape::Model = shape {
         return match direction {
@@ -423,6 +465,155 @@ fn transform_dynamic(value: Value, path: &str, direction: Direction) -> Result<V
             Ok(json!({"kind": kind, "value": inner}))
         }
     }
+}
+
+fn typed_model(
+    codec: crate::synth::ModelCodec,
+    value: Value,
+    path: &str,
+    direction: Direction,
+) -> Result<Value, Error> {
+    let member = if codec.collection.is_some() { "keys" } else { "key" };
+    let label = match (codec.legacy, codec.collection.is_some()) {
+        (false, false) => "mdl",
+        (false, true) => "elcln",
+        (true, false) => "elmdl",
+        (true, true) => "elcl",
+    };
+
+    let (keys, payload, received) = match direction {
+        Direction::Encode if codec.legacy => {
+            let Value::Object(mut inner) = value else {
+                return Err(direction.error());
+            };
+            let keys = inner.shift_remove(member);
+            let payload = inner
+                .shift_remove("attributes")
+                .ok_or_else(|| direction.error())?;
+            if !inner.is_empty() {
+                return Err(direction.error());
+            }
+            (keys.filter(|key| !key.is_null()), payload, None)
+        }
+        Direction::Encode => {
+            let keys = if codec.keyless && value == json!({"unsaved": true}) {
+                None
+            } else {
+                Some(value)
+            };
+            (keys, Value::Null, None)
+        }
+        Direction::Decode => {
+            let (payload, received) = unwrap(value)?;
+            (received.get(member).cloned(), payload, Some(received))
+        }
+    };
+    let mut meta = Map::new();
+    if let Some(class) = codec.collection {
+        let keys = keys
+            .as_ref()
+            .and_then(Value::as_array)
+            .ok_or_else(|| direction.error())?;
+        for key in keys {
+            if !(key.is_string() || key.is_number()) {
+                return Err(direction.error());
+            }
+            validate_key(key, path, direction)?;
+        }
+        meta.insert("keys".into(), Value::Array(keys.clone()));
+        meta.insert("class".into(), class.into());
+        meta.insert(
+            "modelClass".into(),
+            if keys.is_empty() {
+                Value::Null
+            } else {
+                codec.model.into()
+            },
+        );
+    } else {
+        if let Some(key) = &keys {
+            if !(key.is_string() || key.is_number()) {
+                return Err(direction.error());
+            }
+            validate_key(key, path, direction)?;
+            if codec.legacy {
+                meta.insert("key".into(), key.clone());
+            }
+        } else if !codec.keyless {
+            return Err(direction.error());
+        }
+        meta.insert("class".into(), codec.model.into());
+        if !codec.legacy
+            && let Some(key) = &keys
+        {
+            meta.insert("key".into(), key.clone());
+        }
+    }
+    if codec.legacy {
+        if let Some(connection) = codec.connection {
+            meta.insert("connection".into(), connection.into());
+        }
+        if !codec.relations.is_empty() {
+            meta.insert("relations".into(), json!(codec.relations));
+        }
+    }
+    meta.insert("s".into(), label.into());
+    if let Some(received) = received
+        && received != meta
+    {
+        return Err(direction.error());
+    }
+    if !codec.legacy {
+        if !payload.is_null() {
+            return Err(direction.error());
+        }
+        return Ok(match direction {
+            Direction::Encode => json!([null, meta]),
+            Direction::Decode => keys.unwrap_or_else(|| json!({"unsaved": true})),
+        });
+    }
+
+    let payload = if codec.collection.is_none() {
+        let entries = crate::value::entries(payload).map_err(|_| direction.error())?;
+        let mut projected = Map::new();
+        for (key, value) in entries {
+            let at = child_path(path, &key);
+            let value = match codec.relation_codecs.iter().find(|relation| relation.name == key) {
+                Some(relation) if !value.is_null() => typed_model(relation.codec, value, &at, direction)?,
+                _ => transform(
+                    Shape::Leaf(crate::wire::Leaf::Opaque),
+                    value,
+                    &at,
+                    false,
+                    direction,
+                )?,
+            };
+            projected.insert(key, value);
+        }
+        crate::value::ordered_value(projected)
+    } else {
+        // Legacy collections contain legacy-model tuples. Each row has the
+        // statically declared model connection and relation policy.
+        let mut entries = crate::value::entries(payload).map_err(|_| direction.error())?;
+        let row = crate::synth::ModelCodec {
+            model: codec.row_alias.unwrap_or(codec.model),
+            collection: None,
+            ..codec
+        };
+        for (index, item) in &mut entries {
+            *item = typed_model(row, std::mem::take(item), &child_path(path, index), direction)?;
+        }
+        crate::value::ordered_value(entries)
+    };
+    Ok(match direction {
+        Direction::Encode => json!([payload, meta]),
+        Direction::Decode => {
+            let mut repr = Map::new();
+            repr.insert(member.into(), keys.unwrap_or(Value::Null));
+            repr.insert("attributes".into(), payload);
+            Value::Object(repr)
+        }
+    })
 }
 
 fn unwrap(value: Value) -> Result<(Value, Map<String, Value>), Error> {

@@ -8,6 +8,7 @@ mod persisted;
 mod php_json;
 mod protocol;
 mod snapshot;
+mod synth;
 mod transport;
 mod value;
 mod wire;
@@ -21,6 +22,7 @@ pub use html::{escape_attribute, mount_html, root_tag, splice_root, update_html}
 pub use persisted::{PERSISTED_FORMAT, PersistedKeys};
 pub use protocol::*;
 pub use snapshot::{DerivedKeys, KeyPurpose, SnapshotKeys, VerifiedSnapshot, encode_child_key};
+pub use synth::{LegacyRelation, Synth, SynthValue, synth_from_plain};
 pub use transport::{MAX_SAFE_INTEGER, dehydrate};
 pub use value::{
     ArrayKey, Collection, CollectionClass, IlluminateCollection, PhpArray, PhpValue, StdObject, WireString,
@@ -30,6 +32,7 @@ pub use wire::{ModelKey, Path, UploadHandle, Wire};
 /// Implementation surface for the lockstep derive crate, not an application API.
 #[doc(hidden)]
 pub mod __private {
+    pub use crate::synth::ModelCodec;
     pub use crate::value::{OrderedKind, ScalarCodec, decode_argument, scalar_edit};
     pub use crate::wire::{
         Edit, Field, Leaf, Shape, as_string_shape, decode_new, leaf_edit, leaf_get, protected_echo,

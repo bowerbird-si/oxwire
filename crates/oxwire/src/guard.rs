@@ -135,6 +135,12 @@ impl Runtime {
                     Shape::Model => ("mdl", "key"),
                     Shape::Models => ("elcln", "keys"),
                     Shape::LegacyModel => ("elmdl", "key"),
+                    Shape::TypedModel(codec) => match (codec.legacy, codec.collection.is_some()) {
+                        (false, false) => ("mdl", "key"),
+                        (false, true) => ("elcln", "keys"),
+                        (true, false) => ("elmdl", "key"),
+                        (true, true) => ("elcl", "keys"),
+                    },
                     _ => continue,
                 };
                 let Some(value) = input.data.get(field.name) else {
@@ -147,12 +153,18 @@ impl Runtime {
                         .and_then(|pair| pair[1].as_object())
                         .filter(|meta| meta.get("s").and_then(Value::as_str) == Some(kind))
                         .and_then(|meta| meta.get(member))
-                } else if matches!(shape, Shape::LegacyModel) {
+                } else if matches!(
+                    shape,
+                    Shape::LegacyModel
+                        | Shape::TypedModel(oxwire_core::__private::ModelCodec { legacy: true, .. })
+                ) {
                     value.get(member)
                 } else {
                     Some(value)
                 };
-                if let Some(key) = key.filter(|value| !value.is_null()) {
+                if let Some(key) =
+                    key.filter(|value| !value.is_null() && value.get("unsaved") != Some(&Value::Bool(true)))
+                {
                     keys.insert(field.name.into(), key.clone());
                 }
             }

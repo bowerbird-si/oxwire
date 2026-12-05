@@ -15,7 +15,7 @@ mod modules;
 
 /// Restore framework models by their database key. The default field is
 /// `id`; use `#[wire_model(key = field)]` for another primary key.
-#[proc_macro_derive(WireModel, attributes(wire_model))]
+#[proc_macro_derive(WireModel, attributes(wire_model, wire))]
 pub fn derive_wire_model(input: TokenStream) -> TokenStream {
     model::expand(parse_macro_input!(input as DeriveInput))
         .unwrap_or_else(syn::Error::into_compile_error)
@@ -53,6 +53,32 @@ pub fn derive_wire(input: TokenStream) -> TokenStream {
         .into()
 }
 
+/// Mark a named Rust form with Livewire's form object tuple. Derive serde
+/// and Default as usual. An optional php_class label matches the PHP app.
+///
+/// ~~~
+/// #[oxwire::form(php_class = "Checkout")]
+/// #[derive(Default, serde::Serialize, serde::Deserialize)]
+/// struct Checkout { title: String }
+/// ~~~
+#[proc_macro_attribute]
+pub fn form(args: TokenStream, input: TokenStream) -> TokenStream {
+    let core = core();
+    let input = parse_macro_input!(input as syn::ItemStruct);
+    let args: Tokens = args.into();
+    let options = if args.is_empty() {
+        quote!(form)
+    } else {
+        quote!(form, #args)
+    };
+    quote! {
+        #[derive(#core::Wire)]
+        #[wire(#options)]
+        #input
+    }
+    .into()
+}
+
 #[derive(Default)]
 struct Options {
     key: Option<LitStr>,
@@ -60,6 +86,8 @@ struct Options {
     leaf: bool,
     as_string: bool,
     locked: bool,
+    form: bool,
+    php_class: Option<LitStr>,
 }
 
 fn options(attrs: &[Attribute], field: bool) -> Result<Options> {
@@ -82,6 +110,15 @@ fn options(attrs: &[Attribute], field: bool) -> Result<Options> {
                     &mut result.leaf
                 } else if field && meta.path.is_ident("as_string") {
                     &mut result.as_string
+                } else if !field && meta.path.is_ident("form") {
+                    &mut result.form
+                } else if !field && meta.path.is_ident("php_class") && result.php_class.is_none() {
+                    let label: LitStr = meta.value()?.parse()?;
+                    if label.value().is_empty() {
+                        return Err(meta.error("PHP class label cannot be empty"));
+                    }
+                    result.php_class = Some(label);
+                    return Ok(());
                 } else if !field && meta.path.is_ident("key") && result.key.is_none() {
                     result.key = Some(meta.value()?.parse()?);
                     return Ok(());
@@ -129,6 +166,19 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
     let name = &input.ident;
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
     let opts = options(&input.attrs, false)?;
+    if opts.php_class.is_some() && !opts.form {
+        return Err(syn::Error::new(
+            name.span(),
+            "php_class requires a form or a specialized derive",
+        ));
+    }
+    if opts.form && (!matches!(input.data, Data::Struct(_)) || opts.key.is_some()) {
+        return Err(syn::Error::new(
+            name.span(),
+            "a form is a named struct without a list identity",
+        ));
+    }
+
     if let Data::Enum(data) = &input.data
         && opts.key.is_none()
     {
@@ -284,10 +334,23 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
         .key
         .map_or_else(|| quote!(None::<&str>), |key| quote!(Some(#key)));
 
+    let is_form = opts.form;
+    let named_shape = quote!(#p::Shape::named::<Self>(const { &[#(#descriptors),*] }, #key));
+    let shape = if opts.form {
+        let class = opts
+            .php_class
+            .unwrap_or_else(|| LitStr::new(&name.to_string(), name.span()));
+        quote! {
+            #p::Shape::Tagged { key: "form", form: true, class: #class, inner: || #named_shape }
+        }
+    } else {
+        named_shape
+    };
+
     Ok(quote! {
         impl #impl_generics #core::Wire for #name #ty_generics #where_clause {
             fn shape() -> #p::Shape {
-                #p::Shape::named::<Self>(const { &[#(#descriptors),*] }, #key)
+                #shape
             }
             fn snapshot_value(&self) -> ::core::result::Result<#p::Value, #core::Error> {
                 Ok(#p::Value::Object([#(#snapshots),*].into_iter().collect()))
@@ -313,6 +376,9 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
             fn edit(&self, path: &[&str], value: Option<#p::Value>) -> ::core::result::Result<#p::Edit<Self>, #core::PathError> {
                 if let Some((head, tail)) = path.split_first() {
                     Self::shape().check_path(path)?;
+                    if #is_form && tail.is_empty() && value.is_none() {
+                        return Err(#core::PathError::UnsupportedUnset);
+                    }
                     return match *head {
                         #(#path_edits,)*
                         _ => Err(#core::PathError::Protected),

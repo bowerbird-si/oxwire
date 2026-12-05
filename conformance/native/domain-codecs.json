@@ -1,0 +1,19 @@
+{
+    "provenance": {
+        "php": "8.4.27",
+        "framework": "v13.39.0",
+        "livewire": "v4.4.11",
+        "livewireCommit": "53f6c77b796cd7eb310300875afa877cfdf86bf5"
+    },
+    "mountJson": "{\"wireable\":[{\"name\":\"Jane\",\"flags\":[[true],{\"s\":\"arr\"}]},{\"class\":\"ProbeWireable\",\"s\":\"wrbl\"}],\"form\":[{\"title\":\"Hello\",\"tags\":[[\"rust\"],{\"s\":\"arr\"}]},{\"class\":\"ProbeForm\",\"s\":\"form\"}],\"model\":[null,{\"class\":\"probe-post\",\"key\":12,\"s\":\"mdl\"}],\"unsaved\":[null,{\"class\":\"probe-post\",\"s\":\"mdl\"}],\"models\":[null,{\"keys\":[12,3,12],\"class\":\"Illuminate\\\\Database\\\\Eloquent\\\\Collection\",\"modelClass\":\"probe-post\",\"s\":\"elcln\"}],\"emptyModels\":[null,{\"keys\":[],\"class\":\"Illuminate\\\\Database\\\\Eloquent\\\\Collection\",\"modelClass\":null,\"s\":\"elcln\"}],\"legacy\":[{\"title\":\"Hello\"},{\"key\":12,\"class\":\"probe-post\",\"connection\":null,\"s\":\"elmdl\"}],\"legacyMany\":[[[{\"title\":\"Hello\"},{\"key\":12,\"class\":\"probe-post\",\"connection\":null,\"s\":\"elmdl\"}],[{\"title\":\"Bye\"},{\"key\":3,\"class\":\"probe-post\",\"connection\":null,\"s\":\"elmdl\"}],[{\"title\":\"Hello\"},{\"key\":12,\"class\":\"probe-post\",\"connection\":null,\"s\":\"elmdl\"}]],{\"keys\":[12,3,12],\"class\":\"Illuminate\\\\Database\\\\Eloquent\\\\Collection\",\"modelClass\":\"ProbePost\",\"connection\":null,\"s\":\"elcl\"}],\"legacyPrivate\":[[],{\"key\":12,\"class\":\"probe-post\",\"connection\":null,\"s\":\"elmdl\"}],\"legacyRelation\":[{\"owner\":[{\"title\":\"Bye\"},{\"key\":3,\"class\":\"probe-post\",\"connection\":null,\"s\":\"elmdl\"}]},{\"key\":12,\"class\":\"probe-post\",\"connection\":null,\"relations\":[\"owner\"],\"s\":\"elmdl\"}]}",
+    "trace": [
+        "updating:form.title",
+        "updating:form.tags",
+        "updated:form.title",
+        "updated:form.tags"
+    ],
+    "missing": {
+        "deferred": true,
+        "error": "Illuminate\\Database\\Eloquent\\ModelNotFoundException"
+    }
+}

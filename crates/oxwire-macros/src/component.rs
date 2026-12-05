@@ -188,6 +188,7 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
     let guard = guard.map(|path| quote!(.with_guard(|cx| Box::pin(#path(cx)))));
     let mut mount_fields = Vec::new();
     let mut live_fields = Vec::new();
+    let mut form_fields = Vec::new();
     let mut remove_props = Vec::new();
     let mut mount_attributes = Vec::new();
     let mut session_keys = std::collections::BTreeSet::new();
@@ -301,6 +302,14 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                     plan.apply(cx, #name).await?;
                 }
             });
+            if !opts.leaf && !opts.as_string {
+                let ty = &field.ty;
+                form_fields.push(quote_spanned! {field.span()=>
+                    if <#ty as #core::Wire>::shape().is_form() {
+                        #core::__adapter::FormTarget(&mut self.#field_name).boot(cx)?;
+                    }
+                });
+            }
             mount_fields.push(quote_spanned! {field.span()=>
                 if let Some(value) = props.get(#name).or_else(|| props.get(#kebab)) {
                     self.#field_name = #core::__adapter::prop(#name, value.clone())?;
@@ -467,8 +476,11 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                 cx: &'a mut #core::Cx,
             ) -> #core::__adapter::HookFuture<'a> {
                 #[allow(unused_imports)]
-                use #core::__adapter::{Defaults as _, NoHooks as _, NoRules as _};
+                use #core::__adapter::{Defaults as _, NoFormHooks as _, NoHooks as _, NoRules as _};
                 Box::pin(async move {
+                    if matches!(phase, #core::Lifecycle::Boot) {
+                        #(#form_fields)*
+                    }
                     if let #core::Lifecycle::Updated(path) = phase
                         && let Some(&top) = path.segments().first()
                     {

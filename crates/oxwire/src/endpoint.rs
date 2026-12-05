@@ -268,8 +268,9 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
     let mut prepared =
         crate::model::hydrate(|| {
             let mut prepared = Vec::with_capacity(verified.len());
-            for ((snapshot, entry), component) in verified.iter().zip(&registry).zip(input.components) {
+            for ((snapshot, entry), mut component) in verified.iter().zip(&registry).zip(input.components) {
                 let instance = (entry.hydrate)(snapshot)?;
+                expand_form_updates(instance.as_ref(), &mut component.updates, &runtime)?;
                 for (path, value) in &component.updates {
                     let path = checked_path(path, &runtime)?;
                     if path
@@ -636,6 +637,41 @@ pub(crate) fn lazy_container(
         return Err(protocol(Error::Snapshot));
     };
     Ok((props, page))
+}
+
+// Livewire decomposes consolidated top-level form updates before update hooks.
+fn expand_form_updates(
+    instance: &dyn crate::component::Instance,
+    updates: &mut serde_json::Map<String, Value>,
+    runtime: &Runtime,
+) -> Result<()> {
+    use oxwire_core::__private::Shape;
+
+    let mut expanded = serde_json::Map::new();
+    for (name, value) in std::mem::take(updates) {
+        let is_form = instance
+            .wire_properties()
+            .iter()
+            .any(|field| field.name == name && matches!((field.shape)(), Shape::Tagged { form: true, .. }));
+        if is_form && let Value::Object(object) = value {
+            for (field, child) in object {
+                let name = format!("{name}.{field}");
+                // Treat each submitted key as one member, never as injected path syntax.
+                if field.contains('.') {
+                    return Err(protocol(Error::Snapshot));
+                }
+                checked_path(&name, runtime)?;
+                expanded.insert(name, child);
+            }
+        } else {
+            expanded.insert(name, value);
+        }
+        if expanded.len() > runtime.config.payload.max_container_entries {
+            return Err(protocol(Error::Limit));
+        }
+    }
+    *updates = expanded;
+    Ok(())
 }
 
 fn checked_path<'a>(name: &'a str, runtime: &Runtime) -> Result<Path<'a>> {

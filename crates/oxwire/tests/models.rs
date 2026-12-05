@@ -125,8 +125,11 @@ async fn model_fields_share_one_batch_and_missing_rows_are_404()
     let mut component = oxwire::test::<ModelPanel>(&application).mount(()).await;
     component.assert_see("from mount");
     let data = oxwire::dehydrate(component.instance())?;
-    assert_eq!(data["row"], json!([null, {"s": "mdl", "key": 1}]));
-    assert_eq!(data["rows"], json!([null, {"s": "elcln", "keys": [1]}]));
+    assert_eq!(data["row"], json!([null, {"class": "Row", "key": 1, "s": "mdl"}]));
+    assert_eq!(
+        data["rows"],
+        json!([null, {"keys": [1], "class": "Illuminate\\Database\\Eloquent\\Collection", "modelClass": "Row", "s": "elcln"}])
+    );
     assert_eq!(component.get("row"), Some(Value::Null));
     component
         .refresh()

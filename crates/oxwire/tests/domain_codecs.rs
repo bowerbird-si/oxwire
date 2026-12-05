@@ -1,0 +1,373 @@
+//! Native PHP 8.4 / Livewire 4.4.11 form, Wireable and model tuple fixtures.
+#![allow(clippy::unwrap_used)]
+
+use oxwire::{
+    Error, LegacyModel, LegacyModels, LegacyPolicy, LegacyRelation, LegacyRules, Memo, Model, ModelState,
+    Models, Path, PathError, PhpArray, Result, SnapshotKeys, Synth, SynthValue, Wire, WireModel, dehydrate,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+#[derive(Serialize, Deserialize, Wire)]
+struct PersonData {
+    name: String,
+    flags: PhpArray<bool>,
+}
+
+struct Person(PersonData);
+
+impl Synth for Person {
+    type Repr = PersonData;
+    const PHP_CLASS: Option<&'static str> = Some("ProbeWireable");
+
+    fn to_wire(&self) -> std::result::Result<PersonData, PathError> {
+        Ok(PersonData {
+            name: self.0.name.clone(),
+            flags: self.0.flags.clone(),
+        })
+    }
+
+    fn from_wire(value: PersonData) -> std::result::Result<Self, PathError> {
+        if value.name.is_empty() {
+            return Err(PathError::Value);
+        }
+        Ok(Self(value))
+    }
+}
+
+#[oxwire::form(php_class = "ProbeForm")]
+#[derive(Serialize, Deserialize, Default)]
+struct PageForm {
+    title: String,
+    tags: PhpArray<String>,
+}
+
+#[derive(Serialize)]
+struct Post {
+    id: u64,
+    title: String,
+    password: Option<String>,
+    owner: Option<Box<Post>>,
+}
+
+impl Post {
+    fn new(id: u64, title: &str) -> Self {
+        Self {
+            id,
+            title: title.into(),
+            password: Some("should not appear in the snapshot".into()),
+            owner: None,
+        }
+    }
+}
+
+impl WireModel for Post {
+    type Key = u64;
+    const PHP_CLASS: Option<&'static str> = Some("ProbePost");
+    const MORPH_ALIAS: Option<&'static str> = Some("probe-post");
+
+    fn wire_key(&self) -> Self::Key {
+        self.id
+    }
+
+    fn new_unsaved() -> Option<Self> {
+        Some(Self {
+            id: 0,
+            title: String::new(),
+            password: None,
+            owner: None,
+        })
+    }
+
+    async fn load(key: Self::Key) -> Result<Option<Self>> {
+        Ok((key == 12 || key == 3).then(|| Self::new(key, "restored")))
+    }
+}
+
+struct Public;
+
+impl LegacyPolicy for Public {
+    const CONNECTION: Option<Option<&'static str>> = Some(None);
+
+    fn rules() -> LegacyRules {
+        LegacyRules::default().field("title", [laravel::validation::Rule::required()])
+    }
+
+    fn cast(path: &str, value: Value) -> std::result::Result<Value, PathError> {
+        if path == "title" {
+            return value
+                .as_str()
+                .map(|text| Value::String(text.trim().to_owned()))
+                .ok_or(PathError::Value);
+        }
+        Ok(value)
+    }
+}
+
+struct Private;
+
+impl LegacyPolicy for Private {
+    const CONNECTION: Option<Option<&'static str>> = Some(None);
+
+    fn rules() -> LegacyRules {
+        LegacyRules::default()
+    }
+}
+
+struct LoadedRelation;
+impl LegacyPolicy for LoadedRelation {
+    const CONNECTION: Option<Option<&'static str>> = Some(None);
+    const RELATIONS: &'static [&'static str] = &["owner"];
+    const RELATION_CODECS: &'static [LegacyRelation] =
+        &[LegacyRelation::one("owner", "id", "probe-post").with_connection(None)];
+
+    fn rules() -> LegacyRules {
+        LegacyRules::default().field("owner.title", [laravel::validation::Rule::required()])
+    }
+}
+
+#[derive(Serialize, Deserialize, Wire)]
+#[serde(rename_all = "camelCase")]
+struct Domain {
+    wireable: SynthValue<Person>,
+    form: PageForm,
+    model: Model<Post>,
+    unsaved: ModelState<Post>,
+    models: Models<Post>,
+    empty_models: Models<Post>,
+    legacy: LegacyModel<Post, Public>,
+    legacy_many: LegacyModels<Post, Public>,
+    legacy_private: LegacyModel<Post, Private>,
+    legacy_relation: LegacyModel<Post, LoadedRelation>,
+}
+
+fn domain() -> Domain {
+    let mut with_owner = Post::new(12, "Hello");
+    with_owner.owner = Some(Box::new(Post::new(3, "Bye")));
+    Domain {
+        wireable: SynthValue::new(Person(PersonData {
+            name: "Jane".into(),
+            flags: [true].into(),
+        })),
+        form: PageForm {
+            title: "Hello".into(),
+            tags: ["rust".into()].into(),
+        },
+        model: Model::new(Post::new(12, "Hello")),
+        unsaved: ModelState::Unsaved(Post::new_unsaved().unwrap()),
+        models: Models::from_rows([
+            Post::new(12, "Hello"),
+            Post::new(3, "Bye"),
+            Post::new(12, "Hello"),
+        ]),
+        empty_models: Models::default(),
+        legacy: LegacyModel::new(Post::new(12, "Hello")).unwrap(),
+        legacy_many: LegacyModels::from_rows([
+            Post::new(12, "Hello"),
+            Post::new(3, "Bye"),
+            Post::new(12, "Hello"),
+        ])
+        .unwrap(),
+        legacy_private: LegacyModel::new(Post::new(12, "Hello")).unwrap(),
+        legacy_relation: LegacyModel::new(with_owner).unwrap(),
+    }
+}
+
+fn fixture() -> Value {
+    serde_json::from_str(include_str!("../../../conformance/native/domain-codecs.json")).unwrap()
+}
+
+fn keys() -> SnapshotKeys {
+    SnapshotKeys::new(b"domain conformance key", &[]).unwrap()
+}
+
+#[test]
+fn domain_tuple_bytes_match_php_and_model_fields_stay_locked() {
+    let mut domain = domain();
+    let data = dehydrate(&domain).unwrap();
+    let signed = keys().sign(&Memo::default(), &Default::default(), &data).unwrap();
+    let (_, payload) = signed.split_once(",\"data\":").unwrap();
+    let (payload, _) = payload.rsplit_once(",\"checksum\":").unwrap();
+    assert_eq!(payload, fixture()["mountJson"].as_str().unwrap());
+    assert!(!payload.contains("password"));
+    assert_eq!(domain.get(&Path::parse("model").unwrap()), Ok(Value::Null));
+    assert_eq!(
+        domain.set(&Path::parse("model").unwrap(), json!(3)),
+        Err(PathError::Protected)
+    );
+    assert_eq!(
+        domain.set(&Path::parse("models.0.title").unwrap(), json!("x")),
+        Err(PathError::Protected)
+    );
+
+    let restored: Domain = keys().verify(&signed).unwrap().hydrate().unwrap();
+    assert!(restored.unsaved.key().is_none());
+    assert_eq!(restored.unsaved.get().unwrap().title, "");
+    assert_eq!(
+        restored
+            .models
+            .entries()
+            .iter()
+            .map(|item| *item.key())
+            .collect::<Vec<_>>(),
+        vec![12, 3, 12]
+    );
+    assert_eq!(restored.wireable.get().0.name, "Jane");
+    assert_eq!(restored.form.title, "Hello");
+    assert_eq!(
+        restored.legacy_relation.attributes(),
+        &json!({"owner": {"title": "Bye"}})
+    );
+    assert_eq!(
+        dehydrate(&restored).unwrap()["legacyRelation"],
+        data["legacyRelation"]
+    );
+}
+
+#[test]
+fn custom_domain_validation_is_atomic_and_legacy_rules_remain_in_force() {
+    let mut state = domain();
+    let path = Path::parse("wireable.name").unwrap();
+    assert_eq!(state.set(&path, json!("")), Err(PathError::Value));
+    assert_eq!(state.get(&path), Ok(json!("Jane")));
+    assert_eq!(state.set(&path, json!("Janet")), Ok(()));
+    assert_eq!(state.get(&path), Ok(json!("Janet")));
+    assert_eq!(
+        state.set(&path, json!("__rm__")),
+        Err(PathError::UnsupportedUnset)
+    );
+    assert_eq!(
+        state.set(&Path::parse("form.title").unwrap(), json!("__rm__")),
+        Err(PathError::UnsupportedUnset)
+    );
+    assert_eq!(
+        state.set(&Path::parse("legacyMany.1.id").unwrap(), json!(5)),
+        Err(PathError::LegacyRule)
+    );
+    assert_eq!(
+        state.set(&Path::parse("legacyMany.1.title").unwrap(), json!("  Edited  ")),
+        Ok(())
+    );
+    assert_eq!(
+        state.legacy_many.entries().get(1).unwrap().cast("title"),
+        Ok(json!("Edited"))
+    );
+    assert_eq!(
+        state.legacy_many.entries().get(1).unwrap().attributes()["title"],
+        "  Edited  "
+    );
+
+    let mut forged = dehydrate(&state).unwrap();
+    forged["wireable"][1]["class"] = json!("NotProbeWireable");
+    let signed = keys()
+        .sign(&Memo::default(), &Default::default(), &forged)
+        .unwrap();
+    assert!(matches!(
+        keys().verify(&signed).unwrap().hydrate::<Domain>(),
+        Err(Error::Snapshot)
+    ));
+}
+
+#[cfg(feature = "testing")]
+mod adapter {
+    use super::*;
+    use laravel::{Application, config::Env};
+    use oxblade_laravel::{BladeEngine, BladeServiceProvider};
+    use oxwire::OxwireServiceProvider;
+
+    #[oxwire::component(template = "<div>{{ form.title }}</div>")]
+    #[derive(Serialize, Deserialize, Default)]
+    struct FormProbe {
+        trace: Vec<String>,
+        form: PageForm,
+    }
+
+    #[oxwire::actions]
+    impl FormProbe {
+        #[updating(form.title)]
+        fn updating_title(&mut self) {
+            self.trace.push("updating:form.title".into());
+        }
+
+        #[updating(form.tags)]
+        fn updating_tags(&mut self) {
+            self.trace.push("updating:form.tags".into());
+        }
+
+        #[updated(form.title)]
+        fn updated_title(&mut self) {
+            self.trace.push("updated:form.title".into());
+        }
+
+        #[updated(form.tags)]
+        fn updated_tags(&mut self) {
+            self.trace.push("updated:form.tags".into());
+        }
+    }
+
+    #[oxwire::component(template = "<div>{{ count }}</div>")]
+    #[derive(Serialize, Deserialize, Default)]
+    struct RowsProbe {
+        single: Option<Model<Post>>,
+        rows: Models<Post>,
+    }
+
+    #[oxwire::actions]
+    impl RowsProbe {
+        pub fn mount(&mut self, missing: Option<bool>) {
+            if missing == Some(true) {
+                self.single = Some(Model::new(Post::new(404, "missing")));
+            }
+            self.rows = Models::from_rows([
+                Post::new(12, "found"),
+                Post::new(404, "missing"),
+                Post::new(12, "again"),
+            ]);
+        }
+
+        fn with(&self) -> Result<Value> {
+            Ok(json!({"count": self.rows.entries().len()}))
+        }
+    }
+
+    fn application() -> Application {
+        Application::configure()
+            .replace_env(Env::default())
+            .with_env("APP_URL", "http://app.test")
+            .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+            .with_providers(|providers| {
+                providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+                providers.add(OxwireServiceProvider::default());
+            })
+            .try_create()
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn consolidated_form_runs_hooks_in_livewire_order() {
+        let app = application();
+        let mut mounted = oxwire::test::<FormProbe>(&app).mount(()).await;
+        mounted
+            .set("form", json!({"title": "Updated", "tags": ["go"]}))
+            .await
+            .assert_status(200);
+        assert_eq!(mounted.get("trace"), Some(fixture()["trace"].clone()));
+        mounted.assert_see("Updated");
+    }
+
+    #[tokio::test]
+    async fn eager_missing_single_is_404_but_collections_drop_the_missing_row() {
+        let app = application();
+        assert_eq!(fixture()["missing"]["deferred"], true);
+        let mut collection = oxwire::test::<RowsProbe>(&app).mount(()).await;
+        collection.refresh().await.assert_status(200).assert_see("2");
+        assert_eq!(
+            dehydrate(collection.instance()).unwrap()["rows"][1]["keys"],
+            json!([12, 12])
+        );
+        let mut single = oxwire::test::<RowsProbe>(&app)
+            .mount(json!({"missing": true}))
+            .await;
+        single.refresh().await.assert_status(404);
+    }
+}

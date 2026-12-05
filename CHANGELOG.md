@@ -18,6 +18,9 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   accessors and runtime query-string bindings. URL attributes and session
   restores run in declaration order.
 
+- Typed custom synthesizers and form objects, static model class and morph
+  labels, keyless modern model state and rule-filtered legacy collections.
+
 - Typed Livewire codecs for backed enums, dates, Stringable, PHP arrays,
   collections and stdClass. Ordered PHP arrays preserve sparse keys.
 

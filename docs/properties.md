@@ -60,6 +60,21 @@ It never controls which Rust type is loaded.
   `2026-07-12T10:20`. Use `WireTime` for a time-only field. PHP relative
   phrases and overflowing dates are not accepted.
 
+## Forms and custom values
+
+Mark a named form struct with `#[oxwire::form]` and derive `Default` and
+serde. An optional `php_class` argument matches the PHP form label.
+Consolidated browser edits are delivered as individual form property
+hooks. To initialize request-local form behavior, implement `FormHooks`.
+It runs once after the form is populated and before the component boot
+hook, not each time a field changes.
+
+For Wireable-style application types, implement `Synth` with a typed
+array-shaped `Repr` and store the value in `SynthValue<T>`. The representation
+controls which paths can be edited. `from_wire` can reject an invalid domain
+value without modifying the current state. The default wire key is `wrbl`.
+A custom key and class label are static metadata, never input to a loader.
+
 ## Computed values
 
 Add `#[computed]` to a method and read it with `{{ this.total }}` for a
@@ -109,8 +124,21 @@ Use `Model<T>` or `Models<T>` for models that implement `WireModel`.
 The snapshot carries identity, not the record's columns as writable
 properties. The client's projected value is null. Use `Model::get`
 for the restored row and `Model::key` for its key. Supply a custom
-`WireModel` loader for other stores.
+`WireModel` loader for other stores. Models preload on hydration. Missing
+single rows return 404 immediately, while collections drop missing rows
+without reordering the survivors. This is intentionally eager even on
+PHP versions where Livewire's proxy doesn't load until it is accessed.
+`ModelState::Unsaved` uses an explicit `WireModel::new_unsaved` constructor
+and emits a model tuple with no key. `Option<Model<T>>::None` remains
+plain null. Set static PHP labels on `WireModel` (or use
+`#[wire(php_class = "...", morph_alias = "...")]` with the derive).
 
 Use a separate form for editable fields. For older apps that need direct
 model field binding, the opt-in `LegacyModel<T, Policy>` wrapper takes a
-`LegacyPolicy` that lists writable paths. It is not a global config switch.
+`LegacyPolicy` that lists writable paths. `LegacyModels<T, Policy>` uses
+the same policy per row and keeps collection identity server-owned.
+Configure any connection or loaded relations on the policy and implement
+`WireModel::load_legacy` for them. Add a `LegacyRelation` descriptor in
+`RELATION_CODECS` for a declared relation's class label, row key and optional
+collection label. Its identity stays separate from the editable projection.
+Cast helpers do not change raw input or bypass authorization. Legacy binding is not a global switch.

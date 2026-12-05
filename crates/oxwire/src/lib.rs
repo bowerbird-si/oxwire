@@ -50,14 +50,16 @@
 extern crate self as oxwire;
 
 pub use oxwire_core::*;
-pub use oxwire_macros::{BackedEnum, Wire};
+pub use oxwire_macros::{BackedEnum, Wire, form};
 
 mod binding;
 mod commands;
 mod component;
 mod computed;
 mod effects;
+mod form;
 mod guard;
+pub use form::FormHooks;
 mod legacy;
 mod lifecycle;
 mod model;
@@ -76,9 +78,9 @@ mod validation;
 pub use component::{Component, Cx, RenderView, Result};
 pub use effects::{Dispatch, Download, Redirect};
 pub use guard::{CaptureGuardContext, GuardCx, GuardFuture};
-pub use legacy::{LegacyModel, LegacyPolicy, LegacyRules};
+pub use legacy::{LegacyModel, LegacyModels, LegacyPolicy, LegacyRules};
 pub use lifecycle::{Feature, Handled, Hooks, Lifecycle};
-pub use model::{Model, Models, WireModel};
+pub use model::{Model, ModelState, Models, WireModel};
 pub use oxwire_macros::WireModel;
 pub use oxwire_macros::{Rules, actions, component};
 pub use properties::Properties;
@@ -107,6 +109,7 @@ pub mod __adapter {
     };
     pub use crate::computed::{Compute, ComputedScope, ComputedSpec, PersistedComputed};
     pub use crate::effects::{Return, SerializeReturn};
+    pub use crate::form::{FormTarget, NoFormHooks};
     pub use crate::lifecycle::{HookTarget, NoHooks, recover};
     pub use crate::pagination::{NoPagination, PaginationTarget};
     pub use crate::session::{restore as restore_session, session_key, store as store_session};

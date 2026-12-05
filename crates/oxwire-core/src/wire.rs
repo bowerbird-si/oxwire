@@ -159,6 +159,19 @@ pub enum Shape {
     Ordered(OrderedKind, fn() -> Shape),
     /// A closed set of PHP value variants.
     Dynamic,
+    /// Array-shaped value with a static custom or form label.
+    Tagged {
+        /// Synthesizer key.
+        key: &'static str,
+        /// Marks an actual form for consolidated update expansion.
+        form: bool,
+        /// Class label.
+        class: &'static str,
+        /// Typed representation.
+        inner: fn() -> Shape,
+    },
+    /// Model codec with static PHP metadata.
+    TypedModel(crate::synth::ModelCodec),
     /// A protected model key.
     Model,
     /// A locked list of signed model keys.
@@ -202,7 +215,12 @@ impl Shape {
     pub fn protected(&self) -> bool {
         fn walk(shape: Shape, visited: &mut HashSet<&'static str>) -> bool {
             match shape {
-                Shape::Skip | Shape::Model | Shape::Models | Shape::LegacyModel | Shape::Upload => true,
+                Shape::Skip
+                | Shape::Model
+                | Shape::Models
+                | Shape::LegacyModel
+                | Shape::Upload
+                | Shape::TypedModel(_) => true,
                 Shape::Struct { name, fields, .. } => {
                     visited.insert(name) && fields.iter().any(|f| f.locked || walk((f.shape)(), visited))
                 }
@@ -210,7 +228,8 @@ impl Shape {
                 | Shape::List(inner)
                 | Shape::Map(inner)
                 | Shape::OrderedMap(inner)
-                | Shape::Ordered(_, inner) => walk(inner(), visited),
+                 | Shape::Ordered(_, inner)
+                | Shape::Tagged { inner, .. } => walk(inner(), visited),
                 Shape::Leaf(_) | Shape::Scalar(_) | Shape::Dynamic => false,
             }
         }
@@ -255,14 +274,24 @@ impl Shape {
                 }
                 (f.shape)().check_path(tail)
             }
-            Self::Option(inner) => inner().check_path(path),
+            Self::Option(inner) | Self::Tagged { inner, .. } => inner().check_path(path),
             Self::List(inner) => {
                 index(head)?;
                 inner().check_path(tail)
             }
             Self::Map(inner) | Self::OrderedMap(inner) | Self::Ordered(_, inner) => inner().check_path(tail),
             Self::LegacyModel | Self::Dynamic => Ok(()),
+            Self::TypedModel(codec) if codec.legacy => Ok(()),
             _ => Err(PathError::Unknown),
+        }
+    }
+
+    /// Whether this property uses a Livewire form wrapper.
+    pub fn is_form(&self) -> bool {
+        match self {
+            Self::Option(inner) => inner().is_form(),
+            Self::Tagged { form, .. } => *form,
+            _ => false,
         }
     }
 
@@ -270,6 +299,8 @@ impl Shape {
     pub fn fields(&self) -> &'static [Field] {
         if let Self::Struct { fields, .. } = self {
             fields
+        } else if let Self::Tagged { inner, .. } = self {
+            inner().fields()
         } else {
             &[]
         }
@@ -476,6 +507,7 @@ fn normalize_new(shape: Shape, value: Value) -> Result<Value, PathError> {
             value
         }
         Shape::Scalar(codec) => codec.edit(value)?,
+        Shape::Tagged { inner, .. } => normalize_new(inner(), value)?,
         Shape::Dynamic => {
             serde_json::to_value(crate::PhpValue::from_plain(value)?).map_err(|_| PathError::Value)?
         }
@@ -488,7 +520,12 @@ fn normalize_new(shape: Shape, value: Value) -> Result<Value, PathError> {
                     .collect::<Result<_, PathError>>()?,
             )
         }
-        Shape::Model | Shape::Models | Shape::LegacyModel | Shape::Upload | Shape::Skip => {
+        Shape::Model
+        | Shape::Models
+        | Shape::LegacyModel
+        | Shape::Upload
+        | Shape::Skip
+        | Shape::TypedModel(_) => {
             return Err(PathError::Protected);
         }
         Shape::Option(inner) => {
@@ -866,6 +903,7 @@ map!(IndexMap, H; shift_remove, OrderedMap);
 pub fn protected_echo(shape: Shape) -> bool {
     match shape {
         Shape::Model | Shape::Models | Shape::Upload => true,
+        Shape::TypedModel(codec) => !codec.legacy,
         Shape::Option(inner) => protected_echo(inner()),
         _ => false,
     }

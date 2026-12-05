@@ -1,6 +1,6 @@
 use proc_macro2::TokenStream;
 use quote::quote;
-use syn::{Data, DeriveInput, Fields, Ident, Result, spanned::Spanned as _};
+use syn::{Data, DeriveInput, Fields, Ident, LitStr, Result, spanned::Spanned as _};
 
 pub(super) fn expand(input: DeriveInput) -> Result<TokenStream> {
     let core = super::core();
@@ -15,6 +15,25 @@ pub(super) fn expand(input: DeriveInput) -> Result<TokenStream> {
         return Err(syn::Error::new(input.span(), "WireModel requires named fields"));
     };
     let mut declared: Option<Ident> = None;
+    let mut class = None;
+    let mut morph = None;
+    for attr in input.attrs.iter().filter(|attr| attr.path().is_ident("wire")) {
+        attr.parse_nested_meta(|meta| {
+            let option = if class.is_none() && meta.path.is_ident("php_class") {
+                &mut class
+            } else if morph.is_none() && meta.path.is_ident("morph_alias") {
+                &mut morph
+            } else {
+                return Err(meta.error("expected php_class or morph_alias"));
+            };
+            let label: LitStr = meta.value()?.parse()?;
+            if label.value().is_empty() {
+                return Err(meta.error("model labels cannot be empty"));
+            }
+            *option = Some(label);
+            Ok(())
+        })?;
+    }
     for attr in input
         .attrs
         .iter()
@@ -56,9 +75,13 @@ pub(super) fn expand(input: DeriveInput) -> Result<TokenStream> {
                 "WireModel needs an id field or #[wire_model(key = field)]",
             )
         })?;
+    let class = class.map_or_else(|| quote!(None), |label| quote!(Some(#label)));
+    let morph = morph.map_or_else(|| quote!(None), |label| quote!(Some(#label)));
     Ok(quote! {
         impl #core::WireModel for #name {
             type Key = <Self as ::laravel::model::Model>::Key;
+            const PHP_CLASS: Option<&'static str> = #class;
+            const MORPH_ALIAS: Option<&'static str> = #morph;
 
             fn wire_key(&self) -> Self::Key {
                 self.#field.clone()
