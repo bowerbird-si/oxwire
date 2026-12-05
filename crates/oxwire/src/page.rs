@@ -1165,6 +1165,9 @@ impl Render<'_> {
         ));
         let is_update = self.runtime.config.is_update_route(&request);
         let mut cx = Cx::new(request, format!("{}/{}", memo.origin, memo.path), is_update);
+        cx.input_limits = self.runtime.config.payload;
+        cx.reactive_roots = registration.reactive;
+        cx.session_instance = memo.id.clone();
         cx.without_url_pagination = registration.without_url_pagination;
         cx.max_download_bytes = self.runtime.config.max_download_bytes;
         cx.render_on_redirect = self.runtime.config.render_on_redirect;

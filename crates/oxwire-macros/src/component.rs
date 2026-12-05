@@ -202,6 +202,12 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
     for field in &mut fields.named {
         let opts = options(&field.attrs, true)?;
         let attrs = super::attributes::take(&mut field.attrs)?;
+        if attrs.reactive && (attrs.url.is_some() || attrs.session.is_some()) {
+            return Err(syn::Error::new(
+                field.span(),
+                "parent-owned reactive fields cannot use URL or session bindings",
+            ));
+        }
         let rules = take_upload(&mut field.attrs)?;
         if rules.is_some()
             && (opts.skip

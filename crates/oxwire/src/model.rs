@@ -248,6 +248,22 @@ impl Drop for Collect {
     }
 }
 
+// Inspect a trusted serialized session value without resolving any model
+// until its identity has been compared with the guard-approved mount state.
+pub(crate) fn decode_session<T: DeserializeOwned>(value: Value) -> (Option<T>, bool) {
+    COLLECT.with(|collector| collector.replace(Some(Batches::default())));
+    let guard = Collect;
+    let decoded = serde_json::from_value(value).ok();
+    let has_models = COLLECT.with(|collector| {
+        collector
+            .borrow()
+            .as_ref()
+            .is_some_and(|batches| !batches.0.is_empty())
+    });
+    drop(guard);
+    (decoded, has_models)
+}
+
 /// Decode authenticated keys synchronously without holding a borrow across
 /// await. Only the resulting owned batch is resolved asynchronously.
 pub(crate) async fn hydrate<T>(decode: impl FnOnce() -> Result<T>) -> Result<T> {

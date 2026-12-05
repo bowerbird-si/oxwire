@@ -112,7 +112,7 @@ fn encoded_key(key: &str) -> String {
 mod adapter {
     use super::*;
     use std::{
-        sync::atomic::{AtomicU32, Ordering},
+        sync::atomic::{AtomicBool, AtomicU32, Ordering},
         time::Duration,
     };
 
@@ -372,6 +372,101 @@ mod adapter {
         assert_eq!(other.get("sort"), Some(json!("draft")));
     }
 
+    static OLD_ROW_ALLOWED: AtomicBool = AtomicBool::new(true);
+    static MOUNT_APPROVALS: AtomicU32 = AtomicU32::new(0);
+    static ROW_LOADS: AtomicU32 = AtomicU32::new(0);
+    static MODEL_BOOTS: AtomicU32 = AtomicU32::new(0);
+
+    struct SessionRow(u32);
+
+    impl oxwire::WireModel for SessionRow {
+        type Key = u32;
+
+        fn wire_key(&self) -> u32 {
+            self.0
+        }
+
+        async fn load(key: u32) -> Result<Option<Self>> {
+            ROW_LOADS.fetch_add(1, Ordering::SeqCst);
+            Ok(Some(Self(key)))
+        }
+    }
+
+    async fn allow_session_row(cx: &mut oxwire::GuardCx) -> Result<()> {
+        match cx.key_of("row")?.as_u64() {
+            Some(1) if OLD_ROW_ALLOWED.load(Ordering::SeqCst) => {}
+            Some(2) => {}
+            _ => return Err(laravel::abort(403)),
+        }
+        MOUNT_APPROVALS.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+
+    #[oxwire::component(guard = allow_session_row, template = "<div>session model</div>")]
+    #[derive(Serialize, Deserialize, Default)]
+    struct GuardedSession {
+        #[session]
+        row: Option<oxwire::Model<SessionRow>>,
+    }
+
+    impl oxwire::Hooks for GuardedSession {
+        fn boot(&mut self, _: &mut Cx) -> Result<()> {
+            MODEL_BOOTS.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn session_cannot_restore_a_revoked_row_after_guard_approves_another() {
+        let app = app();
+        let mut mounted = oxwire::test::<GuardedSession>(&app)
+            .mount(json!({"row": 1}))
+            .await;
+        mounted.assert_status(200);
+        let cookie = cookies(&mounted);
+        assert!(!cookie.is_empty());
+        OLD_ROW_ALLOWED.store(false, Ordering::SeqCst);
+        oxwire::test::<GuardedSession>(&app)
+            .with_headers([("cookie", &cookie)])
+            .mount(json!({"row": 1}))
+            .await
+            .assert_status(403);
+        oxwire::test::<GuardedSession>(&app)
+            .with_headers([("cookie", &cookie)])
+            .mount(json!({"row": 2}))
+            .await
+            .assert_status(403);
+        assert_eq!(MOUNT_APPROVALS.load(Ordering::SeqCst), 2);
+        assert_eq!(MODEL_BOOTS.load(Ordering::SeqCst), 1);
+        assert_eq!(ROW_LOADS.load(Ordering::SeqCst), 0);
+    }
+
+    #[oxwire::component(template = "<div>reactive query</div>")]
+    #[derive(Serialize, Deserialize, Default)]
+    struct OwnedQuery {
+        #[reactive]
+        value: String,
+    }
+
+    #[oxwire::actions]
+    impl OwnedQuery {}
+
+    impl QueryString for OwnedQuery {
+        fn query_string(&self) -> Vec<QueryBinding> {
+            vec![QueryBinding::legacy("value")]
+        }
+    }
+
+    #[tokio::test]
+    async fn runtime_url_registration_cannot_override_reactive_props() {
+        let app = app();
+        let mounted = oxwire::test::<OwnedQuery>(&app)
+            .with_query_params(json!({"value":"query"}))
+            .mount(json!({"value":"parent"}))
+            .await;
+        assert_eq!(mounted.get("value"), Some(json!("parent")));
+    }
+
     #[oxwire::component(template = "<div>query</div>")]
     #[derive(Serialize, Deserialize, Default)]
     struct MixedQuery {
@@ -394,4 +489,41 @@ mod adapter {
             Some(fixture()["query"]["?q[2]=rust&q[]=go&q[tag]=php"].clone())
         );
     }
+
+    #[tokio::test]
+    async fn url_json_duplicate_keys_remain_literal_instead_of_overwriting_state() {
+        let app = app();
+        let oracle = fixture();
+        let expected = &oracle["query"]["duplicateJson"];
+        assert_eq!(expected["value"], json!({"a":"last"}));
+        let mut mounted = oxwire::test::<MixedQuery>(&app)
+            .with_query_params(json!({"q":expected["input"]}))
+            .mount(())
+            .await;
+        mounted.assert_status(200);
+        assert_eq!(mounted.get("value"), Some(json!([])));
+    }
+}
+
+#[test]
+fn reset_preserves_locked_state_and_resets_its_writable_sibling() {
+    #[derive(Default, Deserialize, Serialize, Wire)]
+    struct Form {
+        #[locked]
+        owner: String,
+        title: String,
+    }
+    #[derive(Default, Deserialize, Serialize, Wire)]
+    struct State {
+        form: Form,
+    }
+    let mut state = State {
+        form: Form {
+            owner: "owner".into(),
+            title: "title".into(),
+        },
+    };
+    state.reset(&[]).unwrap();
+    assert_eq!(state.form.owner, "owner");
+    assert_eq!(state.form.title, "");
 }

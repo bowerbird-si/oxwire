@@ -84,3 +84,18 @@ plain JSON, not rich values selected by metadata. Signed snapshots may still
 restore the closed set of builtin dynamic variants. Narrow Rust floats
 reject overflow during assignment, and opaque numbers whose serialized
 integer token exceeds the JavaScript-safe range do not produce a snapshot.
+
+### Persistence boundary differences
+
+Oxwire will not let a persisted session value replace an identity already
+approved at mount. A conflicting model value fails before its loader or
+lifecycle hooks run. Session envelopes bind the current session ID and
+the originating component instance as well as the declared property.
+Untouched entries from an old session ID expire on regeneration. The
+framework does not expose a trusted old-to-new session-ID migration hook.
+Parent-owned reactive fields ignore runtime URL contributions. A declared
+URL or session binding on a reactive root is a configuration error.
+URL JSON uses the bounded strict reader and falls back to literal text
+when decoding fails. Reset-all restores writable named descendants while
+retaining protected values, and rejects protected containers it cannot reset
+safely rather than silently skipping their writable state.

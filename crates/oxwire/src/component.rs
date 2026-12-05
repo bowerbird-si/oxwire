@@ -41,6 +41,9 @@ pub struct Cx {
     errors: crate::ValidationErrors,
     pub(crate) computed_state: crate::computed::ComputedState,
     pub(crate) persisted: Option<crate::PersistedKeys>,
+    pub(crate) input_limits: crate::Limits,
+    pub(crate) reactive_roots: &'static [&'static str],
+    pub(crate) session_instance: String,
     pub(crate) date_timezone: jiff::tz::TimeZone,
     pub(crate) session_owners: std::collections::BTreeMap<String, String>,
     pub(crate) reactive_values: Props,
@@ -71,6 +74,9 @@ impl Cx {
             errors: Default::default(),
             computed_state: Default::default(),
             persisted: None,
+            input_limits: crate::Limits::default(),
+            reactive_roots: &[],
+            session_instance: String::new(),
             date_timezone: jiff::tz::TimeZone::UTC,
             session_owners: Default::default(),
             reactive_values: Props::new(),
@@ -88,10 +94,10 @@ impl Cx {
                     .and_then(|value| value.parse::<axum::http::Uri>().ok());
                 referer
                     .as_ref()
-                    .map(|uri| crate::url::component_query(uri, false))
+                    .map(|uri| crate::url::component_query(uri, false, &self.input_limits))
                     .unwrap_or_default()
             } else {
-                crate::url::component_query(self.request.uri(), true)
+                crate::url::component_query(self.request.uri(), true, &self.input_limits)
             }
         })
     }

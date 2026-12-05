@@ -21,7 +21,14 @@ pub(crate) fn reserved_key(key: &str) -> bool {
 }
 
 pub(crate) fn parse(bytes: &[u8]) -> Result<Value, Invalid> {
-    let mut reader = Reader { remaining: bytes };
+    parse_bounded(bytes, usize::MAX)
+}
+
+pub(crate) fn parse_bounded(bytes: &[u8], max_entries: usize) -> Result<Value, Invalid> {
+    let mut reader = Reader {
+        remaining: bytes,
+        max_entries,
+    };
     let value = reader.value(0)?;
     reader.ws();
     if reader.remaining.is_empty() {
@@ -33,6 +40,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<Value, Invalid> {
 
 struct Reader<'a> {
     remaining: &'a [u8],
+    max_entries: usize,
 }
 
 impl<'a> Reader<'a> {
@@ -80,6 +88,9 @@ impl<'a> Reader<'a> {
                 let mut object = Map::new();
                 if !self.eat(b'}') {
                     loop {
+                        if object.len() == self.max_entries {
+                            return Err(Invalid::Depth);
+                        }
                         let key = self.string()?;
                         if reserved_key(&key) || object.contains_key(&key) || !self.eat(b':') {
                             return Err(Invalid::Syntax);
@@ -100,6 +111,9 @@ impl<'a> Reader<'a> {
                 let mut list = Vec::new();
                 if !self.eat(b']') {
                     loop {
+                        if list.len() == self.max_entries {
+                            return Err(Invalid::Depth);
+                        }
                         list.push(self.value(depth + 1)?);
                         if self.eat(b']') {
                             break;

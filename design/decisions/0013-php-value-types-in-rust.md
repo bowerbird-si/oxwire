@@ -513,3 +513,18 @@ plain JSON for dynamic PHP values at every depth. Signed snapshot restore
 can use a builtin discriminator only inside the declared closed sum.
 Reject narrow float overflow in every assignment path, and reject unsafe
 opaque numbers based on the token that will actually be signed.
+
+### Persistence review amendments
+
+Session restore is not a second authority for model identity. A model-bearing
+value cannot replace a different guard-approved mount value. The comparison
+runs before any persisted model loader. Bind session MACs to the session ID
+and authenticated originating component instance, with no cross-session
+fallback. Until the framework exposes a trusted ID migration hook, untouched
+entries do not survive session regeneration. Computed sharing is unchanged.
+
+Parent-owned reactive paths never take values from a URL binding. URL JSON
+is subject to the same strict grammar and limits as edit input. Invalid JSON
+remains literal, even if PHP would accept the duplicate key. Reset-all keeps
+protected values and resets writable named descendants, or fails explicitly
+if it cannot do so without replacing a protected container.

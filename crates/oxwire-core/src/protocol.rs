@@ -39,6 +39,19 @@ impl Default for Limits {
     }
 }
 
+/// Parse bounded input using the wire protocol's strict JSON grammar.
+pub fn parse_input_json(bytes: &[u8], limits: &Limits) -> Result<Value, Error> {
+    if limits.max_body_bytes.is_some_and(|max| bytes.len() > max) {
+        return Err(Error::Limit);
+    }
+    let value = json::parse_bounded(bytes, limits.max_container_entries).map_err(|error| match error {
+        json::Invalid::Syntax => Error::Malformed,
+        json::Invalid::Depth => Error::Limit,
+    })?;
+    check_value(&value, limits)?;
+    Ok(value)
+}
+
 /// Incoming update envelope. Use [`UpdateRequest::parse`] at the request boundary.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct UpdateRequest {
@@ -62,10 +75,12 @@ impl UpdateRequest {
         if limits.max_body_bytes.is_some_and(|max| bytes.len() > max) {
             return Err(Error::Limit);
         }
-        let mut envelope = object(json::parse(bytes).map_err(|e| match e {
-            json::Invalid::Syntax => Error::Malformed,
-            json::Invalid::Depth => Error::Limit,
-        })?)?;
+        let mut envelope = object(json::parse_bounded(bytes, limits.max_container_entries).map_err(
+            |error| match error {
+                json::Invalid::Syntax => Error::Malformed,
+                json::Invalid::Depth => Error::Limit,
+            },
+        )?)?;
         let token = envelope
             .remove("_token")
             .map(string)

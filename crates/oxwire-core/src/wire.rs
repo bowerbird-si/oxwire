@@ -244,7 +244,7 @@ impl Shape {
     }
 
     /// The fields of a named struct, or an empty slice.
-    pub fn fields(&self) -> &[Field] {
+    pub fn fields(&self) -> &'static [Field] {
         if let Self::Struct { fields, .. } = self {
             fields
         } else {

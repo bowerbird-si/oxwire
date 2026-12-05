@@ -20,7 +20,16 @@ pub struct Url {
 impl Url {
     /// Read one URL-bound path at mount and register its browser effect.
     pub fn mount(self, cx: &mut Cx, name: &str, state: &mut impl Wire) -> Result<()> {
-        let path = Path::parse(name).map_err(|error| crate::component::protocol(error.into()))?;
+        let path = Path::parse_with_limit(name, cx.input_limits.max_path_depth.unwrap_or(usize::MAX))
+            .map_err(|error| crate::component::protocol(error.into()))?;
+        if path
+            .segments()
+            .first()
+            .is_some_and(|root| cx.reactive_roots.contains(root))
+            || state_shape(state).check_path(path.segments()).is_err()
+        {
+            return Ok(());
+        }
         let alias = self.alias.or_else(|| name.rsplit_once('.').map(|(_, leaf)| leaf));
         let key = alias.unwrap_or(name);
         cx.url(
@@ -49,7 +58,7 @@ impl Url {
             inner,
             Shape::Scalar(ScalarCodec::EnumString(_) | ScalarCodec::EnumInteger(_))
         );
-        let mut next = decode(raw.clone());
+        let mut next = decode(raw.clone(), &cx.input_limits);
         let original = state.get(&path).unwrap_or_default();
         if raw.is_null() {
             next = if nullable {
@@ -82,11 +91,6 @@ impl Url {
             return Ok(());
         }
 
-        // Aliases can't bypass a locked root or a descendant lock. The
-        // setter still checks the entire value against the typed policy.
-        if state_shape(state).check_path(path.segments()).is_err() {
-            return Ok(());
-        }
         if enum_shape && (next.is_string() || next.as_i64().is_some()) {
             if next.as_str() == Some("") && !nullable {
                 return Err(laravel::abort_with(500, "Invalid backing for URL-bound enum"));
@@ -148,7 +152,7 @@ fn get_query<'a>(query: &'a Map<String, Value>, key: &str) -> Option<&'a Value> 
     Some(current)
 }
 
-fn decode(raw: Value) -> Value {
+fn decode(raw: Value, limits: &crate::Limits) -> Value {
     // Match JSON_BIGINT_AS_STRING and preserve a literal when PHP JSON
     // returns null or a nonfinite float.
     fn normalize(value: Value) -> Value {
@@ -167,7 +171,7 @@ fn decode(raw: Value) -> Value {
         }
     }
     if let Some(raw) = raw.as_str()
-        && let Ok(value) = serde_json::from_str::<Value>(raw)
+        && let Ok(value) = oxwire_core::parse_input_json(raw.as_bytes(), limits)
         && !value.is_null()
         && !matches!(&value, Value::Number(n) if n.as_str().contains(['.', 'e', 'E']) && n.as_f64().is_none_or(|f| !f.is_finite()))
     {
@@ -217,16 +221,19 @@ fn shape(value: Map<String, Value>) -> Value {
 }
 
 pub(crate) fn query(uri: &axum::http::Uri) -> Map<String, Value> {
-    component_query(uri, false)
+    component_query(uri, false, &crate::Limits::default())
 }
 
-pub(crate) fn component_query(uri: &axum::http::Uri, normal_request: bool) -> Map<String, Value> {
-    let Ok(axum::extract::Query(pairs)) = axum::extract::Query::<Vec<(String, String)>>::try_from_uri(uri)
-    else {
+pub(crate) fn component_query(
+    uri: &axum::http::Uri,
+    normal_request: bool,
+    limits: &crate::Limits,
+) -> Map<String, Value> {
+    let Some(raw) = uri.query().filter(|query| query.len() <= limits.max_string_bytes) else {
         return Map::new();
     };
     let mut params = Map::new();
-    for (name, value) in pairs.into_iter().take(1_000) {
+    for (name, value) in form_urlencoded::parse(raw.as_bytes()).take(1_000) {
         let mut segments = name.split('[');
         let first = segments.next().unwrap_or_default();
         if first.is_empty() {
@@ -234,6 +241,7 @@ pub(crate) fn component_query(uri: &axum::http::Uri, normal_request: bool) -> Ma
         }
         let first = first.trim_start_matches(' ').replace([' ', '.'], "_");
         let nested = segments
+            .take(11)
             .map(|part| part.split_once(']').map(|(key, _)| key))
             .collect::<Option<Vec<_>>>();
         let Some(nested) = nested.filter(|segments| segments.len() <= 10) else {
@@ -247,7 +255,7 @@ pub(crate) fn component_query(uri: &axum::http::Uri, normal_request: bool) -> Ma
                 Value::String(value.to_owned())
             }
         } else {
-            Value::String(value)
+            Value::String(value.into_owned())
         };
         insert(params.entry(first).or_insert(Value::Null), &nested, value);
     }
@@ -387,5 +395,28 @@ pub trait NoQueryString {
 impl<T> NoQueryString for QueryTarget<'_, T> {
     fn mount(self, _: &mut Cx) -> Result<()> {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strict_url_json_preserves_malformed_text() {
+        for input in [r#"{"a":1,"a":2}"#, r#"{"$serde_json::private::Number":"5"}"#] {
+            let input = Value::String(input.into());
+            assert_eq!(decode(input.clone(), &crate::Limits::default()), input);
+        }
+        assert_eq!(
+            decode(Value::String(r#"{"a":1}"#.into()), &crate::Limits::default()),
+            serde_json::json!({"a":1})
+        );
+        let limits = crate::Limits {
+            max_container_entries: 1,
+            ..Default::default()
+        };
+        let oversized = Value::String(r#"{"a":1,"b":2}"#.into());
+        assert_eq!(decode(oversized.clone(), &limits), oversized);
     }
 }

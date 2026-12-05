@@ -93,8 +93,28 @@ fn check_owner(keys: &crate::PersistedKeys, key: &str, owner: &str, raw: &Value)
     Ok(())
 }
 
+fn scope(session: &Session, key: &str, instance: &str) -> Result<String> {
+    Ok(scope_for(&session.id(), key, instance)?)
+}
+
+fn scope_for(id: &str, key: &str, instance: &str) -> serde_json::Result<String> {
+    serde_json::to_string(&(id, key, instance))
+}
+
+fn decode_mount_value<T: DeserializeOwned>(current: Value, value: Value) -> Result<Option<T>> {
+    let (_, current_models) = crate::model::decode_session::<T>(current);
+    let (decoded, restored_models) = crate::model::decode_session::<T>(value);
+    if current_models || restored_models {
+        return Err(laravel::abort_with(
+            403,
+            "Session restore cannot substitute a mount model",
+        ));
+    }
+    Ok(decoded)
+}
+
 /// Read and discard incompatible persisted values without touching the field default.
-pub async fn restore<T: DeserializeOwned + Send>(
+pub async fn restore<T: DeserializeOwned + Serialize + Send>(
     cx: &mut crate::Cx,
     session: &Session,
     key: &str,
@@ -104,17 +124,20 @@ pub async fn restore<T: DeserializeOwned + Send>(
     claim(cx, key, owner)?;
     if let Some(raw) = session.get::<Value>(key) {
         let keys = cx.persisted.as_ref().ok_or_else(|| laravel::abort(500))?;
-        check_owner(keys, key, owner, &raw)?;
+        let origin = raw.get("instance").and_then(Value::as_str).unwrap_or_default();
+        let scoped = scope(session, key, origin)?;
+        check_owner(keys, &scoped, owner, &raw)?;
         let value = raw
             .get("value")
-            .and_then(|sealed| keys.open("session", key, &kind::<T>(owner), sealed));
-        let decoded = match value {
-            Some(value) => match crate::model::hydrate(|| Ok(serde_json::from_value(value).ok())).await {
-                Ok(value) => value,
-                Err(error) if error.status().as_u16() == 404 => None,
-                Err(error) => return Err(error),
-            },
-            None => None,
+            .and_then(|sealed| keys.open("session", &scoped, &kind::<T>(owner), sealed));
+        let decoded = if let Some(value) = value {
+            let current = crate::component::action_value(&*field)?;
+            if current == value {
+                return Ok(());
+            }
+            decode_mount_value(current, value)?
+        } else {
+            None
         };
         if let Some(value) = decoded {
             *field = value;
@@ -137,15 +160,21 @@ pub fn store<T: Serialize>(
     let value = crate::component::action_value(field)?;
     let keys = cx.persisted.as_ref().ok_or_else(|| laravel::abort(500))?;
     if let Some(raw) = session.get::<Value>(key) {
-        check_owner(keys, key, owner, &raw)?;
+        let origin = raw.get("instance").and_then(Value::as_str).unwrap_or_default();
+        check_owner(keys, &scope(session, key, origin)?, owner, &raw)?;
     }
     let kind = kind::<T>(owner);
     let sealed = keys
-        .seal("session", key, &kind, &value)
+        .seal(
+            "session",
+            &scope(session, key, &cx.session_instance)?,
+            &kind,
+            &value,
+        )
         .map_err(crate::component::protocol)?;
     session.put(
         key,
-        serde_json::json!({"owner": owner, "kind": kind, "value": sealed}),
+        serde_json::json!({"owner": owner, "kind": kind, "instance": cx.session_instance, "value": sealed}),
     );
     Ok(())
 }
@@ -153,6 +182,41 @@ pub fn store<T: Serialize>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn copied_session_envelope_does_not_authenticate() -> Result<()> {
+        let keys = crate::SnapshotKeys::new(b"fixture", &[])
+            .map_err(crate::component::protocol)?
+            .persisted();
+        let scoped = scope_for("original-session", "lw1", "original-component")?;
+        let copied = scope_for("other-session", "lw1", "original-component")?;
+        let other_instance = scope_for("original-session", "lw1", "other-component")?;
+        let kind = kind::<String>("profile.name");
+        let value = Value::String("original".into());
+        let sealed = keys
+            .seal("session", &scoped, &kind, &value)
+            .map_err(crate::component::protocol)?;
+        assert_eq!(keys.open("session", &scoped, &kind, &sealed), Some(value));
+        assert!(keys.open("session", &copied, &kind, &sealed).is_none());
+        assert!(keys.open("session", &other_instance, &kind, &sealed).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn changed_guard_approved_model_is_rejected_without_loading_previous_row() {
+        struct Row;
+        impl crate::WireModel for Row {
+            type Key = u64;
+            fn wire_key(&self) -> u64 {
+                2
+            }
+            async fn load(_: u64) -> Result<Option<Self>> {
+                panic!("mount session must not load this row");
+            }
+        }
+        let result = decode_mount_value::<Option<crate::Model<Row>>>(Value::from(2), Value::from(1));
+        assert!(matches!(result, Err(error) if error.status().as_u16() == 403));
+    }
 
     #[test]
     fn php_crc32_reference_vector() {

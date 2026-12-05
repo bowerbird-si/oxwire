@@ -125,6 +125,17 @@ class LegacyUrl extends Component
     }
 }
 
+class JsonUrl extends Component
+{
+    #[Url(as: 'q')]
+    public array $value = [];
+
+    public function render()
+    {
+        return '<div>query</div>';
+    }
+}
+
 $binding = [];
 foreach ([
     'oracle-first' => SessionThenUrl::class,
@@ -144,6 +155,11 @@ $queries = [];
 foreach (['?q', '?q[2]=rust&q[]=go&q[tag]=php', '?q=first&q=last'] as $query) {
     $queries[$query] = $referer->getFromRefererUrlQueryString('https://example.test/'.$query, 'q', 'absent');
 }
+$duplicateJson = '{"a":"first","a":"last"}';
+$queries['duplicateJson'] = [
+    'input' => $duplicateJson,
+    'value' => \Livewire\Livewire::withQueryParams(['q' => $duplicateJson])->test(JsonUrl::class)->get('value'),
+];
 
 $props = instance('properties');
 $props->fill(['nested.extra' => 'added', 'keep' => 'new', 'nonPublic' => 'ignore']);

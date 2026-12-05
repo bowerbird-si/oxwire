@@ -56,7 +56,13 @@
             "3": "go",
             "tag": "php"
         },
-        "?q=first&q=last": "last"
+        "?q=first&q=last": "last",
+        "duplicateJson": {
+            "input": "{\"a\":\"first\",\"a\":\"last\"}",
+            "value": {
+                "a": "last"
+            }
+        }
     },
     "sessionKeys": {
         "default": "lw1223922748",

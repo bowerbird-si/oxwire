@@ -15,7 +15,7 @@ homepage.workspace = true
 authors.workspace = true
 
 [features]
-testing = ["dep:cookie", "dep:form_urlencoded", "dep:scraper"]
+testing = ["dep:cookie", "dep:scraper"]
 database-sqlite = ["laravel/database-sqlite"]
 database-postgres = ["laravel/database-postgres"]
 database-mysql = ["laravel/database-mysql"]
@@ -46,7 +46,7 @@ proc-macro2 = { version = "1", features = ["span-locations"] }
 syn = { version = "3", features = ["full"] }
 tracing = "0.1"
 cookie = { version = "0.18", features = ["percent-encode"], optional = true }
-form_urlencoded = { version = "1", optional = true }
+form_urlencoded = "1"
 scraper = { version = "0.25", default-features = false, optional = true }
 
 # The storage façade performs all file I/O and PUT signing. The SDK is

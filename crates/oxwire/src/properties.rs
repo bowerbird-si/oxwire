@@ -120,20 +120,72 @@ pub trait Properties: Wire + Default {
 impl<T: Wire + Default> Properties for T {}
 
 fn reset_top<T: Properties>(state: &mut T, defaults: &T, except: &[&str]) -> Result<(), PathError> {
-    for name in state
-        .all()?
-        .keys()
-        .filter(|name| !except.contains(&name.as_str()))
-    {
-        let path = Path::parse(name)?;
-        if !T::locked(&path) {
-            match state.edit(path.segments(), Some(defaults.get(&path)?)) {
-                Ok(edit) => edit(state),
-                // Protected descendants cannot be replaced by a reset.
-                Err(PathError::Protected) => {}
-                Err(error) => return Err(error),
+    use oxwire_core::__private::{Edit, Shape};
+    fn stage<T: Properties>(
+        state: &T,
+        defaults: &T,
+        mut shape: Shape,
+        path: &mut Vec<&str>,
+        edits: &mut Vec<Edit<T>>,
+    ) -> Result<(), PathError> {
+        T::shape().check_path(path)?;
+        if !shape.protected() {
+            edits.push(state.edit(path, Some(defaults.read(path)?))?);
+            return Ok(());
+        }
+        let current = state.read(path)?;
+        let default = defaults.read(path)?;
+        if current == default {
+            return Ok(());
+        }
+        if current.is_null() || default.is_null() {
+            return Err(PathError::Protected);
+        }
+        while let Shape::Option(inner) = shape {
+            shape = inner();
+        }
+        let fields = shape.fields();
+        if fields.is_empty() {
+            return Err(PathError::Protected);
+        }
+        for field in fields {
+            path.push(field.name);
+            if T::shape().check_path(path).is_ok() {
+                stage(state, defaults, (field.shape)(), path, edits)?;
+            }
+            path.pop();
+        }
+        Ok(())
+    }
+
+    let mut edits = Vec::new();
+    for field in T::shape().fields() {
+        let path = Path::parse(field.name)?;
+        if !except.contains(&field.name) && !T::locked(&path) {
+            stage(
+                state,
+                defaults,
+                (field.shape)(),
+                &mut vec![field.name],
+                &mut edits,
+            )?;
+        }
+    }
+    // Preserve the trait's map behavior for roots without named fields.
+    if T::shape().fields().is_empty() {
+        for name in state
+            .all()?
+            .keys()
+            .filter(|name| !except.contains(&name.as_str()))
+        {
+            let path = Path::parse(name)?;
+            if !T::locked(&path) {
+                edits.push(state.edit(path.segments(), Some(defaults.get(&path)?))?);
             }
         }
+    }
+    for edit in edits {
+        edit(state);
     }
     Ok(())
 }
