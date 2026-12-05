@@ -4,31 +4,233 @@ Date: 2026-12-05. Supersedes the splice part of [decision 0008](0008-two-pass-re
 
 ## Decision
 
-We use shape B′ below, as agreed with the oxblade owner:
-- **Two phases:** discovery runs async; then the whole tree renders once, synchronously, with the response's `RenderState`.
-- **Budget:** the whole discovery phase shares one dedicated `RenderBudget` with the response's limits, across all levels. The final render uses the response budget, so total work stays at about twice the limits, and a page that fits the limits once never fails only because of the second pass.
-- **Tag matching:** a tag that doesn't match between discovery and the final render fails closed with a clear error. A fresh child is never rendered silently.
-- **`rendered($html)`:** it gets the discovery HTML, while Livewire passes the final HTML. Hide the difference if that's cheap; otherwise it's a listed known difference.
-- **Performance:** component templates render twice on a full page load. That's documented as a performance note.
-- **oxblade's part (0.3.2):** a guarantee test that a nested render from a `Direct` prefix handler is byte-identical in stack and once output to the equivalent `@include`, plus one sentence in WP57.
+**Amended 6 December 2026: components mount inline, in native execution order.** This replaces shape B′ and
+the two-pass renderer of [decision 0008](0008-two-pass-render.md) for every path: full pages, ordinary views
+with component tags, and updates. There is no fallback.
+- The original B′ decision and the analysis of shapes A, B and B′ are kept below as history.
+- Linear: GIN-4853.
+- Evidence: the native-inline spike (branch `spike/native-inline-mount`, d97234c), which was compared against
+  the pinned Livewire 4.4.11 app.
 
-### Interim discovery budget
+### Why
 
-Until oxblade WP62 provides a sharable request budget, the agreed interim
-`discovery_budget = "per_render"` policy replaces the discovery-budget clause
-above. Each discovery render gets its own limits. `RecordedView` uses the
-engine defaults for its initial render. Oxwire's request caps for mounts,
-depth and aggregate output still apply, but discovery engine work can reach
-roughly `max_mounts` times the per-render limits, plus the outer views. It is
-not bounded to twice the final pass. The final render still shares one
-budget and one render state.
+Every Oxwire layer that kept mounting (async, ahead of the render) separate from rendering (sync) only
+approximated native order:
+- discovery passes;
+- tag matching between passes;
+- update restarts;
+- nonce placeholders;
+- post-order finalisation.
 
-Use `oxwire::view(name, data)` for ordinary Blade pages with component tags.
-Without a recipe, debug builds report the missing wrapper and release builds
-log a warning and keep the original splice without layout-stack sharing.
-Replay runs Blade creators and composers twice.
+Each review found new edges in them. The #46 review found five high findings, all from that one split.
+Livewire mounts a child synchronously when the parent's template reaches the tag. It renders the child,
+finishes it, and then resumes the parent. When Oxwire does the same, the evaluation order is native by
+construction, without any reconciliation.
 
-## Problem
+The spike showed:
+- the same hook order, `@once` claims, keys, child reuse and update stubs as the native app;
+- five levels of nested suspending mounts;
+- the request's Laravel context (auth, session, config, locale, pooled SQL) with no re-scoping;
+- a mount that joins the request's open database transaction on the same Tokio task;
+- p95 latency 2–5× better than two-pass at 50 concurrent requests.
+
+### The model
+
+1. **Admission.** A full-page or update render first takes one permit from the Oxwire render semaphore. It
+   awaits the permit asynchronously, before any synchronous work starts.
+2. **Blocking on the request task.** The render then runs inside `tokio::task::block_in_place` on the request's
+   own task. The worker thread stays on that task, so Laravel's task-local context and transaction ownership
+   stay valid, and nothing is recaptured or transferred.
+3. **Mounting a child inline.** When the template reaches `<oxwire:…>`, the handler:
+   1. computes the key from the live frame;
+   2. decides reuse against the previous memo, as Livewire's `pre-mount` does;
+   3. for a new child, runs the async stages (`mount`, `with()`, hydration on updates) through
+      `Handle::current().block_on`;
+   4. renders the child's template synchronously, nested in the same oxblade render, with the request's shared
+      `RenderState`, budget and work allowance;
+   5. runs `rendered`, the dehydrate hooks and snapshot signing through `block_on`;
+   6. writes the finished markup;
+   7. resumes the parent.
+
+   A `block_on` call never contains a Blade render, and a Blade render never sits inside a `block_on` poll. The
+   stages alternate, so nesting works at any depth without a second blocking slot.
+4. **Order.** Mount, render, `rendered`, dehydrate, errors and panics happen in Livewire's order:
+   - Siblings run one after another. A sibling's mount sees what an earlier sibling's dehydrate wrote.
+   - A failing child stops the parent's render before any later sibling mounts.
+   - A child with `skip_render` doesn't call `rendered`, as in Livewire.
+5. **Keys, markers, once and stacks.** The order is native, so these come out as in Livewire:
+   - smart keys and morph markers (oxblade WP66), from live frames;
+   - `@once` claims and bodies;
+   - stack pushes and prepends, with depth grouping.
+
+   The final keys are the only keys: no pass computes them before the real render.
+
+### Admission and blocking capacity
+
+Each `block_in_place` hands the worker's scheduler core to a replacement worker. Tokio starts that replacement
+with `spawn_blocking`, so every render in flight holds one slot of the runtime's blocking pool. Mounts that call
+`spawn_blocking` themselves (file I/O, sync drivers) need slots too. In the spike, with no limit, a pool capped
+at 8 stalled on 50 concurrent pages, even with timer-only mounts. The admission semaphore is the fix.
+
+- **One permit per top-level render, never per mount.**
+  - The permit is taken once, when the request's render starts, and is owned by the request future.
+  - Nested inline mounts and child renders within that render reuse it and never acquire again.
+  - If any mount took its own permit, every permit could end up held by a parent waiting for a child's permit,
+    and the pool would deadlock.
+  - A render that reaches the inline dispatcher without a permit is an internal error, failing closed.
+- **Sizing.**
+  - Oxwire reads `oxwire.render_concurrency` and `oxwire.blocking_threads` once, at boot.
+  - `blocking_threads` must equal the runtime's `max_blocking_threads`, because Tokio doesn't expose that
+    value at runtime. Its default is 512: Tokio's default, which Laravel for Rust's standard launcher
+    (`Runtime::new()`) uses. Apps that build their own runtime must set it.
+  - `render_concurrency` defaults to half of `blocking_threads`, so at least half the pool stays free for
+    replacement workers and the mounts' own blocking work.
+  - Boot fails with a configuration error if `render_concurrency` is 0, or if it leaves fewer than
+    `worker_threads + 1` slots free.
+- **Queueing.** A request waiting for a permit is an ordinary pending future: it holds no thread, and it can be
+  cancelled. The permit wait is bounded by `oxwire.admission_timeout`. When the timeout passes, the request
+  fails with a 503 before any component code runs.
+
+### Runtime requirements
+
+- **A multi-thread Tokio runtime is required.** `block_in_place` panics on a current-thread runtime. So the
+  first render checks `Handle::current().runtime_flavor()`. On a current-thread runtime, it fails with a
+  configuration error that names the cause and the fix. It doesn't panic, and it never falls back to another
+  model.
+- **The standard path qualifies:**
+  - Laravel for Rust's standard launcher (`Application::run` and the serve command) builds a multi-thread
+    runtime;
+  - Axum spawns each connection as an ordinary `Send` task.
+- **Unsupported hosts:** a host that serves requests from a `LocalSet` or another `!Send` executor. Tokio
+  forbids blocking there, and the runtime flavour can't detect it. The docs say so.
+- **Tests:**
+  - `#[tokio::test]` and `#[laravel::test]` default to current-thread runtimes. Laravel's test macro currently
+    has no option to change that.
+  - Oxwire's test helper (`oxwire::test`) documents the pattern next to its signature:
+    `#[tokio::test(flavor = "multi_thread", worker_threads = 2)]`.
+  - A test on a current-thread runtime gets the configuration error, not a silent different model.
+
+### Cancellation, panics and deadlines
+
+- **Client disconnect.** A request future can only be dropped between polls. A render that has entered
+  `block_in_place` is inside one poll, so it runs to completion:
+  - its inline mounts and hooks, including their own `block_on` stages;
+  - then the request future yields and the server drops it.
+
+  No mount future is abandoned half-polled. The response is discarded. The permit is an RAII guard owned by
+  the request future, so it's released on drop.
+- **Disconnect before admission.** A request dropped while waiting for a permit never acquires one.
+- **Panics.** A panic in a mount, hook or template unwinds through `block_in_place`. The permit guard drops
+  during the unwind. The server's existing panic handling turns it into a 500, and the next request is served.
+- **Bounding the time.** Wall-clock deadlines can't interrupt a synchronous render. The time spent is
+  bounded by:
+  - the render budget and work allowance (oxblade);
+  - Oxwire's request caps (`max_mounts`, depth, aggregate output);
+  - the mounts' own timeouts on what they await.
+
+  A server-level request timeout takes effect when the render returns.
+
+### Native-observable work
+
+- **Runs once per component:**
+  - `mount`, `with()` and the view data;
+  - computed properties, memoised per instance;
+  - `rendered` and the dehydrate hooks;
+  - snapshot signing.
+- **Runs once per view render, as in Laravel:** Blade view creators and composers, and side effects inside
+  template expressions.
+- **Mounts:** an unrendered branch mounts nothing, and a discarded section's children mount exactly when
+  native's do.
+- **Concurrency:** sibling mounts within a page run one after another, as in Livewire.
+
+### The `rendered` argument
+
+`rendered($view, $html)` receives exactly what Livewire 4.4.11 passes. That's the component's rendered view
+markup after the render-finish callbacks registered before the lifecycle-hooks feature have run. Its root element:
+- **has** `wire:id` and `wire:name`;
+- **doesn't have** `wire:snapshot`, `wire:effects` or the mount-added `wire:key`. Livewire adds those after
+  dehydration and in the mount finisher.
+
+Nested children inside it are complete, with their own snapshot, effects and key. They finished before the
+parent's render returned. Reused children appear as their empty stubs, carrying `wire:id`, `wire:name` and
+`wire:key`.
+
+The differential harness records the `rendered` argument for each component on the initial render and on
+updates. It compares it byte for byte with the native app, with generated IDs and snapshot encoding normalised.
+
+### Sections across components
+
+In Livewire, a section that a child's view captures is visible to a later `@yield` in the parent or layout,
+because all views share one view factory. Oxblade 0.3.3's `RenderState` shares stacks and once keys, but not
+sections ([oxblade #86](https://github.com/bowerbird-si/oxblade/issues/86)). Until #86 ships in oxblade 0.3.4:
+- this is a listed difference in the parity doc;
+- Oxwire makes no cross-component section promise.
+
+When #86 ships, Oxwire attaches the shared section store to the request's `RenderState`. The spike's
+discarded-section case becomes a conformance test.
+
+### Superseded
+
+The following are removed, together with their caps and parity notes:
+- the 0008 placeholder splice;
+- B′ discovery and the prepared-component tree;
+- site-and-occurrence tag matching;
+- the interim discovery budget (`discovery_budget = "per_render"`);
+- update restarts;
+- nonce placeholders for signed attributes;
+- post-order finalisation;
+- `RecordedView` replay for component pages.
+
+`oxwire::view(name, data)` stays as the entry point for ordinary Blade pages with component tags. It
+defers the view to the inline dispatcher before the first render, and keeps Laravel's response status,
+headers, fragments and view-test metadata.
+
+### Verification
+
+- **The differential harness** lives in Oxwire and compares against native Livewire 4.4.11 for initial renders
+  and updates:
+  - the ordered mount-entry sequence, duplicates included;
+  - hook order;
+  - markers and keys;
+  - memo contents and child reuse;
+  - the `rendered` argument.
+
+  Its seeds:
+  - WP66's named fixtures;
+  - the spike's discarded-section, `@once` gate and skip-render cases;
+  - a reused child followed by a newly rendered one;
+  - a new child whose own `wire:key` shifts a later sibling;
+  - a first-child mount failure that stops later siblings;
+  - a dehydrate write read by a later sibling's mount.
+- **Admission tests:**
+  - N concurrent pages, each with three nested levels: the permits in use never exceed the cap, and every page
+    completes with no stall.
+  - The spike's cap-8 stall (`max_blocking_threads = 8`, 50 concurrent pages, timer mounts), as a regression
+    test run under an external watchdog. It now passes.
+  - A mount awaiting `spawn_blocking` at the minimum allowed headroom completes.
+  - A boot with too little headroom fails with the configuration error.
+- **Runtime tests:**
+  - a current-thread runtime gets the configuration error, not a panic;
+  - the real-server test through `Application::serve` and Axum still passes;
+  - a mount joins the middleware's open transaction.
+- **Cancellation tests:**
+  - a client disconnects while a render is blocked: the render completes, the permit count returns to its
+    starting value, and the next request is served;
+  - a request is dropped while waiting for admission: no permit is consumed;
+  - a mount panics: the response is a 500, the permit is released, and the next request is served.
+
+### Follow-ups
+
+- **Test runtime flavour.** Laravel for Rust (`laravel/rust-framework`) isn't one of our packages. A generic
+  upstream request for a runtime flavour option on `#[laravel::test]` goes through the OSS orchestrator.
+- **Release-build measurements.** Measure with realistic DB, auth and session mixes before 0.1.0, and record
+  the default `render_concurrency` guidance in the docs.
+
+## History: the original B′ decision
+
+The rest of this record is the 5 December analysis and decision, superseded by the amendment above.
+
+### Problem
 
 Laravel's view factory shares stacks and `@once` keys across every view in a request, in **evaluation
 order**. In a Livewire page, `<livewire:x>` mounts and renders synchronously when the parent reaches the tag.
@@ -52,7 +254,7 @@ What has to be reproduced, from Laravel:
 Point 2 matters for choosing a shape: any design that renders children independently and fixes their HTML
 before seeing the shared once state gets it wrong.
 
-## Shapes
+### Shapes
 
 ### A. Deferred yields (position-tagged contributions, resolved markers)
 
@@ -142,7 +344,7 @@ exactly what Laravel does.
   - **`@script` and `@assets`:** the existing anchors keep working. The final render emits them in document
     order, so the current anchor splice can become a plain in-order emit later.
 
-## Recommendation
+### Recommendation
 
 **B′.** It's the only shape that reproduces Laravel for both stacks *and* `@once` bodies across component
 instances, and it adds no engine API, no markers in output and no replay surface. Its cost, a second

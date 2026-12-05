@@ -2,6 +2,8 @@
 
 Date: 2026-12-05
 
+Status: superseded by the 6 December amendment of [decision 0011](0011-laravel-stack-order.md), which mounts components inline in native execution order.
+
 ## Context
 
 oxblade renders synchronously by design: no I/O while rendering. A child component's `mount` may hit the
