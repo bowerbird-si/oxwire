@@ -30,6 +30,12 @@ final class OracleServiceProvider extends ServiceProvider
             return substr(hash('sha256', 'component-'.++$sequence.$suffix), 0, $length);
         });
 
+        \Illuminate\Support\Facades\Gate::define('fixture-permitted', static fn ($user = null) => true);
+        \Illuminate\Support\Facades\Gate::define('fixture-denied', static fn ($user = null) => false);
+        Livewire::component('action-effects', ActionEffects::class);
+        Livewire::component('events', Events::class);
+        Livewire::component('event-receiver', EventReceiver::class);
+        Livewire::component('page-context', PageContext::class);
         Livewire::component('counter', Counter::class);
         Livewire::component('cart', Cart::class);
         Livewire::component('checkout', Checkout::class);

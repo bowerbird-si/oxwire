@@ -5,11 +5,11 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use OxwireOracle\OracleServiceProvider;
 
-foreach (['/counter' => 'page', '/lifecycle' => 'lifecycle-page', '/preferences' => 'preferences-page', '/checkout' => 'checkout-page', '/cart' => 'cart-page'] as $path => $template) {
+foreach (['/events' => 'events-page', '/action-effects' => 'action-effects-page', '/counter' => 'page', '/lifecycle' => 'lifecycle-page', '/preferences' => 'preferences-page', '/checkout' => 'checkout-page', '/cart' => 'cart-page'] as $path => $template) {
     Route::get($path, static function (Request $request) use ($template) {
         $bundle = $request->query('bundle', 'normal');
         abort_unless(in_array($bundle, ['normal', 'csp'], true), 404);
-        $csp = $bundle === 'csp';
+        $csp = $bundle === 'csp' || $request->cookie('fixture_bundle') === 'csp' && !$request->has('bundle');
         if ($template === 'cart-page') {
             // Each bundle starts the cache scenario with an empty fixture store.
             Illuminate\Support\Facades\Cache::flush();
@@ -20,11 +20,14 @@ foreach (['/counter' => 'page', '/lifecycle' => 'lifecycle-page', '/preferences'
             'assetUrl' => $csp ? '/fixture-assets/livewire.csp.min.js' : '/fixture-assets/livewire.min.js',
         ]);
 
+        $response->cookie('fixture_bundle', $csp ? 'csp' : 'normal');
         return $csp
             ? $response->header('Content-Security-Policy', "script-src 'self'; object-src 'none'; base-uri 'none'")
             : $response;
     });
 }
+
+Route::livewire('/page-context/{entry}/{amount}', 'page-context')->middleware(\OxwireOracle\PageLocale::class);
 
 Route::get('/fixture-assets/{file}', static function (string $file) {
     abort_unless(in_array($file, ['livewire.min.js', 'livewire.csp.min.js'], true), 404);

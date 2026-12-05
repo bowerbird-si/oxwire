@@ -35,6 +35,9 @@ function normalizeRun(run, { backend, origin }) {
       delete rest.kids;
     }
     const normalizedMemo = { ...rest, id: id(componentId) };
+    if (Array.isArray(normalizedMemo.parent) && normalizedMemo.parent.length === 2) {
+      normalizedMemo.parent = [id(normalizedMemo.parent[0]), normalizedMemo.parent[1]];
+    }
     if (origin && normalizedMemo.origin === origin) normalizedMemo.origin = '<fixture-origin>';
     if (children !== undefined) {
       // Only the two *empty* encodings are equivalent. Keep every nonempty

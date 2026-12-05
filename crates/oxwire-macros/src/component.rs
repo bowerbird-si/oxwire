@@ -30,9 +30,33 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
     let mut name: Option<LitStr> = None;
     let mut view: Option<LitStr> = None;
     let mut template: Option<LitStr> = None;
+    let mut release: Option<LitStr> = None;
+    let mut isolate = false;
+    let mut layout = None;
+    let mut title = None;
+    let mut other = Vec::new();
+    for attr in std::mem::take(&mut input.attrs) {
+        if attr.path().is_ident("isolate") {
+            if isolate || !matches!(attr.meta, syn::Meta::Path(_)) {
+                return Err(syn::Error::new(attr.span(), "expected one bare #[isolate]"));
+            }
+            isolate = true;
+        } else if attr.path().is_ident("layout") {
+            set_literal(&mut layout, &attr)?;
+        } else if attr.path().is_ident("title") {
+            set_literal(&mut title, &attr)?;
+        } else {
+            other.push(attr);
+        }
+    }
+    input.attrs = other;
     let mut features = Vec::<syn::Expr>::new();
     let mut validate_on_update = false;
     parser(|meta| {
+        if meta.path.is_ident("isolate") && !isolate {
+            isolate = true;
+            return Ok(());
+        }
         if meta.path.is_ident("validate_on_update") {
             if validate_on_update {
                 return Err(meta.error("duplicate validate_on_update option"));
@@ -52,8 +76,14 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
             &mut view
         } else if meta.path.is_ident("template") {
             &mut template
+        } else if meta.path.is_ident("release") {
+            &mut release
+        } else if meta.path.is_ident("layout") {
+            &mut layout
+        } else if meta.path.is_ident("title") {
+            &mut title
         } else {
-            return Err(meta.error("expected name, view, template, features or validate_on_update"));
+            return Err(meta.error("unrecognized component option"));
         };
         if target.is_some() {
             return Err(meta.error("duplicate component option"));
@@ -80,6 +110,9 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
         None => quote!(None),
     };
     let view = option(view);
+    let release = release.unwrap_or_else(|| LitStr::new("1", Span::call_site()));
+    let layout = option(layout);
+    let title = option(title);
     let files = match &template {
         Some(source) => quote!(&[("component.blade.html", #source.as_bytes())]),
         None => quote!(&[]),
@@ -122,6 +155,8 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
             mount_fields.push(quote_spanned! {field.span()=>
                 if let Some(value) = props.get(#name).or_else(|| props.get(#kebab)) {
                     self.#field_name = #core::__adapter::prop(#name, value.clone())?;
+                } else if let Some(value) = cx.page_parameter(#name)? {
+                    self.#field_name = value;
                 }
             });
             remove_props.push(quote! {
@@ -167,6 +202,28 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
             const NAME: &'static str = #name;
             const VIEW: Option<&'static str> = #view;
             const TEMPLATE: Option<&'static str> = #template;
+            const RELEASE: &'static str = #release;
+            const ISOLATE: bool = #isolate;
+            const LAYOUT: Option<&'static str> = #layout;
+            const TITLE: Option<&'static str> = #title;
+
+            fn __methods() -> &'static [#core::__adapter::MethodSpec] {
+                #[allow(unused_imports)]
+                use #core::__adapter::Defaults as _;
+                Self::__OXWIRE_METHODS
+            }
+
+            fn __listeners() -> &'static [(&'static str, #core::__adapter::Action<Self>)] {
+                #[allow(unused_imports)]
+                use #core::__adapter::Defaults as _;
+                Self::__OXWIRE_LISTENERS
+            }
+
+            fn __client_js(&mut self) -> #core::__adapter::Props {
+                #[allow(unused_imports)]
+                use #core::__adapter::Defaults as _;
+                self.__oxwire_client_js()
+            }
 
             fn __mount<'a>(
                 &'a mut self,
@@ -264,6 +321,95 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
     })
 }
 
+fn set_literal(target: &mut Option<LitStr>, attr: &Attribute) -> Result<()> {
+    if target.is_some() {
+        return Err(syn::Error::new(attr.span(), "duplicate Oxwire attribute"));
+    }
+    *target = Some(attr.parse_args()?);
+    Ok(())
+}
+
+#[derive(Default)]
+struct MethodOptions {
+    listeners: Vec<LitStr>,
+    renderless: bool,
+    asynchronous: bool,
+    json: bool,
+    js: bool,
+    skip_transition: bool,
+    transition: Option<LitStr>,
+    policies: Vec<syn::Path>,
+}
+
+impl MethodOptions {
+    fn take(method: &mut ImplItemFn) -> Result<Self> {
+        let mut options = Self::default();
+        for attr in std::mem::take(&mut method.attrs) {
+            let path = attr.path();
+            let flag = if path.is_ident("renderless") {
+                &mut options.renderless
+            } else if path.is_ident("async_action") {
+                &mut options.asynchronous
+            } else if path.is_ident("json") {
+                &mut options.json
+            } else if path.is_ident("js") {
+                &mut options.js
+            } else if path.is_ident("on") {
+                options.listeners.push(attr.parse_args()?);
+                continue;
+            } else if path.is_ident("transition") {
+                if !matches!(attr.meta, syn::Meta::Path(_)) {
+                    attr.parse_args_with(|input: syn::parse::ParseStream<'_>| {
+                        if input.peek(LitStr) {
+                            if options.transition.is_some() {
+                                return Err(input.error("duplicate transition type"));
+                            }
+                            options.transition = Some(input.parse()?);
+                            if input.is_empty() {
+                                return Ok(());
+                            }
+                            input.parse::<Token![,]>()?;
+                        }
+                        let flag = input.parse::<Ident>()?;
+                        if flag != "skip" || options.skip_transition {
+                            return Err(syn::Error::new(flag.span(), "expected one transition skip flag"));
+                        }
+                        options.skip_transition = true;
+                        Ok(())
+                    })?;
+                }
+                continue;
+            } else if path.is_ident("authorize") {
+                options.policies.push(attr.parse_args()?);
+                continue;
+            } else {
+                method.attrs.push(attr);
+                continue;
+            };
+            if *flag || !matches!(attr.meta, syn::Meta::Path(_)) {
+                return Err(syn::Error::new(attr.span(), "expected one bare Oxwire attribute"));
+            }
+            *flag = true;
+        }
+        if (options.json || options.asynchronous) && !options.listeners.is_empty()
+            || options.js
+                && (options.json
+                    || options.asynchronous
+                    || options.renderless
+                    || !options.listeners.is_empty()
+                    || !options.policies.is_empty()
+                    || options.transition.is_some()
+                    || options.skip_transition)
+        {
+            return Err(syn::Error::new(
+                method.sig.span(),
+                "conflicting Oxwire method attributes",
+            ));
+        }
+        Ok(options)
+    }
+}
+
 pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
     if !args.is_empty()
         || input.trait_.is_some()
@@ -278,6 +424,9 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
 
     let core = core();
     let mut arms = Vec::new();
+    let mut methods = Vec::new();
+    let mut listeners = Vec::new();
+    let mut js_callbacks = Vec::new();
     let mut computed = Vec::new();
     let mut mount = None;
     let mut with = None;
@@ -312,12 +461,56 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
             });
             continue;
         }
+        let options = MethodOptions::take(method)?;
         let is_mount = name == "mount";
-        if !is_mount && (!matches!(method.vis, Visibility::Public(_)) || reserved(name)) {
+        let cfg: Vec<_> = method
+            .attrs
+            .iter()
+            .filter(|a| a.path().is_ident("cfg"))
+            .cloned()
+            .collect();
+        if options.js {
+            if is_mount
+                || reserved(name)
+                || method.sig.asyncness.is_some()
+                || method.sig.inputs.len() != 1
+                || !matches!(method.sig.receiver(), Some(r) if matches!(r.kind, syn::ReceiverKind::Reference(_, None, _)))
+            {
+                return Err(syn::Error::new(
+                    method.sig.span(),
+                    "#[js] takes only &self or &mut self and returns JavaScript text",
+                ));
+            }
+            let ident = &method.sig.ident;
+            js_callbacks.push(quote! {
+                #(#cfg)*
+                {
+                    let expression: String = self.#ident().into();
+                    methods.insert(#name.into(), #core::__adapter::Value::String(expression));
+                }
+            });
             continue;
         }
-        let call = shim(method, &core, is_mount)?;
-        let cfg = method.attrs.iter().filter(|a| a.path().is_ident("cfg"));
+        let listens = !options.listeners.is_empty();
+        let attributed = listens
+            || options.json
+            || options.asynchronous
+            || options.renderless
+            || !options.policies.is_empty()
+            || options.transition.is_some()
+            || options.skip_transition;
+        if attributed
+            && (is_mount || reserved(name) || (!listens && !matches!(method.vis, Visibility::Public(_))))
+        {
+            return Err(syn::Error::new(
+                method.sig.span(),
+                "this Oxwire attribute requires an action or listener",
+            ));
+        }
+        if !is_mount && !listens && (!matches!(method.vis, Visibility::Public(_)) || reserved(name)) {
+            continue;
+        }
+        let call = shim(method, &core, is_mount, &options)?;
         if is_mount {
             if mount.is_some() {
                 return Err(syn::Error::new(
@@ -335,7 +528,20 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
                     Box::pin(async move { #call })
                 }
             });
+        } else if listens {
+            for event in &options.listeners {
+                listeners.push(quote! {
+                    #(#cfg)*
+                    (#event, |state, cx, params| Box::pin(async move { #call })),
+                });
+            }
         } else {
+            let json = options.json;
+            let asynchronous = options.asynchronous || json;
+            methods.push(quote! {
+                #(#cfg)*
+                #core::__adapter::MethodSpec { name: #name, asynchronous: #asynchronous, json: #json },
+            });
             arms.push(quote! {
                 #(#cfg)*
                 (#name, |state, cx, params| Box::pin(async move { #call })),
@@ -370,6 +576,16 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
                 #(#computed)*
             ];
 
+            const __OXWIRE_METHODS: &'static [#core::__adapter::MethodSpec] = &[#(#methods)*];
+            const __OXWIRE_LISTENERS: &'static [(&'static str, #core::__adapter::Action<Self>)] = &[#(#listeners)*];
+
+            fn __oxwire_client_js(&mut self) -> #core::__adapter::Props {
+                #[allow(unused_mut)]
+                let mut methods = #core::__adapter::Props::new();
+                #(#js_callbacks)*
+                methods
+            }
+
             const __OXWIRE_ACTIONS: &'static [(&'static str, #core::__adapter::Action<Self>)] = &[
                 #(#arms)*
             ];
@@ -391,7 +607,7 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
     })
 }
 
-fn shim(method: &mut ImplItemFn, core: &Tokens, mount: bool) -> Result<Tokens> {
+fn shim(method: &mut ImplItemFn, core: &Tokens, mount: bool, options: &MethodOptions) -> Result<Tokens> {
     let sig = &mut method.sig;
     if !sig.generics.params.is_empty()
         || sig.generics.where_clause.is_some()
@@ -401,26 +617,6 @@ fn shim(method: &mut ImplItemFn, core: &Tokens, mount: bool) -> Result<Tokens> {
         || sig.constness.is_some()
     {
         return Err(syn::Error::new(sig.span(), "unsupported Oxwire method signature"));
-    }
-    if method.attrs.iter().any(|a| {
-        [
-            "on",
-            "computed",
-            "updating",
-            "updated",
-            "renderless",
-            "async_action",
-            "json",
-            "js",
-            "transition",
-        ]
-        .iter()
-        .any(|n| a.path().is_ident(n))
-    }) {
-        return Err(syn::Error::new(
-            sig.span(),
-            "only plain actions and mount are supported",
-        ));
     }
     let Some(FnArg::Receiver(receiver)) = sig.inputs.first() else {
         return Err(syn::Error::new(sig.span(), "Oxwire methods require &mut self"));
@@ -451,10 +647,15 @@ fn shim(method: &mut ImplItemFn, core: &Tokens, mount: bool) -> Result<Tokens> {
                 "Oxwire parameters must be plain identifiers",
             ));
         }
-        let mut context = false;
+        let mut parameter = None;
         for attr in &arg.attrs {
-            if attr.path().is_ident("cx") && !context && matches!(attr.meta, syn::Meta::Path(_)) {
-                context = true;
+            if matches!(attr.meta, syn::Meta::Path(_))
+                && parameter.is_none()
+                && ["cx", "inject", "route", "route_model"]
+                    .iter()
+                    .any(|name| attr.path().is_ident(name))
+            {
+                parameter = attr.path().get_ident().map(ToString::to_string);
             } else {
                 return Err(syn::Error::new(
                     attr.span(),
@@ -464,7 +665,7 @@ fn shim(method: &mut ImplItemFn, core: &Tokens, mount: bool) -> Result<Tokens> {
         }
         arg.attrs.clear();
         let ty = &arg.ty;
-        if context {
+        if parameter.as_deref() == Some("cx") {
             if has_context
                 || !matches!(ty.as_ref(), Type::Reference(r) if r.mutability.is_some() && r.lifetime.is_none())
             {
@@ -489,11 +690,24 @@ fn shim(method: &mut ImplItemFn, core: &Tokens, mount: bool) -> Result<Tokens> {
             let raw = pat.ident.to_string();
             let name = raw.strip_prefix("r#").unwrap_or(&raw);
             let optional = matches!(ty.as_ref(), Type::Path(p) if p.path.segments.last().is_some_and(|s| s.ident == "Option"));
-            let source = if mount {
-                let kebab = name.to_kebab_case();
-                quote!(#core::__adapter::mount_arg(props, #name, #kebab, #optional)?)
-            } else {
-                quote!(args.take(#name, #optional)?)
+            let source = match parameter.as_deref() {
+                Some("inject") => quote!(cx.extract().await?),
+                Some("route") if mount => quote!(cx.route_arg(#name)?),
+                Some("route_model") if mount => quote!(cx.route_model(#name).await?),
+                Some(_) => {
+                    return Err(syn::Error::new(
+                        ty.span(),
+                        "route arguments are only available on mount",
+                    ));
+                }
+                None if mount => {
+                    let kebab = name.to_kebab_case();
+                    quote!(match cx.page_parameter(#name)? {
+                        Some(value) => value,
+                        None => #core::__adapter::mount_arg(props, #name, #kebab, #optional)?,
+                    })
+                }
+                None => quote!(args.take(#name, #optional)?),
             };
             bind.push(quote_spanned! {ty.span()=> let #variable: #ty = #source; });
             pass.push(quote!(#variable));
@@ -506,15 +720,61 @@ fn shim(method: &mut ImplItemFn, core: &Tokens, mount: bool) -> Result<Tokens> {
     let finish = (!mount).then(|| quote!(args.finish()?;));
     let state = if mount { quote!(self) } else { quote!(state) };
     let expression = quote!(#state.#ident(#(#pass),*) #await_);
-    let serialize = if returns_result(&sig.output) {
-        serialize_callback(core, state, expression)
+    let policies = &options.policies;
+    let authorize = quote! {
+        #(#core::__adapter::authorize_decision((#policies)(cx).await)?;)*
+    };
+    let renderless = options.renderless.then(|| quote!(cx.renderless_call();));
+    let transition = options
+        .transition
+        .as_ref()
+        .map(|kind| quote!(cx.transition(#kind);));
+    let skip_transition = options.skip_transition.then(|| quote!(cx.skip_transition();));
+    let serialize = if mount {
+        if returns_result(&sig.output) {
+            serialize_callback(core, state, expression)
+        } else {
+            quote!(#core::__adapter::action_value(#expression))
+        }
     } else {
-        quote!(#core::__adapter::action_value(#expression))
+        let prepare = quote!(#core::__adapter::Return(value).prepare());
+        if returns_result(&sig.output) && !options.json {
+            quote! {
+                #[allow(unused_imports)]
+                use #core::__adapter::SerializeReturn as _;
+                let result = { match #expression {
+                    Ok(value) => Ok(#prepare),
+                    Err(error) => Err(error),
+                }};
+                match result {
+                    Ok(value) => value?.effect(cx),
+                    Err(error) => {
+                        #core::__adapter::recover(state, cx, Err::<(), _>(error))?;
+                        Ok(#core::__adapter::Value::Null)
+                    }
+                }
+            }
+        } else {
+            let q = returns_result(&sig.output).then(|| quote!(?));
+            quote! {
+                #[allow(unused_imports)]
+                use #core::__adapter::SerializeReturn as _;
+                let result = {
+                    let value = (#expression) #q;
+                    #prepare
+                }?;
+                result.effect(cx)
+            }
+        }
     };
     Ok(quote! {
+        #authorize
         #args
         #(#bind)*
         #finish
+        #renderless
+        #transition
+        #skip_transition
         #serialize
     })
 }
@@ -525,20 +785,22 @@ pub(super) fn returns_result(output: &ReturnType) -> bool {
 }
 
 fn reserved(name: &str) -> bool {
-    matches!(
-        name,
-        "boot"
-            | "booted"
-            | "exception"
-            | "rendering"
-            | "rendered"
-            | "scriptSrc"
-            | "script_src"
-            | "placeholder"
-            | "render"
-    ) || ["hydrate", "dehydrate", "updating", "updated"]
-        .iter()
-        .any(|prefix| name.starts_with(prefix))
+    name.starts_with("__")
+        || matches!(
+            name,
+            "boot"
+                | "booted"
+                | "exception"
+                | "rendering"
+                | "rendered"
+                | "scriptSrc"
+                | "script_src"
+                | "placeholder"
+                | "render"
+        )
+        || ["hydrate", "dehydrate", "updating", "updated"]
+            .iter()
+            .any(|prefix| name.starts_with(prefix))
 }
 
 fn property_hook(method: &mut ImplItemFn, core: &Tokens) -> Result<Option<(usize, Tokens)>> {

@@ -1072,3 +1072,413 @@ async fn computed_keys_scope_by_instance_or_component_share_and_expire() -> Test
     );
     Ok(())
 }
+
+#[oxwire::component(
+    release = "2",
+    template = "<div>{{ value }}<x-oxwire-json-child wire:key=\"child\" /></div>"
+)]
+#[isolate]
+#[derive(Serialize, Deserialize, Default)]
+struct JsonPanel {
+    value: i32,
+    protected_calls: i32,
+}
+
+#[oxwire::component(template = "<span>child</span>")]
+#[derive(Serialize, Deserialize, Default)]
+struct JsonChild {}
+
+async fn deny_action(_: &mut Cx) -> Result<bool> {
+    Ok(false)
+}
+
+#[oxwire::actions]
+impl JsonPanel {
+    #[json]
+    #[authorize(deny_action)]
+    pub fn forbidden(&mut self, #[cx] cx: &mut Cx) {
+        self.protected_calls += 1;
+        if let Some(session) = cx.session() {
+            session.put("forbidden_action_ran", true);
+        }
+    }
+
+    #[authorize(deny_action)]
+    pub fn forbidden_normal(&mut self) {
+        self.protected_calls += 1;
+    }
+
+    #[async_action]
+    pub fn add(&mut self, count: i32) -> i32 {
+        self.value += count;
+        self.value
+    }
+
+    #[json]
+    pub fn internal_error(&mut self) -> Result<()> {
+        Err(laravel::abort_with(418, "never return this message"))
+    }
+
+    #[json]
+    pub async fn invalid(&mut self, #[cx] cx: &mut Cx) -> Result<()> {
+        let form = ConfirmForm {
+            email: "one@example.test".into(),
+            confirmation: "other@example.test".into(),
+        };
+        cx.validate_only("confirmation", &form).prefix("form").await
+    }
+
+    #[renderless]
+    pub fn session_side_effect(&mut self, #[cx] cx: &mut Cx) -> bool {
+        cx.session()
+            .and_then(|session| session.get("forbidden_action_ran"))
+            .unwrap_or_default()
+    }
+
+    #[on("update.{value}")]
+    pub fn listen(&mut self, amount: i32) {
+        self.value += amount;
+    }
+
+    #[js]
+    pub fn client_only(&self) -> &'static str {
+        "return 7"
+    }
+
+    pub fn download(&mut self) -> Result<oxwire::Download> {
+        Ok(oxwire::Download::new("bytes.bin", vec![0, 0xff]))
+    }
+
+    pub fn large_download(&mut self) -> oxwire::Download {
+        oxwire::Download::new("large.bin", vec![0; 17])
+    }
+
+    pub fn flash(&mut self, #[cx] cx: &mut Cx, redirect: bool) {
+        if let Some(session) = cx.session() {
+            session.flash("notice", "saved");
+        }
+        if redirect {
+            cx.redirect("/flash-status").navigate();
+        }
+    }
+}
+
+#[oxwire::component(
+    template = r#"<section>{{ greeting }}|{{ amount }}</section><x-oxwire-layout-slot name="heading"><b>{{ greeting }}</b></x-oxwire-layout-slot>"#
+)]
+#[layout("oxwire-test::full-layout")]
+#[title("A full page")]
+#[derive(Serialize, Deserialize, Default)]
+struct FullPagePanel {
+    greeting: String,
+    amount: i32,
+}
+
+#[derive(Clone)]
+struct PageRecord(String);
+
+impl laravel::routing::RouteModel for PageRecord {
+    const PARAMETER: &'static str = "entry";
+    type Key = String;
+
+    async fn find(key: String) -> Result<Option<Self>> {
+        Ok((key == "entry").then(|| Self("Hello".into())))
+    }
+}
+
+#[oxwire::actions]
+impl FullPagePanel {
+    pub async fn mount(
+        &mut self,
+        #[route_model] entry: PageRecord,
+        amount: i32,
+        #[cx] cx: &mut Cx,
+    ) -> Result<()> {
+        if amount == 0 {
+            cx.redirect("/two");
+        }
+        self.greeting = entry.0;
+        self.amount = amount;
+        Ok(())
+    }
+
+    pub fn back_to_self(&mut self, #[cx] cx: &mut Cx) -> Result<()> {
+        cx.redirect_page::<Self>(("entry", 4))?.navigate();
+        Ok(())
+    }
+
+    pub fn language(&mut self) -> Option<String> {
+        laravel::context::get_hidden("oxblade.locale")
+    }
+}
+
+async fn effects_router() -> TestResult<axum::Router> {
+    effects_router_with_render_on_redirect(false).await
+}
+
+async fn effects_router_with_render_on_redirect(render_on_redirect: bool) -> TestResult<axum::Router> {
+    let app = application(OxwireServiceProvider::default())
+        .with_config(move |config, _| {
+            let config = config.section_mut::<oxwire::OxwireConfig>();
+            config.max_download_bytes = 16;
+            config.render_on_redirect = render_on_redirect;
+        })
+        .with_routing(|routing, _| {
+            routing.web(|routes| {
+                routes.get("/actions", || async {
+                    laravel::view::view("oxwire-test::json-panel", ())
+                });
+                routes
+                    .get(
+                        "/page/{entry}/{amount}",
+                        oxwire::page::<FullPagePanel>().handler(),
+                    )
+                    .middleware(SetLocale);
+                routes.get("/flash-status", |session: laravel::session::Session| async move {
+                    session
+                        .get::<String>("notice")
+                        .unwrap_or_else(|| "missing".into())
+                });
+            });
+        })
+        .try_create()?;
+    Ok(OxwireServiceProvider::router(app)
+        .await
+        .map_err(|error| error.to_string())?)
+}
+
+#[derive(Clone, Copy)]
+struct SetLocale;
+
+impl Middleware for SetLocale {
+    async fn handle(&self, request: Request, next: Next) -> Result<Response> {
+        oxblade_laravel::translation::set_locale("nl")?;
+        Ok(next.run(request).await)
+    }
+}
+
+fn action(method: &str, params: Value) -> Value {
+    json!({"method": method, "params": params, "metadata": {}})
+}
+
+#[tokio::test]
+async fn bundled_json_denial_cannot_run_the_action_or_shift_returns() -> TestResult {
+    let router = effects_router().await?;
+    let page = page(&router, "/actions", None).await?;
+    let initial: Value = serde_json::from_str(&page.snapshot)?;
+    assert_eq!(initial["memo"]["release"], "o1-a-2");
+    assert_eq!(initial["memo"]["isolate"], true);
+    assert_eq!(
+        initial["memo"]["json"],
+        json!(["forbidden", "internal_error", "invalid"])
+    );
+    assert_eq!(
+        initial["memo"]["async"],
+        json!(["forbidden", "add", "internal_error", "invalid"])
+    );
+    assert!(initial["memo"]["kids"].is_object());
+    let result = update(
+        &router,
+        &page,
+        vec![component(
+            &page,
+            json!({}),
+            json!([
+                action("add", json!([3])),
+                action("forbidden", json!([])),
+                action("internal_error", json!([])),
+                action("invalid", json!([])),
+                action("session_side_effect", json!([])),
+                action("add", json!({"count": 2})),
+            ]),
+        )],
+    )
+    .await?;
+    let result = &result["components"][0];
+    let snapshot: Value = serde_json::from_str(result["snapshot"].as_str().ok_or("snapshot missing")?)?;
+    assert_eq!(snapshot["data"], json!({"value": 5, "protected_calls": 0}));
+    assert_eq!(snapshot["memo"]["kids"], initial["memo"]["kids"]);
+    assert_eq!(snapshot["memo"]["children"], initial["memo"]["children"]);
+    assert_eq!(snapshot["memo"]["errors"], json!([]));
+    let effects = &result["effects"];
+    assert_eq!(effects["returns"], json!([3, null, null, null, false, 5]));
+    assert_eq!(
+        effects["returnsMeta"],
+        json!({
+            "1": {"status": 403}, "2": {"status": 500},
+            "3": {"errors": {"form.confirmation": ["The email confirmation must match."]}},
+        })
+    );
+    assert!(!effects.as_object().ok_or("effects missing")?.contains_key("html"));
+    assert_eq!(effects["js"]["client_only"], "return 7");
+
+    for (method, status) in [
+        ("listen", 419),
+        ("client_only", 419),
+        ("forbidden_normal", 403),
+        ("large_download", 413),
+    ] {
+        let input = component(&page, json!({}), json!([action(method, json!([]))]));
+        assert_eq!(
+            send(&router, &page, &page.token, vec![input]).await?.status(),
+            status,
+            "{method}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn listener_binding_and_download_effects() -> TestResult {
+    let router = effects_router().await?;
+    let page = page(&router, "/actions", None).await?;
+    let result = update(
+        &router,
+        &page,
+        vec![component(
+            &page,
+            json!({}),
+            json!([
+                action("__dispatch", json!(["update.0", {"amount": 4}])),
+                action("__dispatch", json!(["update.4", [3]])),
+                action("download", json!([])),
+            ]),
+        )],
+    )
+    .await?;
+    let effects = &result["components"][0]["effects"];
+    assert_eq!(
+        effects["download"],
+        json!({"name":"bytes.bin", "contentType":"application/octet-stream", "content":"AP8="})
+    );
+    assert!(effects["html"].as_str().ok_or("no HTML")?.contains(">7"));
+    for (params, status) in [(json!(["unknown", []]), 419), (json!(["update.0", 1]), 404)] {
+        let input = component(&page, json!({}), json!([action("__dispatch", params)]));
+        assert_eq!(
+            send(&router, &page, &page.token, vec![input]).await?.status(),
+            status
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn full_page_model_locale_layout_and_mount_redirect() -> TestResult {
+    let router = effects_router().await?;
+    let path = "/page/entry/4";
+    let response = router
+        .clone()
+        .oneshot(HttpRequest::get(format!("{ORIGIN}{path}")).body(Body::empty())?)
+        .await?;
+    assert_eq!(response.headers()[header::PRAGMA], "no-cache");
+    let cookies = response_cookies(&response);
+    let status = response.status();
+    let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
+    assert_eq!(status, 200, "{html}");
+    assert!(html.contains("<title>A full page</title>"), "{html}");
+    assert!(html.contains("<header><b>Hello</b></header>"), "{html}");
+    assert!(html.contains(">Hello|4</section>"), "{html}");
+    let mounted = Page {
+        cookies,
+        token: attribute(&html, "data-csrf")?,
+        snapshot: attribute(&html, "wire:snapshot")?,
+    };
+    let snapshot: Value = serde_json::from_str(&mounted.snapshot)?;
+    assert_eq!(snapshot["memo"]["locale"], "nl");
+    let updated = update(
+        &router,
+        &mounted,
+        vec![component(
+            &mounted,
+            json!({}),
+            json!([action("language", json!([]))]),
+        )],
+    )
+    .await?;
+    assert_eq!(updated["components"][0]["effects"]["returns"], json!(["nl"]));
+    let moved = update(
+        &router,
+        &mounted,
+        vec![component(
+            &mounted,
+            json!({}),
+            json!([action("back_to_self", json!([]))]),
+        )],
+    )
+    .await?;
+    assert_eq!(
+        moved["components"][0]["effects"]["redirect"],
+        format!("{ORIGIN}{path}")
+    );
+    for (path, status) in [("/page/entry/0", 302), ("/page/missing/4", 404)] {
+        let response = router
+            .clone()
+            .oneshot(HttpRequest::get(format!("{ORIGIN}{path}")).body(Body::empty())?)
+            .await?;
+        assert_eq!(response.status(), status);
+        if status == 302 {
+            assert_eq!(response.headers()[header::LOCATION], "/two");
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn flash_is_kept_only_for_an_update_redirect() -> TestResult {
+    let router = effects_router().await?;
+    for (redirect, text) in [(false, "missing"), (true, "saved")] {
+        let mounted = page(&router, "/actions", None).await?;
+        let response = send(
+            &router,
+            &mounted,
+            &mounted.token,
+            vec![component(
+                &mounted,
+                json!({}),
+                json!([action("flash", json!([redirect])),]),
+            )],
+        )
+        .await?;
+        assert_eq!(response.status(), 200);
+        let cookies = response_cookies(&response);
+        let result: Value = serde_json::from_slice(&to_bytes(response.into_body(), 2_000_000).await?)?;
+        let effects = &result["components"][0]["effects"];
+        if redirect {
+            assert_eq!(effects["redirect"], "/flash-status");
+            assert_eq!(effects["redirectUsingNavigate"], true);
+            assert!(effects.get("html").is_none());
+        } else {
+            assert!(effects["html"].is_string());
+        }
+        let response = router
+            .clone()
+            .oneshot(
+                HttpRequest::get(format!("{ORIGIN}/flash-status"))
+                    .header(header::COOKIE, cookies)
+                    .body(Body::empty())?,
+            )
+            .await?;
+        assert_eq!(to_bytes(response.into_body(), 1024).await?, text);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn redirect_can_keep_rendering_enabled() -> TestResult {
+    let router = effects_router_with_render_on_redirect(true).await?;
+    let mounted = page(&router, "/actions", None).await?;
+    let response = update(
+        &router,
+        &mounted,
+        vec![component(
+            &mounted,
+            json!({}),
+            json!([action("flash", json!([true])),]),
+        )],
+    )
+    .await?;
+    let effects = &response["components"][0]["effects"];
+    assert_eq!(effects["redirect"], "/flash-status");
+    assert!(effects["html"].is_string());
+    Ok(())
+}

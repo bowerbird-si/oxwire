@@ -120,3 +120,8 @@ client surface inventory and re-record the cases. The surface extraction
 looks for static property references and strings in both bundle ASTs.
 It is a review aid and cannot detect arbitrary behavioral changes or
 server-only keys.
+
+The events, action-effects and page-context fixtures cover nested event
+listeners and dispatch targeting, server action effects, full-page routing and
+layout slots, and locale and history-cache handling. The page case can assert a
+document title and the cache headers on both page and update responses.

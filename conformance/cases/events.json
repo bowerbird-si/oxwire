@@ -1,0 +1,28 @@
+{
+  "id": "events",
+  "path": "/events",
+  "steps": [
+    { "click": "#publish" },
+    { "idle": true, "updates": 2 },
+    { "text": "#count", "equals": "2" },
+    { "click": "#target" },
+    { "idle": true, "updates": 4 },
+    { "text": "#received", "equals": "3" },
+    { "click": "#ref" },
+    { "idle": true, "updates": 6 },
+    { "text": "#count", "equals": "3" },
+    { "click": "#el" },
+    { "idle": true, "updates": 8 },
+    { "text": "#count", "equals": "4" },
+    { "click": "#child-save" },
+    { "idle": true, "updates": 10 },
+    { "text": "#received", "equals": "3" },
+    { "broadcast": "channel:public:Notice", "payload": { "amount": 1 } },
+    { "idle": true, "updates": 11 },
+    { "broadcast": "private:private:Notice", "payload": { "amount": 2 } },
+    { "idle": true, "updates": 12 },
+    { "broadcast": "presence:presence:Notice", "payload": { "amount": 3 } },
+    { "idle": true, "updates": 13 },
+    { "text": "#count", "equals": "10" }
+  ]
+}

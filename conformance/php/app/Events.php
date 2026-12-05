@@ -1,0 +1,56 @@
+<?php
+
+namespace OxwireOracle;
+
+use Livewire\Attributes\On;
+use Livewire\Component;
+
+final class Events extends Component
+{
+    public int $count = 0;
+    public int $topic = 7;
+
+    public function publish(): void
+    {
+        $this->dispatch("notice.{$this->topic}", amount: 2)->self();
+    }
+
+    public function targeted(): void
+    {
+        $this->dispatch('delivery', 3)->to(EventReceiver::class);
+    }
+
+    public function reference(): void
+    {
+        $this->dispatch('ping')->ref('sink');
+    }
+
+    public function element(): void
+    {
+        $this->dispatch('ping')->el('#sink');
+    }
+
+    #[On('notice.{topic}')]
+    public function receive(int $amount): void
+    {
+        $this->count += $amount;
+    }
+
+    #[On('echo:public,Notice')]
+    #[On('echo-private:private,Notice')]
+    #[On('echo-presence:presence,Notice')]
+    public function receiveBroadcast(array $notice): void
+    {
+        $this->count += $notice['amount'];
+    }
+
+    public function ping(): void
+    {
+        $this->count++;
+    }
+
+    public function render()
+    {
+        return view('events');
+    }
+}

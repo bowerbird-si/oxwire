@@ -8,9 +8,9 @@ use laravel::{
 };
 
 use crate::{
-    ComponentResponse, Effects, Error, Lifecycle, Path, Result, UpdateRequest, UpdateResponse,
-    component::protocol,
-    page::{Budget, Render},
+    ComponentResponse, Error, Lifecycle, Path, Result, UpdateRequest, UpdateResponse,
+    component::{Denied, protocol},
+    page::{Budget, Render, cache_headers, current_locale, restore_locale},
     provider::Runtime,
     routes::{Reenter, Replay, ReplayOutcome},
     validate_bundle,
@@ -109,6 +109,7 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
     let replay = request.extension::<Arc<Replay>>().cloned().ok_or_else(|| {
         laravel::abort_with(500, "serve the application with OxwireServiceProvider::router")
     })?;
+    let session = request.extension::<laravel::session::Session>().cloned();
     let (parts, _) = request.into_http().into_parts();
     let mut last_route = None;
     for snapshot in &verified {
@@ -138,6 +139,7 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
     // Finish typed writes in all components before running any browser calls.
     let mut prepared = Vec::with_capacity(verified.len());
     for ((snapshot, entry), component) in verified.iter().zip(&registry).zip(input.components) {
+        restore_locale(&snapshot.memo().locale)?;
         let mut instance = (entry.hydrate)(snapshot)?;
         let mut cx = render.cx(snapshot.memo(), entry);
         cx.restore_errors(&snapshot.memo().errors);
@@ -175,47 +177,115 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
         for (path, _) in &updates {
             instance.hook(Lifecycle::Updated(path), &mut cx).await?;
         }
-        prepared.push((instance, cx, component.calls));
+        prepared.push((instance, cx, component.calls, current_locale()));
     }
 
     let mut responses = Vec::with_capacity(verified.len());
-    for ((snapshot, entry), (mut instance, mut cx, calls)) in verified.iter().zip(registry).zip(prepared) {
+    let mut redirected = false;
+    for ((snapshot, entry), (mut instance, mut cx, calls, locale)) in
+        verified.iter().zip(registry).zip(prepared)
+    {
+        restore_locale(&locale)?;
         let mut memo = snapshot.memo().clone();
         let mut returns = Vec::with_capacity(calls.len());
-        for call in calls {
-            let result = match call.method.as_str() {
-                "$refresh" | "$commit" | "$sync" | "$set" => serde_json::Value::Null,
-                // Livewire 4.4.11 rejects a direct lifecycle call as an
-                // application error (500), before searching its action table.
-                "mount" => return Err(laravel::abort(500)),
-                _ => instance.call(&mut cx, call).await?,
+        let mut all_renderless = !calls.is_empty();
+        for (index, call) in calls.into_iter().enumerate() {
+            cx.call_renderless = call
+                .metadata
+                .get("renderless")
+                .and_then(serde_json::Value::as_bool)
+                == Some(true);
+            let is_json = (entry.methods)()
+                .iter()
+                .any(|spec| spec.json && spec.name == call.method);
+            let result = if is_json {
+                // Both the static table and authenticated snapshot must declare JSON.
+                if !["json", "async"].iter().all(|key| {
+                    memo.extra
+                        .get(*key)
+                        .and_then(serde_json::Value::as_array)
+                        .is_some_and(|methods| {
+                            methods
+                                .iter()
+                                .any(|name| name.as_str() == Some(call.method.as_str()))
+                        })
+                }) {
+                    return Err(protocol(Error::Snapshot));
+                }
+
+                // Livewire v4.4.11, SupportJson (MIT). Oxwire intentionally
+                // suppresses every non-validation error other than a policy denial.
+                cx.skip_render();
+                let previous = cx.take_errors();
+                let result = instance.call(&mut cx, call).await;
+                let errors = cx.take_errors();
+                cx.put_errors(previous);
+                match result {
+                    Ok(value) => value,
+                    Err(error) => {
+                        let meta = if error.downcast_ref::<Denied>().is_some() {
+                            serde_json::json!({"status": 403})
+                        } else if error.downcast_ref::<crate::validation::Rejected>().is_some() {
+                            serde_json::json!({"errors": errors})
+                        } else if let Some(invalid) =
+                            error.downcast_ref::<laravel::validation::InvalidInput>()
+                        {
+                            serde_json::json!({"errors": invalid.errors()})
+                        } else {
+                            serde_json::json!({"status": 500})
+                        };
+                        cx.effects.returns_meta.insert(index, meta);
+                        serde_json::Value::Null
+                    }
+                }
+            } else {
+                match call.method.as_str() {
+                    "$refresh" | "$commit" | "$sync" | "$set" => serde_json::Value::Null,
+                    // Livewire 4.4.11 rejects a direct lifecycle call before
+                    // searching its action table.
+                    "mount" => return Err(laravel::abort(500)),
+                    _ => instance.call(&mut cx, call).await?,
+                }
             };
+            all_renderless &= cx.call_renderless;
             returns.push(result);
         }
         let retained: BTreeMap<_, _> = snapshot
             .retained_children()
             .map(|(key, child)| (key.to_owned(), child.clone()))
             .collect();
+        if all_renderless {
+            cx.skip_render();
+        }
         let (html, hints, instance) = render
             .update(entry, instance, &mut cx, &mut memo, &retained)
             .await?;
-        let effects = Effects {
-            html: Some(html),
-            returns: Some(returns),
-            ..Default::default()
-        };
-        memo.errors = cx.snapshot_errors()?;
+        cx.effects.html = html;
+        cx.effects.returns = Some(returns);
+        redirected |= cx.effects.redirect.is_some();
         let signed = runtime
             .keys()?
             .sign(&memo, &hints, &instance.dehydrate()?)
             .map_err(protocol)?;
         responses.push(ComponentResponse::Updated {
             snapshot: signed,
-            effects: Box::new(effects),
+            effects: Box::new(cx.effects),
         });
     }
-    Ok(Response::new(Json(UpdateResponse {
+    // Livewire v4.4.11, SupportRedirects::provide (MIT). Old flash is aged
+    // by the web session middleware; discard newly flashed values here.
+    if !redirected && let Some(session) = session {
+        for key in session.get::<Vec<String>>("_flash.new").unwrap_or_default() {
+            session.forget(&key);
+        }
+        session.forget("_flash.new");
+    }
+    let mut response = Response::new(Json(UpdateResponse {
         components: responses,
         ..Default::default()
-    })))
+    }));
+    if !verified.is_empty() {
+        cache_headers(&mut response);
+    }
+    Ok(response)
 }

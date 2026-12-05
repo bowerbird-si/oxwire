@@ -1,0 +1,118 @@
+{
+  "schema": 1,
+  "case": "page-context",
+  "provenance": {
+    "generator": "conformance/driver/record.mjs",
+    "backend": "php",
+    "origin": "http://127.0.0.1:19813",
+    "node": "v22.23.5",
+    "chromium": "159.0.8154.6",
+    "php": "8.4.27",
+    "framework": "v13.39.0",
+    "livewire": "v4.4.11",
+    "livewireCommit": "53f6c77b796cd7eb310300875afa877cfdf86bf5",
+    "composerLockSha256": "dbc0b427444f261c1d4ad61030ecef88c44ebe2cbe87614ad39de353378238bc",
+    "clock": "2026-12-04T10:00:00+00:00",
+    "debug": false
+  },
+  "bundles": {
+    "normal": {
+      "assetSha384": "58df645dcf594e87a5c41c4e9351c87a6b29be42d09f9cd3aa24af008b03d7b3aa53da252c614e1f92edd48a8aaafda1",
+      "initial": "<section wire:snapshot=\"{&quot;data&quot;:{&quot;message&quot;:&quot;Hello&quot;,&quot;count&quot;:4,&quot;locale&quot;:&quot;nl&quot;},&quot;memo&quot;:{&quot;id&quot;:&quot;d827551709e1ad5e20ee&quot;,&quot;name&quot;:&quot;page-context&quot;,&quot;path&quot;:&quot;page-context\\/welcome\\/4&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;page-context\\/{entry}\\/{amount}&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;nl&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;9ffb3bfb73c12b2543e45399494ca6543efb095a1334bc006ea634f9b21c81b8&quot;}\" wire:effects=\"[]\" wire:id=\"d827551709e1ad5e20ee\" wire:name=\"page-context\">\n    <p id=\"route-data\">Hello|4|nl</p>\n    <button id=\"check\" wire:click=\"check\">Check</button>\n</section>",
+      "updates": [
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"message\":\"Hello\",\"count\":4,\"locale\":\"nl\"},\"memo\":{\"id\":\"d827551709e1ad5e20ee\",\"name\":\"page-context\",\"path\":\"page-context\\/welcome\\/4\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"page-context\\/{entry}\\/{amount}\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"nl\",\"islands\":[]},\"checksum\":\"9ffb3bfb73c12b2543e45399494ca6543efb095a1334bc006ea634f9b21c81b8\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "check",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"message\":\"Hello\",\"count\":5,\"locale\":\"nl\"},\"memo\":{\"id\":\"d827551709e1ad5e20ee\",\"name\":\"page-context\",\"path\":\"page-context\\/welcome\\/4\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"page-context\\/{entry}\\/{amount}\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"nl\",\"islands\":[]},\"checksum\":\"44f7bdc3750d28747f76c44c68414dc11cd1d16392b8470795ad1d97e852a898\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"page-context\">\n    <p id=\"route-data\">Hello|5|nl</p>\n    <button id=\"check\" wire:click=\"check\">Check</button>\n</section>\n "
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        }
+      ],
+      "negative": {}
+    },
+    "csp": {
+      "assetSha384": "0e1f20b7010c0e642526db47fb6c56c1e59acc8c337580596423d283f30468414fd168820a47ee0fb2eedeff4793965e",
+      "initial": "<section wire:snapshot=\"{&quot;data&quot;:{&quot;message&quot;:&quot;Hello&quot;,&quot;count&quot;:4,&quot;locale&quot;:&quot;nl&quot;},&quot;memo&quot;:{&quot;id&quot;:&quot;d827551709e1ad5e20ee&quot;,&quot;name&quot;:&quot;page-context&quot;,&quot;path&quot;:&quot;page-context\\/welcome\\/4&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;page-context\\/{entry}\\/{amount}&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;nl&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;9ffb3bfb73c12b2543e45399494ca6543efb095a1334bc006ea634f9b21c81b8&quot;}\" wire:effects=\"[]\" wire:id=\"d827551709e1ad5e20ee\" wire:name=\"page-context\">\n    <p id=\"route-data\">Hello|4|nl</p>\n    <button id=\"check\" wire:click=\"check\">Check</button>\n</section>",
+      "updates": [
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"message\":\"Hello\",\"count\":4,\"locale\":\"nl\"},\"memo\":{\"id\":\"d827551709e1ad5e20ee\",\"name\":\"page-context\",\"path\":\"page-context\\/welcome\\/4\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"page-context\\/{entry}\\/{amount}\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"nl\",\"islands\":[]},\"checksum\":\"9ffb3bfb73c12b2543e45399494ca6543efb095a1334bc006ea634f9b21c81b8\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "check",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"message\":\"Hello\",\"count\":5,\"locale\":\"nl\"},\"memo\":{\"id\":\"d827551709e1ad5e20ee\",\"name\":\"page-context\",\"path\":\"page-context\\/welcome\\/4\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"page-context\\/{entry}\\/{amount}\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"nl\",\"islands\":[]},\"checksum\":\"44f7bdc3750d28747f76c44c68414dc11cd1d16392b8470795ad1d97e852a898\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"page-context\">\n    <p id=\"route-data\">Hello|5|nl</p>\n    <button id=\"check\" wire:click=\"check\">Check</button>\n</section>\n "
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        }
+      ],
+      "negative": {}
+    }
+  }
+}

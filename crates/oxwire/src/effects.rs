@@ -1,0 +1,149 @@
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use serde::Serialize;
+use serde_json::{Value, json};
+
+use crate::{Component, Cx, Effects, Error, Result, component::protocol};
+
+/// An event being built for the browser. The event is queued when this builder is dropped.
+///
+/// ```
+/// # fn save(cx: &mut oxwire::Cx) {
+/// cx.dispatch("saved").with(serde_json::json!({"id": 7})).to_self();
+/// # }
+/// ```
+pub struct Dispatch<'a> {
+    pub(crate) effects: &'a mut Effects,
+    pub(crate) event: serde_json::Map<String, Value>,
+}
+
+impl Dispatch<'_> {
+    /// Set positional (array) or named (object) event payload.
+    pub fn with(mut self, params: impl Into<Value>) -> Self {
+        self.event.insert("params".into(), params.into());
+        self
+    }
+
+    /// Target all instances of a registered component.
+    pub fn to<T: Component>(mut self) {
+        self.event.insert("component".into(), json!(T::NAME));
+    }
+
+    /// Target only this component's root.
+    pub fn to_self(mut self) {
+        self.event.insert("self".into(), json!(true));
+    }
+
+    /// Target an element marked with a Livewire reference, e.g. `wire:ref="editor"`.
+    pub fn to_ref(mut self, name: impl Into<String>) {
+        self.event.insert("ref".into(), json!(name.into()));
+    }
+
+    /// Target an element by CSS selector.
+    pub fn to_el(mut self, selector: impl Into<String>) {
+        self.event.insert("el".into(), json!(selector.into()));
+    }
+}
+
+impl Drop for Dispatch<'_> {
+    fn drop(&mut self) {
+        self.effects
+            .dispatches
+            .push(Value::Object(std::mem::take(&mut self.event)));
+    }
+}
+
+/// A component redirect. Call [`Redirect::navigate`] to use Livewire navigation on updates.
+///
+/// ```
+/// # fn save(cx: &mut oxwire::Cx) {
+/// cx.redirect("/dashboard").navigate();
+/// # }
+/// ```
+pub struct Redirect<'a>(pub(crate) &'a mut Effects);
+
+impl Redirect<'_> {
+    /// Follow the redirect through the client's navigation system.
+    pub fn navigate(self) {
+        self.0.redirect_using_navigate = true;
+    }
+}
+
+/// File bytes returned from an action. Oxwire checks the configured byte cap before encoding them.
+///
+/// ```
+/// fn report() -> oxwire::Download {
+///     oxwire::Download::new("report.txt", b"ready".to_vec()).content_type("text/plain")
+/// }
+/// ```
+pub struct Download {
+    name: String,
+    content_type: String,
+    bytes: Vec<u8>,
+}
+
+impl Download {
+    /// Create a download with its suggested name and raw bytes.
+    pub fn new(name: impl Into<String>, bytes: impl Into<Vec<u8>>) -> Self {
+        Self {
+            name: name.into(),
+            content_type: "application/octet-stream".into(),
+            bytes: bytes.into(),
+        }
+    }
+
+    /// Set the MIME type, e.g. `text/plain`.
+    #[must_use]
+    pub fn content_type(mut self, content_type: impl Into<String>) -> Self {
+        self.content_type = content_type.into();
+        self
+    }
+}
+
+// Select the concrete download return type without imposing a new bound on
+// existing actions returning ordinary values or an opaque `impl Serialize`.
+#[doc(hidden)]
+pub struct Return<T>(pub T);
+impl Return<Download> {
+    pub fn prepare(self) -> Result<ActionReturn> {
+        Ok(ActionReturn::File(self.0))
+    }
+}
+
+#[doc(hidden)]
+pub trait SerializeReturn {
+    fn prepare(self) -> Result<ActionReturn>;
+}
+
+impl<T: Serialize> SerializeReturn for Return<T> {
+    fn prepare(self) -> Result<ActionReturn> {
+        crate::component::action_value(self.0).map(ActionReturn::Json)
+    }
+}
+
+#[doc(hidden)]
+pub enum ActionReturn {
+    Json(Value),
+    File(Download),
+}
+
+impl ActionReturn {
+    pub fn effect(self, cx: &mut Cx) -> Result<Value> {
+        let download = match self {
+            Self::Json(value) => return Ok(value),
+            Self::File(download) => download,
+        };
+        // Livewire v4.4.11, SupportFileDownloads (MIT).
+        if download.bytes.len() > cx.max_download_bytes {
+            return Err(protocol(Error::Limit));
+        }
+        cx.effects.extra.insert(
+            "download".into(),
+            json!({
+                "name": download.name,
+                "contentType": download.content_type,
+                "content": STANDARD.encode(download.bytes),
+            }),
+        );
+        Ok(Value::Null)
+    }
+}

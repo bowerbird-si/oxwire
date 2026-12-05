@@ -1,11 +1,17 @@
 //! Loopback-only example application for the differential browser harness.
 
+#[path = "counter-fixtures/action-effects.rs"]
+mod action_effects;
 #[path = "counter-fixtures/cart.rs"]
 mod cart;
 #[path = "counter-fixtures/checkout.rs"]
 mod checkout;
+#[path = "counter-fixtures/events.rs"]
+mod events;
 #[path = "counter-fixtures/lifecycle.rs"]
 mod lifecycle;
+#[path = "counter-fixtures/page-context.rs"]
+mod page_context;
 #[path = "counter-fixtures/preferences.rs"]
 mod preferences;
 
@@ -68,7 +74,15 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         })
         .with_routing(move |routing, _| {
             routing.web(move |routes| {
+                routes
+                    .get(
+                        "/page-context/{entry}/{amount}",
+                        oxwire::page::<page_context::PageContext>().handler(),
+                    )
+                    .middleware(page_context::PageLocale(csp));
                 for (path, template) in [
+                    ("/events", "counter-fixture::events-page"),
+                    ("/action-effects", "counter-fixture::action-effects-page"),
                     ("/counter", "counter-fixture::page"),
                     ("/cart", "counter-fixture::cart-page"),
                     ("/checkout", "counter-fixture::checkout-page"),

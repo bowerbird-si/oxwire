@@ -607,7 +607,7 @@ impl PostList {
 ```
 
 - Client arguments are ordinary parameters with `Deserialize` types, bound by position or by name (events
-  always bind by name). A value that doesn't decode into the parameter's type is a 419, as in Livewire.
+  bind by position or by name). A value that doesn't decode into the parameter's type is a 419, as in Livewire.
 - `#[cx] cx: &mut Cx` (in any position, optional) is the request context:
   - `cx.extract::<T>().await` for any framework extractor that reads only request parts (`Inject<T>`,
     `Session`, `Auth<U>`), and `#[inject] posts: Inject<PostRepository>` as a shorthand for it;
@@ -622,7 +622,13 @@ impl PostList {
   `effects.returns` (`let r = await $wire.save()`). Errors that aren't validation errors propagate as the HTTP
   error, through the component's `exception` hook first.
 - Method attributes: `#[renderless]`, `#[async_action]` (Livewire's `#[Async]`; `async` is a Rust keyword),
-  `#[js]`, `#[json]`, `#[transition("forward")]`.
+  `#[js]`, `#[json]`, `#[transition("forward")]`. Use `#[transition(skip)]` or
+  `cx.skip_transition()` to skip a transition. A `#[js]` method returns trusted
+  JavaScript source and is not a callable server action.
+- `#[authorize(policy)]` runs an async policy receiving `&mut Cx` before binding and calling the action.
+  The policy returns a Laravel authorization decision (`bool`, `Access` or `Result` of either).
+  A denial is a 403 for an ordinary action. JSON calls report it at the call's
+  index in `returnsMeta` instead. See the [threat model](threat-model.md).
 
 ### Lifecycle
 
@@ -899,6 +905,12 @@ pub fn routes(r: &mut Router) {
 }
 ```
 
+- Full-page routes bind scalar mount arguments by name. Mark a mount argument with
+  `#[route_model]` to use the framework's named model binding. Component defaults
+  use `#[layout("layouts.app")]` and `#[title("Dashboard")]` below the component
+  macro. A route can override both. A page component view can supply named
+  layout slots with `<x-oxwire-layout-slot name="heading">…</x-oxwire-layout-slot>`.
+  The main markup goes in `slot` unless overridden with `.slot("content")`.
 - Children are keyed. A re-rendering parent emits stubs for the children it already has (see the
   [HTML contract](#html-contract)), so a child's own state survives its parent's updates.
 - `lazy`, `lazy="on-load"` and `defer` work on the tag, on the component and on page routes. Lazy components
@@ -1174,12 +1186,16 @@ request within Livewire's payload limits needs. The initial limits are 200 mount
 | Missing model row | 404 | as `firstOrFail` |
 | Bad upload handle | 403 | |
 | `#[json]` method denied | 200, with `returnsMeta[i].status = 403` | inside a successful response |
+| Validation failure in a `#[json]` method | 200, with `returnsMeta[i].errors` | leaves the component error bag unchanged |
 | `#[json]` method fails another way | 200, with `returnsMeta[i].status = 500` | without the message |
 | Validation failure in an action | 200 | errors in `memo.errors` |
 | Any other application error | the framework's error response | after the `exception` hook |
 
 The client shows 419 as "This page has expired" and every other non-2xx in its error dialog, so production error
 pages carry no internals.
+
+Oxwire treats an unlisted event as an unknown invocation (419). Livewire's
+`SupportEvents` raises an application exception for that event instead.
 
 ### Order of checks
 

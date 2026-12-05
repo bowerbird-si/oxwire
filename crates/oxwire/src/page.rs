@@ -31,7 +31,7 @@ use serde_json::{Value, json};
 use tokio::sync::Semaphore;
 
 use crate::{
-    ChildDescriptor, ChildHint, Cx, Error, Lifecycle, Memo, OxwireConfig, ParentLink, Result,
+    ChildDescriptor, ChildHint, Component, Cx, Error, Lifecycle, Memo, OxwireConfig, ParentLink, Result,
     assets::{self, Scripts},
     component::{Instance, Props, Registration, protocol},
     computed::{ComputedState, RenderValues},
@@ -44,12 +44,124 @@ use crate::{
 
 tokio::task_local! { static FRAME: RefCell<Frame>; }
 
+/// Build a web route that mounts a registered component inside a Blade layout.
+///
+/// ```
+/// use oxwire::page;
+/// # #[oxwire::component]
+/// # #[derive(serde::Serialize, serde::Deserialize, Default)]
+/// # struct Dashboard {}
+/// # fn routes(r: &mut laravel::routing::Router) {
+/// r.get("/dashboard", page::<Dashboard>().layout("layouts.app").title("Dashboard").handler());
+/// # }
+/// ```
+pub fn page<T: Component>() -> Page<T> {
+    Page {
+        layout: T::LAYOUT.map(str::to_owned),
+        title: T::TITLE.map(str::to_owned),
+        slot: "slot".into(),
+        load: PageLoad::Immediate,
+        component: std::marker::PhantomData,
+    }
+}
+
+#[derive(Clone, Copy)]
+enum PageLoad {
+    Immediate,
+    Lazy,
+    Defer,
+}
+
+/// Options for a full-page component. Create them with [`page`].
+pub struct Page<T> {
+    layout: Option<String>,
+    title: Option<String>,
+    slot: String,
+    load: PageLoad,
+    component: std::marker::PhantomData<fn() -> T>,
+}
+
+impl<T: Component + 'static> Page<T> {
+    /// Override the component's layout with a Blade view, e.g. `layouts.dashboard`.
+    #[must_use]
+    pub fn layout(mut self, layout: impl Into<String>) -> Self {
+        self.layout = Some(layout.into());
+        self
+    }
+
+    /// Override the title, available as `title` in the layout.
+    #[must_use]
+    pub fn title(mut self, title: impl Into<String>) -> Self {
+        self.title = Some(title.into());
+        self
+    }
+
+    /// Place the component in a layout slot other than the default `slot`.
+    #[must_use]
+    pub fn slot(mut self, name: impl Into<String>) -> Self {
+        self.slot = name.into();
+        self
+    }
+
+    /// Store the lazy-loading default for this page (execution is not yet implemented).
+    #[must_use]
+    pub fn lazy(mut self) -> Self {
+        self.load = PageLoad::Lazy;
+        self
+    }
+
+    /// Store the deferred-loading default for this page (execution is not yet implemented).
+    #[must_use]
+    pub fn defer(mut self) -> Self {
+        self.load = PageLoad::Defer;
+        self
+    }
+
+    /// Make a handler for a route in the application's web middleware group.
+    ///
+    /// Mount receives same-named route parameters. Use `#[route_model]` on a
+    /// mount parameter to resolve the named parameter with Laravel's model binder.
+    pub fn handler(self) -> impl laravel::routing::Handler<()> + laravel::routing::RouteHandler<()> {
+        let Self {
+            layout,
+            title,
+            slot,
+            load,
+            ..
+        } = self;
+        move || async move {
+            FRAME
+                .try_with(|frame| {
+                    frame.borrow_mut().full_page = Some(FullPage {
+                        name: T::NAME,
+                        layout,
+                        title,
+                        slot,
+                        load,
+                    });
+                    Html::raw("")
+                })
+                .map_err(|_| laravel::abort_with(500, "Oxwire pages must use the web middleware"))
+        }
+    }
+}
+
+struct FullPage {
+    name: &'static str,
+    layout: Option<String>,
+    title: Option<String>,
+    slot: String,
+    load: PageLoad,
+}
+
+type LayoutSlots = BTreeMap<String, String>;
+
 #[derive(Clone)]
 pub(crate) struct PageRender(pub Arc<Runtime>);
 
 impl Middleware for PageRender {
     async fn handle(&self, request: Request, next: Next) -> Result<Response> {
-        if request.method() == Method::HEAD || request.path() == self.0.update_path {
+        if request.path() == self.0.update_path {
             return Ok(next.run(request).await);
         }
         let facts = PageFacts::from_request(&request);
@@ -66,7 +178,7 @@ impl Middleware for PageRender {
         if budget.exceeded.load(Ordering::Relaxed) {
             return Err(protocol(Error::Limit));
         }
-        if frame.pending.is_empty() || !is_html_page(&response) {
+        if (frame.pending.is_empty() && frame.full_page.is_none()) || !is_html_page(&response) {
             return Ok(response);
         }
         if response.headers().contains_key(header::CONTENT_ENCODING) {
@@ -78,14 +190,13 @@ impl Middleware for PageRender {
             .await
             .map_err(|_| protocol(Error::Limit))?;
         let html = String::from_utf8(data.to_vec()).map_err(|_| laravel::abort(500))?;
-        let rendered_component = frame.pending.iter().any(|item| html.contains(&item.marker));
         let route = facts.route.ok_or_else(|| laravel::abort(404))?;
         let memo = Memo {
             path: facts.path,
             method: facts.method,
             origin: facts.origin,
             route: Some(serde_json::to_value(route).map_err(|_| protocol(Error::Dehydrate))?),
-            locale: "en".into(),
+            locale: current_locale(),
             ..Default::default()
         };
         let render = Render {
@@ -93,7 +204,21 @@ impl Middleware for PageRender {
             budget,
             request: &parts,
         };
-        let (mut html, _, _) = render.expand(html, frame.pending, &memo, None, 1).await?;
+        let rendered = render.page_document(html, frame, &memo).await;
+        let (mut html, frame, rendered_component) = match rendered {
+            Err(error) if error.downcast_ref::<MountRedirect>().is_some() => {
+                let target = &error
+                    .downcast_ref::<MountRedirect>()
+                    .ok_or_else(|| laravel::abort(500))?
+                    .0;
+                let location = header::HeaderValue::from_str(target).map_err(|_| laravel::abort(500))?;
+                let mut response = Response::new(StatusCode::FOUND);
+                response.headers_mut().insert(header::LOCATION, location);
+                cache_headers(&mut response);
+                return Ok(response);
+            }
+            result => result?,
+        };
         if runtime.config.inject_assets && rendered_component && closing_tag(&html, "</html>").is_some() {
             if !frame.styles
                 && let Some(index) = closing_tag(&html, "</head>")
@@ -114,11 +239,55 @@ impl Middleware for PageRender {
         }
         head.headers.remove(header::CONTENT_LENGTH);
         head.headers.remove(header::ETAG);
-        Ok(Response::from_http(axum::http::Response::from_parts(
-            head,
-            Body::from(html),
-        )))
+        let mut response = Response::from_http(axum::http::Response::from_parts(head, Body::from(html)));
+        if rendered_component {
+            cache_headers(&mut response);
+        }
+        Ok(response)
     }
+}
+
+#[derive(Debug)]
+struct MountRedirect(String);
+
+impl std::fmt::Display for MountRedirect {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str("Oxwire mount redirect")
+    }
+}
+
+impl std::error::Error for MountRedirect {}
+
+pub(crate) fn cache_headers(response: &mut Response) {
+    // Livewire v4.4.11, DisableBackButtonCacheMiddleware (MIT).
+    let headers = response.headers_mut();
+    headers.insert(header::PRAGMA, header::HeaderValue::from_static("no-cache"));
+    headers.insert(
+        header::EXPIRES,
+        header::HeaderValue::from_static("Fri, 01 Jan 1990 00:00:00 GMT"),
+    );
+    headers.insert(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("no-cache, must-revalidate, no-store, max-age=0, private"),
+    );
+}
+
+// oxblade-laravel 0.2 exposes its setter but not the getter. Read the
+// request-local value used by that adapter rather than changing app config.
+pub(crate) fn current_locale() -> String {
+    laravel::context::get_hidden::<String>("oxblade.locale").unwrap_or_else(|| {
+        laravel::config()
+            .get::<oxblade_laravel::translation::TranslationConfig>()
+            .map_or_else(|| "en".to_owned(), |settings| settings.locale.clone())
+    })
+}
+
+pub(crate) fn restore_locale(locale: &str) -> Result<()> {
+    // Livewire v4.4.11, SupportLocales (MIT).
+    if !locale.is_empty() {
+        oxblade_laravel::translation::set_locale(locale)?;
+    }
+    Ok(())
 }
 
 fn is_html_page(response: &Response) -> bool {
@@ -196,6 +365,15 @@ impl Budget {
         }
     }
 
+    fn next_mount(&self) -> Option<usize> {
+        self.count
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |total| {
+                (total < self.limit).then_some(total.saturating_add(1))
+            })
+            .map_err(|_| self.exceeded.store(true, Ordering::Relaxed))
+            .ok()
+    }
+
     fn charge(&self, bytes: usize) -> Result<()> {
         self.output
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |total| {
@@ -216,6 +394,7 @@ struct Pending {
     props: Props,
     slot: String,
     marker: String,
+    page: Option<PageLoad>,
 }
 
 struct Frame {
@@ -227,6 +406,8 @@ struct Frame {
     token: String,
     page: bool,
     inline: Option<&'static str>,
+    full_page: Option<FullPage>,
+    layout_slots: Option<LayoutSlots>,
     computed: Option<RenderValues>,
 }
 
@@ -241,6 +422,8 @@ impl Frame {
             token,
             page,
             inline: None,
+            full_page: None,
+            layout_slots: None,
             computed: None,
         }
     }
@@ -269,14 +452,8 @@ fn record(name: &str, mut props: Props, slot: String) -> oxblade::error::Result<
             let mut frame = frame.borrow_mut();
             let budget = &frame.budget;
             let id = budget
-                .count
-                .try_update(Ordering::Relaxed, Ordering::Relaxed, |total| {
-                    (total < budget.limit).then_some(total.saturating_add(1))
-                })
-                .map_err(|_| {
-                    budget.exceeded.store(true, Ordering::Relaxed);
-                    blade_error("Oxwire request mount limit exceeded")
-                })?;
+                .next_mount()
+                .ok_or_else(|| blade_error("Oxwire request mount limit exceeded"))?;
             let key = props
                 .shift_remove("wire:key")
                 .or_else(|| props.shift_remove("key"))
@@ -292,6 +469,7 @@ fn record(name: &str, mut props: Props, slot: String) -> oxblade::error::Result<
                 props,
                 slot,
                 marker: marker.clone(),
+                page: None,
             });
             Ok(marker)
         })
@@ -435,6 +613,24 @@ pub(crate) fn extensions(mut builder: BladeExtensions, config: &laravel::config:
         .component_prefix("oxwire", |_, name, context, output| {
             // Oxblade 0.2 recognizes <x-oxwire-name>. Keep the spelling local
             // to this registration so a tag namespace can later use the same path.
+            if name == "layout-slot" {
+                let name = context
+                    .attributes()
+                    .all()
+                    .get("name")
+                    .map(attribute)
+                    .and_then(|value| value.as_str().map(str::to_owned))
+                    .filter(|name| !name.is_empty())
+                    .ok_or_else(|| blade_error("Oxwire layout slots require a name"))?;
+                FRAME
+                    .try_with(|frame| {
+                        if let Some(slots) = &mut frame.borrow_mut().layout_slots {
+                            slots.insert(name, context.slots().text("slot"));
+                        }
+                    })
+                    .map_err(|_| blade_error("Oxwire layout slots require a component view"))?;
+                return Ok(PrefixComponentRender::Direct);
+            }
             let props = context
                 .attributes()
                 .all()
@@ -505,8 +701,58 @@ impl Render<'_> {
         ));
         let is_update = request.method() == Method::POST && request.path() == self.runtime.update_path;
         let mut cx = Cx::new(request, format!("{}/{}", memo.origin, memo.path), is_update);
+        cx.max_download_bytes = self.runtime.config.max_download_bytes;
+        cx.render_on_redirect = self.runtime.config.render_on_redirect;
         cx.computed_state = ComputedState::new(memo.id.clone(), memo.name.clone(), (registration.computed)());
         cx
+    }
+
+    async fn page_document(
+        &self,
+        mut html: String,
+        mut frame: Frame,
+        memo: &Memo,
+    ) -> Result<(String, Frame, bool)> {
+        let full_page = frame.full_page.take();
+        let mut mounted = false;
+        if let Some(options) = full_page {
+            self.budget.next_mount().ok_or_else(|| protocol(Error::Limit))?;
+            // Livewire v4.4.11, SupportPageComponents (MIT). Mount before
+            // rendering the layout so redirects bypass layout rendering too.
+            let (markup, _, slots) = self
+                .mount(
+                    Pending {
+                        name: options.name.into(),
+                        props: Props::new(),
+                        key: None,
+                        slot: String::new(),
+                        marker: String::new(),
+                        page: Some(options.load),
+                    },
+                    memo,
+                    None,
+                    1,
+                )
+                .await?;
+            let layout = options
+                .layout
+                .as_deref()
+                .unwrap_or(&self.runtime.config.component_layout);
+            let mut view = laravel::view::view(layout, json!({"title": options.title.unwrap_or_default()}));
+            for (name, content) in slots {
+                view = view.with_html(name, Html::raw(content));
+            }
+            view = view.with_html(options.slot, Html::raw(markup.trim().to_owned()));
+            let (rendered, layout_frame) = scoped(frame, async move { view.render() }).await;
+            html = rendered?.into_string();
+            frame = layout_frame;
+            mounted = true;
+        }
+        let rendered = mounted || frame.pending.iter().any(|item| html.contains(&item.marker));
+        let (html, _, _) = self
+            .expand(html, std::mem::take(&mut frame.pending), memo, None, 1)
+            .await?;
+        Ok((html, frame, rendered))
     }
 
     fn expand<'a>(
@@ -551,9 +797,9 @@ impl Render<'_> {
 
             let mounts = stream::iter(active.into_iter().map(|(at, item, key)| async move {
                 let marker_len = item.marker.len();
-                let (markup, child) = if let Some((parent, existing)) = parent {
+                let (markup, child, _) = if let Some((parent, existing)) = parent {
                     if let Some(child) = existing.get(&key).filter(|kid| kid.name == item.name) {
-                        (stub(child, &key), child.clone())
+                        (stub(child, &key), child.clone(), LayoutSlots::new())
                     } else {
                         self.mount(
                             item,
@@ -599,7 +845,7 @@ impl Render<'_> {
         page: &Memo,
         parent: Option<ParentLink>,
         depth: usize,
-    ) -> Result<(String, ChildDescriptor)> {
+    ) -> Result<(String, ChildDescriptor, LayoutSlots)> {
         let registration = self
             .runtime
             .components
@@ -614,6 +860,12 @@ impl Render<'_> {
         memo.extra.clear();
         let mut instance = (registration.new)();
         let mut cx = self.cx(&memo, registration);
+        cx.page_mount = item.page.is_some();
+        let generated = nested_listeners(&mut item.props);
+        if !generated.is_empty() {
+            memo.extra
+                .insert("generatedAttributes".into(), Value::Object(generated));
+        }
         {
             let _permit = self
                 .budget
@@ -629,25 +881,37 @@ impl Render<'_> {
         if !item.slot.is_empty() {
             memo.extra.insert("oxwireSlot".into(), Value::String(item.slot));
         }
-        let (html, pending, mut instance) = self
-            .component_view(registration, instance, &mut cx, &memo)
-            .await?;
+        let mounting_html = if cx.skip_render {
+            ("<div></div>".to_owned(), Vec::new(), instance, LayoutSlots::new())
+        } else {
+            self.component_view(registration, instance, &mut cx, &memo)
+                .await?
+        };
+        let (html, pending, mut instance, slots) = mounting_html;
         let existing = Kids::new();
         let (html, kids, hints) = self
             .expand(html, pending, &memo, Some((&memo.id, &existing)), depth + 1)
             .await?;
         memo.kids = kids;
         let tag = root_tag(&html).map_err(protocol)?.to_owned();
-        let for_hook = update_html(&html, &memo.id, &memo.name).map_err(protocol)?;
-        instance.hook(Lifecycle::Rendered(&for_hook), &mut cx).await?;
-        dehydrate_hooks(instance.as_mut(), &mut cx).await?;
-        memo.errors = cx.snapshot_errors()?;
+        if !cx.skip_render {
+            let for_hook = update_html(&html, &memo.id, &memo.name).map_err(protocol)?;
+            let for_hook = generated_attributes(for_hook, &memo)?;
+            instance.hook(Lifecycle::Rendered(&for_hook), &mut cx).await?;
+        }
+        dehydrate(registration, instance.as_mut(), &mut cx, &mut memo, true).await?;
+        if !cx.is_update()
+            && let Some(target) = &cx.effects.redirect
+        {
+            return Err(laravel::Error::new(302, MountRedirect(target.clone())));
+        }
         let snapshot = self
             .runtime
             .keys()?
             .sign(&memo, &hints, &instance.dehydrate()?)
             .map_err(protocol)?;
         let rendered = mount_html(&html, &snapshot, cx.effects(), &memo.id, &memo.name).map_err(protocol)?;
+        let rendered = generated_attributes(rendered, &memo)?;
         let markup = match item.key.as_deref() {
             Some(key) => splice_root(&rendered, &[("wire:key", key)]).map_err(protocol)?,
             None => rendered,
@@ -660,6 +924,7 @@ impl Render<'_> {
                 name: memo.name,
                 tag,
             },
+            slots,
         ))
     }
 
@@ -670,16 +935,28 @@ impl Render<'_> {
         cx: &mut Cx,
         memo: &mut Memo,
         retained: &Kids,
-    ) -> Result<(String, Hints, Box<dyn Instance>)> {
-        let (html, pending, mut instance) = self.component_view(registration, instance, cx, memo).await?;
-        let (html, kids, hints) = self
-            .expand(html, pending, memo, Some((&memo.id, retained)), 1)
-            .await?;
-        memo.kids = kids;
-        let html = update_html(&html, &memo.id, &memo.name).map_err(protocol)?;
-        self.budget.charge(html.len())?;
-        instance.hook(Lifecycle::Rendered(&html), cx).await?;
-        dehydrate_hooks(instance.as_mut(), cx).await?;
+    ) -> Result<(Option<String>, Hints, Box<dyn Instance>)> {
+        let (html, hints, mut instance) = if cx.skip_render {
+            let hints = retained
+                .iter()
+                .map(|(key, child)| (key.clone(), ChildHint(child.tag.clone(), child.id.clone())))
+                .collect();
+            // The unsigned hint map cannot delete authenticated child identities.
+            (None, hints, instance)
+        } else {
+            let (html, pending, mut instance, _) =
+                self.component_view(registration, instance, cx, memo).await?;
+            let (html, kids, hints) = self
+                .expand(html, pending, memo, Some((&memo.id, retained)), 1)
+                .await?;
+            memo.kids = kids;
+            let html = update_html(&html, &memo.id, &memo.name).map_err(protocol)?;
+            let html = generated_attributes(html, memo)?;
+            self.budget.charge(html.len())?;
+            instance.hook(Lifecycle::Rendered(&html), cx).await?;
+            (Some(html), hints, instance)
+        };
+        dehydrate(registration, instance.as_mut(), cx, memo, false).await?;
         Ok((html, hints, instance))
     }
 
@@ -689,7 +966,7 @@ impl Render<'_> {
         mut instance: Box<dyn Instance>,
         cx: &mut Cx,
         memo: &Memo,
-    ) -> Result<(String, Vec<Pending>, Box<dyn Instance>)> {
+    ) -> Result<(String, Vec<Pending>, Box<dyn Instance>, LayoutSlots)> {
         let data = instance.view_data(cx).await?;
         instance.hook(Lifecycle::Rendering, cx).await?;
         cx.computed_state.prefetch().await;
@@ -697,10 +974,10 @@ impl Render<'_> {
             instance,
             state: std::mem::take(&mut cx.computed_state),
         };
-        let (html, pending, values) = self.view(registration, data, cx, memo, values)?;
+        let (html, pending, values, slots) = self.view(registration, data, cx, memo, values)?;
         cx.computed_state = values.state;
         cx.computed_state.flush().await?;
-        Ok((html, pending, values.instance))
+        Ok((html, pending, values.instance, slots))
     }
 
     fn view(
@@ -710,7 +987,7 @@ impl Render<'_> {
         cx: &Cx,
         memo: &Memo,
         values: RenderValues,
-    ) -> Result<(String, Vec<Pending>, RenderValues)> {
+    ) -> Result<(String, Vec<Pending>, RenderValues, LayoutSlots)> {
         let inline = registration
             .files
             .first()
@@ -741,6 +1018,7 @@ impl Render<'_> {
         let mut frame = Frame::new(self.budget.clone(), memo.origin.clone(), String::new(), false);
         frame.inline = inline;
         frame.computed = Some(values);
+        frame.layout_slots = (cx.page_mount).then(LayoutSlots::new);
         let (rendered, frame) = FRAME.sync_scope(RefCell::new(frame), || {
             let rendered = view.render();
             let frame = FRAME.with(|frame| {
@@ -757,8 +1035,80 @@ impl Render<'_> {
             return Err(protocol(Error::Limit));
         }
         let values = frame.computed.ok_or_else(|| protocol(Error::Dehydrate))?;
-        Ok((rendered?.into_string(), frame.pending, values))
+        Ok((
+            rendered?.into_string(),
+            frame.pending,
+            values,
+            frame.layout_slots.unwrap_or_default(),
+        ))
     }
+}
+
+async fn dehydrate(
+    registration: &Registration,
+    instance: &mut dyn Instance,
+    cx: &mut Cx,
+    memo: &mut Memo,
+    send_listeners: bool,
+) -> Result<()> {
+    dehydrate_hooks(instance, cx).await?;
+    if send_listeners {
+        cx.effects.listeners = instance.listener_names()?;
+    }
+    let js = instance.client_js();
+    if !js.is_empty() {
+        cx.effects.extra.insert("js".into(), Value::Object(js));
+    }
+    let methods = (registration.methods)();
+    for (key, select) in [
+        (
+            "async",
+            (|s: &crate::__adapter::MethodSpec| s.asynchronous) as fn(&crate::__adapter::MethodSpec) -> bool,
+        ),
+        ("json", |s| s.json),
+    ] {
+        let names: Vec<_> = methods
+            .iter()
+            .filter(|spec| select(spec))
+            .map(|spec| spec.name)
+            .collect();
+        if !names.is_empty() {
+            memo.extra.insert(key.into(), json!(names));
+        }
+    }
+    if registration.isolate {
+        memo.extra.insert("isolate".into(), Value::Bool(true));
+    }
+    memo.errors = cx.snapshot_errors()?;
+    memo.locale = current_locale();
+    Ok(())
+}
+
+// Livewire v4.4.11, SupportNestedComponentListeners (MIT). These are
+// server-authored Blade expressions and subsequently authenticated by the memo.
+fn nested_listeners(props: &mut Props) -> Props {
+    let mut generated = Props::new();
+    props.retain(|key, value| {
+        let Some(event) = key.strip_prefix('@') else {
+            return true;
+        };
+        if let Some(action) = value.as_str() {
+            generated.insert(format!("x-on:{event}"), json!(format!("$wire.$parent.{action}")));
+        }
+        false
+    });
+    generated
+}
+
+fn generated_attributes(html: String, memo: &Memo) -> Result<String> {
+    let Some(attributes) = memo.extra.get("generatedAttributes").and_then(Value::as_object) else {
+        return Ok(html);
+    };
+    let attributes: Vec<_> = attributes
+        .iter()
+        .filter_map(|(name, value)| Some((name.as_str(), value.as_str()?)))
+        .collect();
+    splice_root(&html, &attributes).map_err(protocol)
 }
 
 // Livewire v4.4.11, SupportLifecycleHooks::dehydrate (MIT).

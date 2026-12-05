@@ -269,7 +269,10 @@ pub struct Effects {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub returns: Option<Vec<Value>>,
     /// JSON-call metadata keyed by the call's numeric position.
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    #[serde(
+        skip_serializing_if = "BTreeMap::is_empty",
+        serialize_with = "serialize_returns_meta"
+    )]
     pub returns_meta: BTreeMap<usize, Value>,
     /// Outgoing browser events.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -287,6 +290,19 @@ pub struct Effects {
     /// Use only keys not represented by the typed fields above.
     #[serde(flatten)]
     pub extra: Map<String, Value>,
+}
+
+// Livewire v4.4.11, SupportJson (MIT): PHP serializes consecutive numeric
+// keys starting at zero as a list, and sparse numeric keys as an object.
+fn serialize_returns_meta<S: serde::Serializer>(
+    value: &BTreeMap<usize, Value>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    if value.keys().copied().eq(0..value.len()) {
+        serializer.collect_seq(value.values())
+    } else {
+        value.serialize(serializer)
+    }
 }
 
 impl Effects {

@@ -24,7 +24,12 @@ pub struct Cx {
     request: Request,
     page_url: String,
     mount_query: std::cell::OnceCell<Props>,
-    effects: crate::Effects,
+    pub(crate) effects: crate::Effects,
+    pub(crate) max_download_bytes: usize,
+    pub(crate) skip_render: bool,
+    pub(crate) call_renderless: bool,
+    pub(crate) render_on_redirect: bool,
+    pub(crate) page_mount: bool,
     is_update: bool,
     errors: crate::ValidationErrors,
     pub(crate) computed_state: crate::computed::ComputedState,
@@ -38,6 +43,11 @@ impl Cx {
             is_update,
             mount_query: Default::default(),
             effects: Default::default(),
+            max_download_bytes: 0,
+            skip_render: false,
+            call_renderless: false,
+            render_on_redirect: false,
+            page_mount: false,
             errors: Default::default(),
             computed_state: Default::default(),
         }
@@ -70,6 +80,143 @@ impl Cx {
 
     pub(crate) fn effects(&self) -> &crate::Effects {
         &self.effects
+    }
+
+    /// Queue a browser event, optionally with a payload and a target.
+    ///
+    /// ```
+    /// # fn save(cx: &mut oxwire::Cx) {
+    /// cx.dispatch("saved").to_self();
+    /// # }
+    /// ```
+    pub fn dispatch(&mut self, name: impl Into<String>) -> crate::Dispatch<'_> {
+        crate::Dispatch {
+            effects: &mut self.effects,
+            event: Map::from_iter([
+                ("name".into(), Value::String(name.into())),
+                ("params".into(), Value::Array(Vec::new())),
+            ]),
+        }
+    }
+
+    /// Redirect the current page. Call `.navigate()` to use Livewire navigation on updates.
+    ///
+    /// ```
+    /// # fn save(cx: &mut oxwire::Cx) {
+    /// cx.redirect("/done");
+    /// # }
+    /// ```
+    pub fn redirect(&mut self, url: impl Into<String>) -> crate::Redirect<'_> {
+        self.effects.redirect = Some(url.into());
+        if !self.render_on_redirect {
+            self.skip_render();
+        }
+        crate::Redirect(&mut self.effects)
+    }
+
+    /// Redirect to the registered page route for a component.
+    ///
+    /// ```
+    /// # #[oxwire::component]
+    /// # #[derive(serde::Serialize, serde::Deserialize, Default)]
+    /// # struct Dashboard {}
+    /// # fn save(cx: &mut oxwire::Cx) -> oxwire::Result<()> {
+    /// cx.redirect_page::<Dashboard>(())?.navigate();
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn redirect_page<T: Component + 'static>(
+        &mut self,
+        params: impl laravel::url::RouteParams,
+    ) -> Result<crate::Redirect<'_>> {
+        let url = laravel::url::route(crate::page::<T>().handler(), params)?;
+        Ok(self.redirect(url))
+    }
+
+    /// Omit the HTML effect and keep the component's existing children.
+    ///
+    /// ```
+    /// # fn save(cx: &mut oxwire::Cx) {
+    /// cx.skip_render();
+    /// # }
+    /// ```
+    pub fn skip_render(&mut self) {
+        self.skip_render = true;
+    }
+
+    /// Evaluate a server-authored JavaScript expression on the client.
+    ///
+    /// ```
+    /// # fn save(cx: &mut oxwire::Cx) {
+    /// cx.js("$wire.$refresh()");
+    /// # }
+    /// ```
+    pub fn js(&mut self, expression: impl Into<String>) {
+        self.js_with(expression, Value::Array(Vec::new()));
+    }
+
+    /// Evaluate JavaScript with separate JSON arguments rather than interpolating values into code.
+    ///
+    /// ```
+    /// # fn save(cx: &mut oxwire::Cx) {
+    /// cx.js_with("notify", serde_json::json!(["saved"]));
+    /// # }
+    /// ```
+    pub fn js_with(&mut self, expression: impl Into<String>, params: Value) {
+        // Livewire v4.4.11, SupportJsEvaluation (MIT).
+        let js = self
+            .effects
+            .extra
+            .entry("xjs")
+            .or_insert_with(|| Value::Array(Vec::new()));
+        if let Value::Array(entries) = js {
+            entries.push(serde_json::json!({"expression": expression.into(), "params": params}));
+        }
+    }
+
+    /// Select a view transition type.
+    ///
+    /// ```
+    /// # fn next(cx: &mut oxwire::Cx) {
+    /// cx.transition("forward");
+    /// # }
+    /// ```
+    pub fn transition(&mut self, kind: impl Into<String>) {
+        let kind = kind.into();
+        if !kind.is_empty() {
+            self.transition_option("type", Value::String(kind));
+        }
+    }
+
+    /// Disable the view transition for this update.
+    ///
+    /// ```
+    /// # fn next(cx: &mut oxwire::Cx) {
+    /// cx.skip_transition();
+    /// # }
+    /// ```
+    pub fn skip_transition(&mut self) {
+        self.transition_option("skip", Value::Bool(true));
+    }
+
+    fn transition_option(&mut self, key: &str, value: Value) {
+        // Livewire v4.4.11, SupportTransitions (MIT).
+        let transition = self
+            .effects
+            .extra
+            .entry("transition")
+            .or_insert_with(|| Value::Object(Map::new()));
+        if let Value::Object(options) = transition {
+            options.insert(key.into(), value);
+        }
+    }
+
+    pub(crate) fn take_errors(&mut self) -> crate::ValidationErrors {
+        std::mem::take(&mut self.errors)
+    }
+
+    pub(crate) fn put_errors(&mut self, errors: crate::ValidationErrors) {
+        self.errors = errors;
     }
 
     /// Validate every declared field in a component or form.
@@ -166,6 +313,34 @@ impl Cx {
         self.request.extension::<Session>().cloned()
     }
 
+    pub(crate) fn is_update(&self) -> bool {
+        self.is_update
+    }
+
+    #[doc(hidden)]
+    pub fn page_parameter<T: DeserializeOwned>(&self, name: &str) -> Result<Option<T>> {
+        if self.page_mount && self.request.route(name).is_some() {
+            self.route_arg(name).map(Some)
+        } else {
+            Ok(None)
+        }
+    }
+
+    #[doc(hidden)]
+    pub fn route_arg<T: DeserializeOwned>(&self, name: &str) -> Result<T> {
+        self.request.route_as(name)
+    }
+
+    #[doc(hidden)]
+    pub async fn route_model<T: laravel::routing::RouteModel>(&mut self, name: &str) -> Result<T> {
+        self.request.model(name).await
+    }
+
+    #[doc(hidden)]
+    pub fn renderless_call(&mut self) {
+        self.call_renderless = true;
+    }
+
     /// Run a request-parts extractor against the current request. On updates this
     /// sees the update endpoint, not the original page's route parameters.
     ///
@@ -203,6 +378,28 @@ pub trait Component: Wire + Default + Send {
     const TEMPLATE: Option<&'static str> = None;
     /// Per-component release suffix, for example `"2"` for a new state shape.
     const RELEASE: &'static str = "1";
+
+    /// Isolate the component's updates from request bundles.
+    const ISOLATE: bool = false;
+    /// Optional full-page layout view, e.g. `layouts.app`.
+    const LAYOUT: Option<&'static str> = None;
+    /// Optional full-page document title.
+    const TITLE: Option<&'static str> = None;
+
+    #[doc(hidden)]
+    fn __methods() -> &'static [MethodSpec] {
+        &[]
+    }
+
+    #[doc(hidden)]
+    fn __listeners() -> &'static [(&'static str, Action<Self>)] {
+        &[]
+    }
+
+    #[doc(hidden)]
+    fn __client_js(&mut self) -> Props {
+        Props::new()
+    }
 
     #[doc(hidden)]
     fn __mount<'a>(&'a mut self, cx: &'a mut Cx, props: &'a mut Props) -> ActionFuture<'a>;
@@ -243,11 +440,55 @@ pub type HookFuture<'a> = Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>>;
 /// A statically declared action shim.
 pub type Action<T> = for<'a> fn(&'a mut T, &'a mut Cx, CallParams) -> ActionFuture<'a>;
 
+#[doc(hidden)]
+#[derive(Clone, Copy)]
+pub struct MethodSpec {
+    pub name: &'static str,
+    pub asynchronous: bool,
+    pub json: bool,
+}
+
+#[derive(Debug)]
+pub(crate) struct Denied;
+
+impl std::fmt::Display for Denied {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str("Oxwire action authorization denied")
+    }
+}
+
+impl std::error::Error for Denied {}
+
+#[doc(hidden)]
+pub fn denied() -> laravel::Error {
+    laravel::Error::new(403, Denied)
+}
+
+#[doc(hidden)]
+pub fn authorize_decision(decision: impl laravel::auth::Decision) -> Result<()> {
+    match decision.into_access() {
+        Ok(access) if access.allowed() => Ok(()),
+        Ok(_) => Err(denied()),
+        Err(error) if error.status() == axum::http::StatusCode::FORBIDDEN => Err(denied()),
+        Err(error) => Err(error),
+    }
+}
+
 /// Allows a component without an actions block (or without a mount method).
 pub trait Defaults: Sized + 'static {
     /// No computed properties without an actions block.
     const __OXWIRE_COMPUTED: &'static [(crate::__adapter::ComputedSpec, crate::__adapter::Compute<Self>)] =
         &[];
+
+    /// No actions or event listeners without an actions block.
+    const __OXWIRE_METHODS: &'static [MethodSpec] = &[];
+    /// No event listeners without an actions block.
+    const __OXWIRE_LISTENERS: &'static [(&'static str, Action<Self>)] = &[];
+
+    /// No client-side methods without an actions block.
+    fn __oxwire_client_js(&mut self) -> Props {
+        Props::new()
+    }
 
     /// Default mount when the component does not declare one.
     fn __oxwire_mount<'a>(&'a mut self, _: &'a mut Cx, _: &'a mut Props) -> ActionFuture<'a> {
@@ -352,6 +593,8 @@ pub(crate) trait Instance: Send {
     fn mount<'a>(&'a mut self, cx: &'a mut Cx, props: &'a mut Props) -> ActionFuture<'a>;
     fn call<'a>(&'a mut self, cx: &'a mut Cx, call: Call) -> ActionFuture<'a>;
     fn set(&mut self, path: &crate::Path<'_>, value: Value) -> std::result::Result<(), crate::PathError>;
+    fn listener_names(&self) -> Result<Vec<String>>;
+    fn client_js(&mut self) -> Props;
     fn permits_path(&self, path: &crate::Path<'_>) -> bool;
     fn hook<'a>(&'a mut self, phase: Lifecycle<'a>, cx: &'a mut Cx) -> HookFuture<'a>;
     fn wire_properties(&self) -> &'static [oxwire_core::__private::Field];
@@ -366,7 +609,43 @@ impl<T: Component> Instance for T {
     }
 
     fn call<'a>(&'a mut self, cx: &'a mut Cx, call: Call) -> ActionFuture<'a> {
+        if call.method == "__dispatch" {
+            return Box::pin(async move {
+                // Livewire v4.4.11, SupportEvents::call (MIT).
+                let CallParams::Positional(params) = call.params else {
+                    return Err(protocol(Error::Malformed));
+                };
+                let Ok([Value::String(event), params]) = <[Value; 2]>::try_from(params) else {
+                    return Err(protocol(Error::Malformed));
+                };
+                let params = match params {
+                    Value::Array(values) => CallParams::Positional(values),
+                    Value::Object(values) if values.keys().all(|key| key.parse::<i64>().is_err()) => {
+                        CallParams::Named(values)
+                    }
+                    _ => return Err(protocol(Error::Malformed)),
+                };
+                let listeners = resolved_listeners(self)?;
+                let action = listeners
+                    .iter()
+                    .find(|(name, _)| name == &event)
+                    .map(|(_, action)| action)
+                    .ok_or_else(|| protocol(Error::Snapshot))?;
+                action(self, cx, params).await
+            });
+        }
         self.__dispatch(cx, call)
+    }
+
+    fn listener_names(&self) -> Result<Vec<String>> {
+        Ok(resolved_listeners(self)?
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect())
+    }
+
+    fn client_js(&mut self) -> Props {
+        self.__client_js()
     }
 
     fn set(&mut self, path: &crate::Path<'_>, value: Value) -> std::result::Result<(), crate::PathError> {
@@ -420,12 +699,45 @@ impl<T: Component> Instance for T {
     }
 }
 
+// Livewire v4.4.11, SupportEvents::replaceDynamicEventNamePlaceholders (MIT).
+// Resolve only paths from server-declared patterns, never from an event name.
+fn resolved_listeners<T: Component>(state: &T) -> Result<Vec<(String, Action<T>)>> {
+    let mut listeners: Vec<(String, Action<T>)> = Vec::new();
+    for &(pattern, action) in T::__listeners() {
+        let mut name = String::new();
+        let mut remaining = pattern;
+        while let Some((before, after)) = remaining.split_once('{') {
+            let (path, tail) = after.split_once('}').ok_or_else(|| protocol(Error::Dehydrate))?;
+            name.push_str(before);
+            let path: Vec<_> = path.split('.').collect();
+            let value = state.read(&path).map_err(|_| protocol(Error::Dehydrate))?;
+            match value {
+                Value::String(value) => name.push_str(&value),
+                Value::Number(value) => name.push_str(&value.to_string()),
+                Value::Bool(true) => name.push('1'),
+                Value::Bool(false) | Value::Null => {}
+                _ => return Err(protocol(Error::Dehydrate)),
+            }
+            remaining = tail;
+        }
+        name.push_str(remaining);
+        if let Some((_, previous)) = listeners.iter_mut().find(|(event, _)| event == &name) {
+            *previous = action;
+        } else {
+            listeners.push((name, action));
+        }
+    }
+    Ok(listeners)
+}
+
 /// An inventory entry with the type-erased state factory.
 pub struct Registration {
     pub(crate) name: &'static str,
     pub(crate) view: Option<&'static str>,
     pub(crate) files: &'static [(&'static str, &'static [u8])],
     pub(crate) release: &'static str,
+    pub(crate) isolate: bool,
+    pub(crate) methods: fn() -> &'static [MethodSpec],
     pub(crate) computed: fn() -> Vec<crate::__adapter::ComputedSpec>,
     pub(crate) new: fn() -> Box<dyn Instance>,
     pub(crate) hydrate: fn(&crate::VerifiedSnapshot) -> Result<Box<dyn Instance>>,
@@ -439,6 +751,8 @@ impl Registration {
             view: T::VIEW,
             files,
             release: T::RELEASE,
+            isolate: T::ISOLATE,
+            methods: T::__methods,
             computed: || T::__computed().iter().map(|(spec, _)| *spec).collect(),
             new: || Box::new(T::default()),
             hydrate: |snapshot| Ok(Box::new(snapshot.hydrate::<T>().map_err(protocol)?)),

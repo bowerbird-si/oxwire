@@ -65,6 +65,29 @@ async function fixturePage(bundle, inspect) {
   const context = await browser.newContext({ locale: 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
   try {
     const page = await context.newPage();
+    if (scenario.steps.some(step => 'broadcast' in step)) {
+      // Fake only the Echo transport. The pinned Livewire bundle still
+      // registers the subscriptions and emits the wire calls itself.
+      await page.addInitScript(() => {
+        const subscriptions = new Map();
+        const channel = (kind, name) => ({
+          listen(event, callback) { subscriptions.set([kind, name, event].join(':'), callback); },
+          stopListening(event) { subscriptions.delete([kind, name, event].join(':')); },
+        });
+        window.Echo = {
+          channel: name => channel('channel', name),
+          private: name => channel('private', name),
+          join: name => channel('presence', name),
+          leave() {},
+          socketId: () => 'fixture-socket',
+        };
+        window.fixtureBroadcast = (name, data) => {
+          const callback = subscriptions.get(name);
+          if (!callback) throw new Error('No Echo subscription for ' + name);
+          callback(data);
+        };
+      });
+    }
     page.setDefaultTimeout(10_000);
     const scripts = new Map();
     const updates = [];
@@ -95,6 +118,7 @@ async function fixturePage(bundle, inspect) {
     const response = await page.goto(url.href);
     assert.equal(new URL(response.url()).origin, base.origin, 'fixture navigated to a different origin');
     assert.equal(response.status(), 200, `${scenario.id} (${bundle}): initial page`);
+    if (scenario.cacheHeaders) assertCacheHeaders(await response.allHeaders());
     const markup = initialMarkup(await response.text(), scenario.id);
     assert.ok(protocolMarkup(markup).components.some(component => component.snapshot), 'initial snapshot missing');
     const script = page.locator('script[src][data-update-uri]');
@@ -135,9 +159,17 @@ async function fixturePage(bundle, inspect) {
   }
 }
 
+function assertCacheHeaders(headers) {
+  assert.equal(headers.pragma, 'no-cache');
+  assert.equal(headers.expires, 'Fri, 01 Jan 1990 00:00:00 GMT');
+  assert.deepEqual(headers['cache-control'].split(',').map(directive => directive.trim()).sort(),
+    ['max-age=0', 'must-revalidate', 'no-cache', 'no-store', 'private']);
+}
+
 async function capture(request, headers) {
   const response = await request.response();
   assert.ok(response, 'update has no HTTP response');
+  if (scenario.cacheHeaders) assertCacheHeaders(await response.allHeaders());
   const data = await response.text();
   let body;
   try {
@@ -188,6 +220,19 @@ async function record(bundle) {
         await page.locator(step.click).click();
       } else if (step.idle === true) {
         await idle(step.updates);
+      } else if ('broadcast' in step) {
+        await page.evaluate(({ broadcast, payload }) => window.fixtureBroadcast(broadcast, payload), step);
+      } else if ('rejectedAction' in step) {
+        const rejected = await page.evaluate(async ({ rejectedAction, args = [] }) => {
+          try {
+            await window.Livewire.first()[rejectedAction](...args);
+          } catch ({ status, errors }) {
+            return { status, errors };
+          }
+        }, step);
+        assert.deepEqual(rejected, step.equals);
+      } else if ('title' in step) {
+        assert.equal(await page.title(), step.title);
       } else if ('error' in step) {
         await page.waitForFunction(({ field, value }) =>
           window.Livewire.first().$errors.first(field) === value, { field: step.error, value: step.equals });

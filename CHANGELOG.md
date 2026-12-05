@@ -15,6 +15,10 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 - Laravel for Rust integration for mounting Blade components, typed updates,
   action dispatch, persistent route middleware and embedded browser assets.
 - Differential browser coverage for the counter with the standard and CSP bundles.
+- Event dispatch and listeners, action authorization and JSON returns, JavaScript,
+  redirects, view transitions, and capped file downloads.
+- Full-page component routes with layout slots, route-model binding, and
+  request locale and history-cache handling.
 
 ### Changed
 

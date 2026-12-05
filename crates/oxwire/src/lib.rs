@@ -54,6 +54,7 @@ pub use oxwire_macros::Wire;
 
 mod component;
 mod computed;
+mod effects;
 mod lifecycle;
 mod properties;
 mod session;
@@ -61,6 +62,7 @@ mod url;
 mod validation;
 
 pub use component::{Component, Cx, Result};
+pub use effects::{Dispatch, Download, Redirect};
 pub use lifecycle::{Feature, Handled, Hooks, Lifecycle};
 pub use oxwire_macros::{Rules, actions, component};
 pub use properties::Properties;
@@ -84,10 +86,11 @@ pub mod prelude {
 #[doc(hidden)]
 pub mod __adapter {
     pub use crate::component::{
-        Action, ActionFuture, Arguments, Defaults, HookFuture, Props, Registration, action_value, mount_arg,
-        prop, protocol,
+        Action, ActionFuture, Arguments, Defaults, HookFuture, MethodSpec, Props, Registration, action_value,
+        authorize_decision, mount_arg, prop, protocol,
     };
     pub use crate::computed::{Compute, ComputedScope, ComputedSpec};
+    pub use crate::effects::{Return, SerializeReturn};
     pub use crate::lifecycle::{HookTarget, NoHooks, recover};
     pub use crate::session::{restore as restore_session, session_key, store as store_session};
     pub use crate::url::Url;
@@ -106,5 +109,6 @@ mod provider;
 mod routes;
 
 pub use config::OxwireConfig;
+pub use page::{Page, page};
 pub use provider::OxwireServiceProvider;
 pub use routes::{BindingScope, PersistentMiddleware, PersistentPolicy};

@@ -1,0 +1,30 @@
+{
+  "id": "action-effects",
+  "path": "/action-effects",
+  "steps": [
+    { "click": "#quiet" },
+    { "idle": true, "updates": 1 },
+    { "text": "#count", "equals": "0" },
+    { "click": "#client" },
+    { "idle": true, "updates": 2 },
+    { "text": "#count", "equals": "3" },
+    { "click": "#execute" },
+    { "idle": true, "updates": 4 },
+    { "text": "#count", "equals": "4" },
+    { "click": "#read" },
+    { "idle": true, "updates": 5 },
+    { "rejectedAction": "invalid", "equals": { "status": 422, "errors": { "title": ["Enter a title."] } } },
+    { "idle": true, "updates": 6 },
+    { "rejectedAction": "fail", "equals": { "status": 500, "errors": null } },
+    { "idle": true, "updates": 7 },
+    { "rejectedAction": "restricted", "equals": { "status": 403, "errors": null } },
+    { "idle": true, "updates": 8 },
+    { "click": "#download" },
+    { "idle": true, "updates": 9 },
+    { "text": "#count", "equals": "4" },
+    { "click": "#leave" },
+    { "idle": true, "updates": 10 },
+    { "query": "landing", "equals": "1" },
+    { "text": "#count", "equals": "0" }
+  ]
+}

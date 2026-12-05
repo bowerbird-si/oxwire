@@ -1,0 +1,1002 @@
+{
+  "schema": 1,
+  "case": "action-effects",
+  "provenance": {
+    "generator": "conformance/driver/record.mjs",
+    "backend": "php",
+    "origin": "http://127.0.0.1:19813",
+    "node": "v22.23.5",
+    "chromium": "159.0.8154.6",
+    "php": "8.4.27",
+    "framework": "v13.39.0",
+    "livewire": "v4.4.11",
+    "livewireCommit": "53f6c77b796cd7eb310300875afa877cfdf86bf5",
+    "composerLockSha256": "dbc0b427444f261c1d4ad61030ecef88c44ebe2cbe87614ad39de353378238bc",
+    "clock": "2026-12-04T10:00:00+00:00",
+    "debug": false
+  },
+  "bundles": {
+    "normal": {
+      "assetSha384": "58df645dcf594e87a5c41c4e9351c87a6b29be42d09f9cd3aa24af008b03d7b3aa53da252c614e1f92edd48a8aaafda1",
+      "initial": "<div wire:key=\"action-effects-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;count&quot;:0},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;action-effects&quot;,&quot;path&quot;:&quot;action-effects&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;action-effects&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;async&quot;:[&quot;bump&quot;,&quot;read&quot;,&quot;invalid&quot;,&quot;fail&quot;,&quot;restricted&quot;],&quot;json&quot;:[&quot;read&quot;,&quot;invalid&quot;,&quot;fail&quot;,&quot;restricted&quot;],&quot;errors&quot;:[],&quot;isolate&quot;:true,&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;0e3ebb802dd87a76c15d3cbc46df9bb2968525814ce891f69dcd06084d0643f6&quot;}\" wire:effects=\"{&quot;js&quot;:{&quot;client_bump&quot;:&quot;$wire.bump()&quot;}}\" wire:id=\"273fdd106845612e7594\" wire:name=\"action-effects\">\n    <p id=\"count\">0</p>\n    <button id=\"quiet\" wire:click=\"quiet\">Quiet</button>\n    <button id=\"client\" wire:click=\"client_bump\">Client</button>\n    <button id=\"execute\" wire:click=\"execute\">Execute</button>\n    <button id=\"read\" wire:click=\"read\">Read</button>\n    <button id=\"download\" wire:click=\"download\">Download</button>\n    <button id=\"leave\" wire:click=\"leave\">Leave</button>\n</div>\n",
+      "updates": [
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":0},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"0e3ebb802dd87a76c15d3cbc46df9bb2968525814ce891f69dcd06084d0643f6\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "quiet",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":2},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"e752f0d4bde5965b815680a7228a87acbba12fa4d4b8cc144e0c45a75e941186\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "js": {
+                      "client_bump": "$wire.bump()"
+                    },
+                    "transition": {
+                      "type": "backward"
+                    }
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":2},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"e752f0d4bde5965b815680a7228a87acbba12fa4d4b8cc144e0c45a75e941186\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "bump",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":3},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"949c4e27b194468a40f8f5dc8472ba04661cdd61119509fd8ea89cf69d6749ae\"}",
+                  "effects": {
+                    "returns": [
+                      3
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"action-effects\">\n    <p id=\"count\">3</p>\n    <button id=\"quiet\" wire:click=\"quiet\">Quiet</button>\n    <button id=\"client\" wire:click=\"client_bump\">Client</button>\n    <button id=\"execute\" wire:click=\"execute\">Execute</button>\n    <button id=\"read\" wire:click=\"read\">Read</button>\n    <button id=\"download\" wire:click=\"download\">Download</button>\n    <button id=\"leave\" wire:click=\"leave\">Leave</button>\n</div>\n",
+                    "js": {
+                      "client_bump": "$wire.bump()"
+                    },
+                    "transition": {
+                      "type": "forward"
+                    }
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":3},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"949c4e27b194468a40f8f5dc8472ba04661cdd61119509fd8ea89cf69d6749ae\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "execute",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":3},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"949c4e27b194468a40f8f5dc8472ba04661cdd61119509fd8ea89cf69d6749ae\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "xjs": [
+                      {
+                        "expression": "$wire.bump()",
+                        "params": []
+                      }
+                    ],
+                    "js": {
+                      "client_bump": "$wire.bump()"
+                    }
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":3},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"949c4e27b194468a40f8f5dc8472ba04661cdd61119509fd8ea89cf69d6749ae\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "bump",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d0c1148c492d1cf0cca00291f57cfcc13df2ddc4d74b858b092e1408bbb3f19a\"}",
+                  "effects": {
+                    "returns": [
+                      4
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"action-effects\">\n    <p id=\"count\">4</p>\n    <button id=\"quiet\" wire:click=\"quiet\">Quiet</button>\n    <button id=\"client\" wire:click=\"client_bump\">Client</button>\n    <button id=\"execute\" wire:click=\"execute\">Execute</button>\n    <button id=\"read\" wire:click=\"read\">Read</button>\n    <button id=\"download\" wire:click=\"download\">Download</button>\n    <button id=\"leave\" wire:click=\"leave\">Leave</button>\n</div>\n",
+                    "js": {
+                      "client_bump": "$wire.bump()"
+                    },
+                    "transition": {
+                      "type": "forward"
+                    }
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d0c1148c492d1cf0cca00291f57cfcc13df2ddc4d74b858b092e1408bbb3f19a\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "read",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d0c1148c492d1cf0cca00291f57cfcc13df2ddc4d74b858b092e1408bbb3f19a\"}",
+                  "effects": {
+                    "returns": [
+                      4
+                    ],
+                    "js": {
+                      "client_bump": "$wire.bump()"
+                    }
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d0c1148c492d1cf0cca00291f57cfcc13df2ddc4d74b858b092e1408bbb3f19a\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "invalid",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d0c1148c492d1cf0cca00291f57cfcc13df2ddc4d74b858b092e1408bbb3f19a\"}",
+                  "effects": {
+                    "returnsMeta": [
+                      {
+                        "errors": {
+                          "title": [
+                            "Enter a title."
+                          ]
+                        }
+                      }
+                    ],
+                    "returns": [
+                      null
+                    ],
+                    "js": {
+                      "client_bump": "$wire.bump()"
+                    }
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d0c1148c492d1cf0cca00291f57cfcc13df2ddc4d74b858b092e1408bbb3f19a\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "fail",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d0c1148c492d1cf0cca00291f57cfcc13df2ddc4d74b858b092e1408bbb3f19a\"}",
+                  "effects": {
+                    "returnsMeta": [
+                      {
+                        "status": 500
+                      }
+                    ],
+                    "returns": [
+                      null
+                    ],
+                    "js": {
+                      "client_bump": "$wire.bump()"
+                    }
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d0c1148c492d1cf0cca00291f57cfcc13df2ddc4d74b858b092e1408bbb3f19a\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "restricted",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d0c1148c492d1cf0cca00291f57cfcc13df2ddc4d74b858b092e1408bbb3f19a\"}",
+                  "effects": {
+                    "returnsMeta": [
+                      {
+                        "status": 403
+                      }
+                    ],
+                    "returns": [
+                      null
+                    ],
+                    "js": {
+                      "client_bump": "$wire.bump()"
+                    }
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d0c1148c492d1cf0cca00291f57cfcc13df2ddc4d74b858b092e1408bbb3f19a\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "download",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d0c1148c492d1cf0cca00291f57cfcc13df2ddc4d74b858b092e1408bbb3f19a\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"action-effects\">\n    <p id=\"count\">4</p>\n    <button id=\"quiet\" wire:click=\"quiet\">Quiet</button>\n    <button id=\"client\" wire:click=\"client_bump\">Client</button>\n    <button id=\"execute\" wire:click=\"execute\">Execute</button>\n    <button id=\"read\" wire:click=\"read\">Read</button>\n    <button id=\"download\" wire:click=\"download\">Download</button>\n    <button id=\"leave\" wire:click=\"leave\">Leave</button>\n</div>\n",
+                    "download": {
+                      "name": "notice.txt",
+                      "content": "aGVsbG8=",
+                      "contentType": "text/plain"
+                    },
+                    "js": {
+                      "client_bump": "$wire.bump()"
+                    }
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d0c1148c492d1cf0cca00291f57cfcc13df2ddc4d74b858b092e1408bbb3f19a\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "leave",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d0c1148c492d1cf0cca00291f57cfcc13df2ddc4d74b858b092e1408bbb3f19a\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "js": {
+                      "client_bump": "$wire.bump()"
+                    },
+                    "redirect": "/action-effects?landing=1",
+                    "redirectUsingNavigate": true
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        }
+      ],
+      "negative": {}
+    },
+    "csp": {
+      "assetSha384": "0e1f20b7010c0e642526db47fb6c56c1e59acc8c337580596423d283f30468414fd168820a47ee0fb2eedeff4793965e",
+      "initial": "<div wire:key=\"action-effects-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;count&quot;:0},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;action-effects&quot;,&quot;path&quot;:&quot;action-effects&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;action-effects&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;async&quot;:[&quot;bump&quot;,&quot;read&quot;,&quot;invalid&quot;,&quot;fail&quot;,&quot;restricted&quot;],&quot;json&quot;:[&quot;read&quot;,&quot;invalid&quot;,&quot;fail&quot;,&quot;restricted&quot;],&quot;errors&quot;:[],&quot;isolate&quot;:true,&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;0e3ebb802dd87a76c15d3cbc46df9bb2968525814ce891f69dcd06084d0643f6&quot;}\" wire:effects=\"{&quot;js&quot;:{&quot;client_bump&quot;:&quot;$wire.bump()&quot;}}\" wire:id=\"273fdd106845612e7594\" wire:name=\"action-effects\">\n    <p id=\"count\">0</p>\n    <button id=\"quiet\" wire:click=\"quiet\">Quiet</button>\n    <button id=\"client\" wire:click=\"client_bump\">Client</button>\n    <button id=\"execute\" wire:click=\"execute\">Execute</button>\n    <button id=\"read\" wire:click=\"read\">Read</button>\n    <button id=\"download\" wire:click=\"download\">Download</button>\n    <button id=\"leave\" wire:click=\"leave\">Leave</button>\n</div>\n",
+      "updates": [
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":0},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"0e3ebb802dd87a76c15d3cbc46df9bb2968525814ce891f69dcd06084d0643f6\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "quiet",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":2},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"e752f0d4bde5965b815680a7228a87acbba12fa4d4b8cc144e0c45a75e941186\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "js": {
+                      "client_bump": "$wire.bump()"
+                    },
+                    "transition": {
+                      "type": "backward"
+                    }
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":2},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"e752f0d4bde5965b815680a7228a87acbba12fa4d4b8cc144e0c45a75e941186\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "bump",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":3},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"949c4e27b194468a40f8f5dc8472ba04661cdd61119509fd8ea89cf69d6749ae\"}",
+                  "effects": {
+                    "returns": [
+                      3
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"action-effects\">\n    <p id=\"count\">3</p>\n    <button id=\"quiet\" wire:click=\"quiet\">Quiet</button>\n    <button id=\"client\" wire:click=\"client_bump\">Client</button>\n    <button id=\"execute\" wire:click=\"execute\">Execute</button>\n    <button id=\"read\" wire:click=\"read\">Read</button>\n    <button id=\"download\" wire:click=\"download\">Download</button>\n    <button id=\"leave\" wire:click=\"leave\">Leave</button>\n</div>\n",
+                    "js": {
+                      "client_bump": "$wire.bump()"
+                    },
+                    "transition": {
+                      "type": "forward"
+                    }
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":3},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"949c4e27b194468a40f8f5dc8472ba04661cdd61119509fd8ea89cf69d6749ae\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "execute",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":3},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"949c4e27b194468a40f8f5dc8472ba04661cdd61119509fd8ea89cf69d6749ae\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "xjs": [
+                      {
+                        "expression": "$wire.bump()",
+                        "params": []
+                      }
+                    ],
+                    "js": {
+                      "client_bump": "$wire.bump()"
+                    }
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":3},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"949c4e27b194468a40f8f5dc8472ba04661cdd61119509fd8ea89cf69d6749ae\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "bump",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d0c1148c492d1cf0cca00291f57cfcc13df2ddc4d74b858b092e1408bbb3f19a\"}",
+                  "effects": {
+                    "returns": [
+                      4
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"action-effects\">\n    <p id=\"count\">4</p>\n    <button id=\"quiet\" wire:click=\"quiet\">Quiet</button>\n    <button id=\"client\" wire:click=\"client_bump\">Client</button>\n    <button id=\"execute\" wire:click=\"execute\">Execute</button>\n    <button id=\"read\" wire:click=\"read\">Read</button>\n    <button id=\"download\" wire:click=\"download\">Download</button>\n    <button id=\"leave\" wire:click=\"leave\">Leave</button>\n</div>\n",
+                    "js": {
+                      "client_bump": "$wire.bump()"
+                    },
+                    "transition": {
+                      "type": "forward"
+                    }
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d0c1148c492d1cf0cca00291f57cfcc13df2ddc4d74b858b092e1408bbb3f19a\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "read",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d0c1148c492d1cf0cca00291f57cfcc13df2ddc4d74b858b092e1408bbb3f19a\"}",
+                  "effects": {
+                    "returns": [
+                      4
+                    ],
+                    "js": {
+                      "client_bump": "$wire.bump()"
+                    }
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d0c1148c492d1cf0cca00291f57cfcc13df2ddc4d74b858b092e1408bbb3f19a\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "invalid",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d0c1148c492d1cf0cca00291f57cfcc13df2ddc4d74b858b092e1408bbb3f19a\"}",
+                  "effects": {
+                    "returnsMeta": [
+                      {
+                        "errors": {
+                          "title": [
+                            "Enter a title."
+                          ]
+                        }
+                      }
+                    ],
+                    "returns": [
+                      null
+                    ],
+                    "js": {
+                      "client_bump": "$wire.bump()"
+                    }
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d0c1148c492d1cf0cca00291f57cfcc13df2ddc4d74b858b092e1408bbb3f19a\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "fail",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d0c1148c492d1cf0cca00291f57cfcc13df2ddc4d74b858b092e1408bbb3f19a\"}",
+                  "effects": {
+                    "returnsMeta": [
+                      {
+                        "status": 500
+                      }
+                    ],
+                    "returns": [
+                      null
+                    ],
+                    "js": {
+                      "client_bump": "$wire.bump()"
+                    }
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d0c1148c492d1cf0cca00291f57cfcc13df2ddc4d74b858b092e1408bbb3f19a\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "restricted",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d0c1148c492d1cf0cca00291f57cfcc13df2ddc4d74b858b092e1408bbb3f19a\"}",
+                  "effects": {
+                    "returnsMeta": [
+                      {
+                        "status": 403
+                      }
+                    ],
+                    "returns": [
+                      null
+                    ],
+                    "js": {
+                      "client_bump": "$wire.bump()"
+                    }
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d0c1148c492d1cf0cca00291f57cfcc13df2ddc4d74b858b092e1408bbb3f19a\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "download",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d0c1148c492d1cf0cca00291f57cfcc13df2ddc4d74b858b092e1408bbb3f19a\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"action-effects\">\n    <p id=\"count\">4</p>\n    <button id=\"quiet\" wire:click=\"quiet\">Quiet</button>\n    <button id=\"client\" wire:click=\"client_bump\">Client</button>\n    <button id=\"execute\" wire:click=\"execute\">Execute</button>\n    <button id=\"read\" wire:click=\"read\">Read</button>\n    <button id=\"download\" wire:click=\"download\">Download</button>\n    <button id=\"leave\" wire:click=\"leave\">Leave</button>\n</div>\n",
+                    "download": {
+                      "name": "notice.txt",
+                      "content": "aGVsbG8=",
+                      "contentType": "text/plain"
+                    },
+                    "js": {
+                      "client_bump": "$wire.bump()"
+                    }
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d0c1148c492d1cf0cca00291f57cfcc13df2ddc4d74b858b092e1408bbb3f19a\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "leave",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"action-effects\",\"path\":\"action-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"action-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"async\":[\"bump\",\"read\",\"invalid\",\"fail\",\"restricted\"],\"json\":[\"read\",\"invalid\",\"fail\",\"restricted\"],\"errors\":[],\"isolate\":true,\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d0c1148c492d1cf0cca00291f57cfcc13df2ddc4d74b858b092e1408bbb3f19a\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "js": {
+                      "client_bump": "$wire.bump()"
+                    },
+                    "redirect": "/action-effects?landing=1",
+                    "redirectUsingNavigate": true
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        }
+      ],
+      "negative": {}
+    }
+  }
+}
