@@ -26,6 +26,7 @@ pub struct Cx {
     mount_query: std::cell::OnceCell<Props>,
     effects: crate::Effects,
     is_update: bool,
+    errors: crate::ValidationErrors,
 }
 
 impl Cx {
@@ -36,6 +37,7 @@ impl Cx {
             is_update,
             mount_query: Default::default(),
             effects: Default::default(),
+            errors: Default::default(),
         }
     }
 
@@ -66,6 +68,90 @@ impl Cx {
 
     pub(crate) fn effects(&self) -> &crate::Effects {
         &self.effects
+    }
+
+    /// Validate every declared field in a component or form.
+    ///
+    /// ```
+    /// # #[derive(serde::Serialize, oxwire::Rules)]
+    /// # struct Profile { #[rules(required)] title: String }
+    /// async fn save(cx: &mut oxwire::Cx, profile: &Profile) -> oxwire::Result<()> {
+    ///     cx.validate(profile).await
+    /// }
+    /// ```
+    pub fn validate<T: crate::Rules>(&mut self, state: &T) -> crate::Validate<'_> {
+        crate::Validate::new(self, state, None)
+    }
+
+    /// Check only a named field, with cross-field lookups against the entire form.
+    ///
+    /// ```
+    /// # #[derive(serde::Serialize, oxwire::Rules)]
+    /// # struct Profile { #[rules(required)] title: String }
+    /// async fn check(cx: &mut oxwire::Cx, profile: &Profile) -> oxwire::Result<()> {
+    ///     cx.validate_only("title", profile).prefix("profile").await
+    /// }
+    /// ```
+    pub fn validate_only<T: crate::Rules>(&mut self, field: &str, state: &T) -> crate::Validate<'_> {
+        crate::Validate::new(self, state, Some(field))
+    }
+
+    /// Add a message to the component's next snapshot and rendered error bag.
+    ///
+    /// ```
+    /// # fn save(cx: &mut oxwire::Cx) {
+    /// cx.add_error("title", "That title is already in use.");
+    /// # }
+    /// ```
+    pub fn add_error(&mut self, field: impl Into<String>, message: impl Into<String>) {
+        self.errors.entry(field.into()).or_default().push(message.into());
+    }
+
+    /// Clear the component's validation error bag.
+    ///
+    /// ```
+    /// # fn clear(cx: &mut oxwire::Cx) {
+    /// cx.reset_validation();
+    /// # }
+    /// ```
+    pub fn reset_validation(&mut self) {
+        self.errors.clear();
+    }
+
+    /// Read the component's current validation errors.
+    ///
+    /// ```
+    /// # fn has_errors(cx: &oxwire::Cx) -> bool {
+    /// !cx.errors().is_empty()
+    /// # }
+    /// ```
+    pub fn errors(&self) -> &crate::ValidationErrors {
+        &self.errors
+    }
+
+    pub(crate) fn clear_error_scope(&mut self, path: &str) {
+        if path.is_empty() {
+            self.reset_validation();
+        } else {
+            self.errors.retain(|name, _| {
+                name != path
+                    && !name
+                        .strip_prefix(path)
+                        .is_some_and(|suffix| suffix.starts_with('.'))
+            });
+        }
+    }
+
+    pub(crate) fn restore_errors(&mut self, errors: &Value) {
+        self.errors = serde_json::from_value(errors.clone()).unwrap_or_default();
+    }
+
+    pub(crate) fn snapshot_errors(&self) -> Result<Value> {
+        if self.errors.is_empty() {
+            Ok(Value::Array(Vec::new()))
+        } else {
+            action_value(&self.errors)
+        }
     }
 
     /// The original page URL without its query string, e.g. `https://app.test/counter`.

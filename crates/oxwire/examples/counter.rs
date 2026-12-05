@@ -1,5 +1,7 @@
 //! Loopback-only example application for the differential browser harness.
 
+#[path = "counter-fixtures/checkout.rs"]
+mod checkout;
 #[path = "counter-fixtures/lifecycle.rs"]
 mod lifecycle;
 #[path = "counter-fixtures/preferences.rs"]
@@ -66,6 +68,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
             routing.web(move |routes| {
                 for (path, template) in [
                     ("/counter", "counter-fixture::page"),
+                    ("/checkout", "counter-fixture::checkout-page"),
                     ("/lifecycle", "counter-fixture::lifecycle-page"),
                     ("/preferences", "counter-fixture::preferences-page"),
                 ] {

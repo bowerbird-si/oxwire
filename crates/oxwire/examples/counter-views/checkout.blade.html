@@ -1,0 +1,7 @@
+<div>
+    <input id="repeat" wire:model.live="form.repeat">
+    <button id="save" type="button" wire:click="save">Save</button>
+    <button id="clear" type="button" wire:click="clear">Clear errors</button>
+    <output id="saved">{{ saved }}</output>
+    <output id="error"><!--[if BLOCK]><![endif]-->@error('form.repeat'){{ message }}@enderror<!--[if ENDBLOCK]><![endif]--></output>
+</div>

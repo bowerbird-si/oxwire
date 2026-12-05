@@ -1,0 +1,24 @@
+{
+  "id": "checkout",
+  "path": "/checkout",
+  "steps": [
+    { "text": "#saved", "equals": "0" },
+    { "click": "#save" },
+    { "idle": true, "updates": 1 },
+    { "text": "#saved", "equals": "0" },
+    { "text": "#error", "equals": "Confirm your email." },
+    { "type": "#repeat", "value": "wrong" },
+    { "idle": true, "updates": 2 },
+    { "text": "#error", "equals": "The emails must match." },
+    { "error": "form.repeat", "equals": "The emails must match." },
+    { "click": "#clear" },
+    { "idle": true, "updates": 3 },
+    { "text": "#error", "equals": "" },
+    { "type": "#repeat", "value": "shop@example.test" },
+    { "idle": true, "updates": 4 },
+    { "text": "#error", "equals": "" },
+    { "click": "#save" },
+    { "idle": true, "updates": 5 },
+    { "text": "#saved", "equals": "1" }
+  ]
+}

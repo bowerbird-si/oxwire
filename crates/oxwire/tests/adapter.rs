@@ -90,6 +90,39 @@ struct RevealPanel {
     show: bool,
 }
 
+#[derive(Serialize, Deserialize, Default, Wire, oxwire::Rules)]
+struct ConfirmForm {
+    email: String,
+    #[rules(
+        live,
+        label("email confirmation"),
+        message(same("email"), "The :attribute must match.")
+    )]
+    confirmation: String,
+}
+
+#[oxwire::component(template = "<div>@error('form.confirmation'){{ message }}@enderror</div>")]
+#[derive(Serialize, Deserialize, Default)]
+struct ConfirmPanel {
+    form: ConfirmForm,
+    saved: bool,
+}
+
+#[oxwire::actions]
+impl ConfirmPanel {
+    pub fn seed_errors(&mut self, #[cx] cx: &mut Cx) {
+        cx.add_error("form.email", "An independent error.");
+    }
+
+    pub async fn save(&mut self, #[cx] cx: &mut Cx) -> Result<()> {
+        cx.validate_only("confirmation", &self.form)
+            .prefix("form")
+            .await?;
+        self.saved = true;
+        Ok(())
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Policy {
     Deny,
@@ -177,6 +210,9 @@ async fn router(policy: Option<Policy>, static_route: bool, use_directive: bool)
                 if static_route {
                     routes.get("/one/9", page);
                 }
+                routes.get("/confirm", || async {
+                    laravel::view::view("oxwire-test::confirm", ())
+                });
                 routes.get("/reveal", || async {
                     laravel::view::view("oxwire-test::reveal", ())
                 });
@@ -855,5 +891,76 @@ async fn child_mount_during_update_reads_referer_query() -> TestResult {
     assert_eq!(child["data"]["bucket"], "referer");
     let effects: Value = serde_json::from_str(&attribute(html, "wire:effects")?)?;
     assert_eq!(effects["url"]["bucket"]["use"], "replace");
+    Ok(())
+}
+
+#[tokio::test]
+async fn live_form_rules_see_siblings_and_keep_unrelated_errors() -> TestResult {
+    let router = router(None, false, false).await?;
+    let mut page = page(&router, "/confirm", None).await?;
+    let result = update(
+        &router,
+        &page,
+        vec![component(
+            &page,
+            json!({"form.email":"same"}),
+            json!([{"method":"seed_errors","params":[],"metadata":{}}]),
+        )],
+    )
+    .await?;
+    page.snapshot = result["components"][0]["snapshot"]
+        .as_str()
+        .ok_or("snapshot missing")?
+        .into();
+
+    let result = update(
+        &router,
+        &page,
+        vec![component(
+            &page,
+            json!({"form.confirmation":"different"}),
+            json!([{"method":"save","params":[],"metadata":{}}]),
+        )],
+    )
+    .await?;
+    page.snapshot = result["components"][0]["snapshot"]
+        .as_str()
+        .ok_or("snapshot missing")?
+        .into();
+    let snapshot: Value = serde_json::from_str(&page.snapshot)?;
+    assert_eq!(snapshot["data"]["saved"], false);
+    assert_eq!(
+        snapshot["memo"]["errors"],
+        json!({
+            "form.confirmation":["The email confirmation must match."],
+            "form.email":["An independent error."],
+        })
+    );
+    assert!(
+        result["components"][0]["effects"]["html"]
+            .as_str()
+            .is_some_and(|html| html.contains("The email confirmation must match."))
+    );
+
+    let result = update(
+        &router,
+        &page,
+        vec![component(
+            &page,
+            json!({"form.confirmation":"same"}),
+            json!([{"method":"save","params":[],"metadata":{}}]),
+        )],
+    )
+    .await?;
+    let snapshot: Value = serde_json::from_str(
+        result["components"][0]["snapshot"]
+            .as_str()
+            .ok_or("snapshot missing")?,
+    )?;
+    assert_eq!(snapshot["data"]["saved"], true);
+    assert_eq!(
+        snapshot["memo"]["errors"],
+        json!({"form.email":["An independent error."]})
+    );
     Ok(())
 }

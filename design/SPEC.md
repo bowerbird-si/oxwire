@@ -813,9 +813,16 @@ impl CreatePost {
   `max_value(100)`, `email`, `one_of("a", "b")`, …) and builds the framework's runtime `Rules`, so every rule,
   message and label is the framework's. There are no string rules like `"required|min:5"`: Laravel for Rust
   doesn't have them.
-- The docs list the supported subset. `Rules::validate` works on a JSON map without the request or files, so
-  request-dependent rules (`current_password`) aren't available, and file rules run at upload ingress (see
-  [uploads](#uploads-pagination-downloads-and-streaming)).
+- Supported rules include presence (`required`, `filled`, `present`, `missing`, `accepted`, `declined` and
+  the required-if, unless, with and without variants), strings (`string`, `min_length`, `max_length`,
+  `alpha`, `alpha_num`, `alpha_dash`, `ascii`, `lowercase`, `uppercase`, `starts_with`, `ends_with`),
+  `email`, `ip`, `ipv4`, `ipv6`, `json`, `list`, `distinct`, and `one_of` / `not_one_of`.
+  Comparisons include `confirmed`, `same`, `different`, `min_value`, `max_value`, `between`, `lt`,
+  `lte`, `gt`, `gte`, plus `date`, `datetime`, `before`, `before_or_equal`, `after`, `after_or_equal`
+  and `date_equals`. Use `bail` to stop on the first failure for a field, `nullable` to permit null,
+  `label("email address")` for `:attribute` and `message(required, "Enter your email.")` for an override.
+  Unsupported constructors are rejected at compile time. Runtime rules receive JSON, not the
+  request or files, so `current_password` is unavailable and file rules run at upload ingress.
 - The struct-level `#[validate(authenticated)]` authorization of the framework's `Validate` derive doesn't
   apply; components authorize in actions.
 - **Live validation**, the default of Livewire's `#[Validate]`: `#[oxwire::component(validate_on_update)]`, or

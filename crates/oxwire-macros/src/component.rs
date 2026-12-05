@@ -31,7 +31,15 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
     let mut view: Option<LitStr> = None;
     let mut template: Option<LitStr> = None;
     let mut features = Vec::<syn::Expr>::new();
+    let mut validate_on_update = false;
     parser(|meta| {
+        if meta.path.is_ident("validate_on_update") {
+            if validate_on_update {
+                return Err(meta.error("duplicate validate_on_update option"));
+            }
+            validate_on_update = true;
+            return Ok(());
+        }
         if meta.path.is_ident("features") {
             let content;
             syn::parenthesized!(content in meta.input);
@@ -45,7 +53,7 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
         } else if meta.path.is_ident("template") {
             &mut template
         } else {
-            return Err(meta.error("expected name, view, template or features"));
+            return Err(meta.error("expected name, view, template, features or validate_on_update"));
         };
         if target.is_some() {
             return Err(meta.error("duplicate component option"));
@@ -79,6 +87,7 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
     let template = option(template);
     let core = core();
     let mut mount_fields = Vec::new();
+    let mut live_fields = Vec::new();
     let mut remove_props = Vec::new();
     let mut mount_attributes = Vec::new();
     let mut dehydrate_attributes = Vec::new();
@@ -102,6 +111,14 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
             let name =
                 serde_names(&field.attrs, true, false)?.unwrap_or_else(|| apply_case(raw, rename.as_deref()));
             let kebab = name.to_kebab_case();
+            live_fields.push(quote_spanned! {field.span()=>
+                if top == #name &&
+                    let Some(plan) = #core::__adapter::RulesTarget(&self.#field_name)
+                        .live(path.segments().get(1).copied(), #validate_on_update)?
+                {
+                    plan.apply(cx, #name).await?;
+                }
+            });
             mount_fields.push(quote_spanned! {field.span()=>
                 if let Some(value) = props.get(#name).or_else(|| props.get(#kebab)) {
                     self.#field_name = #core::__adapter::prop(#name, value.clone())?;
@@ -176,8 +193,18 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                 cx: &'a mut #core::Cx,
             ) -> #core::__adapter::HookFuture<'a> {
                 #[allow(unused_imports)]
-                use #core::__adapter::{Defaults as _, NoHooks as _};
+                use #core::__adapter::{Defaults as _, NoHooks as _, NoRules as _};
                 Box::pin(async move {
+                    if let #core::Lifecycle::Updated(path) = phase
+                        && let Some(&top) = path.segments().first()
+                    {
+                        if let Some(plan) = #core::__adapter::RulesTarget(&*self)
+                            .live(Some(top), #validate_on_update)?
+                        {
+                            plan.apply(cx, "").await?;
+                        }
+                        #(#live_fields)*
+                    }
                     if matches!(phase, #core::Lifecycle::Dehydrate) {
                         #(#dehydrate_attributes)*
                     }

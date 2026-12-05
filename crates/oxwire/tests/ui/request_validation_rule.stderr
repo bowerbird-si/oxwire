@@ -1,0 +1,5 @@
+error: unsupported Oxwire runtime validation rule
+ --> tests/ui/request_validation_rule.rs:3:13
+  |
+3 |     #[rules(current_password)]
+  |             ^^^^^^^^^^^^^^^^

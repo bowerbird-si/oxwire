@@ -192,6 +192,7 @@ impl<T> NoHooks for HookTarget<'_, T> {
 pub fn recover<T: crate::Component, R>(state: &mut T, cx: &mut Cx, result: Result<R>) -> Result<Option<R>> {
     match result {
         Ok(value) => Ok(Some(value)),
+        Err(error) if error.downcast_ref::<crate::validation::Rejected>().is_some() => Ok(None),
         Err(error) if state.__exception(&error, cx) == Handled::Yes => Ok(None),
         Err(error) => Err(error),
     }

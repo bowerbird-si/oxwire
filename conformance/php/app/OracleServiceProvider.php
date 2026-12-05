@@ -31,6 +31,7 @@ final class OracleServiceProvider extends ServiceProvider
         });
 
         Livewire::component('counter', Counter::class);
+        Livewire::component('checkout', Checkout::class);
         Livewire::component('lifecycle', Lifecycle::class);
         Livewire::component('preferences', Preferences::class);
     }

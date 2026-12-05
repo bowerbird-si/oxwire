@@ -56,10 +56,12 @@ mod component;
 mod lifecycle;
 mod session;
 mod url;
+mod validation;
 
 pub use component::{Component, Cx, Result};
 pub use lifecycle::{Feature, Handled, Hooks, Lifecycle};
-pub use oxwire_macros::{actions, component};
+pub use oxwire_macros::{Rules, actions, component};
+pub use validation::{Rules, Validate, ValidationErrors};
 
 /// Common imports for declaring Oxwire components and actions.
 ///
@@ -85,8 +87,10 @@ pub mod __adapter {
     pub use crate::lifecycle::{HookTarget, NoHooks, recover};
     pub use crate::session::{restore as restore_session, session_key, store as store_session};
     pub use crate::url::Url;
+    pub use crate::validation::{NoRules, RulesTarget};
     pub use inventory;
     pub use laravel::Error as ApplicationError;
+    pub use laravel::validation::{Rule, Rules as FrameworkRules};
     pub use serde_json::Value;
 }
 

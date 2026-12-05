@@ -140,6 +140,7 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
     for ((snapshot, entry), component) in verified.iter().zip(&registry).zip(input.components) {
         let mut instance = (entry.hydrate)(snapshot)?;
         let mut cx = render.cx(snapshot.memo());
+        cx.restore_errors(&snapshot.memo().errors);
         let updates = component
             .updates
             .iter()
@@ -203,6 +204,7 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
             returns: Some(returns),
             ..Default::default()
         };
+        memo.errors = cx.snapshot_errors()?;
         let signed = runtime
             .keys()?
             .sign(&memo, &hints, &instance.dehydrate()?)

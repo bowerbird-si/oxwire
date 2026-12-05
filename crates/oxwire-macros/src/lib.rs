@@ -381,6 +381,7 @@ fn apply_case(field: &str, rule: Option<&str>) -> String {
 
 mod attributes;
 mod component;
+mod rules;
 
 /// Register a named, non-generic struct as an Oxwire component and derive its wire policy.
 ///
@@ -408,6 +409,22 @@ pub fn component(args: TokenStream, input: TokenStream) -> TokenStream {
 #[proc_macro_attribute]
 pub fn actions(args: TokenStream, input: TokenStream) -> TokenStream {
     component::actions(args.into(), parse_macro_input!(input as syn::ItemImpl))
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
+/// Derive Oxwire's runtime validation rules on a serializable struct.
+///
+/// ```ignore
+/// #[derive(serde::Serialize, oxwire::Rules)]
+/// struct Profile {
+///     #[rules(required, email, live)]
+///     email: String,
+/// }
+/// ```
+#[proc_macro_derive(Rules, attributes(rules))]
+pub fn rules(input: TokenStream) -> TokenStream {
+    rules::expand(parse_macro_input!(input as DeriveInput))
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
 }

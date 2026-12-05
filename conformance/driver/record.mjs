@@ -188,6 +188,9 @@ async function record(bundle) {
         await page.locator(step.click).click();
       } else if (step.idle === true) {
         await idle(step.updates);
+      } else if ('error' in step) {
+        await page.waitForFunction(({ field, value }) =>
+          window.Livewire.first().$errors.first(field) === value, { field: step.error, value: step.equals });
       } else if ('query' in step) {
         await page.waitForFunction(({ key, value }) =>
           new URL(location.href).searchParams.get(key) === value, { key: step.query, value: step.equals });

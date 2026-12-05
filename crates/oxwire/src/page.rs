@@ -557,7 +557,7 @@ impl Render<'_> {
         }
         let data = instance.view_data(&mut cx).await?;
         instance.hook(Lifecycle::Rendering, &mut cx).await?;
-        let (html, pending) = self.view(registration, data, &memo)?;
+        let (html, pending) = self.view(registration, data, &cx, &memo)?;
         let existing = Kids::new();
         let (html, kids, hints) = self
             .expand(html, pending, &memo, Some((&memo.id, &existing)), depth + 1)
@@ -567,6 +567,7 @@ impl Render<'_> {
         let for_hook = update_html(&html, &memo.id, &memo.name).map_err(protocol)?;
         instance.hook(Lifecycle::Rendered(&for_hook), &mut cx).await?;
         dehydrate_hooks(instance.as_mut(), &mut cx).await?;
+        memo.errors = cx.snapshot_errors()?;
         let snapshot = self
             .runtime
             .keys()?
@@ -598,7 +599,7 @@ impl Render<'_> {
     ) -> Result<(String, Hints)> {
         let data = instance.view_data(cx).await?;
         instance.hook(Lifecycle::Rendering, cx).await?;
-        let (html, pending) = self.view(registration, data, memo)?;
+        let (html, pending) = self.view(registration, data, cx, memo)?;
         let (html, kids, hints) = self
             .expand(html, pending, memo, Some((&memo.id, retained)), 1)
             .await?;
@@ -614,6 +615,7 @@ impl Render<'_> {
         &self,
         registration: &Registration,
         mut data: Value,
+        cx: &Cx,
         memo: &Memo,
     ) -> Result<(String, Vec<Pending>)> {
         let inline = registration
@@ -634,6 +636,10 @@ impl Render<'_> {
             && let Some(attributes) = memo.extra.get("attributes")
         {
             data.insert("attributes".into(), attributes.clone());
+        }
+        if let Some(data) = data.as_object_mut() {
+            // The Blade adapter reads this view-local value into RequestContext.errors.
+            data.insert("errors".into(), crate::component::action_value(cx.errors())?);
         }
         let mut view: View = laravel::view::view(name, data);
         if let Some(slot) = memo.extra.get("oxwireSlot").and_then(Value::as_str) {
