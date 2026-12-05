@@ -8,7 +8,7 @@ use axum::body::{Body, Bytes, to_bytes};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use laravel::{
     container::Inject,
-    http::{Json, Method, Middleware, Next, Request, Response, header},
+    http::{Json, Middleware, Next, Request, Response, header},
     rate_limit::{self, Limit},
 };
 
@@ -65,18 +65,14 @@ impl Middleware for Ingress {
         if let Some(replay) = request.extension::<Reenter>().cloned() {
             return replay.dispatch(request).await;
         }
-        if request.method() != Method::POST || request.path() != self.0.update_path {
+        if !self.0.config.is_update_route(&request) {
             return Ok(next.run(request).await);
         }
         let is_json = request
             .header(header::CONTENT_TYPE)
             .and_then(|value| value.parse::<mime::Mime>().ok())
-            .is_some_and(|content| {
-                content.type_() == mime::APPLICATION
-                    && content.subtype() == mime::JSON
-                    && content.suffix().is_none()
-            });
-        if !request.headers().contains_key("x-livewire") || !is_json {
+            .is_some_and(|content| content.subtype() == mime::JSON || content.suffix() == Some(mime::JSON));
+        if !crate::has_livewire_header(&request) || !is_json {
             return Err(laravel::abort(404));
         }
         let (mut parts, body) = request.into_http().into_parts();

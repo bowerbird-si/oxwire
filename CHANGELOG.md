@@ -8,6 +8,9 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ### Added
 
+- Configure a single custom update URI and its middleware while preserving
+  the web and CSRF stack. Replace the persistent middleware allowlist when needed.
+
 - Mount components and named slots with `<oxwire:…>` tags. The legacy
   `<x-oxwire-…>` spelling remains supported.
 - Capture `@script` and `@assets` blocks and finalize their effects in

@@ -2,12 +2,13 @@
   "id": "page-context",
   "path": "/page-context/welcome/4",
   "cacheHeaders": true,
+  "customUpdate": "/fixture/actions",
   "steps": [
     { "title": "Page context" },
     { "text": "h1", "equals": "Layout slot" },
     { "text": "#route-data", "equals": "Hello|4|nl" },
     { "click": "#check" },
     { "idle": true, "updates": 1 },
-    { "text": "#route-data", "equals": "Hello|5|nl" }
+    { "text": "#route-data", "equals": "update:GET:/page-context/welcome/4:welcome|5|nl" }
   ]
 }

@@ -51,7 +51,15 @@ For application policy middleware, add
 `PersistentPolicy` for checks that need to return a response.
 Replay is keyed by middleware type. Use distinct types for distinct
 policy settings, or derive the setting from the matched route in the
-check. Unlisted route middleware is skipped.
+check. Unlisted route middleware is skipped. Use
+`OxwireServiceProvider::set_persistent_middleware` to replace the entire
+allowlist, including the built-ins. Replay follows the page route's
+middleware order, not the allowlist registration order.
+
+Middleware added via `update_middleware` runs on the real update request,
+not during original-route replay. A custom update path replaces the
+default, so clients cannot choose the original path to skip this middleware.
+The header signal is not authentication.
 
 A replay check reads the current user, session and matched route
 parameters. The page handler does not run again, and its body and query

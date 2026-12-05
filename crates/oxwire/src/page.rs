@@ -16,7 +16,7 @@ use axum::{
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use futures_util::{StreamExt as _, TryStreamExt as _, stream};
 use laravel::{
-    http::{Method, Middleware, Next, Request, Response, StatusCode, header},
+    http::{Middleware, Next, Request, Response, StatusCode, header},
     session::Session,
     view::{Html, View},
 };
@@ -205,7 +205,7 @@ pub(crate) struct PageRender(pub Arc<Runtime>);
 
 impl Middleware for PageRender {
     async fn handle(&self, mut request: Request, next: Next) -> Result<Response> {
-        if request.path() == self.0.update_path {
+        if self.0.config.is_update_route(&request) {
             return Ok(next.run(request).await);
         }
         let marker = CaptureRenderRecipe::install(&mut request)?;
@@ -1118,7 +1118,7 @@ impl Render<'_> {
             self.request.clone(),
             Body::empty(),
         ));
-        let is_update = request.method() == Method::POST && request.path() == self.runtime.update_path;
+        let is_update = self.runtime.config.is_update_route(&request);
         let mut cx = Cx::new(request, format!("{}/{}", memo.origin, memo.path), is_update);
         cx.without_url_pagination = registration.without_url_pagination;
         cx.max_download_bytes = self.runtime.config.max_download_bytes;

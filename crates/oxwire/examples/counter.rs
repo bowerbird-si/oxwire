@@ -80,6 +80,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .unwrap_or(0);
     let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await?;
     let origin = format!("http://{}", listener.local_addr()?);
+    let page_context = std::env::var("OXWIRE_FIXTURE_CASE").as_deref() == Ok("page-context");
     let app = Application::configure()
         .replace_env(Env::default())
         .with_env("APP_ENV", "production")
@@ -88,16 +89,32 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .with_env("APP_URL", &origin)
         // Public key for this loopback-only browser fixture. Never use it in an app.
         .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
-        .with_providers(|providers| {
+        .with_providers(move |providers| {
             providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
-            providers.add(OxwireServiceProvider::default());
+            let provider = OxwireServiceProvider::default();
+            let provider = if page_context {
+                use oxwire::PersistentMiddleware;
+                provider
+                    .update_middleware(page_context::UpdateRoute)
+                    .set_persistent_middleware([
+                        PersistentMiddleware::native(page_context::OriginalRoute::<1>),
+                        PersistentMiddleware::native(page_context::OriginalRoute::<2>),
+                    ])
+            } else {
+                provider
+            };
+            providers.add(provider);
         })
         .with_config(move |config, _| {
             let mut connection = laravel::config::database::ConnectionConfig::new("sqlite::memory:");
             connection.max_connections = 1;
             config.database.default = "fixture".into();
             config.database.add_connection("fixture", connection);
-            config.section_mut::<OxwireConfig>().csp = csp;
+            let oxwire = config.section_mut::<OxwireConfig>();
+            oxwire.csp = csp;
+            if page_context {
+                oxwire.update_uri = Some("/fixture/actions".into());
+            }
             #[cfg(feature = "s3")]
             if let (Ok(endpoint), Ok(bucket), Ok(key), Ok(secret)) = (
                 std::env::var("OXWIRE_FIXTURE_S3_ENDPOINT"),
@@ -131,7 +148,9 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
                         "/page-context/{entry}/{amount}",
                         oxwire::page::<page_context::PageContext>().handler(),
                     )
-                    .middleware(page_context::PageLocale(csp));
+                    .middleware(page_context::PageLocale(csp))
+                    .middleware(page_context::OriginalRoute::<1>)
+                    .middleware(page_context::OriginalRoute::<2>);
                 for (path, template) in [
                     ("/events", "counter-fixture::events-page"),
                     ("/blade-effects", "counter-fixture::blade-effects-page"),

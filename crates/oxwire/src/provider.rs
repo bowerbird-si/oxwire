@@ -9,7 +9,7 @@ use laravel::{
     container::{Container, Registrar},
     crypt::Encrypter,
     foundation::ServiceProvider,
-    http::{Method, MiddlewareGroup, middleware::LimitBody},
+    http::{IntoMiddleware, Method, MiddlewareGroup, middleware::LimitBody},
 };
 
 use crate::{
@@ -40,6 +40,7 @@ use crate::{
 pub struct OxwireServiceProvider {
     persistent: HashMap<&'static str, MiddlewareGroup>,
     scopes: routes::Scopes,
+    update_middleware: MiddlewareGroup,
     default_guard: Option<guard::DefaultGuard>,
     binding_user: Option<binding::User>,
     binding_tenant: Option<binding::Tenant>,
@@ -50,6 +51,7 @@ impl Default for OxwireServiceProvider {
         Self {
             persistent: routes::defaults(),
             scopes: routes::Scopes::new(),
+            update_middleware: MiddlewareGroup::default(),
             default_guard: None,
             binding_user: None,
             binding_tenant: None,
@@ -111,6 +113,37 @@ impl OxwireServiceProvider {
         self
     }
 
+    /// Replace the replay allowlist, including the built-in entries.
+    /// Keep every original-route security check you need to enforce on updates.
+    ///
+    /// ```
+    /// let provider = oxwire::OxwireServiceProvider::default().set_persistent_middleware([
+    ///     oxwire::PersistentMiddleware::native(laravel::auth::Authenticate),
+    /// ]);
+    /// ```
+    pub fn set_persistent_middleware(
+        mut self,
+        middleware: impl IntoIterator<Item = PersistentMiddleware>,
+    ) -> Self {
+        self.persistent = middleware
+            .into_iter()
+            .map(PersistentMiddleware::into_entry)
+            .collect();
+        self
+    }
+
+    /// Append middleware to the single update route, after the web group.
+    /// Set [`OxwireConfig::update_uri`] to change the path it serves.
+    ///
+    /// ```
+    /// let provider = oxwire::OxwireServiceProvider::default()
+    ///     .update_middleware(laravel::auth::Authenticate);
+    /// ```
+    pub fn update_middleware(mut self, middleware: impl IntoMiddleware) -> Self {
+        self.update_middleware.append(middleware);
+        self
+    }
+
     /// Mirror a route's explicit binding setting. Without an override, only
     /// child parameters with a custom key (such as `{post:slug}`) are scoped.
     /// Use the same HTTP method, URI template and domain as the page route.
@@ -169,6 +202,20 @@ impl Runtime {
     }
 }
 
+fn valid_update_uri(path: &str) -> bool {
+    path.starts_with('/')
+        && !path.starts_with("//")
+        && path.len() >= 2
+        && !path.ends_with('/')
+        && !path.contains("//")
+        && path.split('/').skip(1).all(|segment| {
+            !matches!(segment, "." | "..")
+                && segment
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte))
+        })
+}
+
 impl ServiceProvider for OxwireServiceProvider {
     fn config(&self, config: &mut Config, _: &Env) {
         config.set(OxwireConfig::default());
@@ -221,6 +268,7 @@ impl ServiceProvider for OxwireServiceProvider {
             "{}/preview/{{filename}}",
             app.config().section::<OxwireConfig>().path
         );
+        let update_middleware = self.update_middleware.clone();
         app.routing().web(move |route| {
             route
                 .post(&upload_path, crate::upload::upload)
@@ -228,9 +276,12 @@ impl ServiceProvider for OxwireServiceProvider {
             route.get(&preview_path, crate::upload::preview);
             route.get(&js_path, crate::modules::javascript);
             route.get(&css_path, crate::modules::stylesheet);
-            route
-                .post(&update_path, update)
-                .middleware(LimitBody::bytes(max_body));
+            if valid_update_uri(&update_path) {
+                route
+                    .post(&update_path, update)
+                    .middleware(LimitBody::bytes(max_body))
+                    .middleware(update_middleware);
+            }
         });
         #[cfg(feature = "testing")]
         app.routing().web(|route| {
@@ -241,6 +292,13 @@ impl ServiceProvider for OxwireServiceProvider {
 
     async fn boot(&self, app: &Container) -> Result<()> {
         let runtime = app.resolve::<Arc<Runtime>>().await?;
+        let path = &runtime.update_path;
+        if !valid_update_uri(path) {
+            return Err(laravel::abort_with(
+                500,
+                "Oxwire update URI must be a literal root-relative path",
+            ));
+        }
         if runtime.components.len() != inventory::iter::<Registration>.into_iter().count() {
             return Err(laravel::abort_with(500, "duplicate Oxwire component name"));
         }

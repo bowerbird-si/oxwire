@@ -131,6 +131,11 @@ async function fixturePage(bundle, inspect) {
     const markup = initialMarkup(await response.text(), scenario.id);
     assert.ok(protocolMarkup(markup).components.some(component => component.snapshot), 'initial snapshot missing');
     const script = page.locator('script[src][data-update-uri]');
+    if (scenario.customUpdate) {
+      const uri = new URL(await script.getAttribute('data-update-uri'), response.url());
+      assert.equal(uri.origin, base.origin);
+      assert.equal(uri.pathname, scenario.customUpdate);
+    }
     const assetUrl = new URL(await script.getAttribute('src'), response.url());
     assert.equal(assetUrl.origin, base.origin, 'backend must serve its own Livewire bundle');
     const asset = scripts.get(assetUrl.href);
@@ -392,6 +397,33 @@ async function record(bundle) {
     }
     const exchanges = await idle();
     assert.ok(exchanges.length > 0, 'case did not generate any updates');
+    if (scenario.customUpdate) {
+      const [exchange] = exchanges;
+      assert.equal(new URL(exchange.url).pathname, scenario.customUpdate);
+      const data = structuredClone(exchange.request.body);
+      data.components[0].snapshot = exchange.response.body.components[0].snapshot;
+      data.components[0].calls = [];
+      const url = exchange.url;
+      const headers = { 'content-type': 'application/json', 'x-livewire': '' };
+      const accepted = await page.request.post(url, {
+        headers: { ...headers, 'content-type': 'application/vnd.fixture+json' }, data, maxRedirects: 0,
+      });
+      assert.equal(accepted.status(), 200, 'JSON media type suffix');
+      assert.equal(accepted.headers()['x-fixture-update-route'], 'custom');
+      const old = options.php ? await (await page.request.get(new URL('/fixture/default-update', base).href)).text() : '/oxwire/update';
+      for (const [prefix, requestHeaders, expected] of [
+        [old, headers, 404],
+        [url, { 'content-type': 'application/json' }, 404],
+        [url, { ...headers, 'content-type': 'text/plain', 'x-csrf-token': data._token }, 404],
+      ]) {
+        const denied = await page.request.post(new URL(prefix, base).href, { headers: requestHeaders, data, maxRedirects: 0 });
+        assert.equal(denied.status(), expected, `route guard: ${prefix} (${Object.keys(requestHeaders)})`);
+      }
+      const expired = await page.request.post(url, {
+        headers, data: { ...data, _token: 'invalid' }, maxRedirects: 0,
+      });
+      assert.equal(expired.status(), 419, 'custom update keeps CSRF protection');
+    }
     return {
       assetSha384,
       initial: markup,

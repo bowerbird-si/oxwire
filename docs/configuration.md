@@ -10,7 +10,8 @@ The dotted names below describe fields, not environment variable names.
 
 | Field | Default | Use |
 | --- | --- | --- |
-| `oxwire.path` | `"/oxwire"` | Update, upload, preview and component module endpoint prefix. |
+| `oxwire.path` | `"/oxwire"` | Default update, upload, preview and component module endpoint prefix. |
+| `oxwire.update_uri` | `None` | Optional literal update path, such as `Some("/account/actions".into())`. |
 | `oxwire.view_path` | `"oxwire"` | Default component view prefix. |
 | `oxwire.component_layout` | `"layouts::app"` | Default full-page layout. |
 | `oxwire.release` | `"a"` | Deployment identifier. Change it to expire old snapshots. |
@@ -28,6 +29,15 @@ The dotted names below describe fields, not environment variable names.
 | `oxwire.max_download_bytes` | `10485760` (10 MiB) | Maximum unencoded download bytes in one response. |
 | `oxwire.payload` | `Limits::default()` | Update envelope limits below. |
 | `oxwire.temporary_file_upload` | `UploadConfig::default()` | Temporary file settings below. |
+
+With a custom `update_uri`, only that path handles updates. Oxwire advertises
+it in both its script tag and script config. Add route-specific middleware
+with `OxwireServiceProvider::update_middleware`. The update route still uses
+the web group and requires the Livewire header and a JSON media type.
+
+Use `OxwireConfig::update_path()` to read the resolved path and
+`is_update_route(request)` to check the method and path. The
+`oxwire::has_livewire_header(request)` helper checks header presence separately.
 
 ## Guards and snapshot binding
 

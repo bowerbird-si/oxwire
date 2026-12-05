@@ -11,7 +11,7 @@
     "framework": "v13.39.0",
     "livewire": "v4.4.11",
     "livewireCommit": "53f6c77b796cd7eb310300875afa877cfdf86bf5",
-    "composerLockSha256": "dbc0b427444f261c1d4ad61030ecef88c44ebe2cbe87614ad39de353378238bc",
+    "composerLockSha256": "16699587bb8b318bd7d38c7f56a0e4d18786ab5695f8b71eb4b2100468209de7",
     "clock": "2026-12-04T10:00:00+00:00",
     "debug": false
   },
@@ -49,12 +49,12 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"message\":\"Hello\",\"count\":5,\"locale\":\"nl\"},\"memo\":{\"id\":\"d827551709e1ad5e20ee\",\"name\":\"page-context\",\"path\":\"page-context\\/welcome\\/4\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"page-context\\/{entry}\\/{amount}\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"nl\",\"islands\":[]},\"checksum\":\"44f7bdc3750d28747f76c44c68414dc11cd1d16392b8470795ad1d97e852a898\"}",
+                  "snapshot": "{\"data\":{\"message\":\"update:GET:\\/page-context\\/welcome\\/4:welcome\",\"count\":5,\"locale\":\"nl\"},\"memo\":{\"id\":\"d827551709e1ad5e20ee\",\"name\":\"page-context\",\"path\":\"page-context\\/welcome\\/4\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"page-context\\/{entry}\\/{amount}\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"nl\",\"islands\":[]},\"checksum\":\"74b575d0bc1605d28e7671f578ec4d757837dbf71e9fdb7bec5f3e766af1b3c1\"}",
                   "effects": {
                     "returns": [
                       null
                     ],
-                    "html": "<section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"page-context\">\n    <p id=\"route-data\">Hello|5|nl</p>\n    <button id=\"check\" wire:click=\"check\">Check</button>\n</section>\n "
+                    "html": "<section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"page-context\">\n    <p id=\"route-data\">update:GET:/page-context/welcome/4:welcome|5|nl</p>\n    <button id=\"check\" wire:click=\"check\">Check</button>\n</section>\n "
                   }
                 }
               ],
@@ -98,12 +98,12 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"message\":\"Hello\",\"count\":5,\"locale\":\"nl\"},\"memo\":{\"id\":\"d827551709e1ad5e20ee\",\"name\":\"page-context\",\"path\":\"page-context\\/welcome\\/4\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"page-context\\/{entry}\\/{amount}\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"nl\",\"islands\":[]},\"checksum\":\"44f7bdc3750d28747f76c44c68414dc11cd1d16392b8470795ad1d97e852a898\"}",
+                  "snapshot": "{\"data\":{\"message\":\"update:GET:\\/page-context\\/welcome\\/4:welcome\",\"count\":5,\"locale\":\"nl\"},\"memo\":{\"id\":\"d827551709e1ad5e20ee\",\"name\":\"page-context\",\"path\":\"page-context\\/welcome\\/4\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"page-context\\/{entry}\\/{amount}\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"nl\",\"islands\":[]},\"checksum\":\"74b575d0bc1605d28e7671f578ec4d757837dbf71e9fdb7bec5f3e766af1b3c1\"}",
                   "effects": {
                     "returns": [
                       null
                     ],
-                    "html": "<section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"page-context\">\n    <p id=\"route-data\">Hello|5|nl</p>\n    <button id=\"check\" wire:click=\"check\">Check</button>\n</section>\n "
+                    "html": "<section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"page-context\">\n    <p id=\"route-data\">update:GET:/page-context/welcome/4:welcome|5|nl</p>\n    <button id=\"check\" wire:click=\"check\">Check</button>\n</section>\n "
                   }
                 }
               ],

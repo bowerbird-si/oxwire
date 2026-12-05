@@ -16,7 +16,7 @@ try {
   for (const bundle of ['normal', 'csp']) {
     const server = spawn(binary, [bundle], {
       stdio: ['ignore', 'pipe', 'inherit'],
-      env: { ...process.env, OXWIRE_FIXTURE_STORAGE: join(storageDir, bundle) },
+      env: { ...process.env, OXWIRE_FIXTURE_STORAGE: join(storageDir, bundle), OXWIRE_FIXTURE_CASE: caseId },
     });
     const exit = once(server, 'close');
     // Keep an early startup failure observable while the second backend starts.

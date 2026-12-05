@@ -127,6 +127,18 @@ mod pagination;
 mod provider;
 mod routes;
 
+/// Detect a Livewire request signal, regardless of route, MIME type or header value.
+/// Do not use the header as proof of authenticity.
+///
+/// ```
+/// fn from_client(request: &laravel::http::Request) -> bool {
+///     oxwire::has_livewire_header(request)
+/// }
+/// ```
+pub fn has_livewire_header(request: &laravel::http::Request) -> bool {
+    request.headers().contains_key("x-livewire")
+}
+
 pub use config::{BindMode, DiscoveryBudget, OxwireConfig};
 pub use page::{Page, page, recorded_view, view};
 pub use pagination::Paginators;

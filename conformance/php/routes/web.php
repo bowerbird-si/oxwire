@@ -27,7 +27,20 @@ foreach (['/layout-stacks' => 'layout-stacks-page', '/blade-effects' => 'blade-e
     });
 }
 
-Route::livewire('/page-context/{entry}/{amount}', 'page-context')->middleware(\OxwireOracle\PageLocale::class);
+if (getenv('OXWIRE_ORACLE_CASE') === 'page-context') {
+    \Livewire\Livewire::setUpdateRoute(static fn ($handle) => Route::post('/fixture/actions', $handle)
+        ->middleware(['web', \OxwireOracle\PageContextMiddleware::class.':update']));
+    \Livewire\Livewire::setPersistentMiddleware([\OxwireOracle\PageContextMiddleware::class]);
+    Route::get('/fixture/default-update', static fn () =>
+        \Livewire\Mechanisms\HandleRequests\EndpointResolver::updatePath());
+}
+
+Route::livewire('/page-context/{entry}/{amount}', 'page-context')
+    ->middleware([
+        \OxwireOracle\PageLocale::class,
+        \OxwireOracle\PageContextMiddleware::class.':path',
+        \OxwireOracle\PageContextMiddleware::class.':entry',
+    ]);
 
 Route::get('/fixture-assets/{file}', static function (string $file) {
     abort_unless(in_array($file, ['livewire.min.js', 'livewire.csp.min.js'], true), 404);

@@ -24,6 +24,7 @@ final class PageContext extends Component
     public function check(): void
     {
         $this->count++;
+        $this->message = session()->get('fixture.route-trace', $this->message);
         $this->locale = app()->getLocale();
     }
 

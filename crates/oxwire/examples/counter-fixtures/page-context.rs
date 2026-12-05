@@ -34,8 +34,13 @@ impl PageContext {
         self.locale = laravel::context::get_hidden("oxblade.locale").unwrap_or_default();
     }
 
-    pub fn check(&mut self) {
+    pub fn check(&mut self, #[cx] cx: &mut Cx) {
         self.count += 1;
+        if let Some(session) = cx.session() {
+            if let Some(trace) = session.get::<String>("fixture.route-trace") {
+                self.message = trace;
+            }
+        }
         self.locale = laravel::context::get_hidden("oxblade.locale").unwrap_or_default();
     }
 }
@@ -56,5 +61,40 @@ impl Middleware for PageLocale {
             );
         }
         Ok(response)
+    }
+}
+
+pub struct UpdateRoute;
+
+impl Middleware for UpdateRoute {
+    async fn handle(&self, request: Request, next: Next) -> Result<Response> {
+        request.session()?.put("fixture.route-trace", "update");
+        Ok(next
+            .run(request)
+            .await
+            .with_header("x-fixture-update-route", "custom"))
+    }
+}
+
+pub struct OriginalRoute<const STAGE: u8>;
+
+impl<const STAGE: u8> Middleware for OriginalRoute<STAGE> {
+    async fn handle(&self, request: Request, next: Next) -> Result<Response> {
+        if oxwire::has_livewire_header(&request) {
+            let session = request.session()?;
+            let trace = session.get::<String>("fixture.route-trace").unwrap_or_default();
+            if STAGE == 1 {
+                session.put(
+                    "fixture.route-trace",
+                    format!("{trace}:{}:{}", request.method(), request.path()),
+                );
+            } else {
+                session.put(
+                    "fixture.route-trace",
+                    format!("{trace}:{}", request.route("entry").unwrap_or("")),
+                );
+            }
+        }
+        Ok(next.run(request).await)
     }
 }

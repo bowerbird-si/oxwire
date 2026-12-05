@@ -12,6 +12,8 @@ use crate::Limits;
 pub struct OxwireConfig {
     /// Mount prefix for the Oxwire endpoints, such as `"/oxwire"`.
     pub path: String,
+    /// Override the update endpoint with a literal, root-relative path.
+    pub update_uri: Option<String>,
     /// Dot-delimited prefix for component views, e.g. `"oxwire"`.
     pub view_path: String,
     /// Default layout for full-page components, e.g. `"layouts::app"`.
@@ -52,6 +54,7 @@ impl Default for OxwireConfig {
     fn default() -> Self {
         Self {
             path: "/oxwire".into(),
+            update_uri: None,
             view_path: "oxwire".into(),
             component_layout: "layouts::app".into(),
             release: "a".into(),
@@ -74,8 +77,28 @@ impl Default for OxwireConfig {
 }
 
 impl OxwireConfig {
-    pub(crate) fn update_path(&self) -> String {
-        format!("{}/update", self.path)
+    /// The resolved update path, also advertised to the client.
+    ///
+    /// ```
+    /// let config = oxwire::OxwireConfig { update_uri: Some("/actions".into()), ..Default::default() };
+    /// assert_eq!(config.update_path(), "/actions");
+    /// ```
+    pub fn update_path(&self) -> String {
+        self.update_uri
+            .clone()
+            .unwrap_or_else(|| format!("{}/update", self.path))
+    }
+
+    /// Check the request method and path, independently of its Livewire header.
+    /// This describes the configured endpoint, not whether the request is trusted.
+    ///
+    /// ```
+    /// fn is_update(request: &laravel::http::Request) -> bool {
+    ///     oxwire::OxwireConfig::default().is_update_route(request)
+    /// }
+    /// ```
+    pub fn is_update_route(&self, request: &laravel::http::Request) -> bool {
+        request.method() == laravel::http::Method::POST && request.path() == self.update_path()
     }
 }
 
