@@ -9,11 +9,11 @@ use serde_json::json;
 use crate::{Cx, Result, component::Registration, provider::Runtime};
 
 // Livewire 4.4.11, SupportJsModules::moduleUrl (MIT).
-fn encode_name(name: &str) -> String {
+pub(crate) fn encode_name(name: &str) -> String {
     name.replace('.', "--").replace("::", "---").replace(':', "----")
 }
 
-fn decode_name(name: &str) -> Option<String> {
+pub(crate) fn decode_name(name: &str) -> Option<String> {
     if name.is_empty()
         || name.len() > 250
         || !name

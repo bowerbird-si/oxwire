@@ -307,12 +307,13 @@ fn lazy_mac(key: &DerivedKeys) -> Result<Mac, Error> {
     Mac::new_from_slice(key.get(KeyPurpose::Lazy)).map_err(|_| Error::Dehydrate)
 }
 
+// Only the lowercase hex Oxwire writes, as Livewire's `hash_equals` on the hex string. Accepting
+// uppercase too would give every signed value a second spelling.
 fn decode_tag(input: &str) -> Option<[u8; 32]> {
     fn digit(b: u8) -> Option<u8> {
         match b {
             b'0'..=b'9' => Some(b - b'0'),
             b'a'..=b'f' => Some(b - b'a' + 10),
-            b'A'..=b'F' => Some(b - b'A' + 10),
             _ => None,
         }
     }
@@ -399,5 +400,55 @@ impl VerifiedSnapshot {
     /// Hydrate only into the state type selected by the application.
     pub fn hydrate<T: Wire>(&self) -> Result<T, Error> {
         transport::hydrate(self.data.clone())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn uppercase_tag(signed: &str, tag: std::ops::Range<usize>) -> String {
+        let mut changed = signed.to_owned();
+        changed.replace_range(tag.clone(), &signed[tag].to_ascii_uppercase());
+        changed
+    }
+
+    #[test]
+    fn signed_values_have_one_spelling() {
+        let keys = SnapshotKeys::new(&[3; 32], &[]).unwrap();
+        // Make sure the tag has a letter to change.
+        let signed = (0..)
+            .map(|n| {
+                keys.sign(
+                    &Memo {
+                        id: format!("a{n}"),
+                        ..Memo::default()
+                    },
+                    &BTreeMap::new(),
+                    &Map::new(),
+                )
+            })
+            .map(Result::unwrap)
+            .find(|signed| {
+                signed[signed.len() - 66..]
+                    .bytes()
+                    .any(|b| b.is_ascii_lowercase())
+            })
+            .unwrap();
+        assert!(keys.verify(&signed).is_ok());
+        let end = signed.len() - 2;
+        assert!(keys.verify(&uppercase_tag(&signed, end - 64..end)).is_err());
+
+        let tag = keys.sign_upload(b"scope").unwrap();
+        assert!(keys.verify_upload(b"scope", &tag));
+        assert!(!keys.verify_upload(b"scope", &tag.to_ascii_uppercase()));
+
+        let lazy = keys.sign_lazy("id", "name", &Map::new()).unwrap();
+        assert!(keys.verify_lazy(&lazy, "id", "name").is_ok());
+        let end = lazy.len();
+        assert!(
+            keys.verify_lazy(&uppercase_tag(&lazy, end - 64..end), "id", "name")
+                .is_err()
+        );
     }
 }

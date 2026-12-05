@@ -1,42 +1,59 @@
 #![no_main]
+//! Snapshot verification, the update envelope, and tuple decoding behind the MAC.
+//!
+//! The input is tried three ways: as an update request body, as a whole snapshot string, and as the `data`
+//! object of a snapshot signed with the fuzz key (a blind mutation otherwise stops at the MAC).
+//!
+//! Checks:
+//! - parsing and hydration never panic;
+//! - a typed hydration re-encodes, and the re-encoded state hydrates to the same value;
+//! - retained children are always signed kids with the same id.
 
 use std::collections::BTreeMap;
-use std::fmt::Write as _;
-use std::sync::LazyLock;
 
-use hmac::{Hmac, Mac as _};
 use libfuzzer_sys::fuzz_target;
-use oxwire::{DerivedKeys, KeyPurpose, Limits, SnapshotKeys, UpdateRequest};
+use oxwire::{Error, Limits, Memo, UpdateRequest, Wire, dehydrate};
+use oxwire_fuzz::{KEYS, State, sign_raw};
 use serde_json::Value;
-use sha2::Sha256;
 
-static KEYS: LazyLock<SnapshotKeys> = LazyLock::new(|| SnapshotKeys::new(&[7; 32], &[]).unwrap());
-static TEST_KEY: LazyLock<DerivedKeys> = LazyLock::new(|| DerivedKeys::new(&[7; 32]).unwrap());
+fn roundtrip<T: Wire + PartialEq + std::fmt::Debug>(state: &T) {
+    let signed = match dehydrate(state) {
+        Ok(data) => KEYS.sign(&Memo::default(), &Default::default(), &data).unwrap(),
+        Err(Error::UnsafeInteger(_)) => return,
+        Err(error) => panic!("a hydrated state did not dehydrate: {error:?}"),
+    };
+    let first: T = KEYS.verify(&signed).unwrap().hydrate().unwrap();
+    assert_eq!(&first, state, "a valid snapshot did not round-trip");
+    let again = dehydrate(&first).unwrap();
+    let second: T = KEYS
+        .verify(&KEYS.sign(&Memo::default(), &Default::default(), &again).unwrap())
+        .unwrap()
+        .hydrate()
+        .unwrap();
+    assert_eq!(first, second);
+}
 
 fn exercise(signed: &str) {
-    if let Ok(snapshot) = KEYS.verify(signed) {
-        let _ = snapshot.hydrate::<BTreeMap<String, Value>>();
-        let _ = snapshot.retained_children().count();
+    let Ok(snapshot) = KEYS.verify(signed) else {
+        return;
+    };
+    let _ = snapshot.hydrate::<BTreeMap<String, Value>>();
+    for (key, kid) in snapshot.retained_children() {
+        let signed = &snapshot.memo().kids[key];
+        assert_eq!(signed, kid);
+        assert_eq!(snapshot.child_hints()[key].1, kid.id);
+    }
+    if let Ok(state) = snapshot.hydrate::<State>() {
+        roundtrip(&state);
     }
 }
 
 fuzz_target!(|bytes: &[u8]| {
     let _ = UpdateRequest::parse(bytes, &Limits::default());
-    let Ok(input) = std::str::from_utf8(bytes) else {
-        return;
-    };
-    exercise(input);
-    // Fuzz authenticated parsing too: a blind byte mutation normally stops at the MAC.
-    // These are test keys, and this helper is never linked into the library.
-    let mut mac = Hmac::<Sha256>::new_from_slice(TEST_KEY.get(KeyPurpose::Snapshot)).unwrap();
-    let prefix = r#"{"memo":{"children":{},"id":"fixture","name":"fixture"},"data":"#;
-    mac.update(prefix.as_bytes());
-    mac.update(bytes);
-    mac.update(b"}");
-    let mut signed = format!("{prefix}{input},\"checksum\":\"");
-    for byte in mac.finalize().into_bytes() {
-        write!(signed, "{byte:02x}").unwrap();
+    if let Ok(input) = std::str::from_utf8(bytes) {
+        exercise(input);
     }
-    signed.push_str("\"}");
-    exercise(&signed);
+    if let Some(signed) = sign_raw(r#""id":"fixture","name":"fixture""#, bytes) {
+        exercise(&signed);
+    }
 });

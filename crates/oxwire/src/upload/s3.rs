@@ -23,13 +23,7 @@ pub(super) async fn start(
     expires: u64,
 ) -> Result<Value> {
     let file: Reported = serde_json::from_value(file.clone()).map_err(|_| forbidden())?;
-    if file.name.is_empty()
-        || file.name.len() > 255
-        || file
-            .name
-            .chars()
-            .any(|c| c.is_control() || matches!(c, '\\' | '/' | '"'))
-    {
+    if !valid_client_name(&file.name) {
         return Err(forbidden());
     }
     let disk = settings.disk()?;
@@ -126,9 +120,7 @@ async fn uploaded_file(name: &str, bytes: &[u8], rules: Vec<UploadRule>) -> Resu
     // through the same public multipart parser and file validation path used
     // for a local upload. A random boundary cannot be chosen by the browser.
     let boundary = random_name();
-    let head = format!(
-        "--{boundary}\r\nContent-Disposition: form-data; name=\"files[]\"; filename=\"{name}\"\r\n\r\n"
-    );
+    let head = multipart_head(&boundary, name);
     let tail = format!("\r\n--{boundary}--\r\n");
     let mut body = Vec::with_capacity(head.len() + bytes.len() + tail.len());
     body.extend_from_slice(head.as_bytes());

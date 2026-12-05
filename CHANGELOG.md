@@ -31,3 +31,9 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   `PersistentMiddleware::new::<OriginalMiddleware>(policy)`.
 - Updates replay only listed policies and use Laravel's default nested model
   binding, with explicit per-route overrides for custom scoping.
+- Snapshot checksums, lazy containers and upload handles accept only the
+  lowercase hex Oxwire writes, as Livewire's checksum comparison does, so a
+  signed value has one spelling.
+- Update values, call parameters and signed state refuse serde_json's reserved
+  `$serde_json::private::RawValue` key, as they already refused its number
+  key, so client data is never read as embedded JSON text.

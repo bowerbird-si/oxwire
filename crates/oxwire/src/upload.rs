@@ -324,10 +324,10 @@ impl UploadField {
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
-struct Field {
-    component: String,
-    instance: String,
-    field: String,
+pub(crate) struct Field {
+    pub(crate) component: String,
+    pub(crate) instance: String,
+    pub(crate) field: String,
 }
 
 impl Field {
@@ -399,7 +399,7 @@ fn expiration(seconds: u64) -> Result<laravel::time::Timestamp> {
     laravel::time::Timestamp::from_second(seconds).map_err(|error| laravel::Error::new(500, error))
 }
 
-fn handle(
+pub(crate) fn handle(
     keys: &SnapshotKeys,
     purpose: &str,
     scope: &Field,
@@ -417,7 +417,7 @@ fn valid_id(id: &str) -> bool {
     id.len() == 40 && id.bytes().all(|byte| byte.is_ascii_alphanumeric())
 }
 
-fn parse_handle(handle: &str) -> Result<(&str, u64, &str)> {
+pub(crate) fn parse_handle(handle: &str) -> Result<(&str, u64, &str)> {
     let (id, claims) = handle.split_once('.').ok_or_else(forbidden)?;
     let (expires, tag) = claims.split_once('.').ok_or_else(forbidden)?;
     if !valid_id(id) || tag.len() != 64 {
@@ -437,11 +437,38 @@ fn verify<'a>(
     session: &str,
     token: &'a str,
 ) -> Result<&'a str> {
+    verify_at(keys, purpose, scope, session, token, now())
+}
+
+pub(crate) fn verify_at<'a>(
+    keys: &SnapshotKeys,
+    purpose: &str,
+    scope: &Field,
+    session: &str,
+    token: &'a str,
+    now: u64,
+) -> Result<&'a str> {
     let (id, expires, tag) = parse_handle(token)?;
-    if !keys.verify_upload(&scope.mac(purpose, session, id, expires)?, tag) || now() >= expires {
+    if !keys.verify_upload(&scope.mac(purpose, session, id, expires)?, tag) || now >= expires {
         return Err(forbidden());
     }
     Ok(id)
+}
+
+/// A client file name that S3 direct uploads may carry into a multipart header.
+#[cfg(any(feature = "s3", fuzzing))]
+pub(crate) fn valid_client_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 255
+        && !name
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '\\' | '/' | '"'))
+}
+
+/// The multipart head that replays a validated S3 object through the framework's file rules.
+#[cfg(any(feature = "s3", fuzzing))]
+pub(crate) fn multipart_head(boundary: &str, name: &str) -> String {
+    format!("--{boundary}\r\nContent-Disposition: form-data; name=\"files[]\"; filename=\"{name}\"\r\n\r\n")
 }
 
 fn sidecar(key: &str) -> String {
@@ -500,20 +527,9 @@ async fn metadata(file: &UploadedFile, rules: &[UploadRule]) -> Result<Metadata>
             .take(4096)
             .read_to_end(&mut first)
             .await?;
-        if let Ok(text) = std::str::from_utf8(&first) {
-            let text = text.trim_start_matches('\u{feff}').trim_start();
-            let root = text
-                .strip_prefix("<?xml")
-                .and_then(|s| s.split_once("?>").map(|(_, rest)| rest.trim_start()))
-                .unwrap_or(text);
-            if root
-                .strip_prefix("<svg")
-                .and_then(|s| s.chars().next())
-                .is_some_and(|c| c.is_ascii_whitespace() || matches!(c, '>' | '/'))
-            {
-                content_type = "image/svg+xml";
-                extension = Some("svg");
-            }
+        if looks_like_svg(&first) {
+            content_type = "image/svg+xml";
+            extension = Some("svg");
         }
     }
     Ok(Metadata {
@@ -523,6 +539,21 @@ async fn metadata(file: &UploadedFile, rules: &[UploadRule]) -> Result<Metadata>
         content_type: content_type.into(),
         extension: extension.map(str::to_owned),
     })
+}
+
+/// Whether the first bytes of an upload without a recognized binary format are an SVG document.
+pub(crate) fn looks_like_svg(first: &[u8]) -> bool {
+    let Ok(text) = std::str::from_utf8(first) else {
+        return false;
+    };
+    let text = text.trim_start_matches('\u{feff}').trim_start();
+    let root = text
+        .strip_prefix("<?xml")
+        .and_then(|s| s.split_once("?>").map(|(_, rest)| rest.trim_start()))
+        .unwrap_or(text);
+    root.strip_prefix("<svg")
+        .and_then(|s| s.chars().next())
+        .is_some_and(|c| c.is_ascii_whitespace() || matches!(c, '>' | '/'))
 }
 
 #[derive(Clone)]
@@ -605,7 +636,11 @@ pub(crate) async fn upload(runtime: Inject<std::sync::Arc<Runtime>>, request: Re
 }
 
 fn preview_allowed(settings: &UploadConfig, meta: &Metadata) -> bool {
-    meta.extension.as_ref().is_some_and(|ext| {
+    preview_allowed_extension(settings, meta.extension.as_deref())
+}
+
+pub(crate) fn preview_allowed_extension(settings: &UploadConfig, extension: Option<&str>) -> bool {
+    extension.is_some_and(|ext| {
         settings.preview_mimes.iter().any(|allowed| {
             allowed.eq_ignore_ascii_case(ext) || (ext == "jpg" && allowed.eq_ignore_ascii_case("jpeg"))
         })

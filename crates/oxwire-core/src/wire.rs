@@ -335,7 +335,9 @@ pub fn decode_new<T: DeserializeOwned>(shape: Shape, value: Value) -> Result<T, 
     let value = normalize_new(shape, value)?;
     fn validate(value: &Value) -> Result<(), PathError> {
         match value {
-            Value::Object(object) if object.contains_key(crate::json::NUMBER_MARKER) => Err(PathError::Value),
+            Value::Object(object) if object.keys().any(|key| crate::json::reserved_key(key)) => {
+                Err(PathError::Value)
+            }
             Value::Object(object) => object.values().try_for_each(validate),
             Value::Array(values) => values.iter().try_for_each(validate),
             _ => Ok(()),

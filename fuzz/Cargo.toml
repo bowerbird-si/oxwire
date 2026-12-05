@@ -7,20 +7,42 @@ edition = "2024"
 [package.metadata]
 cargo-fuzz = true
 
+[lib]
+path = "src/lib.rs"
+test = false
+doc = false
+
 [dependencies]
+arbitrary = { version = "1", features = ["derive"] }
+axum = "0.8"
+base64 = "0.22"
+hmac = "0.12"
+laravel = { package = "laravel-rust", version = "0.2", default-features = false }
 libfuzzer-sys = "0.4"
+oxblade-laravel = "0.2"
 oxwire = { path = "../crates/oxwire" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
-hmac = "0.12"
 sha2 = "0.10"
+tokio = { version = "1", features = ["rt"] }
+tower = { version = "0.5", features = ["util"] }
 
 [workspace]
 members = ["."]
 
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
+
 [[bin]]
 name = "snapshot"
 path = "fuzz_targets/snapshot.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "snapshot_roundtrip"
+path = "fuzz_targets/snapshot_roundtrip.rs"
 test = false
 doc = false
 bench = false
@@ -35,6 +57,48 @@ bench = false
 [[bin]]
 name = "root"
 path = "fuzz_targets/root.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "arguments"
+path = "fuzz_targets/arguments.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "upload"
+path = "fuzz_targets/upload.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "stream"
+path = "fuzz_targets/stream.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "lazy"
+path = "fuzz_targets/lazy.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "module_name"
+path = "fuzz_targets/module_name.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "update_request"
+path = "fuzz_targets/update_request.rs"
 test = false
 doc = false
 bench = false

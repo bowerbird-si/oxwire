@@ -1,0 +1,55 @@
+# Builds every cargo-fuzz target and runs each one briefly on its committed corpus.
+# Longer runs happen before releases (design/threat-model.md, "Fuzz targets").
+name: Fuzz
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/fuzz.yml'
+      - 'crates/**'
+      - 'fuzz/**'
+      - 'Cargo.lock'
+      - 'Cargo.toml'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/fuzz.yml'
+      - 'crates/**'
+      - 'fuzz/**'
+      - 'Cargo.lock'
+      - 'Cargo.toml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # cargo-fuzz needs a nightly compiler for its sanitizer flags. A dated nightly keeps CI reproducible.
+  NIGHTLY: nightly-2026-11-15
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Install the nightly toolchain and cargo-fuzz
+        run: |
+          rustup toolchain install "$NIGHTLY" --profile minimal
+          cargo install cargo-fuzz --locked --version '^0.13'
+      - name: Build every target
+        run: cargo "+$NIGHTLY" fuzz build -O
+      - name: Run each target for a few seconds on its corpus
+        run: |
+          set -e
+          for target in $(cargo "+$NIGHTLY" fuzz list); do
+            scratch="$RUNNER_TEMP/corpus-$target"
+            mkdir -p "$scratch"
+            cargo "+$NIGHTLY" fuzz run -O "$target" "$scratch" "fuzz/corpus/$target" -- \
+              -max_total_time=5 -timeout=10 -rss_limit_mb=4096
+          done

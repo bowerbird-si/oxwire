@@ -132,6 +132,9 @@ pub use pagination::Paginators;
 pub use provider::OxwireServiceProvider;
 pub use routes::{BindingScope, PersistentMiddleware, PersistentPolicy};
 
+#[cfg(fuzzing)]
+#[doc(hidden)]
+pub mod fuzzing;
 #[cfg(feature = "testing")]
 pub mod test;
 #[cfg(feature = "testing")]

@@ -15,8 +15,8 @@ use laravel::{
 use serde_json::Value;
 
 use crate::{
-    BindMode, CallParams, ComponentResponse, Error, Lifecycle, Path, Result, UpdateRequest, UpdateResponse,
-    VerifiedSnapshot,
+    BindMode, CallParams, ComponentResponse, Error, Lifecycle, Memo, Path, Result, SnapshotKeys,
+    UpdateRequest, UpdateResponse, VerifiedSnapshot,
     component::{Denied, Instance, protocol},
     guard::{GuardInput, bodyless, scoped},
     page::{Budget, Render, cache_headers, reactive_values, restore_locale},
@@ -186,19 +186,7 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
             let [Value::String(argument)] = arguments.as_slice() else {
                 return Err(protocol(Error::Snapshot));
             };
-            let container = STANDARD.decode(argument).map_err(|_| protocol(Error::Checksum))?;
-            let container = std::str::from_utf8(&container).map_err(|_| protocol(Error::Checksum))?;
-            let mut payload = runtime
-                .keys()?
-                .verify_lazy(container, &memo.id, &memo.name)
-                .map_err(protocol)?;
-            let Some(Value::Bool(page)) = payload.shift_remove("page") else {
-                return Err(protocol(Error::Snapshot));
-            };
-            let Some(Value::Object(props)) = payload.shift_remove("props") else {
-                return Err(protocol(Error::Snapshot));
-            };
-            Some((props, page))
+            Some(lazy_container(runtime.keys()?, argument, memo)?)
         } else {
             None
         };
@@ -558,6 +546,26 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
         cache_headers(&mut response);
     }
     Ok(response)
+}
+
+/// Decode a `__lazyLoad` argument: base64 of a container signed for this instance.
+pub(crate) fn lazy_container(
+    keys: &SnapshotKeys,
+    argument: &str,
+    memo: &Memo,
+) -> Result<(serde_json::Map<String, Value>, bool)> {
+    let container = STANDARD.decode(argument).map_err(|_| protocol(Error::Checksum))?;
+    let container = std::str::from_utf8(&container).map_err(|_| protocol(Error::Checksum))?;
+    let mut payload = keys
+        .verify_lazy(container, &memo.id, &memo.name)
+        .map_err(protocol)?;
+    let Some(Value::Bool(page)) = payload.shift_remove("page") else {
+        return Err(protocol(Error::Snapshot));
+    };
+    let Some(Value::Object(props)) = payload.shift_remove("props") else {
+        return Err(protocol(Error::Snapshot));
+    };
+    Ok((props, page))
 }
 
 fn checked_path<'a>(name: &'a str, runtime: &Runtime) -> Result<Path<'a>> {

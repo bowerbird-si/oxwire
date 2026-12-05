@@ -12,6 +12,13 @@ pub(crate) enum Invalid {
 // serde_json uses this key to represent arbitrary-precision numbers to its own
 // untyped visitor. Do not send a user-defined object with this key into serde.
 pub(crate) const NUMBER_MARKER: &str = "$serde_json::private::Number";
+// serde_json reads an object with this key as a raw JSON string when any crate in the build enables
+// `raw_value`. Refuse it too, so client data never takes a reader-specific path.
+pub(crate) const RAW_VALUE_MARKER: &str = "$serde_json::private::RawValue";
+
+pub(crate) fn reserved_key(key: &str) -> bool {
+    key == NUMBER_MARKER || key == RAW_VALUE_MARKER
+}
 
 pub(crate) fn parse(bytes: &[u8]) -> Result<Value, Invalid> {
     let mut reader = Reader { remaining: bytes };
@@ -74,7 +81,7 @@ impl<'a> Reader<'a> {
                 if !self.eat(b'}') {
                     loop {
                         let key = self.string()?;
-                        if key == NUMBER_MARKER || object.contains_key(&key) || !self.eat(b':') {
+                        if reserved_key(&key) || object.contains_key(&key) || !self.eat(b':') {
                             return Err(Invalid::Syntax);
                         }
                         object.insert(key, self.value(depth + 1)?);

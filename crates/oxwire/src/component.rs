@@ -665,6 +665,25 @@ pub fn protocol(error: Error) -> laravel::Error {
     laravel::abort(error.status())
 }
 
+/// Split a `__dispatch` call into the event name and the listener's arguments.
+pub(crate) fn event_params(params: CallParams) -> Result<(String, CallParams)> {
+    // Livewire v4.4.11, SupportEvents::call (MIT).
+    let CallParams::Positional(params) = params else {
+        return Err(protocol(Error::Malformed));
+    };
+    let Ok([Value::String(event), params]) = <[Value; 2]>::try_from(params) else {
+        return Err(protocol(Error::Malformed));
+    };
+    let params = match params {
+        Value::Array(values) => CallParams::Positional(values),
+        Value::Object(values) if values.keys().all(|key| key.parse::<i64>().is_err()) => {
+            CallParams::Named(values)
+        }
+        _ => return Err(protocol(Error::Malformed)),
+    };
+    Ok((event, params))
+}
+
 pub(crate) trait Instance: Send {
     #[cfg(feature = "testing")]
     fn into_any(self: Box<Self>) -> Box<dyn std::any::Any + Send>;
@@ -705,20 +724,7 @@ impl<T: Component> Instance for T {
     fn call<'a>(&'a mut self, cx: &'a mut Cx, call: Call) -> ActionFuture<'a> {
         if call.method == "__dispatch" {
             return Box::pin(async move {
-                // Livewire v4.4.11, SupportEvents::call (MIT).
-                let CallParams::Positional(params) = call.params else {
-                    return Err(protocol(Error::Malformed));
-                };
-                let Ok([Value::String(event), params]) = <[Value; 2]>::try_from(params) else {
-                    return Err(protocol(Error::Malformed));
-                };
-                let params = match params {
-                    Value::Array(values) => CallParams::Positional(values),
-                    Value::Object(values) if values.keys().all(|key| key.parse::<i64>().is_err()) => {
-                        CallParams::Named(values)
-                    }
-                    _ => return Err(protocol(Error::Malformed)),
-                };
+                let (event, params) = event_params(call.params)?;
                 let listeners = resolved_listeners(self)?;
                 let action = listeners
                     .iter()

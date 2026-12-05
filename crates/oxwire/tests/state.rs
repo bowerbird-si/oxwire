@@ -446,3 +446,21 @@ fn property_helpers_do_not_fill_non_wire_fields_or_replace_a_lock() -> Result<()
     assert!(state.fill([("owner", serde_json::json!(43))]).is_err());
     Ok(())
 }
+
+#[test]
+fn serde_json_reserved_keys_are_never_client_data() {
+    // With serde_json's `raw_value` feature on anywhere in the build, an object holding only this key is
+    // read as the JSON text inside its string, not as the object the browser sent.
+    let marker = r#"{"$serde_json::private::RawValue":"[1,2]"}"#;
+    let body = format!(
+        r#"{{"_token":"t","components":[{{"snapshot":"s","updates":{{"v":{marker}}},"calls":[]}}]}}"#
+    );
+    assert!(matches!(
+        oxwire::UpdateRequest::parse(body.as_bytes(), &Default::default()),
+        Err(Error::Malformed)
+    ));
+    let mut state = State::default();
+    let raw = json!({"$serde_json::private::RawValue": "[1,2]"});
+    assert_eq!(state.set(&path("stateValue"), raw), Err(PathError::Value));
+    assert_eq!(state.state_value, Value::Null);
+}

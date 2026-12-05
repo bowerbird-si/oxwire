@@ -110,7 +110,7 @@ fn ascii(json: &str) -> String {
 // The client applies the stream-frame regex to the final payload too. Escape
 // the marker's key without changing the parsed JSON so an action's returned
 // data cannot masquerade as an HTML-bearing stream frame.
-fn final_payload(body: &str) -> String {
+pub(crate) fn final_payload(body: &str) -> String {
     ascii(body).replace(r#"{"stream":true"#, r#"{"\u0073tream":true"#)
 }
 
@@ -182,20 +182,25 @@ impl Stream<'_> {
         let writer = self
             .writer
             .ok_or_else(|| laravel::abort_with(500, "Oxwire streaming requires an update request"))?;
-        let (kind, name, el, refer) = match self.target {
-            StreamTarget::Name(name) => ("directive", Some(name), None, None),
-            StreamTarget::Element(el) => ("element", None, Some(el), None),
-            StreamTarget::Ref(refer) => ("ref", None, None, Some(refer)),
-        };
-        // Livewire v4.4.11, SupportStreaming::stream (MIT).
-        let frame = json!({
-            "stream": true,
-            "body": {"id": self.id, "type": kind, "content": content,
-                     "mode": mode, "name": name, "el": el, "ref": refer},
-            "endStream": true
-        });
-        writer.chunk(ascii(&frame.to_string()) + "\n").await
+        writer.chunk(frame(&self.id, &self.target, content, mode)).await
     }
+}
+
+// One newline-terminated, ASCII-only stream chunk.
+pub(crate) fn frame(id: &str, target: &StreamTarget<'_>, content: &str, mode: &str) -> String {
+    let (kind, name, el, refer) = match *target {
+        StreamTarget::Name(name) => ("directive", Some(name), None, None),
+        StreamTarget::Element(el) => ("element", None, Some(el), None),
+        StreamTarget::Ref(refer) => ("ref", None, None, Some(refer)),
+    };
+    // Livewire v4.4.11, SupportStreaming::stream (MIT).
+    let frame = json!({
+        "stream": true,
+        "body": {"id": id, "type": kind, "content": content,
+                 "mode": mode, "name": name, "el": el, "ref": refer},
+        "endStream": true
+    });
+    ascii(&frame.to_string()) + "\n"
 }
 
 #[cfg(test)]

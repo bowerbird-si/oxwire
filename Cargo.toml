@@ -20,6 +20,8 @@ oxwire-macros = { version = "0.1.0", path = "crates/oxwire-macros" }
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_docs = "deny"
+# cargo-fuzz builds with `--cfg fuzzing`, which exposes the entry points in `oxwire::fuzzing`.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }

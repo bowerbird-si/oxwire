@@ -1,0 +1,107 @@
+//! Entry points for the cargo-fuzz targets in `fuzz/`.
+//!
+//! Compiled only with `--cfg fuzzing`, which `cargo fuzz` sets. Never part of the public API.
+
+use serde_json::{Map, Value};
+
+use crate::{CallParams, Memo, Result, SnapshotKeys, StreamTarget, UploadConfig};
+
+pub use crate::component::Arguments;
+
+/// Split a `__dispatch` call into the event name and the listener's arguments.
+pub fn event_params(params: CallParams) -> Result<(String, CallParams)> {
+    crate::component::event_params(params)
+}
+
+/// One streamed chunk, as `Cx::stream` writes it.
+pub fn stream_frame(id: &str, target: &StreamTarget<'_>, content: &str, mode: &str) -> String {
+    crate::stream::frame(id, target, content, mode)
+}
+
+/// The final JSON payload of a streamed update.
+pub fn stream_final_payload(body: &str) -> String {
+    crate::stream::final_payload(body)
+}
+
+/// Encode a component name for its module URL.
+pub fn encode_module_name(name: &str) -> String {
+    crate::modules::encode_name(name)
+}
+
+/// Decode a module URL's component name, or `None` for anything that isn't an encoded name.
+pub fn decode_module_name(name: &str) -> Option<String> {
+    crate::modules::decode_name(name)
+}
+
+/// Decode a `__lazyLoad` argument for the instance the memo names.
+pub fn lazy_container(
+    keys: &SnapshotKeys,
+    argument: &str,
+    memo: &Memo,
+) -> Result<(Map<String, Value>, bool)> {
+    crate::endpoint::lazy_container(keys, argument, memo)
+}
+
+/// The scope an upload handle is bound to.
+pub struct UploadScope<'a> {
+    /// The MAC purpose, such as `"file"` or `"ingress"`.
+    pub purpose: &'a str,
+    /// The component name.
+    pub component: &'a str,
+    /// The component instance id.
+    pub instance: &'a str,
+    /// The upload field.
+    pub field: &'a str,
+    /// The session id.
+    pub session: &'a str,
+}
+
+impl UploadScope<'_> {
+    fn field(&self) -> crate::upload::Field {
+        crate::upload::Field {
+            component: self.component.to_owned(),
+            instance: self.instance.to_owned(),
+            field: self.field.to_owned(),
+        }
+    }
+}
+
+/// Issue an upload handle for a stored file id.
+pub fn upload_handle(keys: &SnapshotKeys, scope: &UploadScope<'_>, id: &str, expires: u64) -> Result<String> {
+    crate::upload::handle(keys, scope.purpose, &scope.field(), scope.session, id, expires)
+}
+
+/// Verify an upload handle at a given time and return its file id.
+pub fn verify_upload_handle<'a>(
+    keys: &SnapshotKeys,
+    scope: &UploadScope<'_>,
+    token: &'a str,
+    now: u64,
+) -> Result<&'a str> {
+    crate::upload::verify_at(keys, scope.purpose, &scope.field(), scope.session, token, now)
+}
+
+/// Split an upload handle into its file id, expiry and tag.
+pub fn parse_upload_handle(handle: &str) -> Result<(&str, u64, &str)> {
+    crate::upload::parse_handle(handle)
+}
+
+/// Whether an upload's first bytes are sniffed as SVG.
+pub fn looks_like_svg(first: &[u8]) -> bool {
+    crate::upload::looks_like_svg(first)
+}
+
+/// Whether a client file name may enter a multipart header.
+pub fn valid_client_name(name: &str) -> bool {
+    crate::upload::valid_client_name(name)
+}
+
+/// The multipart head for a validated client file name.
+pub fn multipart_head(boundary: &str, name: &str) -> String {
+    crate::upload::multipart_head(boundary, name)
+}
+
+/// Whether a detected extension may be previewed under this configuration.
+pub fn preview_allowed(config: &UploadConfig, extension: Option<&str>) -> bool {
+    crate::upload::preview_allowed_extension(config, extension)
+}

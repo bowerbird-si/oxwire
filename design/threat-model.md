@@ -1,8 +1,10 @@
 # Threat model
 
 What Oxwire protects, where untrusted input enters, the threats and their mitigations, what stays with the
-application, and how the parsers are tested. Written 5 December 2026, before implementation; it is final before
-the first release. The design is in [`SPEC.md`](SPEC.md).
+application, and how the parsers are tested. Written before implementation and brought up to date with the code
+on 5 December 2026; it is final before the first release. The design is in [`SPEC.md`](SPEC.md).
+[Risks, code and checks](#risks-code-and-checks) points each risk to the code that handles it and to the test
+or fuzz target that checks it. Paths are relative to the repository root.
 
 Oxwire takes untrusted JSON and turns it into calls on application code, so it is security-sensitive
 (`security_sensitive = true`). Before each release it needs this threat model, fuzz targets for every parser of
@@ -123,11 +125,14 @@ that untrusted input can't reach application code; it is a claim that it can't c
 **Drop-in first.** Hardening may only reject input that Livewire would also treat as forged, stale or malformed.
 Anything a normal page does (log in on the page, regenerate the session, keep working) behaves as in Livewire.
 
-**Session binding (opt-in, off by default).** Livewire's snapshots are bound to nothing but the key. CSRF is
-checked per request, so a current token, or the framework's same-origin Fetch Metadata check, can carry an older
-snapshot. Any default binding creates at least one observable difference: a 419 after logout, even on a public
-page. So the default is off ([decision 0006](decisions/0006-session-binding-opt-in.md)), and two modes are
-available:
+**Session binding (designed, opt-in, not built yet).** Livewire's snapshots are bound to nothing but the key.
+CSRF is checked per request, so a current token, or the framework's same-origin Fetch Metadata check, can carry an
+older snapshot. Any default binding creates at least one observable difference: a 419 after logout, even on a
+public page. So the default is off ([decision 0006](decisions/0006-session-binding-opt-in.md)).
+
+**Status in v0.1:** there is no `oxwire.bind` setting yet. Snapshots are not bound, exactly as in Livewire, and the
+update endpoint refuses any memo that carries `bind` (419, `crates/oxwire/src/endpoint.rs`, `update`), so a
+snapshot signed by a later, binding release is never accepted unbound. The two planned modes are:
 
 - **`oxwire.bind = "session"`** adds `memo.bind = HMAC(bind key, per-session secret)`. The secret
   (`_oxwire_bind`) is created under the session's own write and survives `regenerate()`, so logging in on the
@@ -136,8 +141,8 @@ available:
 - **`"strict"`** also binds the user and the configured tenant. The comparison runs after the framework has
   resolved authentication and tenancy, and before any component hook.
 
-The security docs recommend `session`. Both modes are tested for login, logout, a tenant switch, and two pages
-mounting at once (so that one page can't be stranded with a discarded secret).
+When they ship, the security docs recommend `session`, and both modes are tested for login, logout, a tenant
+switch, and two pages mounting at once (so that one page can't be stranded with a discarded secret).
 
 **Persistent middleware, as in Livewire** ([decision 0007](decisions/0007-persistent-middleware-route-matching.md)).
 Livewire re-runs the original page route's middleware on every update. It first checks that the signed origin
@@ -165,8 +170,9 @@ registration-time copy of the route table, kept equal to the framework's routing
 policy added after mount, a route that rematches differently, a record whose ownership changed, middleware that
 redirects, and a bundled request whose components come from different original routes.
 
-**Component guards** are an optional extra: an async check on mount and on every update, before models load,
-hooks run or anything renders.
+**Per-action policies.** `#[authorize(policy)]` on an action runs the policy before the action's arguments are
+bound or its body runs; a denial is a 403 (`crates/oxwire-macros/src/component.rs`, `shim`). A component-wide
+guard on every update is not built; put such checks in persistent middleware.
 
 ## Locked state, children and lazy containers
 
@@ -213,8 +219,8 @@ hooks run or anything renders.
   1. `HEAD` the object for size and content type;
   2. read the first bytes for sniffing;
   3. apply the field's `#[upload]` rules;
-  4. pin the result: the object version where the bucket supports versioning, otherwise a copy to an immutable
-     private key.
+  4. store the validated bytes under a new random private key and delete the staging object. Later reads,
+     previews and saves use only that copy.
 
   The framework's S3 signer sets only bucket and key, so content type and size are checked after the upload
   instead of in the signature.
@@ -226,7 +232,9 @@ hooks run or anything renders.
 Each rule says where the authority comes from. In every case it is the signed snapshot or the server's own
 templates and manifest, never request data.
 
-- **Islands.** The browser sends only an island **name** and a **mode**. The server finds the matching entries in
+- **Islands (designed in [`islands.md`](islands.md), not built yet).** In v0.1 `memo.islands` is always empty
+  and `__lazyLoadIsland` is not an action, so it is refused (419). The design: the browser sends only an island
+  **name** and a **mode**. The server finds the matching entries in
   the component's signed `memo.islands` inventory and takes each compiled token from there. An unknown name is a
   no-op, as in Livewire. Incoming modes are limited to `morph`, `append` and `prepend`. `__lazyLoadIsland` is an
   internal render step, accepted only for an island the inventory marks as lazy and not yet loaded. Marker values
@@ -283,16 +291,16 @@ templates and manifest, never request data.
 | Client changes a locked field, a model key or an upload, directly or by replacing a parent | A static write policy over descendants, checked before decode; generated merges keep protected data |
 | Type confusion or object injection through updates (the CVE-2025-54068 class) | No types read from the wire; typed decode per field; no string-to-type registry for values |
 | Calling a method that isn't an action (hooks, helpers, `mount`) | A per-type compile-time action table; hooks, listeners and computed values in separate tables |
-| Losing access while a page is open | Persistent middleware re-run on every update through executable route matching, origin and route checks, optional component guards |
-| Snapshot replay across sessions | Opt-in `memo.bind` (`session`, `strict`), off by default for parity and recommended in the docs; current-principal authorization in actions |
+| Losing access while a page is open | Persistent middleware re-run on every update through executable route matching, origin and route checks, per-action `#[authorize]` policies |
+| Snapshot replay across sessions | Not prevented in v0.1, as in Livewire; current-principal authorization in actions. Opt-in `memo.bind` is designed (decision 0006) |
 | Replay of an older snapshot in the same session | Documented: authorize in actions, make side effects idempotent; the release token for deploys |
 | Child-component substitution or stub injection | Signed `kids` descriptors; the client map only selects; the tag from trusted data; the bundle checked as a whole |
 | Lazy container moved to another instance | The container names the instance and is accepted only while pending |
 | CSRF on updates and uploads | The framework's `PreventRequestForgery` (`_token` in the body; `X-CSRF-TOKEN` on uploads) |
 | XSS through `wire:snapshot` and `wire:effects` | Attribute escaping identical to `htmlspecialchars(ENT_QUOTES)`, fuzzed |
-| XSS through `wire:` expressions built with `{{ }}` | Docs, `@js`, a `blade:check` lint |
+| XSS through `wire:` expressions built with `{{ }}` | Docs and `@js`; no lint yet |
 | XSS through streamed content | Escaped text by default; trusted HTML only as `oxblade::Html` |
-| Secrets in public state | Everything public is visible in the page; `#[wire(skip)]`; docs, and a debug warning for fields named like secrets |
+| Secrets in public state | Everything public is visible in the page; `#[wire(skip)]`; docs |
 | Upload abuse (path traversal, oversized, executable or active content) | Signed scoped URL, throttle, ingress validation, random names, a private directory, full MAC handles; S3 objects validated and pinned before use; previews with `nosniff`, a sandbox CSP and attachment disposition for active types |
 | Client-chosen islands, slots, reactive skips, JSON calls, session keys, cache keys, module paths, legacy model attributes | Authority only from the signed snapshot or the server's templates and manifest |
 | Denial of service by payload or by fan-out | Body, component, call, depth and value caps (413); request-wide caps on child count, depth, mount work and output bytes for the two-pass render; a forged placeholder is ignored |
@@ -304,38 +312,108 @@ templates and manifest, never request data.
 
 What Oxwire doesn't solve, and the docs say so:
 
-- **Replay within a session.** No binding mode stops replay of an older snapshot from the same session.
-  Authorize the current principal in every action, never trust component state for authority, and make one-shot
-  side effects idempotent.
-- **Binding is off by default.** Without it, a snapshot stays valid across sessions and after logout, as in
-  Livewire. In `session` mode, a guest's snapshot stays valid after that guest logs in, as in Livewire.
-- **The cookie session driver** makes revocation weak, and streamed runs can't persist session writes with it:
-  the headers are already sent.
-- **Session races.** Overlapping requests from one session can lose writes.
+- **Replay within a session.** No binding mode, built or planned, stops replay of an older snapshot from the same
+  session. An attacker who kept an earlier snapshot can send it again with fresh updates and calls. Authorize the
+  current principal in every action, never trust component state for authority, and make one-shot side effects
+  idempotent.
+- **No session binding in v0.1.** A snapshot stays valid across sessions and after logout, as in Livewire, until
+  `memo.bind` ships (decision 0006). Even then, in `session` mode a guest's snapshot stays valid after that guest
+  logs in, as in Livewire.
+- **The cookie session driver** (the framework's default) keeps the whole session in the browser. Revocation is
+  weak: a copy of an old session cookie still works after logout, and any session-based binding would inherit
+  that. Streamed runs can't persist session writes with it, because the headers are already sent. Use a
+  server-side session store for anything security-relevant.
+- **A leaked `APP_KEY`** (or a previous key still listed in `APP_PREVIOUS_KEYS`) lets an attacker forge any state
+  of any component, any lazy container and any upload handle, until the key is removed. It doesn't let them choose
+  code: types are fixed at compile time, so the CVE-2025-54068 gadget route stays closed. Actions still run on the
+  forged state, so this falls back on the next point.
+- **Application-level authorization is the application's.** Oxwire decides *which* code may run (declared
+  actions, listeners and hooks) and *which* fields may change. It can't decide whether the current user may do
+  what an action does: actions, hooks and `Deserialize` impls run on untrusted values. Check the current
+  principal in every action, or with `#[authorize]` or persistent middleware.
+- **Interim framework gaps.** Three workarounds stand in for missing public framework API, each fails closed and
+  each is kept equal to the framework by tests:
+  - [laravel/rust-framework#421](https://github.com/laravel/rust-framework/issues/421): handlers can't read the
+    finished route table, so apps must serve `OxwireServiceProvider::router(app)`. An app that serves
+    `app.into_router()` instead gets a 500 on every update (fails closed), never an unauthorized update.
+  - [laravel/rust-framework#860](https://github.com/laravel/rust-framework/issues/860): no public route matcher,
+    so persistent middleware replay matches against a registration-time copy of the route table
+    (`crates/oxwire/src/routes.rs`, `Matcher`), checked against the real router by
+    `public_matcher_agrees_with_the_framework_router`. A divergence would make replay check a different route's
+    middleware.
+  - [laravel/rust-framework#911](https://github.com/laravel/rust-framework/issues/911): the route listing doesn't
+    expose middleware configuration or explicit binding scopes, so apps must register persistent checks and
+    `binding_scope` overrides with the same settings as the original route. A mismatch is the app's to avoid;
+    unlisted middleware doesn't run on updates.
+- **Matched upstream behaviour:** [livewire/livewire#10937](https://github.com/livewire/livewire/issues/10937).
+  A child tag with both `wire:ref` and `wire:model` renders its root without the generated `wire:model` and
+  `x-modelable` attributes, although the snapshot still records the binding. Oxwire matches it for parity
+  ([`parity.md`](parity.md)). It affects rendering only: the binding's writes still go through the child's
+  write policy.
+- **Session races.** Overlapping requests from one session can lose session or flash writes.
 - **Public state is public.** Every field not marked `#[wire(skip)]` is readable in the page.
-- **A leaked `APP_KEY`** lets an attacker forge any state of any component until the key is removed. It doesn't
-  let them choose code.
 - **`#[computed(cache)]`** is shared across users by design.
-- **Application code** (actions, hooks, `Deserialize` impls) still runs on untrusted values.
-- **The `wire:` escaping trap** is the template author's to avoid; the lint catches the common form.
+- **The `wire:` escaping trap** is the template author's to avoid; there is no lint for it yet.
 
-## Fuzz targets and golden vectors
+## Risks, code and checks
 
-**Fuzz targets**, with committed corpora:
+Each row names the code that handles the risk and what checks it. "Fuzz" names a target in `fuzz/fuzz_targets/`;
+"test" names a test function (`git grep -n 'fn <name>'` finds it); "conformance" names the differential cases in
+`conformance/`.
 
-- snapshot verification and parsing, including the children splice;
-- the update path parser and the generated write policies, on sample components;
-- call parameter binding;
-- the root-element scanner and the attribute splicer;
-- the upload handle parser;
-- the stream chunk writer.
+| Risk | Code | Checks |
+| --- | --- | --- |
+| Forged or tampered snapshot | `crates/oxwire-core/src/snapshot.rs` (`SnapshotKeys::verify`, `decode_tag`: lowercase hex only, constant-time compare) | Fuzz `snapshot`, `snapshot_roundtrip` (any changed byte that still verifies carries the signed memo and data), `update_request` (a forged snapshot reaches no callback); tests `independent_hkdf_and_mac_golden_vectors`, `no_byte_normalization_or_parsing_before_mac`, `signed_values_have_one_spelling`; conformance invalid-input cases |
+| Duplicate keys and parser differentials behind the MAC | `crates/oxwire-core/src/json.rs` (strict reader, depth 128, refuses serde_json's reserved `$serde_json::private::Number` and `RawValue` keys), `wire.rs` (`decode_new` refuses them too) | Fuzz `snapshot`, `stream`, `lazy`; tests `duplicate_keys_rejected_after_successful_mac_including_unescaped_aliases`, `serde_json_reserved_keys_are_never_client_data` |
+| A valid snapshot that doesn't round-trip | `crates/oxwire-core/src/transport.rs` (`dehydrate`, tuple decoding) | Fuzz `snapshot_roundtrip`, `update_path`, `snapshot` (typed hydration re-encodes to the same state); tests `transport_round_trip_keeps_tuple_collisions_and_model_keys`, `verified_hydration_rejects_missing_or_wrong_tuple_and_bad_model_keys` |
+| Client-chosen children (stub injection, substitution) | `snapshot.rs` (`retained_children`), `crates/oxwire-core/src/protocol.rs` (`validate_bundle`), `crates/oxwire/src/endpoint.rs` (`render_order`) | Fuzz `snapshot_roundtrip`, `update_request` (bundles, reordering, duplicates); tests `child_hints_select_only_signed_descriptors_and_bundles_validate_before_use`, `child_bundle_checks_identity_before_calls_and_renders_parents_first` |
+| Client changes a locked field, model key, upload or skipped field | `crates/oxwire-core/src/wire.rs` (`Shape::check_path`, `decode_new`, `keyed_edit`), `crates/oxwire-macros/src/lib.rs` (generated guards and merges), `endpoint.rs` (`permits_path` before any hook) | Fuzz `update_path` (refused writes are atomic; protected fields never change), `update_request` (returned snapshots keep locked values); tests in `state.rs`, `reactive_values_reject_local_action_and_browser_mutations`, `legacy_rules_filter_and_protect_adjacent_fields_in_whole_writes_and_relations` |
+| Type confusion or object injection (CVE-2025-54068 class) | `wire.rs` (typed decode per field), `transport.rs` (tuple meta never selects a type) | Fuzz `update_path`, `snapshot`, `update_request` (tuple-shaped values everywhere); conformance invalid typed value case |
+| Calling something that isn't an action | `crates/oxwire-macros/src/component.rs` (`__OXWIRE_ACTIONS`, `reserved`), `endpoint.rs` (`mount` is refused) | Fuzz `update_request` (hooks, lifecycle and magic names as methods); tests `lifecycle_callbacks_are_not_actions`, `raw_updates_stock_csrf_and_action_shims` |
+| Malformed action or event arguments | `crates/oxwire/src/component.rs` (`Arguments`, `event_params`) | Fuzz `arguments` (no extra arguments accepted, numeric keys never named), `update_request`; test `listener_binding_and_download_effects`; conformance event cases |
+| Oversized or deep requests | `protocol.rs` (`Limits`, `UpdateRequest::parse`), `endpoint.rs` (`Ingress` body cap), `crates/oxwire/src/page.rs` (`Budget`), `crates/oxwire/src/stream.rs` (`Writer::chunk`) | Fuzz `snapshot` (the envelope), `update_request`; tests `request_shape_and_budgets_are_validated_across_the_whole_envelope`, `recursive_tags_in_parent_owned_slots_respect_the_request_depth` |
+| MAC brute force | `endpoint.rs` (`update`: 10 failures per IP per 10 minutes, checked before MAC work) | Test `headers_and_snapshot_failure_quota_precede_protocol_work` |
+| Losing access while a page is open | `crates/oxwire/src/routes.rs` (`Replay::authorize`, `Matcher`), `endpoint.rs` (origin check) | Tests `current_route_policy_rematch_and_redirect`, `model_binding_and_ownership_are_checked_again_on_replay`, `a_bundle_checks_both_original_routes`, `a_snapshot_from_a_different_origin_is_rejected`, `public_matcher_agrees_with_the_framework_router` |
+| Lazy container moved or altered | `snapshot.rs` (`sign_lazy`, `verify_lazy`), `endpoint.rs` (`lazy_container`, pending check) | Fuzz `lazy` (loads only into its own instance, with exactly its parameters), `update_request`; tests `lazy_containers_bind_the_target_id_and_use_a_separate_key`, `lazy_containers_bind_to_each_instance_and_page_mounts_restore_the_route`; conformance lazy checksum case |
+| Upload handle forgery, reuse in another scope, expiry | `crates/oxwire/src/upload.rs` (`handle`, `parse_handle`, `verify_at`, `Guard`) | Fuzz `upload` (a handle verifies only exactly as issued, in its scope, before expiry); tests `upload_handles_only_authenticate_in_their_original_scope`, `temporary_files_are_scoped_and_served_as_attachments` |
+| Active content from uploads and previews | `upload.rs` (`looks_like_svg`, `preview`, `preview_allowed_extension`), `crates/oxwire/src/upload/s3.rs` (`finalize`) | Fuzz `upload`; test `temporary_files_are_scoped_and_served_as_attachments`; conformance `uploads`, `uploads-s3` |
+| Header injection through an S3 client file name | `upload.rs` (`valid_client_name`, `multipart_head`) | Fuzz `upload` (an accepted name stays inside its quoted `filename`) |
+| Module paths | `crates/oxwire/src/modules.rs` (`decode_name`, manifest lookup) | Fuzz `module_name`; tests `exact_module_codec`, `module_routes_only_serve_the_manifest_entry_and_kind` |
+| XSS through `wire:snapshot`, `wire:effects` and root attributes | `crates/oxwire-core/src/html.rs` (`escape_attribute`, `splice_root`) | Fuzz `root` (no raw `"`, `'`, `<`, `>` or bare `&`; the template is untouched); test `root_splicing_preserves_original_markup_and_php_escaping` |
+| XSS or frame spoofing through streamed content | `stream.rs` (`frame`, `final_payload`; text escaped by `Stream::append`) | Fuzz `stream` (single-line ASCII JSON chunks; returned data never carries the stream marker); tests `returned_data_cannot_be_interpreted_as_a_stream_frame`, `streaming_persists_session_and_only_trusted_content_reaches_the_frame` |
+| Client-chosen JSON calls, session keys, cache keys, legacy attributes | `endpoint.rs` (JSON calls need the signed `memo.json` and `memo.async`), `crates/oxwire/src/session.rs`, `crates/oxwire/src/computed.rs`, `crates/oxwire/src/legacy.rs` | Tests `bundled_json_denial_cannot_run_the_action_or_shift_returns`, `session_properties_are_typed_and_isolated_between_browser_sessions`, `computed_keys_scope_by_instance_or_component_share_and_expire`, `legacy_rules_filter_and_protect_adjacent_fields_in_whole_writes_and_relations` |
+| CSRF | The framework's `PreventRequestForgery` on the web group; `endpoint.rs` (`Ingress` keeps the raw body for it) | Test `raw_updates_stock_csrf_and_action_shims`; fuzz `update_request` (wrong tokens) |
 
-**Golden vectors** for the MAC: literal versus escaped Unicode, negative zero, exponents, integer boundaries,
-nested containers, a `children` key inside `data`, and keys containing `}` and `$`.
+## Fuzz targets
 
-**Differential negative cases**, run against both Livewire and Oxwire under production error handling: a flipped
-checksum byte, a locked path set, a hook called, a tuple sent in an update, an oversized body. Both must answer
-with the same status code.
+`fuzz/` is a cargo-fuzz workspace with a committed, minimised seed corpus per target in `fuzz/corpus/<target>`.
+Every target turns a guarantee into an assertion, so a failure is a crash, not just a panic in a parser. Internal
+entry points are exposed only to `cargo fuzz` builds, through `oxwire::fuzzing` (compiled with `--cfg fuzzing`).
+
+| Target | Input | Asserts |
+| --- | --- | --- |
+| `snapshot` | raw bytes, as an update envelope, a snapshot and signed `data` | no panic; retained children are signed kids; typed hydration re-encodes to the same state |
+| `snapshot_roundtrip` | typed state, kids, a children splice, one changed byte | valid snapshots round-trip; well-formed hints are accepted; nothing that verifies differs from what was signed |
+| `update_path` | `path` / JSON value pairs on a sample with locked, model, upload, skipped, keyed-list, map and `as_string` fields | refused writes change nothing; locked paths are refused; protected fields never change; new rows and entries hold defaults; the result round-trips |
+| `arguments` | positional and named parameters, event dispatches | binding never panics; extra arguments are refused; event names stay positional |
+| `root` | HTML and an attribute value | escaping is complete and reversible; insertion leaves the template untouched; the root tag is stable |
+| `upload` | handles, scopes, times, file names, first bytes, extensions | handles are canonical and verify only as issued, in scope and in time; names stay in their header; previews only for configured types |
+| `stream` | frame fields and returned values | chunks are single-line ASCII JSON; the final payload is ASCII and never carries the stream marker |
+| `lazy` | containers, parameters, target instances, one changed byte | unsigned containers fail; signed ones load only into their own instance with exactly their parameters |
+| `module_name` | module route names | decoded names are valid component names that re-encode exactly; every valid name decodes |
+| `update_request` | whole update requests against an in-process app (sessions, CSRF, rate limits, replay) | nothing panics; a forged snapshot reaches no application callback; returned snapshots keep locked values and never carry skipped fields |
+
+Run one with `cargo +nightly fuzz run <target>`. CI builds every target and runs each for a few seconds on its
+corpus (`.github/workflows/fuzz.yml`). Before a release, run each for 15 minutes or more and commit new
+minimised inputs (`cargo fuzz cmin`).
+
+**Golden vectors** for the MAC (`crates/oxwire-core/tests/golden/`): literal versus escaped Unicode, negative
+zero, exponents, integer boundaries, nested containers, a `children` key inside `data`, and keys containing `}`
+and `$`.
+
+**Differential negative cases** (`conformance/`), run against both Livewire and Oxwire under production error
+handling: a flipped checksum byte, a locked path set, a hook called, a typed value refused, an oversized body and
+a corrupted lazy container. A case Livewire answers with 419 must also be 419.
 
 ## Reporting
 
