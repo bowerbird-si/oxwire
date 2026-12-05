@@ -31,7 +31,7 @@ use serde_json::{Value, json};
 use tokio::sync::Semaphore;
 
 use crate::{
-    ChildDescriptor, ChildHint, Cx, Effects, Error, Lifecycle, Memo, OxwireConfig, ParentLink, Result,
+    ChildDescriptor, ChildHint, Cx, Error, Lifecycle, Memo, OxwireConfig, ParentLink, Result,
     assets::{self, Scripts},
     component::{Instance, Props, Registration, protocol},
     escape_attribute, mount_html,
@@ -431,7 +431,8 @@ impl Render<'_> {
             self.request.clone(),
             Body::empty(),
         ));
-        Cx::new(request, format!("{}/{}", memo.origin, memo.path))
+        let is_update = request.method() == Method::POST && request.path() == self.runtime.update_path;
+        Cx::new(request, format!("{}/{}", memo.origin, memo.path), is_update)
     }
 
     fn expand<'a>(
@@ -546,10 +547,7 @@ impl Render<'_> {
                 .acquire()
                 .await
                 .map_err(|_| protocol(Error::Limit))?;
-            instance.hook(Lifecycle::Boot, &mut cx).await?;
             instance.mount(&mut cx, &mut item.props).await?;
-            instance.hook(Lifecycle::Mount, &mut cx).await?;
-            instance.hook(Lifecycle::Booted, &mut cx).await?;
         }
         if !item.props.is_empty() {
             memo.extra.insert("attributes".into(), Value::Object(item.props));
@@ -574,8 +572,7 @@ impl Render<'_> {
             .keys()?
             .sign(&memo, &hints, &instance.dehydrate()?)
             .map_err(protocol)?;
-        let rendered =
-            mount_html(&html, &snapshot, &Effects::default(), &memo.id, &memo.name).map_err(protocol)?;
+        let rendered = mount_html(&html, &snapshot, cx.effects(), &memo.id, &memo.name).map_err(protocol)?;
         let markup = match item.key.as_deref() {
             Some(key) => splice_root(&rendered, &[("wire:key", key)]).map_err(protocol)?,
             None => rendered,

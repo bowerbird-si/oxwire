@@ -23,11 +23,49 @@ pub type Result<T> = laravel::Result<T>;
 pub struct Cx {
     request: Request,
     page_url: String,
+    mount_query: std::cell::OnceCell<Props>,
+    effects: crate::Effects,
+    is_update: bool,
 }
 
 impl Cx {
-    pub(crate) fn new(request: Request, page_url: String) -> Self {
-        Self { request, page_url }
+    pub(crate) fn new(request: Request, page_url: String, is_update: bool) -> Self {
+        Self {
+            request,
+            page_url,
+            is_update,
+            mount_query: Default::default(),
+            effects: Default::default(),
+        }
+    }
+
+    pub(crate) fn mount_query(&self) -> &Props {
+        self.mount_query.get_or_init(|| {
+            if self.is_update {
+                let referer = self
+                    .request
+                    .header(laravel::http::header::REFERER)
+                    .and_then(|value| value.parse::<axum::http::Uri>().ok());
+                referer.as_ref().map(crate::url::query).unwrap_or_default()
+            } else {
+                crate::url::query(self.request.uri())
+            }
+        })
+    }
+
+    pub(crate) fn url(&mut self, field: &str, value: Value) {
+        let urls = self
+            .effects
+            .extra
+            .entry("url")
+            .or_insert_with(|| Value::Object(Map::new()));
+        if let Value::Object(urls) = urls {
+            urls.insert(field.to_owned(), value);
+        }
+    }
+
+    pub(crate) fn effects(&self) -> &crate::Effects {
+        &self.effects
     }
 
     /// The original page URL without its query string, e.g. `https://app.test/counter`.

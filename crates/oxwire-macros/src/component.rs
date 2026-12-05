@@ -79,10 +79,20 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
     let template = option(template);
     let core = core();
     let mut mount_fields = Vec::new();
+    let mut remove_props = Vec::new();
+    let mut mount_attributes = Vec::new();
+    let mut dehydrate_attributes = Vec::new();
     let rename = serde_names(&input.attrs, false, false)?;
     for field in &mut fields.named {
         let opts = options(&field.attrs, true)?;
+        let attrs = super::attributes::take(&mut field.attrs)?;
         if opts.skip {
+            if attrs.session.is_some() || attrs.url.is_some() {
+                return Err(syn::Error::new(
+                    field.span(),
+                    "a skipped field cannot use URL or session state",
+                ));
+            }
             if !has_serde_skip(&field.attrs)? {
                 field.attrs.push(syn::parse_quote!(#[serde(skip)]));
             }
@@ -93,10 +103,42 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                 serde_names(&field.attrs, true, false)?.unwrap_or_else(|| apply_case(raw, rename.as_deref()));
             let kebab = name.to_kebab_case();
             mount_fields.push(quote_spanned! {field.span()=>
-                if let Some(value) = props.shift_remove(#name).or_else(|| props.shift_remove(#kebab)) {
-                    self.#field_name = #core::__adapter::prop(#name, value)?;
+                if let Some(value) = props.get(#name).or_else(|| props.get(#kebab)) {
+                    self.#field_name = #core::__adapter::prop(#name, value.clone())?;
                 }
             });
+            remove_props.push(quote! {
+                props.shift_remove(#name);
+                props.shift_remove(#kebab);
+            });
+            if let Some(custom) = attrs.session {
+                let key = custom.map_or_else(|| quote!(None), |key| quote!(Some(#key)));
+                let key = quote!(#core::__adapter::session_key(self, Self::NAME, #name, #key)?);
+                mount_attributes.push(quote_spanned! {field.span()=>
+                    if let Some(session) = cx.session() {
+                        let key = #key;
+                        #core::__adapter::restore_session(&session, &key, &mut self.#field_name);
+                    }
+                });
+                dehydrate_attributes.push(quote_spanned! {field.span()=>
+                    if let Some(session) = cx.session() {
+                        let key = #key;
+                        #core::__adapter::store_session(&session, &key, &self.#field_name)?;
+                    }
+                });
+            }
+            if let Some(url) = attrs.url {
+                if opts.locked {
+                    return Err(syn::Error::new(
+                        field.span(),
+                        "a locked field cannot read browser input from the URL",
+                    ));
+                }
+                let options = url.tokens(&core);
+                mount_attributes.push(quote_spanned! {field.span()=>
+                    (#options).mount(cx, #name, self);
+                });
+            }
         }
     }
 
@@ -117,8 +159,13 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                 #[allow(unused_imports)]
                 use #core::__adapter::Defaults as _;
                 Box::pin(async move {
-                    let result = self.__oxwire_mount(cx, props).await?;
                     #(#mount_fields)*
+                    #(#mount_attributes)*
+                    <Self as #core::Component>::__hook(self, #core::Lifecycle::Boot, cx).await?;
+                    let result = self.__oxwire_mount(cx, props).await?;
+                    #(#remove_props)*
+                    <Self as #core::Component>::__hook(self, #core::Lifecycle::Mount, cx).await?;
+                    <Self as #core::Component>::__hook(self, #core::Lifecycle::Booted, cx).await?;
                     Ok(result)
                 })
             }
@@ -131,6 +178,9 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                 #[allow(unused_imports)]
                 use #core::__adapter::{Defaults as _, NoHooks as _};
                 Box::pin(async move {
+                    if matches!(phase, #core::Lifecycle::Dehydrate) {
+                        #(#dehydrate_attributes)*
+                    }
                     let result = #core::__adapter::HookTarget(&mut *self).invoke(phase, cx);
                     #core::__adapter::recover(self, cx, result)?;
                     #(

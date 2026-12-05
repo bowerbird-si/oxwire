@@ -2,6 +2,8 @@
 
 #[path = "counter-fixtures/lifecycle.rs"]
 mod lifecycle;
+#[path = "counter-fixtures/preferences.rs"]
+mod preferences;
 
 use laravel::{Application, config::Env, http::Response, view::view};
 use oxblade_laravel::{BladeEngine, BladeServiceProvider};
@@ -65,6 +67,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
                 for (path, template) in [
                     ("/counter", "counter-fixture::page"),
                     ("/lifecycle", "counter-fixture::lifecycle-page"),
+                    ("/preferences", "counter-fixture::preferences-page"),
                 ] {
                     routes.get(path, move || async move {
                         let mut response = Response::new(view(template, ()));

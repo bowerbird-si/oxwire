@@ -379,6 +379,7 @@ fn apply_case(field: &str, rule: Option<&str>) -> String {
     }
 }
 
+mod attributes;
 mod component;
 
 /// Register a named, non-generic struct as an Oxwire component and derive its wire policy.

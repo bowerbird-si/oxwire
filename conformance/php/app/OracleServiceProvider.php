@@ -24,10 +24,14 @@ final class OracleServiceProvider extends ServiceProvider
                 return substr(bin2hex(random_bytes((int) ceil($length / 2))), 0, $length);
             }
 
-            return substr(hash('sha256', 'component-'.++$sequence), 0, $length);
+            $mount = request()->query('reload', '');
+            $suffix = is_string($mount) && $mount !== '' ? '-'.$mount : '';
+
+            return substr(hash('sha256', 'component-'.++$sequence.$suffix), 0, $length);
         });
 
         Livewire::component('counter', Counter::class);
         Livewire::component('lifecycle', Lifecycle::class);
+        Livewire::component('preferences', Preferences::class);
     }
 }

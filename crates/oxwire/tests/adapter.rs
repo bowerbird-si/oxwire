@@ -63,6 +63,33 @@ impl Panel {
     }
 }
 
+#[oxwire::component(template = "<div>{{ order }}|{{ amount }}</div>")]
+#[derive(Serialize, Deserialize)]
+struct StoredPanel {
+    #[url]
+    bucket: String,
+    #[session]
+    order: String,
+    #[session(key = "{bucket}")]
+    amount: u32,
+}
+
+impl Default for StoredPanel {
+    fn default() -> Self {
+        Self {
+            bucket: "one".into(),
+            order: "new".into(),
+            amount: 1,
+        }
+    }
+}
+
+#[oxwire::component(template = "<div>@if(show)<x-oxwire-stored-panel />@endif</div>")]
+#[derive(Serialize, Deserialize, Default)]
+struct RevealPanel {
+    show: bool,
+}
+
 #[derive(Clone, Copy)]
 enum Policy {
     Deny,
@@ -150,6 +177,25 @@ async fn router(policy: Option<Policy>, static_route: bool, use_directive: bool)
                 if static_route {
                     routes.get("/one/9", page);
                 }
+                routes.get("/reveal", || async {
+                    laravel::view::view("oxwire-test::reveal", ())
+                });
+                routes.get("/stored", || async {
+                    laravel::view::view("oxwire-test::stored", ())
+                });
+                routes.get(
+                    "/stored/corrupt",
+                    |session: laravel::session::Session| async move {
+                        let key = oxwire::__adapter::session_key(
+                            &StoredPanel::default(),
+                            StoredPanel::NAME,
+                            "amount",
+                            Some("{bucket}"),
+                        )?;
+                        session.put(&key, json!({"stale":true}));
+                        Ok::<_, laravel::Error>(laravel::view::view("oxwire-test::stored", ()))
+                    },
+                );
                 routes.get("/non-html", || async { Html::raw("<div>No component</div>") });
             });
         })
@@ -737,5 +783,77 @@ async fn lifecycle_callbacks_are_not_actions() -> TestResult {
         let response = send(&router, &page, &page.token, vec![request]).await?;
         assert_eq!(response.status(), status, "{method}");
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn session_properties_are_typed_and_isolated_between_browser_sessions() -> TestResult {
+    let router = router(None, false, false).await?;
+    let alice = page(&router, "/stored", None).await?;
+    let bob = page(&router, "/stored", None).await?;
+
+    let updated = send(
+        &router,
+        &alice,
+        &alice.token,
+        vec![component(
+            &alice,
+            json!({"bucket":"_token","order":"old","amount":42}),
+            json!([]),
+        )],
+    )
+    .await?;
+    assert_eq!(updated.status(), 200);
+    let alice_cookies = response_cookies(&updated);
+    let remount = page(&router, "/stored?bucket=_token", Some(&alice_cookies)).await?;
+    let snapshot: Value = serde_json::from_str(&remount.snapshot)?;
+    assert_eq!(
+        snapshot["data"],
+        json!({"bucket":"_token","order":"old","amount":42})
+    );
+    assert_eq!(
+        remount.token, alice.token,
+        "property storage must not overwrite the CSRF token"
+    );
+
+    let remount_bob = page(&router, "/stored?bucket=_token", Some(&bob.cookies)).await?;
+    let snapshot: Value = serde_json::from_str(&remount_bob.snapshot)?;
+    assert_eq!(
+        snapshot["data"],
+        json!({"bucket":"_token","order":"new","amount":1})
+    );
+
+    let corrupt = page(&router, "/stored/corrupt", Some(&remount.cookies)).await?;
+    let snapshot: Value = serde_json::from_str(&corrupt.snapshot)?;
+    assert_eq!(snapshot["data"], json!({"bucket":"one","order":"old","amount":1}));
+    Ok(())
+}
+
+#[tokio::test]
+async fn child_mount_during_update_reads_referer_query() -> TestResult {
+    let router = router(None, false, false).await?;
+    let parent = page(&router, "/reveal?bucket=original", None).await?;
+    let request = HttpRequest::post(format!("{ORIGIN}/oxwire/update?bucket=endpoint"))
+        .header(header::COOKIE, &parent.cookies)
+        .header(header::REFERER, format!("{ORIGIN}/reveal?bucket=referer"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("x-livewire", "1")
+        .body(Body::from(
+            json!({
+                "_token": parent.token,
+                "components": [component(&parent, json!({"show":true}), json!([]))]
+            })
+            .to_string(),
+        ))?;
+    let response = router.oneshot(request).await?;
+    assert_eq!(response.status(), 200);
+    let response: Value = serde_json::from_slice(&to_bytes(response.into_body(), 2_000_000).await?)?;
+    let html = response["components"][0]["effects"]["html"]
+        .as_str()
+        .ok_or("missing child HTML")?;
+    let child: Value = serde_json::from_str(&attribute(html, "wire:snapshot")?)?;
+    assert_eq!(child["data"]["bucket"], "referer");
+    let effects: Value = serde_json::from_str(&attribute(html, "wire:effects")?)?;
+    assert_eq!(effects["url"]["bucket"]["use"], "replace");
     Ok(())
 }

@@ -61,8 +61,12 @@ jobs:
             node conformance/driver/compare.mjs "$fixture" "$fresh"
           done
 
-      - name: Record and compare the Rust counter
+      - name: Record and compare the Rust app
         run: |
           cargo build --locked -p oxwire --example counter
-          node conformance/driver/record-rust.mjs "$RUNNER_TEMP/oxwire-rust-counter.json"
-          node conformance/driver/compare.mjs "$RUNNER_TEMP/oxwire-counter.json" "$RUNNER_TEMP/oxwire-rust-counter.json"
+          for fixture in conformance/fixtures/*.json; do
+            case_id="$(basename "$fixture" .json)"
+            fresh="$RUNNER_TEMP/oxwire-rust-$case_id.json"
+            node conformance/driver/record-rust.mjs "$fresh" target/debug/examples/counter "$case_id"
+            node conformance/driver/compare.mjs "$RUNNER_TEMP/oxwire-$case_id.json" "$fresh"
+          done

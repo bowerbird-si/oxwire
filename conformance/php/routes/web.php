@@ -5,7 +5,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use OxwireOracle\OracleServiceProvider;
 
-foreach (['/counter' => 'page', '/lifecycle' => 'lifecycle-page'] as $path => $template) {
+foreach (['/counter' => 'page', '/lifecycle' => 'lifecycle-page', '/preferences' => 'preferences-page'] as $path => $template) {
     Route::get($path, static function (Request $request) use ($template) {
         $bundle = $request->query('bundle', 'normal');
         abort_unless(in_array($bundle, ['normal', 'csp'], true), 404);

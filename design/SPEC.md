@@ -765,8 +765,13 @@ impl Shop {
   lock ([threat model](threat-model.md#trust-rules-for-the-composition-features)).
 - **URL binding** emits `effects.url` on mount and reads the query on mount (from `Referer` when the component
   mounts inside an update, as Livewire does for lazy children).
-- **Session properties** (`#[session]`) use Livewire's default key, `lw` plus the CRC32 of the component name
-  and property. Custom keys may interpolate component values.
+- **Session properties** (`#[session]`) use Livewire's logical default key, `lw` plus the CRC32 of the component
+  name and property. Use `#[session(key = "sort.{account.id}")]` for a key derived from state. Placeholders
+  are resolved on restore and again on write. Keys are encoded as single entries in the Oxwire session
+  namespace. An incompatible stored value is forgotten instead of overwriting the initial typed value.
+- URL attributes go through the browser write policy, including locks on descendants. A signed Rust
+  `Option` retains `None` on hydration. Livewire skips assigning a snapshot's null to a typed PHP property,
+  so a nullable PHP property with a non-null default can revert to that default on the next request.
 
 ### Validation and forms
 

@@ -1,0 +1,23 @@
+{
+  "id": "preferences",
+  "path": "/preferences?q=initial&optional=",
+  "steps": [
+    { "text": "#result", "equals": "initial||first|name|up" },
+    { "type": "#filter", "value": "changed" },
+    { "type": "#group", "value": "second" },
+    { "type": "#sort", "value": "date" },
+    { "type": "#direction", "value": "down" },
+    { "click": "button" },
+    { "idle": true, "updates": 1 },
+    { "text": "#result", "equals": "changed||second|date|down" },
+    { "query": "q", "equals": "changed" },
+    { "visit": "/preferences?q=initial&optional=&reload=first" },
+    { "text": "#result", "equals": "initial||first|date|up" },
+    { "visit": "/preferences?q=initial&optional=&g=second&reload=second" },
+    { "text": "#result", "equals": "initial||second|date|down" },
+    { "type": "#direction", "value": "again" },
+    { "click": "button" },
+    { "idle": true, "updates": 2 },
+    { "text": "#result", "equals": "initial||second|date|again" }
+  ]
+}

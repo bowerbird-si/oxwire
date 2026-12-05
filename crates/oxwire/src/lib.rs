@@ -54,6 +54,8 @@ pub use oxwire_macros::Wire;
 
 mod component;
 mod lifecycle;
+mod session;
+mod url;
 
 pub use component::{Component, Cx, Result};
 pub use lifecycle::{Feature, Handled, Hooks, Lifecycle};
@@ -81,6 +83,8 @@ pub mod __adapter {
         prop, protocol,
     };
     pub use crate::lifecycle::{HookTarget, NoHooks, recover};
+    pub use crate::session::{restore as restore_session, session_key, store as store_session};
+    pub use crate::url::Url;
     pub use inventory;
     pub use laravel::Error as ApplicationError;
     pub use serde_json::Value;

@@ -60,7 +60,7 @@ for provider registration and current limitations.
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-33 tests · 3 fuzz targets (counted by `kit readme`)
+36 tests · 3 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 ## Contributing

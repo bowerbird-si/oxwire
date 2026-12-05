@@ -176,14 +176,30 @@ async function record(bundle) {
         const input = page.locator(step.type);
         await input.selectText();
         await input.pressSequentially(step.value);
+      } else if ('visit' in step) {
+        const url = new URL(step.visit, base);
+        assert.equal(url.origin, base.origin, 'scenario navigation must stay on the fixture origin');
+        url.searchParams.set('bundle', bundle);
+        const response = await page.goto(url.href);
+        assert.equal(new URL(response.url()).origin, base.origin);
+        assert.equal(response.status(), 200);
+        await page.waitForFunction(() => window.Livewire?.all().length > 0);
       } else if ('click' in step) {
         await page.locator(step.click).click();
       } else if (step.idle === true) {
         await idle(step.updates);
+      } else if ('query' in step) {
+        await page.waitForFunction(({ key, value }) =>
+          new URL(location.href).searchParams.get(key) === value, { key: step.query, value: step.equals });
       } else if ('text' in step) {
         // Wait for the DOM morph, not only for the HTTP exchange to finish.
-        await page.waitForFunction(({ selector, value }) =>
-          document.querySelector(selector)?.textContent === value, { selector: step.text, value: step.equals });
+        try {
+          await page.waitForFunction(({ selector, value }) =>
+            document.querySelector(selector)?.textContent === value, { selector: step.text, value: step.equals });
+        } catch (error) {
+          const actual = await page.locator(step.text).allTextContents();
+          throw new Error(`${scenario.id} (${bundle}): expected ${step.text} to show ${JSON.stringify(step.equals)}, saw ${JSON.stringify(actual)}`, { cause: error });
+        }
       } else {
         throw new Error(`unknown scenario step: ${JSON.stringify(step)}`);
       }

@@ -22,6 +22,9 @@ node conformance/driver/compare.mjs conformance/fixtures/counter.json /tmp/oxwir
 PHP_BIN=php8.4 node conformance/driver/record-php.mjs conformance/fixtures/lifecycle.json lifecycle
 node conformance/driver/record-rust.mjs /tmp/oxwire-rust-lifecycle.json target/debug/examples/counter lifecycle
 node conformance/driver/compare.mjs conformance/fixtures/lifecycle.json /tmp/oxwire-rust-lifecycle.json
+PHP_BIN=php8.4 node conformance/driver/record-php.mjs conformance/fixtures/preferences.json preferences
+node conformance/driver/record-rust.mjs /tmp/oxwire-rust-preferences.json target/debug/examples/counter preferences
+node conformance/driver/compare.mjs conformance/fixtures/preferences.json /tmp/oxwire-rust-preferences.json
 npm test --prefix conformance/driver
 ```
 
@@ -92,8 +95,9 @@ The fixtures keep the raw codes.
 1. Add a component, Blade view and route to the PHP app. Give mounted
    components literal keys so the HTML is independent of checkout paths.
 2. Add `cases/<id>.json` with that ID, a path and an ordered list of steps.
-   A step can type into a selector, click a selector, wait for idle with the
-   expected cumulative update count, or assert exact text at a selector.
+   A step can type into a selector, click a selector, visit another page on the
+   same origin, wait for idle with the expected cumulative update count, or
+   assert exact text or a query parameter.
    See [counter.json](cases/counter.json) for examples. The runner appends
    `?bundle=normal` or `?bundle=csp`. Both fixture routes must serve the
    pinned script in a `script[src][data-update-uri]` tag and put their

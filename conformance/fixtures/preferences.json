@@ -1,0 +1,216 @@
+{
+  "schema": 1,
+  "case": "preferences",
+  "provenance": {
+    "generator": "conformance/driver/record.mjs",
+    "backend": "php",
+    "origin": "http://127.0.0.1:19813",
+    "node": "v22.23.5",
+    "chromium": "159.0.8154.6",
+    "php": "8.4.27",
+    "framework": "v13.39.0",
+    "livewire": "v4.4.11",
+    "livewireCommit": "53f6c77b796cd7eb310300875afa877cfdf86bf5",
+    "composerLockSha256": "dbc0b427444f261c1d4ad61030ecef88c44ebe2cbe87614ad39de353378238bc",
+    "clock": "2026-12-04T10:00:00+00:00",
+    "debug": false
+  },
+  "bundles": {
+    "normal": {
+      "assetSha384": "58df645dcf594e87a5c41c4e9351c87a6b29be42d09f9cd3aa24af008b03d7b3aa53da252c614e1f92edd48a8aaafda1",
+      "initial": "<div wire:key=\"preferences-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;filter&quot;:&quot;initial&quot;,&quot;optional&quot;:null,&quot;group&quot;:&quot;first&quot;,&quot;sort&quot;:&quot;name&quot;,&quot;direction&quot;:&quot;up&quot;},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;preferences&quot;,&quot;path&quot;:&quot;preferences&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;preferences&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;f54671caa1eeb55669de5ee67c4b6b7069d6c37b1ee991451812f7dc1610e297&quot;}\" wire:effects=\"{&quot;url&quot;:{&quot;filter&quot;:{&quot;as&quot;:&quot;q&quot;,&quot;use&quot;:&quot;push&quot;,&quot;alwaysShow&quot;:true,&quot;except&quot;:&quot;all&quot;},&quot;optional&quot;:{&quot;as&quot;:null,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;group&quot;:{&quot;as&quot;:&quot;g&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null}}}\" wire:id=\"273fdd106845612e7594\" wire:name=\"preferences\">\n    <input id=\"filter\" wire:model=\"filter\">\n    <input id=\"group\" wire:model=\"group\">\n    <input id=\"sort\" wire:model=\"sort\">\n    <input id=\"direction\" wire:model=\"direction\">\n    <button type=\"button\" wire:click=\"save\">Save</button>\n    <output id=\"result\">initial||first|name|up</output>\n</div>\n",
+      "updates": [
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"filter\":\"initial\",\"optional\":null,\"group\":\"first\",\"sort\":\"name\",\"direction\":\"up\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"preferences\",\"path\":\"preferences\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"preferences\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"f54671caa1eeb55669de5ee67c4b6b7069d6c37b1ee991451812f7dc1610e297\"}",
+                  "updates": {
+                    "filter": "changed",
+                    "group": "second",
+                    "sort": "date",
+                    "direction": "down"
+                  },
+                  "calls": [
+                    {
+                      "method": "save",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"filter\":\"changed\",\"optional\":null,\"group\":\"second\",\"sort\":\"date\",\"direction\":\"down\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"preferences\",\"path\":\"preferences\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"preferences\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"4d8a60bfc7796f5a4f7bac8a5890ae4c33118c5e9e3a15c6e5e7e71e943317ed\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"preferences\">\n    <input id=\"filter\" wire:model=\"filter\">\n    <input id=\"group\" wire:model=\"group\">\n    <input id=\"sort\" wire:model=\"sort\">\n    <input id=\"direction\" wire:model=\"direction\">\n    <button type=\"button\" wire:click=\"save\">Save</button>\n    <output id=\"result\">changed||second|date|down</output>\n</div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"filter\":\"initial\",\"optional\":null,\"group\":\"second\",\"sort\":\"date\",\"direction\":\"down\"},\"memo\":{\"id\":\"28ff9c717e8d59d58e74\",\"name\":\"preferences\",\"path\":\"preferences\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"preferences\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"299f0e1661ee8e9e5b82fd726de58a2bc7e89526a47df4c45bc8251bef43652a\"}",
+                  "updates": {
+                    "direction": "again"
+                  },
+                  "calls": [
+                    {
+                      "method": "save",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"filter\":\"initial\",\"optional\":null,\"group\":\"second\",\"sort\":\"date\",\"direction\":\"again\"},\"memo\":{\"id\":\"28ff9c717e8d59d58e74\",\"name\":\"preferences\",\"path\":\"preferences\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"preferences\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"680c84254a1ca46d3f898984875ba52aa9a36eb4effe6754dbadcaeb73e84729\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"28ff9c717e8d59d58e74\" wire:name=\"preferences\">\n    <input id=\"filter\" wire:model=\"filter\">\n    <input id=\"group\" wire:model=\"group\">\n    <input id=\"sort\" wire:model=\"sort\">\n    <input id=\"direction\" wire:model=\"direction\">\n    <button type=\"button\" wire:click=\"save\">Save</button>\n    <output id=\"result\">initial||second|date|again</output>\n</div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        }
+      ],
+      "negative": {}
+    },
+    "csp": {
+      "assetSha384": "0e1f20b7010c0e642526db47fb6c56c1e59acc8c337580596423d283f30468414fd168820a47ee0fb2eedeff4793965e",
+      "initial": "<div wire:key=\"preferences-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;filter&quot;:&quot;initial&quot;,&quot;optional&quot;:null,&quot;group&quot;:&quot;first&quot;,&quot;sort&quot;:&quot;name&quot;,&quot;direction&quot;:&quot;up&quot;},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;preferences&quot;,&quot;path&quot;:&quot;preferences&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;preferences&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;f54671caa1eeb55669de5ee67c4b6b7069d6c37b1ee991451812f7dc1610e297&quot;}\" wire:effects=\"{&quot;url&quot;:{&quot;filter&quot;:{&quot;as&quot;:&quot;q&quot;,&quot;use&quot;:&quot;push&quot;,&quot;alwaysShow&quot;:true,&quot;except&quot;:&quot;all&quot;},&quot;optional&quot;:{&quot;as&quot;:null,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null},&quot;group&quot;:{&quot;as&quot;:&quot;g&quot;,&quot;use&quot;:&quot;replace&quot;,&quot;alwaysShow&quot;:false,&quot;except&quot;:null}}}\" wire:id=\"273fdd106845612e7594\" wire:name=\"preferences\">\n    <input id=\"filter\" wire:model=\"filter\">\n    <input id=\"group\" wire:model=\"group\">\n    <input id=\"sort\" wire:model=\"sort\">\n    <input id=\"direction\" wire:model=\"direction\">\n    <button type=\"button\" wire:click=\"save\">Save</button>\n    <output id=\"result\">initial||first|name|up</output>\n</div>\n",
+      "updates": [
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"filter\":\"initial\",\"optional\":null,\"group\":\"first\",\"sort\":\"name\",\"direction\":\"up\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"preferences\",\"path\":\"preferences\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"preferences\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"f54671caa1eeb55669de5ee67c4b6b7069d6c37b1ee991451812f7dc1610e297\"}",
+                  "updates": {
+                    "filter": "changed",
+                    "group": "second",
+                    "sort": "date",
+                    "direction": "down"
+                  },
+                  "calls": [
+                    {
+                      "method": "save",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"filter\":\"changed\",\"optional\":null,\"group\":\"second\",\"sort\":\"date\",\"direction\":\"down\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"preferences\",\"path\":\"preferences\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"preferences\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"4d8a60bfc7796f5a4f7bac8a5890ae4c33118c5e9e3a15c6e5e7e71e943317ed\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"preferences\">\n    <input id=\"filter\" wire:model=\"filter\">\n    <input id=\"group\" wire:model=\"group\">\n    <input id=\"sort\" wire:model=\"sort\">\n    <input id=\"direction\" wire:model=\"direction\">\n    <button type=\"button\" wire:click=\"save\">Save</button>\n    <output id=\"result\">changed||second|date|down</output>\n</div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"filter\":\"initial\",\"optional\":null,\"group\":\"second\",\"sort\":\"date\",\"direction\":\"down\"},\"memo\":{\"id\":\"28ff9c717e8d59d58e74\",\"name\":\"preferences\",\"path\":\"preferences\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"preferences\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"299f0e1661ee8e9e5b82fd726de58a2bc7e89526a47df4c45bc8251bef43652a\"}",
+                  "updates": {
+                    "direction": "again"
+                  },
+                  "calls": [
+                    {
+                      "method": "save",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"filter\":\"initial\",\"optional\":null,\"group\":\"second\",\"sort\":\"date\",\"direction\":\"again\"},\"memo\":{\"id\":\"28ff9c717e8d59d58e74\",\"name\":\"preferences\",\"path\":\"preferences\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"preferences\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"680c84254a1ca46d3f898984875ba52aa9a36eb4effe6754dbadcaeb73e84729\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"28ff9c717e8d59d58e74\" wire:name=\"preferences\">\n    <input id=\"filter\" wire:model=\"filter\">\n    <input id=\"group\" wire:model=\"group\">\n    <input id=\"sort\" wire:model=\"sort\">\n    <input id=\"direction\" wire:model=\"direction\">\n    <button type=\"button\" wire:click=\"save\">Save</button>\n    <output id=\"result\">initial||second|date|again</output>\n</div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        }
+      ],
+      "negative": {}
+    }
+  }
+}
