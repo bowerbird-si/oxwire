@@ -1,5 +1,6 @@
 //! Throwaway experiment. Only full-page component routes and update rendering opt in.
 //! Ordinary RecordedView routes still use discovery and replay.
+#[cfg(not(feature = "spike-in-place"))]
 use futures_util::FutureExt as _;
 use laravel::context::Context;
 use oxblade_laravel::render_view_with_request;
@@ -68,6 +69,27 @@ pub(super) fn active() -> bool {
         .unwrap_or_default()
 }
 
+pub(super) fn enabled() -> bool {
+    !cfg!(feature = "spike-in-place")
+        || matches!(
+            Handle::try_current().map(|handle| handle.runtime_flavor()),
+            Ok(tokio::runtime::RuntimeFlavor::MultiThread),
+        )
+}
+
+#[cfg(feature = "spike-in-place")]
+async fn blocking<T>(run: impl FnOnce() -> Result<T>) -> Result<T> {
+    // Stay in the request's poll and on its thread, but exit Tokio's entered
+    // runtime around synchronous Blade. Only wait() re-enters it.
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tokio::task::block_in_place(run))).map_err(
+        |_| {
+            tracing::error!("in-place Oxwire render panicked");
+            laravel::abort(500)
+        },
+    )?
+}
+
+#[cfg(not(feature = "spike-in-place"))]
 async fn blocking<T: Send + 'static>(run: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
     let context = Context::current().ok_or_else(|| laravel::abort(500))?;
     let span = tracing::Span::current();
@@ -367,6 +389,19 @@ pub(crate) async fn update(
     retained: Kids,
     send_listeners: bool,
 ) -> Result<(Option<String>, Hints, Box<dyn Instance>, Cx, Memo)> {
+    if !enabled() {
+        let (html, hints, instance) = render
+            .update(
+                registration,
+                instance,
+                &mut cx,
+                &mut memo,
+                &retained,
+                send_listeners,
+            )
+            .await?;
+        return Ok((html, hints, instance, cx, memo));
+    }
     let budget = render.budget.clone();
     let state = Arc::new(RequestState {
         runtime,

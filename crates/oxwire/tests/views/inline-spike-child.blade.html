@@ -4,4 +4,5 @@
 @endonce
 @if(mode == 'deep')<oxwire:inline-spike-depth :remaining="4" />@endif
 @if(mode == 'context')<span>{{ proof }}|@lang('pagination.next')</span>@endif
+@if(mode == 'transaction')<span>{{ proof }}</span>@endif
 </article>

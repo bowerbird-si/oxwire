@@ -16,6 +16,7 @@ authors.workspace = true
 
 [features]
 spike-inline = []
+spike-in-place = ["spike-inline"]
 testing = ["dep:cookie", "dep:form_urlencoded", "dep:scraper"]
 database-sqlite = ["laravel/database-sqlite"]
 database-postgres = ["laravel/database-postgres"]

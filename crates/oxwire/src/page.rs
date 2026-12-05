@@ -272,7 +272,11 @@ impl Middleware for PageRender {
             }
             tracing::warn!("{MISSING_RECIPE}");
         }
-        let discover = (!cfg!(feature = "spike-inline") && frame.full_page.is_some()) || recipe.is_some();
+        #[cfg(feature = "spike-inline")]
+        let inline = inline::enabled();
+        #[cfg(not(feature = "spike-inline"))]
+        let inline = false;
+        let discover = (!inline && frame.full_page.is_some()) || recipe.is_some();
         budget.discover.store(discover, Ordering::Relaxed);
 
         let (mut head, body) = response.into_http().into_parts();
@@ -1229,7 +1233,9 @@ impl Render<'_> {
     ) -> Result<(String, Frame, bool, Arc<Budget>)> {
         let full_page = frame.full_page.take();
         #[cfg(feature = "spike-inline")]
-        if let Some(options) = full_page {
+        if inline::enabled()
+            && let Some(options) = full_page
+        {
             return inline::page(
                 runtime,
                 self.budget.clone(),

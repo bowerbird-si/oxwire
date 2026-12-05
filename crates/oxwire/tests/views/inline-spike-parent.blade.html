@@ -1,4 +1,7 @@
 <main>
+@if(mode == 'bench-light')
+@foreach(index in 0..20)<oxwire:inline-spike-light :index="index" :key="index" />@endforeach
+@else
 @section('discarded')
 @if(!swapped)<oxwire:inline-spike-child wire:key="discarded" label="discarded" :mode="mode" />@endif
 @endsection
@@ -8,4 +11,5 @@
 @endsection
 <div id="capture">@yield('visible')</div>
 @if(mode == 'capture')<aside>@yield('child-capture', 'fallback')</aside>@endif
+@endif
 </main>

@@ -17,6 +17,32 @@ static DEPTH_MOUNTS: AtomicUsize = AtomicUsize::new(0);
 
 static MOUNT_THREADS: Mutex<Option<HashSet<ThreadId>>> = Mutex::new(None);
 
+tokio::task_local! {
+    static TX_OWNER: (ThreadId, Option<tokio::task::Id>);
+}
+
+fn record_mount_thread() {
+    if let Ok(mut threads) = MOUNT_THREADS.lock()
+        && let Some(threads) = threads.as_mut()
+    {
+        threads.insert(std::thread::current().id());
+    }
+}
+
+#[oxwire::component(template = "<i>{{ index }}</i>")]
+#[derive(Serialize, Deserialize, Default)]
+struct InlineSpikeLight {
+    index: u32,
+}
+
+#[oxwire::actions]
+impl InlineSpikeLight {
+    fn mount(&mut self, index: u32) {
+        record_mount_thread();
+        self.index = index + 1;
+    }
+}
+
 #[oxwire::component(view = "oxwire-test::inline-spike-parent")]
 #[derive(Serialize, Deserialize, Default)]
 struct InlineSpikeParent {
@@ -73,11 +99,7 @@ impl InlineSpikeChild {
         if self.label == "keep" && matches!(self.mode.as_str(), "error" | "panic") {
             LATE_FAILURE_SIBLINGS.fetch_add(1, Relaxed);
         }
-        if let Ok(mut threads) = MOUNT_THREADS.lock()
-            && let Some(threads) = threads.as_mut()
-        {
-            threads.insert(std::thread::current().id());
-        }
+        record_mount_thread();
         trace(cx, format!("{}:mount:start", self.label));
         let ms = if self.mode == "bench-slow" { 80 } else { 20 };
         tokio::time::sleep(Duration::from_millis(ms)).await;
@@ -95,7 +117,13 @@ impl InlineSpikeChild {
                     .map_err(|_| laravel::abort_with(503, "blocking pool dependency starved"))?
                     .map_err(|error| laravel::Error::new(500, error))?;
             }
-            "transaction" => match db::query!("SELECT 42").select_one().await {
+            "worker" if self.label == "discarded" => {
+                tokio::time::timeout(Duration::from_millis(100), tokio::spawn(async { 42 }))
+                    .await
+                    .map_err(|_| laravel::abort_with(503, "async worker dependency starved"))?
+                    .map_err(|error| laravel::Error::new(500, error))?;
+            }
+            "transaction" => match db::query!("SELECT note FROM inline_tx_probe").select_one().await {
                 Err(error) if error.to_string().contains("transaction open in another task") => {
                     eprintln!("Laravel transaction probe: {error}");
                     return Err(laravel::abort_with(
@@ -104,7 +132,13 @@ impl InlineSpikeChild {
                     ));
                 }
                 result => {
-                    result?;
+                    let row = result?.ok_or_else(|| laravel::abort(500))?;
+                    let note: String = row.try_get("note")?;
+                    let actual = (std::thread::current().id(), tokio::task::try_id());
+                    let same = TX_OWNER
+                        .try_with(|expected| actual == *expected)
+                        .unwrap_or_default();
+                    self.proof = format!("{note}|same-poll={same}|spawned={}", actual.1.is_some());
                 }
             },
             "context" => {
@@ -155,7 +189,8 @@ struct InlineSpikeDepth {
 
 #[oxwire::actions]
 impl InlineSpikeDepth {
-    fn mount(&mut self, remaining: u32) {
+    async fn mount(&mut self, remaining: u32) {
+        tokio::task::yield_now().await;
         self.remaining = remaining;
         DEPTH_MOUNTS.fetch_add(1, Relaxed);
     }
@@ -176,7 +211,16 @@ impl Middleware for RequestTransaction {
     async fn handle(&self, request: Request, next: Next) -> Result<Response> {
         if request.path().ends_with("/transaction") {
             db::connection("inline-spike")?
-                .transaction(async |_| Ok(next.run(request).await))
+                .transaction(async |_| {
+                    db::query!("CREATE TABLE inline_tx_probe (note TEXT NOT NULL)")
+                        .statement()
+                        .await?;
+                    db::query!("INSERT INTO inline_tx_probe VALUES ('uncommitted-row')")
+                        .statement()
+                        .await?;
+                    let owner = (std::thread::current().id(), tokio::task::try_id());
+                    Ok(TX_OWNER.scope(owner, next.run(request)).await)
+                })
                 .await
                 .map_err(Into::into)
         } else {
@@ -185,8 +229,8 @@ impl Middleware for RequestTransaction {
     }
 }
 
-async fn router() -> TestResult<axum::Router> {
-    let app = auth_app(OxwireServiceProvider::default())
+fn application_for_spike() -> TestResult<Application> {
+    Ok(auth_app(OxwireServiceProvider::default())
         .with_env("APP_NAME", "Inline Spike")
         .with_middleware(|middleware, _| {
             middleware.web(|web| {
@@ -219,8 +263,11 @@ async fn router() -> TestResult<axum::Router> {
                 });
             });
         })
-        .try_create()?;
-    Ok(OxwireServiceProvider::router(app)
+        .try_create()?)
+}
+
+async fn router() -> TestResult<axum::Router> {
+    Ok(OxwireServiceProvider::router(application_for_spike()?)
         .await
         .map_err(|e| e.to_string())?)
 }
@@ -336,18 +383,129 @@ fn inline_spike_semantics() -> TestResult {
         }).await;
         assert!(wrong_thread.is_err_and(|e| e.is_panic()), "worker must reject block_on");
         let (status, _, body) = get(&router, "/inline-spike/transaction", None).await?;
-        assert_eq!(status, 409, "{body}");
+        if cfg!(feature = "spike-in-place") {
+            assert_eq!(status, 200, "{body}");
+            assert!(body.contains("uncommitted-row|same-poll=true"), "{body}");
+        } else {
+            assert_eq!(status, 409, "{body}");
+        }
         let (status, _, _) = get(&router, "/inline-spike/pool", None).await?;
-        assert_eq!(status, 503, "one blocking thread cannot serve an inner blocking job");
+        // This scenario runs on Runtime::block_on's entry thread, with no scheduler
+        // core to hand off. The saturation probe below uses a real worker.
+        assert_eq!(status.as_u16(), if cfg!(feature = "spike-in-place") { 200 } else { 503 });
         Ok(())
     }).await })?
+}
+
+#[cfg(feature = "spike-in-place")]
+#[tokio::test]
+async fn inline_spike_current_thread_falls_back() -> TestResult {
+    assert_eq!(
+        tokio::runtime::Handle::current().runtime_flavor(),
+        tokio::runtime::RuntimeFlavor::CurrentThread
+    );
+    let router = router().await?;
+    let (status, _, html) = get(&router, "/inline-spike/plain", None).await?;
+    assert_eq!(status, 200, "{html}");
+    let mounted: Value = serde_json::from_str(&attribute(&html, "wire:snapshot")?)?;
+    assert!(mounted["memo"]["kids"].get("keep").is_some());
+    // Discovery replay omits the discarded child's descriptor. The in-place path retains it.
+    assert!(mounted["memo"]["kids"].get("discarded").is_none());
+    let page = page(&router, "/inline-spike/plain", None).await?;
+    let result = update(
+        &router,
+        &page,
+        vec![component(&page, json!({}), json!([action("swap", json!([]))]))],
+    )
+    .await?;
+    assert!(
+        result["components"][0]["effects"]["html"]
+            .as_str()
+            .is_some_and(|html| html.contains("fresh"))
+    );
+    Ok(())
+}
+
+#[cfg(feature = "spike-in-place")]
+#[test]
+fn inline_spike_worker_saturation() -> TestResult {
+    for cap in [1, 2] {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .max_blocking_threads(cap)
+            .enable_all()
+            .build()?;
+        runtime.block_on(async {
+            let router = router().await?;
+            // Spawn both requests on the scheduler worker, not the runtime's entry thread.
+            let (worker, pool) = tokio::time::timeout(
+                Duration::from_secs(3),
+                tokio::spawn(async move {
+                    let worker = get(&router, "/inline-spike/worker", None)
+                        .await
+                        .map_err(|e| e.to_string())?
+                        .0;
+                    let pool = get(&router, "/inline-spike/pool", None)
+                        .await
+                        .map_err(|e| e.to_string())?
+                        .0;
+                    Ok::<_, String>((worker, pool))
+                }),
+            )
+            .await???;
+            println!(
+                "worker saturation: workers=1 cap={cap} inner_spawn={worker} inner_spawn_blocking={pool}"
+            );
+            assert_eq!(worker, 200);
+            assert_eq!(pool.as_u16(), if cap == 1 { 503 } else { 200 });
+            Ok::<_, Box<dyn std::error::Error>>(())
+        })?;
+    }
+    Ok(())
+}
+
+#[cfg(feature = "spike-in-place")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn inline_spike_laravel_server() -> TestResult {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    let address = std::net::TcpListener::bind("127.0.0.1:0")?.local_addr()?;
+    let server = tokio::spawn(application_for_spike()?.serve(address));
+    let response = tokio::time::timeout(Duration::from_secs(4), async {
+        let mut client = loop {
+            match tokio::net::TcpStream::connect(address).await {
+                Ok(client) => break client,
+                Err(_) => tokio::time::sleep(Duration::from_millis(10)).await,
+            }
+        };
+        client
+            .write_all(
+                b"GET /inline-spike/transaction HTTP/1.1\r\nHost: app.test\r\nConnection: close\r\n\r\n",
+            )
+            .await?;
+        let mut response = String::new();
+        client.read_to_string(&mut response).await?;
+        Ok::<_, std::io::Error>(response)
+    })
+    .await;
+    server.abort();
+    let _ = server.await;
+    let response = response??;
+    assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+    assert!(
+        response.contains("uncommitted-row|same-poll=true|spawned=true"),
+        "{response}"
+    );
+    println!("Laravel Application::serve HTTP loopback: 200, uncommitted-row, same-poll=true");
+    Ok(())
 }
 
 #[test]
 #[ignore = "timing experiment; run one test process at a time"]
 fn inline_spike_bench() -> TestResult {
     let cap = std::env::var("OXWIRE_SPIKE_BLOCKING_CAP").map_or(512, |s| s.parse().unwrap_or(512));
-    let path = if std::env::var_os("OXWIRE_SPIKE_SLOW_MOUNTS").is_some() {
+    let path = if std::env::var_os("OXWIRE_SPIKE_LIGHT_MOUNTS").is_some() {
+        "/inline-spike/bench-light"
+    } else if std::env::var_os("OXWIRE_SPIKE_SLOW_MOUNTS").is_some() {
         "/inline-spike/bench-slow"
     } else {
         "/inline-spike/bench"
@@ -357,35 +515,44 @@ fn inline_spike_bench() -> TestResult {
         let runtime = scenario_runtime(cap, threads.clone())?;
         runtime.block_on(async {
             let router = router().await?;
-            let (status, _, _) = get(&router, path, None).await?;
-            assert_eq!(status, 200);
+            let (status, _, html) = get(&router, path, None).await?;
+            assert_eq!(status, 200, "{html}");
+            if path.ends_with("bench-light") {
+                assert_eq!(html.matches("wire:name=\"inline-spike-light\"").count(), 20);
+            }
             for round in 1..=5 {
                 if let Ok(mut slot) = MOUNT_THREADS.lock() { *slot = Some(HashSet::new()); }
                 let barrier = Arc::new(tokio::sync::Barrier::new(n + 1));
                 let mut set = tokio::task::JoinSet::new();
+                let submitted = Instant::now();
                 for _ in 0..n {
                     let (router, barrier) = (router.clone(), barrier.clone());
                     set.spawn(async move {
                         barrier.wait().await;
                         let start = Instant::now();
                         let result = get(&router, path, None).await.map_err(|err| err.to_string());
-                        (start.elapsed().as_secs_f64() * 1000.0, result)
+                        let finished = Instant::now();
+                        ((finished - start).as_secs_f64() * 1000.0,
+                            (finished - submitted).as_secs_f64() * 1000.0, result)
                     });
                 }
                 let start = Instant::now();
                 barrier.wait().await;
                 let mut latencies = Vec::new();
+                let mut queued = Vec::new();
                 while let Some(item) = set.join_next().await {
-                    let (ms, response) = item?;
+                    let (ms, submitted_ms, response) = item?;
                     assert_eq!(response?.0, 200);
                     latencies.push(ms);
+                    queued.push(submitted_ms);
                 }
                 latencies.sort_by(f64::total_cmp);
+                queued.sort_by(f64::total_cmp);
                 let mount_threads = MOUNT_THREADS.lock().ok().and_then(|mut slot| slot.take()).map_or(0, |ids| ids.len());
                 println!(
-                    "inline={} path={path} n={n} cap={cap} round={round} wall_ms={:.2} p50_ms={:.2} p95_ms={:.2} max_ms={:.2} tokio_blockers={} mount_threads={mount_threads}",
-                    cfg!(feature = "spike-inline"), start.elapsed().as_secs_f64() * 1000.0,
-                    latencies[n.div_ceil(2) - 1], latencies[(95*n).div_ceil(100) - 1], latencies[n - 1],
+                    "inline={} in_place={} path={path} n={n} cap={cap} round={round} wall_ms={:.2} p50_ms={:.2} p95_ms={:.2} max_ms={:.2} submitted_p95_ms={:.2} extra_tokio_threads={} mount_threads={mount_threads}",
+                    cfg!(feature = "spike-inline"), cfg!(feature = "spike-in-place"), start.elapsed().as_secs_f64() * 1000.0,
+                    latencies[n.div_ceil(2) - 1], latencies[(95*n).div_ceil(100) - 1], latencies[n - 1], queued[(95*n).div_ceil(100) - 1],
                     threads.load(Relaxed).saturating_sub(2),
                 );
             }
