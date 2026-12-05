@@ -1,6 +1,6 @@
 <?php
 
-// php8.4 conformance/php/record-domain-codecs.php > conformance/native/domain-codecs.json
+// php8.5 conformance/php/record-domain-codecs.php > conformance/native/domain-codecs.json
 require __DIR__.'/vendor/autoload.php';
 
 use Illuminate\Contracts\Console\Kernel;
@@ -206,6 +206,64 @@ foreach ([
     $sequential[$case] = [$observed->get($field), $observed->get('finished')];
 }
 
+class ProbeRequiredPair implements Wireable
+{
+    public function __construct(public string $first, public string $second) {}
+
+    public function toLivewire() { return ['first' => $this->first, 'second' => $this->second]; }
+
+    public static function fromLivewire($value)
+    {
+        if (! isset($value['first'], $value['second'])) {
+            throw new InvalidArgumentException('Incomplete pair');
+        }
+        return new self($value['first'], $value['second']);
+    }
+}
+
+class ProbeUpdateArguments extends Component
+{
+    public static array $trace = [];
+    public int $count = 0;
+    public array $rows = [['id' => 1], ['id' => 2]];
+    public array $entries = ['target' => ['title' => 'before']];
+    public ProbeRequiredPair $pair;
+
+    public function mount() { $this->pair = new ProbeRequiredPair('first', 'second'); }
+
+    public function boot() { self::$trace[] = ['boot']; }
+
+    public function updating($path, $value)
+    {
+        self::$trace[] = ['updating', $path, get_debug_type($value), $value];
+        if ($path === 'rows') { $this->rows[] = ['id' => 3]; }
+        if ($path === 'entries.target.title') { $this->entries['target'] = 'no longer an array'; }
+    }
+
+    public function updated($path) { self::$trace[] = ['updated', $path]; }
+
+    public function render() { return '<div>update arguments</div>'; }
+}
+
+$updateArguments = [];
+foreach ([
+    'integer' => [['count' => '42'], 'count'],
+    'fraction' => [['count' => '4.5'], 'count'],
+    'reorderWithHookAppend' => [['rows' => [['id' => 2], ['id' => 1]]], 'rows'],
+    'incompletePair' => [['count' => '5', 'pair' => ['first' => 'written']], 'pair'],
+    'unwritableAfterHook' => [['entries.target.title' => 'written'], 'entries'],
+] as $case => [$updates, $field]) {
+    $observed = \Livewire\Livewire::test(ProbeUpdateArguments::class);
+    ProbeUpdateArguments::$trace = [];
+    try {
+        $observed->update([], $updates);
+        $result = ['value' => $observed->get($field)];
+    } catch (Throwable $e) {
+        $result = ['error' => $e::class];
+    }
+    $updateArguments[$case] = $result + ['trace' => ProbeUpdateArguments::$trace];
+}
+
 $out = [
     'provenance' => [
         'php' => PHP_VERSION,
@@ -218,5 +276,6 @@ $out = [
     'missing' => $missing,
     'protectedEdits' => $protectedEdits,
     'sequential' => $sequential,
+    'updateArguments' => $updateArguments,
 ];
 echo json_encode($out, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR).PHP_EOL;

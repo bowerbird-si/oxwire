@@ -548,18 +548,31 @@ no hook and a different value is rejected before that field's hook or write.
 Literal removal marker strings embedded in a consolidated value are assignments,
 not explicit dotted removals.
 
-Structural validation covers the whole request before lifecycle hooks:
-declared input types, path syntax and depth, and payload limits. It does
-not consult locks, live membership, or the identity of a positional row.
+Structural validation covers the whole request before model loading or lifecycle
+hooks. This includes typed completeness for unconditional replacements, path
+syntax and depth, and the maximum entry count across possible form expansions.
+A partial merge is checked member by member. The structural pass does not
+consult locks, live membership, or the identity of a positional row.
 
 Updates then follow Livewire 4.4.11's live, sequential path semantics. Each
 write checks its own lock and protected descendants before its updating
-hook. The setter applies that writable input to the live path, including any
-server-owned changes made by the hook. Updated callbacks run in input order
-after the writes finish. A browser-equivalent protected echo is untouched:
-its exact stored value survives, and it is not delivered to a hook.
+hook. A named struct that contains a keyed descendant merges rather than
+reconstructing that descendant from serde defaults. Protected echoes keep
+their exact stored values and are not passed to hooks. An ordered map must also
+echo its key order. Hook arguments for declared numeric leaves use Livewire's
+numeric hydration before weak assignment. An ID-only reorder delivers
+the collection selectors, not protected field values.
 
-A later rejection can follow earlier writes and updating hooks, but returns
-no snapshot. This does not bypass the lock policy: those earlier writes
-were individually permitted and could have been sent alone. The denied
-write itself reaches neither its hook nor state.
+The setter resolves the writable input against the live path again after
+the hook. Like a native whole-list assignment, an approved collection
+replacement does not retain extra members appended by its own updating hook.
+The pre-hook approval still refuses to omit an existing protected member.
+The setter preserves protected fields of matching rows and can fail if a hook
+makes the path unwritable. Updated callbacks run in input order after all
+writes finish.
+
+A denial during approval reaches neither its own updating hook nor the state.
+A later denial can follow earlier writes and updating hooks. A setter failure
+can also follow its own hook. Neither failure returns a snapshot or runs the
+deferred updated callbacks. The PHP recorder covers both replacement after a
+hook appends a row and setter failure after a hook invalidates the target.

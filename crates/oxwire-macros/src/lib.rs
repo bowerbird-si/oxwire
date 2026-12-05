@@ -224,6 +224,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
     let mut readers = Vec::new();
     let mut snapshots = Vec::new();
     let mut path_edits = Vec::new();
+    let mut path_replays = Vec::new();
     let mut guards = Vec::new();
     let mut merge = Vec::new();
     let mut key_found = false;
@@ -313,6 +314,15 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
             quote!(<#ty as #core::Wire>::edit(&self.#ident, tail, value))
         };
         if !is_locked && !is_key {
+            let replay = if attrs.leaf {
+                edit.clone()
+            } else {
+                quote!(<#ty as #core::Wire>::edit_after_hook(&self.#ident, tail, value))
+            };
+            path_replays.push(quote!(#label => {
+                let edit = #replay?;
+                Ok(Box::new(move |state| edit(&mut state.#ident)))
+            }));
             path_edits.push(quote!(#label => {
                 let edit = #edit?;
                 Ok(Box::new(move |state| edit(&mut state.#ident)))
@@ -322,7 +332,9 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
         guards.push(quote!(#label => {
             if #is_guarded {
                 let tail: &[&str] = &[];
-                if !#p::wire_echo_eq(&#read?, incoming) { return Err(#core::PathError::Protected); }
+                if !(#shape)().same_protected_value(&#read?, incoming) {
+                    return Err(#core::PathError::Protected);
+                }
             }
         }));
         merge.push(quote!(#label => {
@@ -376,6 +388,10 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                 if let Some((head, tail)) = path.split_first() {
                     return check(head, tail, value);
                 }
+                let shape = Self::shape();
+                if !shape.protected() {
+                    return value.map_or(Ok(()), |value| #p::decode_new::<Self>(shape, value.clone()).map(drop));
+                }
                 match value {
                     Some(#p::Value::Object(fields)) => fields.iter().try_for_each(|(name, value)| check(name, &[], Some(value))),
                     None => Ok(()),
@@ -400,6 +416,18 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                 }
                 Ok(value)
             }
+            fn edit_after_hook(&self, path: &[&str], value: Option<#p::Value>) -> ::core::result::Result<#p::Edit<Self>, #core::PathError> {
+                let Some((head, tail)) = path.split_first() else { return self.edit(path, value); };
+                Self::shape().check_path(path)?;
+                if #is_form && tail.is_empty() && value.is_none() {
+                    return Err(#core::PathError::UnsupportedUnset);
+                }
+                match *head {
+                    #(#path_replays,)*
+                    _ => Err(#core::PathError::Protected),
+                }
+            }
+
             fn edit(&self, path: &[&str], value: Option<#p::Value>) -> ::core::result::Result<#p::Edit<Self>, #core::PathError> {
                 if let Some((head, tail)) = path.split_first() {
                     Self::shape().check_path(path)?;
@@ -412,12 +440,12 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                     };
                 }
                 let shape = Self::shape();
-                let value = value.ok_or(if shape.protected() || #key.is_some() {
+                let value = value.ok_or(if shape.protected() {
                     #core::PathError::Protected
                 } else {
                     #core::PathError::Value
                 })?;
-                if !shape.protected() && #key.is_none() {
+                if !shape.protected() {
                     let next = #p::decode_new(shape, value)?;
                     return Ok(Box::new(move |state| *state = next));
                 }

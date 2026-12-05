@@ -916,7 +916,7 @@ pub(crate) fn property_error(error: crate::PathError) -> laravel::Error {
 
 pub(crate) struct ApprovedWrite {
     pub(crate) hook_value: Value,
-    pub(crate) value: Value,
+    value: Option<Value>,
 }
 
 pub(crate) trait Instance: Send {
@@ -925,11 +925,10 @@ pub(crate) trait Instance: Send {
     fn apply_mount_props(&mut self, cx: &Cx, props: &Props) -> Result<()>;
     fn mount<'a>(&'a mut self, cx: &'a mut Cx, props: &'a mut Props) -> ActionFuture<'a>;
     fn call<'a>(&'a mut self, cx: &'a mut Cx, call: Call) -> ActionFuture<'a>;
-    fn set(
+    fn set_approved(
         &mut self,
         path: &crate::Path<'_>,
-        value: Value,
-        literal: bool,
+        write: ApprovedWrite,
     ) -> std::result::Result<(), crate::PathError>;
     fn get(&self, path: &crate::Path<'_>) -> std::result::Result<Value, crate::PathError>;
     fn seed(&mut self, name: &str, value: Value) -> Result<()>;
@@ -999,17 +998,13 @@ impl<T: Component> Instance for T {
         self.__client_js()
     }
 
-    fn set(
+    fn set_approved(
         &mut self,
         path: &crate::Path<'_>,
-        value: Value,
-        literal: bool,
+        write: ApprovedWrite,
     ) -> std::result::Result<(), crate::PathError> {
-        if literal {
-            Wire::assign(self, path, value)
-        } else {
-            Wire::set(self, path, value)
-        }
+        self.edit_after_hook(path.segments(), write.value)?(self);
+        Ok(())
     }
 
     fn get(&self, path: &crate::Path<'_>) -> std::result::Result<Value, crate::PathError> {
@@ -1032,12 +1027,16 @@ impl<T: Component> Instance for T {
     ) -> Result<Option<ApprovedWrite>> {
         use oxwire_core::__private::{Shape, wire_echo_eq};
         let shape = T::shape();
+        let target = shape.shape_at(path.segments());
         let remove = !literal && path.segments().len() > 1 && value.as_str() == Some("__rm__");
         if shape.check_path(path.segments()).is_err() {
             if !remove
-                && self
-                    .read(path.segments())
-                    .is_ok_and(|current| wire_echo_eq(&current, &value))
+                && self.read(path.segments()).is_ok_and(|current| {
+                    target.map_or_else(
+                        || wire_echo_eq(&current, &value),
+                        |shape| shape.same_protected_value(&current, &value),
+                    )
+                })
             {
                 return Ok(None);
             }
@@ -1048,10 +1047,10 @@ impl<T: Component> Instance for T {
         let _ = self
             .edit(path.segments(), (!remove).then(|| value.clone()))
             .map_err(property_error)?;
-        let Some(target) = shape.shape_at(path.segments()) else {
+        let Some(target) = target.filter(|_| !remove) else {
             return Ok(Some(ApprovedWrite {
                 hook_value: value.clone(),
-                value,
+                value: (!remove).then_some(value),
             }));
         };
 
@@ -1072,9 +1071,12 @@ impl<T: Component> Instance for T {
         let value = target
             .writable_value(value, keep_id)
             .ok_or_else(|| protocol(Error::Snapshot))?;
+        // An echo-only submission with a changed layout carries just the
+        // selectors from the approved writable projection, never lock echoes.
+        let hook_value = target.hook_argument(hook_value.unwrap_or_else(|| value.clone()));
         Ok(Some(ApprovedWrite {
-            hook_value: hook_value.unwrap_or_default(),
-            value,
+            hook_value,
+            value: Some(value),
         }))
     }
 

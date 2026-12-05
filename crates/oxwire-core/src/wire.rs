@@ -127,6 +127,13 @@ pub trait Wire: Serialize + DeserializeOwned + 'static {
     fn read(&self, path: &[&str]) -> Result<Value, PathError>;
     #[doc(hidden)]
     fn edit(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError>;
+
+    // Only the endpoint may relax whole-collection membership after it has
+    // approved the same update against the live state before its own hook.
+    #[doc(hidden)]
+    fn edit_after_hook(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
+        self.edit(path, value)
+    }
 }
 
 /// Serialize an explicitly opaque snapshot field using its serde representation.
@@ -236,7 +243,16 @@ impl Shape {
 
     /// Whether any field at or below this shape is protected.
     pub fn protected(&self) -> bool {
-        fn walk(shape: Shape, visited: &mut HashSet<&'static str>) -> bool {
+        self.has_protection(true)
+    }
+
+    /// Whether removing this entry would remove protected data other than its selector.
+    pub(crate) fn protects_membership(self) -> bool {
+        self.has_protection(false)
+    }
+
+    fn has_protection(self, include_key: bool) -> bool {
+        fn walk(shape: Shape, include_key: bool, visited: &mut HashSet<&'static str>) -> bool {
             match shape {
                 Shape::Skip
                 | Shape::Model
@@ -244,19 +260,22 @@ impl Shape {
                 | Shape::LegacyModel
                 | Shape::Upload
                 | Shape::TypedModel(_) => true,
-                Shape::Struct { name, fields, .. } => {
-                    visited.insert(name) && fields.iter().any(|f| f.locked || walk((f.shape)(), visited))
+                Shape::Struct { name, fields, key } => {
+                    (include_key && key.is_some())
+                        || (visited.insert(name)
+                            && fields
+                                .iter()
+                                .any(|f| f.locked || walk((f.shape)(), true, visited)))
                 }
-                Shape::Option(inner)
-                | Shape::List(inner)
+                Shape::Option(inner) | Shape::Tagged { inner, .. } => walk(inner(), include_key, visited),
+                Shape::List(inner)
                 | Shape::Map(inner)
                 | Shape::OrderedMap(inner)
-                | Shape::Ordered(_, inner)
-                | Shape::Tagged { inner, .. } => walk(inner(), visited),
+                | Shape::Ordered(_, inner) => walk(inner(), true, visited),
                 Shape::Leaf(_) | Shape::Scalar(_) | Shape::Dynamic => false,
             }
         }
-        walk(*self, &mut HashSet::new())
+        walk(self, include_key, &mut HashSet::new())
     }
 
     /// Whether a declared field can carry a model identity at any depth.
@@ -403,33 +422,68 @@ impl Shape {
         }
     }
 
+    /// Compare a protected echo of the complete value, including observable order.
+    pub fn same_protected_value(self, current: &Value, incoming: &Value) -> bool {
+        self.echo_eq(current, incoming, false)
+    }
+
     /// Identify an echo-only aggregate that leaves membership and key order untouched.
     pub fn same_echo_layout(self, current: &Value, incoming: &Value) -> bool {
+        self.echo_eq(current, incoming, true)
+    }
+
+    fn echo_eq(self, current: &Value, incoming: &Value, partial: bool) -> bool {
         match (self, current, incoming) {
-            (Self::Option(inner) | Self::Tagged { inner, .. }, a, b) => inner().same_echo_layout(a, b),
+            (Self::Option(inner) | Self::Tagged { inner, .. }, a, b) => inner().echo_eq(a, b, partial),
             (Self::Struct { fields, key, .. }, Value::Object(a), Value::Object(b)) => {
-                b.iter().all(|(name, b)| {
-                    a.get(name).is_some_and(|a| {
-                        if key == Some(name.as_str()) {
-                            return a == b;
-                        }
-                        field(fields, name).is_ok_and(|f| (f.shape)().same_echo_layout(a, b))
+                (partial || a.len() == b.len())
+                    && b.iter().all(|(name, b)| {
+                        a.get(name).is_some_and(|a| {
+                            if key == Some(name.as_str()) {
+                                return crate::php_json::wire_echo_eq(a, b);
+                            }
+                            field(fields, name).is_ok_and(|f| (f.shape)().echo_eq(a, b, partial))
+                        })
                     })
-                })
             }
             (Self::List(inner) | Self::Ordered(_, inner), Value::Array(a), Value::Array(b)) => {
-                a.len() == b.len() && a.iter().zip(b).all(|(a, b)| inner().same_echo_layout(a, b))
+                a.len() == b.len() && a.iter().zip(b).all(|(a, b)| inner().echo_eq(a, b, partial))
             }
             (Self::Ordered(_, inner) | Self::OrderedMap(inner), Value::Object(a), Value::Object(b)) => {
                 a.len() == b.len()
                     && a.iter()
                         .zip(b)
-                        .all(|((ka, a), (kb, b))| ka == kb && inner().same_echo_layout(a, b))
+                        .all(|((ka, a), (kb, b))| ka == kb && inner().echo_eq(a, b, partial))
             }
-            (Self::TypedModel(codec), Value::Object(a), Value::Object(b)) if codec.legacy => {
+            (Self::Map(inner), Value::Object(a), Value::Object(b)) => {
+                a.len() == b.len()
+                    && b.iter()
+                        .all(|(key, b)| a.get(key).is_some_and(|a| inner().echo_eq(a, b, partial)))
+            }
+            (Self::TypedModel(codec), Value::Object(a), Value::Object(b)) if codec.legacy && partial => {
                 b.iter().all(|(key, value)| a.get(key) == Some(value))
             }
             (_, a, b) => crate::php_json::wire_echo_eq(a, b),
+        }
+    }
+
+    /// Hydrate a typed numeric hook argument before PHP's weak assignment.
+    pub fn hook_argument(self, value: Value) -> Value {
+        match self {
+            Self::Option(inner) => inner().hook_argument(value),
+            Self::Leaf(Leaf::Signed | Leaf::Unsigned | Leaf::Float | Leaf::Float32)
+                if clears_scalar(self, &value) =>
+            {
+                Value::Null
+            }
+            Self::Leaf(leaf @ (Leaf::Signed | Leaf::Unsigned)) => match &value {
+                Value::String(s) if integer_text(s).is_some() => coerce(leaf, value),
+                Value::Number(n) if integer_text(n.as_str()).is_some() => coerce(leaf, value),
+                Value::Bool(_) => coerce(leaf, value),
+                _ => value,
+            },
+            Self::Leaf(leaf @ (Leaf::Float | Leaf::Float32)) => coerce(leaf, value),
+            _ => value,
         }
     }
 
@@ -677,7 +731,7 @@ fn normalize_new(shape: Shape, value: Value) -> Result<Value, PathError> {
             return Err(PathError::Protected);
         }
         Shape::Option(inner) => {
-            if inner().protected() && value.is_null() {
+            if inner().protects_membership() && value.is_null() {
                 return Err(PathError::Protected);
             }
             if value.is_null() || clears_scalar(inner(), &value) {
@@ -686,10 +740,13 @@ fn normalize_new(shape: Shape, value: Value) -> Result<Value, PathError> {
                 normalize_new(inner(), value)?
             }
         }
-        Shape::Struct { fields, .. } => {
+        Shape::Struct { fields, key, .. } => {
             let Value::Object(mut object) = value else {
                 return Err(PathError::Value);
             };
+            if key.is_some_and(|key| !object.contains_key(key)) {
+                return Err(PathError::Protected);
+            }
             for (name, value) in &mut object {
                 let f = field(fields, name)?;
                 if f.locked {
@@ -834,37 +891,49 @@ impl<T: Wire> Wire for Option<T> {
         }
     }
     fn edit(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
-        // Option<ModelKey<_>> and Option<UploadHandle> do not have a writable outer shell.
-        let shape = T::shape();
-        if matches!(shape, Shape::Model | Shape::Models | Shape::Upload | Shape::Skip) {
+        edit_option(self, path, value, false)
+    }
+
+    fn edit_after_hook(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
+        edit_option(self, path, value, true)
+    }
+}
+
+fn edit_option<T: Wire>(
+    state: &Option<T>,
+    path: &[&str],
+    value: Option<Value>,
+    after_hook: bool,
+) -> Result<Edit<Option<T>>, PathError> {
+    // Option<ModelKey<_>> and Option<UploadHandle> do not have a writable outer shell.
+    let shape = T::shape();
+    if matches!(shape, Shape::Model | Shape::Models | Shape::Upload | Shape::Skip) {
+        return Err(PathError::Protected);
+    }
+    if path.is_empty() && value.as_ref().is_none_or(Value::is_null) {
+        if shape.protects_membership() {
             return Err(PathError::Protected);
         }
-        if path.is_empty() && value.as_ref().is_none_or(Value::is_null) {
-            if shape.protected() {
-                return Err(PathError::Protected);
-            }
-            return Ok(Box::new(|state| *state = None));
-        }
-        if let Some(inner) = self {
-            let mut element = shape;
-            while let Shape::Tagged { inner, .. } = element {
-                element = inner();
-            }
-            if !path.is_empty() || shape.protected() || matches!(element, Shape::Struct { key: Some(_), .. })
-            {
-                let edit = inner.edit(path, value)?;
-                return Ok(Box::new(move |state| {
-                    if let Some(inner) = state {
-                        edit(inner);
-                    }
-                }));
-            }
-        } else if !path.is_empty() {
-            return Err(PathError::Unknown);
-        }
-        let next = decode_new(Self::shape(), value.ok_or(PathError::Value)?)?;
-        Ok(Box::new(move |state| *state = next))
+        return Ok(Box::new(|state| *state = None));
     }
+    if let Some(inner) = state {
+        if !path.is_empty() || shape.protected() {
+            let edit = if after_hook {
+                inner.edit_after_hook(path, value)
+            } else {
+                inner.edit(path, value)
+            }?;
+            return Ok(Box::new(move |state| {
+                if let Some(inner) = state {
+                    edit(inner);
+                }
+            }));
+        }
+    } else if !path.is_empty() {
+        return Err(PathError::Unknown);
+    }
+    let next = decode_new(Option::<T>::shape(), value.ok_or(PathError::Value)?)?;
+    Ok(Box::new(move |state| *state = next))
 }
 
 impl<T: Wire> Wire for Vec<T> {
@@ -904,59 +973,81 @@ impl<T: Wire> Wire for Vec<T> {
         }
     }
     fn edit(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
-        let element = T::shape();
-        let protected = element.protected();
-        let Some((head, tail)) = path.split_first() else {
-            let value = value.ok_or(if protected {
-                PathError::Protected
-            } else {
-                PathError::Value
-            })?;
-            if !protected {
-                let next = decode_new(Self::shape(), value)?;
-                return Ok(Box::new(move |state| *state = next));
-            }
-            return keyed_edit(self, element, value);
-        };
-        let i = index(head)?;
-        if i > self.len() {
+        edit_vec(self, path, value, false)
+    }
+
+    fn edit_after_hook(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
+        edit_vec(self, path, value, true)
+    }
+}
+
+fn edit_vec<T: Wire>(
+    items: &[T],
+    path: &[&str],
+    value: Option<Value>,
+    after_hook: bool,
+) -> Result<Edit<Vec<T>>, PathError> {
+    let element = T::shape();
+    let protected = element.protected();
+    let Some((head, tail)) = path.split_first() else {
+        let value = value.ok_or(if protected {
+            PathError::Protected
+        } else {
+            PathError::Value
+        })?;
+        if !protected {
+            let next = decode_new(Vec::<T>::shape(), value)?;
+            return Ok(Box::new(move |state| *state = next));
+        }
+        return keyed_edit(
+            items,
+            element,
+            value,
+            !after_hook && element.protects_membership(),
+        );
+    };
+    let i = index(head)?;
+    if i > items.len() {
+        return Err(PathError::Index);
+    }
+    if i == items.len() {
+        if !tail.is_empty() || value.is_none() {
             return Err(PathError::Index);
         }
-        if i == self.len() {
-            if !tail.is_empty() || value.is_none() {
-                return Err(PathError::Index);
-            }
-            let value = value.ok_or(PathError::Index)?;
-            if protected {
-                let Shape::Struct { key: Some(key), .. } = &element else {
-                    return Err(PathError::Protected);
-                };
-                let id = identity(value.get(*key).ok_or(PathError::Protected)?)?;
-                let next: T = decode_new(element, value)?;
-                if identity(&next.read(&[key])?)? != id {
-                    return Err(PathError::Protected);
-                }
-                for old in self {
-                    if identity(&old.read(&[key])?)? == id {
-                        return Err(PathError::Protected);
-                    }
-                }
-                return Ok(Box::new(move |state| state.push(next)));
-            }
-            let next = decode_new(element, value)?;
-            return Ok(Box::new(move |state| state.push(next)));
-        }
-        if value.is_none() && tail.is_empty() {
-            if protected {
+        let value = value.ok_or(PathError::Index)?;
+        if protected {
+            let Shape::Struct { key: Some(key), .. } = &element else {
+                return Err(PathError::Protected);
+            };
+            let id = identity(value.get(*key).ok_or(PathError::Protected)?)?;
+            let next: T = decode_new(element, value)?;
+            if identity(&next.read(&[key])?)? != id {
                 return Err(PathError::Protected);
             }
-            return Ok(Box::new(move |state| {
-                state.remove(i);
-            }));
+            for old in items {
+                if identity(&old.read(&[key])?)? == id {
+                    return Err(PathError::Protected);
+                }
+            }
+            return Ok(Box::new(move |state| state.push(next)));
         }
-        let edit = self[i].edit(tail, value)?;
-        Ok(Box::new(move |state| edit(&mut state[i])))
+        let next = decode_new(element, value)?;
+        return Ok(Box::new(move |state| state.push(next)));
     }
+    if value.is_none() && tail.is_empty() {
+        if element.protects_membership() {
+            return Err(PathError::Protected);
+        }
+        return Ok(Box::new(move |state| {
+            state.remove(i);
+        }));
+    }
+    let edit = if after_hook {
+        items[i].edit_after_hook(tail, value)
+    } else {
+        items[i].edit(tail, value)
+    }?;
+    Ok(Box::new(move |state| edit(&mut state[i])))
 }
 
 enum ItemEdit<T> {
@@ -964,7 +1055,12 @@ enum ItemEdit<T> {
     New(T),
 }
 
-fn keyed_edit<T: Wire>(items: &[T], element: Shape, value: Value) -> Result<Edit<Vec<T>>, PathError> {
+fn keyed_edit<T: Wire>(
+    items: &[T],
+    element: Shape,
+    value: Value,
+    keep_membership: bool,
+) -> Result<Edit<Vec<T>>, PathError> {
     let Shape::Struct { key: Some(key), .. } = &element else {
         return Err(PathError::Protected);
     };
@@ -996,7 +1092,7 @@ fn keyed_edit<T: Wire>(items: &[T], element: Shape, value: Value) -> Result<Edit
             }
         });
     }
-    if !existing.is_empty() {
+    if keep_membership && !existing.is_empty() {
         return Err(PathError::Protected);
     }
     Ok(Box::new(move |state| {
@@ -1050,6 +1146,19 @@ macro_rules! map {
                     self.iter().map(|(k, v)| Ok((k.clone(), v.read(&[])?))).collect::<Result<_, _>>().map(Value::Object)
                 }
             }
+            fn edit_after_hook(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
+                if let Some((head, tail)) = path.split_first()
+                    && !(tail.is_empty() && value.is_none())
+                    && let Some(old) = self.get(*head)
+                {
+                    let key = (*head).to_owned();
+                    let edit = old.edit_after_hook(tail, value)?;
+                    return Ok(Box::new(move |state| {
+                        if let Some(old) = state.get_mut(&key) { edit(old); }
+                    }));
+                }
+                self.edit(path, value)
+            }
             fn edit(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
                 let protected = T::shape().protected();
                 let Some((head, tail)) = path.split_first() else {
@@ -1059,7 +1168,7 @@ macro_rules! map {
                 };
                 let key = (*head).to_owned();
                 if tail.is_empty() && value.is_none() {
-                    if protected { return Err(PathError::Protected); }
+                    if T::shape().protects_membership() { return Err(PathError::Protected); }
                     return Ok(Box::new(move |state| { state.$remove(&key); }));
                 }
                 if let Some(old) = self.get(*head) {

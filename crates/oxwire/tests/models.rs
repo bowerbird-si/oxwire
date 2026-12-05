@@ -54,12 +54,44 @@ impl WireModel for Row {
     }
 }
 
+#[derive(Serialize, Deserialize, Wire, Default)]
+struct RequiredPair {
+    first: String,
+    second: String,
+}
+
+#[oxwire::form]
+#[derive(Serialize, Deserialize, Default)]
+struct SplitForm {
+    first: String,
+    second: String,
+}
+
 #[oxwire::component(template = "<section>{{ caption }}</section>")]
 #[derive(Serialize, Deserialize, Default)]
 struct ModelPanel {
     row: Option<Model<Row>>,
     rows: Models<Row>,
     count: u32,
+    pair: RequiredPair,
+    present_form: SplitForm,
+    other_present_form: SplitForm,
+    absent_form: Option<SplitForm>,
+}
+
+static PANEL_BOOTS: AtomicUsize = AtomicUsize::new(0);
+static PANEL_UPDATES: AtomicUsize = AtomicUsize::new(0);
+
+impl oxwire::Hooks for ModelPanel {
+    fn boot(&mut self, _: &mut Cx) -> Result<()> {
+        PANEL_BOOTS.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }
+
+    fn updating(&mut self, _: &oxwire::Path<'_>, _: &Value, _: &mut Cx) -> Result<()> {
+        PANEL_UPDATES.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }
 }
 
 #[oxwire::actions]
@@ -105,6 +137,10 @@ async fn model_fields_share_one_batch_and_missing_rows_are_404()
         .with_config(|config, _| {
             let mut connection = ConnectionConfig::new("sqlite::memory:");
             connection.max_connections = 1;
+            config
+                .section_mut::<oxwire::OxwireConfig>()
+                .payload
+                .max_container_entries = 2;
             config.database.default = "test".into();
             config.database.add_connection("test", connection);
         })
@@ -147,11 +183,47 @@ async fn model_fields_share_one_batch_and_missing_rows_are_404()
     component.set("count", "not a number").await.assert_status(419);
     assert_eq!(BATCHES.load(Ordering::Relaxed), 3);
 
+    let native: Value = serde_json::from_str(include_str!("../../../conformance/native/domain-codecs.json"))?;
+    let incomplete = &native["updateArguments"]["incompletePair"];
+    assert_eq!(incomplete["error"], "InvalidArgumentException");
+    assert_eq!(
+        incomplete["trace"],
+        json!([["boot"], ["updating", "count", "int", 5]])
+    );
+    // Oxwire deliberately validates complete replacements before side effects.
+    let boots = PANEL_BOOTS.load(Ordering::Relaxed);
+    let hooks = PANEL_UPDATES.load(Ordering::Relaxed);
+    component
+        .set_batch(json!({"count":"5","pair":{"first":"written"}}))
+        .await
+        .assert_status(419);
+    assert_eq!(BATCHES.load(Ordering::Relaxed), 3);
+    assert_eq!(PANEL_BOOTS.load(Ordering::Relaxed), boots);
+    assert_eq!(PANEL_UPDATES.load(Ordering::Relaxed), hooks);
+    assert_eq!(component.get("count"), Some(json!(0)));
+
     let mut missing = oxwire::test::<ModelPanel>(&application)
         .mount(json!({"missing":true}))
         .await;
     missing.refresh().await.assert_status(404);
     assert_eq!(BATCHES.load(Ordering::Relaxed), 4);
+    // Two raw updates and two raw children fit the per-container limit,
+    // but expansion of the present form plus the absent root yields three.
+    let boots = PANEL_BOOTS.load(Ordering::Relaxed);
+    component
+        .set_batch(json!({"present_form":{"first":"new","second":"new"},"absent_form":{}}))
+        .await
+        .assert_status(413);
+    assert_eq!(BATCHES.load(Ordering::Relaxed), 4);
+    assert_eq!(PANEL_BOOTS.load(Ordering::Relaxed), boots);
+    assert_eq!(PANEL_UPDATES.load(Ordering::Relaxed), hooks);
+    // A required empty form always disappears from the expanded list.
+    component
+        .set_batch(json!({"present_form":{"first":"new","second":"new"},"other_present_form":{}}))
+        .await
+        .assert_status(200);
+    assert_eq!(BATCHES.load(Ordering::Relaxed), 5);
+    assert_eq!(PANEL_UPDATES.load(Ordering::Relaxed), hooks + 2);
     Ok(())
 }
 

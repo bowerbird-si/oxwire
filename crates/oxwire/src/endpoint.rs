@@ -425,7 +425,7 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
             instance
                 .hook(Lifecycle::Updating(&path, &approved.hook_value), &mut cx)
                 .await?;
-            oxwire_core::with_date_timezone(zone.clone(), || instance.set(&path, approved.value, literal))
+            oxwire_core::with_date_timezone(zone.clone(), || instance.set_approved(&path, approved))
                 .map_err(crate::component::property_error)?;
             paths.push(path);
         }
@@ -638,7 +638,10 @@ fn validate_update_inputs(
     updates: &serde_json::Map<String, Value>,
     runtime: &Runtime,
 ) -> Result<()> {
+    use oxwire_core::__private::Shape;
+
     let mut names = BTreeSet::new();
+    let mut forms = Vec::new();
     for (name, value) in updates {
         let path = checked_path(name, runtime)?;
         let shape = (entry.shape)();
@@ -649,15 +652,13 @@ fn validate_update_inputs(
             .ok_or_else(|| laravel::abort(500))?;
         oxwire_core::__private::check_edit_depth(path.segments().len(), value)
             .map_err(|error| protocol(error.into()))?;
-        let removal = path.segments().len() > 1 && value.as_str() == Some("__rm__");
-        (entry.validate_input)(path.segments(), (!removal).then_some(value))
-            .map_err(crate::component::property_error)?;
-        // A form can be installed by a trusted lifecycle hook. Bound every
-        // candidate expansion without reading form state or checking a lock.
+        let field_shape = (field.shape)();
         if path.segments().len() == 1
-            && (field.shape)().is_form()
+            && field_shape.is_form()
             && let Value::Object(children) = value
         {
+            // Validate consolidated values as literal child edits. A present
+            // form is patched, so the object need not be a full replacement.
             for (field, child) in children {
                 if field.contains('.') {
                     return Err(protocol(Error::Snapshot));
@@ -666,14 +667,31 @@ fn validate_update_inputs(
                 let child_path = checked_path(&name, runtime)?;
                 oxwire_core::__private::check_edit_depth(child_path.segments().len(), child)
                     .map_err(|error| protocol(error.into()))?;
-                names.insert(name);
+                (entry.validate_input)(child_path.segments(), Some(child))
+                    .map_err(crate::component::property_error)?;
             }
+            forms.push((name, children, matches!(field_shape, Shape::Option(_))));
         } else {
-            names.insert(name.clone());
+            let removal = path.segments().len() > 1 && value.as_str() == Some("__rm__");
+            (entry.validate_input)(path.segments(), (!removal).then_some(value))
+                .map_err(crate::component::property_error)?;
+            names.insert(name.as_str());
         }
-        if names.len() > runtime.config.payload.max_container_entries {
-            return Err(protocol(Error::Limit));
-        }
+    }
+    // A lifecycle hook can install or remove an optional form. Budget the
+    // larger of retaining its root and expanding it. Required forms always
+    // expand. Discount collisions with explicit dotted writes, since
+    // different form roots never share children.
+    let mut expanded = names.len();
+    for (name, children, optional) in forms {
+        let additional = children
+            .keys()
+            .filter(|field| !names.contains(format!("{name}.{field}").as_str()))
+            .count();
+        expanded = expanded.saturating_add(additional.max(usize::from(optional)));
+    }
+    if expanded > runtime.config.payload.max_container_entries {
+        return Err(protocol(Error::Limit));
     }
     Ok(())
 }

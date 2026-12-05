@@ -1,6 +1,6 @@
 {
     "provenance": {
-        "php": "8.4.27",
+        "php": "8.5.12",
         "framework": "v13.39.0",
         "livewire": "v4.4.11",
         "livewireCommit": "53f6c77b796cd7eb310300875afa877cfdf86bf5"
@@ -100,5 +100,103 @@
                 "plain.0"
             ]
         ]
+    },
+    "updateArguments": {
+        "integer": {
+            "value": 42,
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "count",
+                    "int",
+                    42
+                ],
+                [
+                    "updated",
+                    "count"
+                ]
+            ]
+        },
+        "fraction": {
+            "value": 4,
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "count",
+                    "string",
+                    "4.5"
+                ],
+                [
+                    "updated",
+                    "count"
+                ]
+            ]
+        },
+        "reorderWithHookAppend": {
+            "value": [
+                {
+                    "id": 2
+                },
+                {
+                    "id": 1
+                }
+            ],
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "rows",
+                    "array",
+                    [
+                        {
+                            "id": 2
+                        },
+                        {
+                            "id": 1
+                        }
+                    ]
+                ],
+                [
+                    "updated",
+                    "rows"
+                ]
+            ]
+        },
+        "incompletePair": {
+            "error": "InvalidArgumentException",
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "count",
+                    "int",
+                    5
+                ]
+            ]
+        },
+        "unwritableAfterHook": {
+            "error": "Exception",
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "entries.target.title",
+                    "string",
+                    "written"
+                ]
+            ]
+        }
     }
 }

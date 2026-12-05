@@ -332,6 +332,7 @@ fn ordered_edit<T: Wire>(
     kind: OrderedKind,
     path: &[&str],
     value: Option<Value>,
+    after_hook: bool,
 ) -> Result<EntriesEdit<T>, PathError> {
     let shape = T::shape();
     let protected = shape.protected();
@@ -386,7 +387,7 @@ fn ordered_edit<T: Wire>(
             };
             writes.push((key, entry));
         }
-        if !by_id.is_empty() {
+        if !after_hook && shape.protects_membership() && !by_id.is_empty() {
             return Err(PathError::Protected);
         }
         return Ok(Box::new(move |map| {
@@ -411,7 +412,7 @@ fn ordered_edit<T: Wire>(
     }
     let key = (*head).to_owned();
     if tail.is_empty() && value.is_none() {
-        if protected {
+        if shape.protects_membership() {
             return Err(PathError::Protected);
         }
         if matches!(kind, OrderedKind::Object) {
@@ -422,7 +423,11 @@ fn ordered_edit<T: Wire>(
         }));
     }
     if let Some(old) = map.get(*head) {
-        let edit = old.edit(tail, value)?;
+        let edit = if after_hook {
+            old.edit_after_hook(tail, value)
+        } else {
+            old.edit(tail, value)
+        }?;
         return Ok(Box::new(move |map| {
             if let Some(old) = map.get_mut(&key) {
                 edit(old);
@@ -492,7 +497,12 @@ impl<T: Wire> Wire for PhpArray<T> {
     }
 
     fn edit(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
-        let edit = ordered_edit(&self.0, OrderedKind::Array, path, value)?;
+        let edit = ordered_edit(&self.0, OrderedKind::Array, path, value, false)?;
+        Ok(Box::new(move |state| edit(&mut state.0)))
+    }
+
+    fn edit_after_hook(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
+        let edit = ordered_edit(&self.0, OrderedKind::Array, path, value, true)?;
         Ok(Box::new(move |state| edit(&mut state.0)))
     }
 }
@@ -584,7 +594,24 @@ impl<T: Wire, C: CollectionClass> Wire for Collection<T, C> {
     }
 
     fn edit(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
-        let edit = ordered_edit(&self.0.0, OrderedKind::Collection(C::PHP_CLASS), path, value)?;
+        let edit = ordered_edit(
+            &self.0.0,
+            OrderedKind::Collection(C::PHP_CLASS),
+            path,
+            value,
+            false,
+        )?;
+        Ok(Box::new(move |state| edit(&mut state.0.0)))
+    }
+
+    fn edit_after_hook(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
+        let edit = ordered_edit(
+            &self.0.0,
+            OrderedKind::Collection(C::PHP_CLASS),
+            path,
+            value,
+            true,
+        )?;
         Ok(Box::new(move |state| edit(&mut state.0.0)))
     }
 }
@@ -651,7 +678,12 @@ impl<T: Wire> Wire for StdObject<T> {
     }
 
     fn edit(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
-        let edit = ordered_edit(&self.0.0, OrderedKind::Object, path, value)?;
+        let edit = ordered_edit(&self.0.0, OrderedKind::Object, path, value, false)?;
+        Ok(Box::new(move |state| edit(&mut state.0.0)))
+    }
+
+    fn edit_after_hook(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
+        let edit = ordered_edit(&self.0.0, OrderedKind::Object, path, value, true)?;
         Ok(Box::new(move |state| edit(&mut state.0.0)))
     }
 }

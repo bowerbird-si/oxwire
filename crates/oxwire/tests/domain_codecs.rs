@@ -715,6 +715,184 @@ mod adapter {
         }
     }
 
+    #[derive(Serialize, Deserialize, Wire, Default)]
+    #[wire(key = "id")]
+    struct DefaultedRow {
+        #[serde(default)]
+        id: u32,
+        title: String,
+    }
+
+    #[derive(Serialize, Deserialize, Wire, Default)]
+    struct RowWrapper {
+        nested: DefaultedRow,
+    }
+
+    #[oxwire::component(template = "<div>round six</div>")]
+    #[derive(Serialize, Deserialize)]
+    struct RoundSix {
+        wrapper: RowWrapper,
+        count: i32,
+        rows: Vec<ReplacementRow>,
+        entries: Option<RowWrapper>,
+        #[locked]
+        order: indexmap::IndexMap<String, u32>,
+        argument: Value,
+        finished: Vec<String>,
+    }
+
+    impl Default for RoundSix {
+        fn default() -> Self {
+            serde_json::from_value(json!({
+                "wrapper":{"nested":{"id":12,"title":"before"}},
+                "count":0,
+                "rows":[{"id":1,"title":"one","owner":"first"},{"id":2,"title":"two"}],
+                "entries":{"nested":{"id":12,"title":"before"}},
+                "order":{"first":1,"second":2},
+                "argument":null,
+                "finished":[]
+            }))
+            .unwrap()
+        }
+    }
+
+    static CLOSED_TARGET_HOOKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    static REORDER_HOOKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    impl oxwire::Hooks for RoundSix {
+        fn updating(&mut self, path: &Path<'_>, value: &Value, _: &mut Cx) -> oxwire::Result<()> {
+            self.argument = value.clone();
+            match path.segments() {
+                ["rows"] => {
+                    REORDER_HOOKS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    self.rows.push(ReplacementRow {
+                        id: 3,
+                        owner: "owned by hook".into(),
+                        title: "added by hook".into(),
+                    });
+                }
+                ["entries", "nested", "title"] => {
+                    CLOSED_TARGET_HOOKS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    self.entries = None;
+                }
+                _ => {}
+            }
+            Ok(())
+        }
+
+        fn updated(&mut self, path: &Path<'_>, _: &mut Cx) -> oxwire::Result<()> {
+            self.finished.push(path.segments().join("."));
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn whole_parent_preserves_defaulted_nested_identity() {
+        let app = application();
+        let mut mounted = oxwire::test::<RoundSix>(&app).mount(()).await;
+        mounted
+            .set("wrapper", json!({"nested":{"id":12,"title":"after"}}))
+            .await
+            .assert_status(200);
+        assert_eq!(mounted.instance().wrapper.nested.id, 12);
+        assert_eq!(mounted.instance().wrapper.nested.title, "after");
+        assert_eq!(mounted.get("argument"), Some(json!({"nested":{"title":"after"}})));
+        mounted
+            .set("wrapper", json!({"nested":{"id":9,"title":"different"}}))
+            .await
+            .assert_status(419);
+    }
+
+    #[tokio::test]
+    async fn numeric_hook_argument_uses_native_hydration_not_weak_assignment() {
+        let app = application();
+        let oracle = fixture();
+        for (case, input, kind) in [("integer", "42", "int"), ("fraction", "4.5", "string")] {
+            let native = &oracle["updateArguments"][case];
+            assert_eq!(native["trace"][1][2], kind);
+            let mut mounted = oxwire::test::<RoundSix>(&app).mount(()).await;
+            mounted.set("count", input).await.assert_status(200);
+            assert_eq!(mounted.get("argument").as_ref(), Some(&native["trace"][1][3]));
+            assert_eq!(mounted.get("count").as_ref(), Some(&native["value"]));
+        }
+    }
+
+    #[tokio::test]
+    async fn approved_id_only_reorder_replaces_membership_after_its_own_hook() {
+        let app = application();
+        let oracle = fixture();
+        let native = &oracle["updateArguments"]["reorderWithHookAppend"];
+        let hooks = REORDER_HOOKS.load(std::sync::atomic::Ordering::SeqCst);
+        let mut mounted = oxwire::test::<RoundSix>(&app).mount(()).await;
+        mounted
+            .set("rows", json!([{"id":2},{"id":1}]))
+            .await
+            .assert_status(200);
+        assert_eq!(mounted.get("argument").as_ref(), Some(&native["trace"][1][3]));
+        assert_eq!(
+            json!(
+                mounted
+                    .instance()
+                    .rows
+                    .iter()
+                    .map(|row| json!({"id":row.id}))
+                    .collect::<Vec<_>>()
+            ),
+            native["value"]
+        );
+        assert_eq!(mounted.instance().rows[1].owner, "first");
+        assert_eq!(mounted.get("finished"), Some(json!([native["trace"][2][1]])));
+
+        // No post-hook exception can approve a missing pre-hook member.
+        mounted.set("rows", json!([{"id":2}])).await.assert_status(419);
+        assert_eq!(REORDER_HOOKS.load(std::sync::atomic::Ordering::SeqCst), hooks + 1);
+    }
+
+    #[tokio::test]
+    async fn setter_can_fail_after_its_own_hook_makes_the_path_unwritable() {
+        let app = application();
+        let oracle = fixture();
+        let native = &oracle["updateArguments"]["unwritableAfterHook"];
+        assert_eq!(native["error"], "Exception");
+        assert_eq!(native["trace"].as_array().unwrap().len(), 2);
+        let mut mounted = oxwire::test::<RoundSix>(&app).mount(()).await;
+        let before = CLOSED_TARGET_HOOKS.load(std::sync::atomic::Ordering::SeqCst);
+        mounted
+            .set("entries.nested.title", "written")
+            .await
+            .assert_status(419);
+        assert_eq!(
+            CLOSED_TARGET_HOOKS.load(std::sync::atomic::Ordering::SeqCst),
+            before + 1
+        );
+        assert_eq!(mounted.get("finished"), Some(json!([])));
+    }
+
+    #[tokio::test]
+    async fn locked_index_map_requires_the_same_key_order() {
+        let app = application();
+        let mut mounted = oxwire::test::<RoundSix>(&app).mount(()).await;
+        mounted
+            .set("order", json!({"first":1,"second":2}))
+            .await
+            .assert_status(200);
+        assert_eq!(mounted.get("argument"), Some(Value::Null));
+        mounted
+            .set("order", json!({"second":2,"first":1}))
+            .await
+            .assert_status(419);
+        assert_eq!(
+            mounted
+                .instance()
+                .order
+                .keys()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            ["first", "second"]
+        );
+    }
+
     #[derive(Serialize, Deserialize, Wire)]
     #[wire(key = "id")]
     struct LongRow {
