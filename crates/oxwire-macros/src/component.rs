@@ -393,6 +393,12 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                 Self::__oxwire_placeholder()
             }
 
+            fn __has_placeholder() -> bool {
+                #[allow(unused_imports)]
+                use #core::__adapter::Defaults as _;
+                Self::__OXWIRE_HAS_PLACEHOLDER
+            }
+
             fn apply_mount_props(&mut self, cx: &#core::Cx, props: &#core::__adapter::Props) -> #core::Result<()> {
                 let _ = (cx, props);
                 #(#mount_fields)*
@@ -749,6 +755,8 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
                 ));
             }
             placeholder = Some(quote! {
+                const __OXWIRE_HAS_PLACEHOLDER: bool = true;
+
                 fn __oxwire_placeholder() -> &'static str {
                     Self::placeholder()
                 }

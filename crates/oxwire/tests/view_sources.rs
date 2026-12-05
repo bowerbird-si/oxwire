@@ -1,0 +1,323 @@
+//! View-first rendering through the Laravel router and the stock wire protocol.
+
+use std::{fs, path::PathBuf};
+
+use axum::{
+    body::{Body, to_bytes},
+    http::Request,
+};
+use laravel::{Application, config::Env};
+use oxblade_laravel::{BladeEngine, BladeServiceProvider};
+use oxwire::{OxwireConfig, OxwireServiceProvider, prelude::*};
+use tower::ServiceExt as _;
+
+const ORIGIN: &str = "http://app.test";
+type TestResult<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+#[oxwire::component(name = "view-source-behavior", template = "<div>class template</div>")]
+#[derive(Serialize, Deserialize, Default)]
+struct Behavior {
+    count: i32,
+}
+
+#[oxwire::actions]
+impl Behavior {
+    fn mount(&mut self) {
+        self.count = 7;
+    }
+}
+
+#[oxwire::component(name = "view-source-custom", template = "<div>class template</div>")]
+#[derive(Serialize, Deserialize, Default)]
+struct Custom {}
+
+#[oxwire::actions]
+impl Custom {
+    fn placeholder() -> &'static str {
+        "<div></div>"
+    }
+}
+
+struct Tree(PathBuf);
+
+impl Tree {
+    fn new() -> std::io::Result<Self> {
+        let root = std::env::temp_dir().join(format!("oxwire-view-prep-{:016x}", rand::random::<u64>()));
+        fs::create_dir(&root)?;
+        Ok(Self(root))
+    }
+
+    fn put(&self, path: &str, text: &str) -> std::io::Result<()> {
+        let path = self.0.join(path);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(path, text)
+    }
+}
+
+impl Drop for Tree {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+async fn router(tree: &Tree, global_placeholder: bool) -> TestResult<axum::Router> {
+    let root = tree.0.clone();
+    let app = Application::configure()
+        .replace_env(Env::default())
+        .with_env("APP_URL", ORIGIN)
+        .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+        .with_providers(|providers| {
+            providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+            providers.add(OxwireServiceProvider::default());
+        })
+        .with_views(|views, _| {
+            views.namespace("oxwire-test", laravel::embed!("tests/views"));
+        })
+        .with_config(move |config, _| {
+            let config = config.section_mut::<OxwireConfig>();
+            config.component_locations = vec![root];
+            config
+                .component_view_bindings
+                .insert("bound".into(), "view-source-behavior".into());
+            config
+                .component_view_bindings
+                .insert("explicit".into(), "view-source-custom".into());
+            config.component_placeholder = global_placeholder.then(|| "oxwire-test::wp4-placeholder".into());
+        })
+        .with_routing(|routes, _| {
+            routes.web(|routes| {
+                for (path, name) in [("/panel", "panel"), ("/single", "single"), ("/bound", "bound")] {
+                    routes.get(
+                        path,
+                        oxwire::page_named(name)
+                            .layout("oxwire-test::wp4-view-layout")
+                            .handler(),
+                    );
+                }
+                for (path, name) in [
+                    ("/local", "single"),
+                    ("/global", "bound"),
+                    ("/explicit", "explicit"),
+                ] {
+                    routes.get(
+                        path,
+                        oxwire::page_named(name)
+                            .layout("oxwire-test::wp4-view-layout")
+                            .defer()
+                            .handler(),
+                    );
+                }
+            });
+        })
+        .try_create()?;
+    OxwireServiceProvider::router(app)
+        .await
+        .map_err(|error| error.to_string().into())
+}
+
+async fn get(router: &axum::Router, uri: &str) -> TestResult<(u16, String)> {
+    let response = router
+        .clone()
+        .oneshot(Request::get(format!("{ORIGIN}{uri}")).body(Body::empty())?)
+        .await?;
+    let status = response.status().as_u16();
+    let body = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
+    Ok((status, body))
+}
+
+fn attribute(html: &str, name: &str) -> TestResult<String> {
+    let (_, value) = html
+        .split_once(&format!(r#"{name}=""#))
+        .ok_or_else(|| format!("missing {name}"))?;
+    let (value, _) = value.split_once('"').ok_or("unterminated attribute")?;
+    Ok(value
+        .replace("&quot;", "\"")
+        .replace("&#039;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&"))
+}
+
+fn effects(html: &str) -> TestResult<Value> {
+    Ok(serde_json::from_str(&attribute(html, "wire:effects")?)?)
+}
+
+fn fixtures() -> std::io::Result<Tree> {
+    let tree = Tree::new()?;
+    tree.put("panel/panel.blade.html", "<main>Module panel</main>")?;
+    tree.put("bound.blade.html", "<main>Bound count: {{ count }}</main>")?;
+    tree.put(
+        "explicit.blade.html",
+        "<main>Explicit</main>\n@placeholder <span>Do not use extracted</span> @endplaceholder",
+    )?;
+    tree.put(
+        "single.blade.html",
+        r#"<main>Module panel</main>
+<script>
+import thing from './thing.js';
+console.log(thing);
+</script>
+<style>
+main { color: red; }
+</style>
+<style global>
+body { color: black; }
+</style>
+@placeholder
+<div>Loading from file</div>
+@endplaceholder
+"#,
+    )?;
+    Ok(tree)
+}
+
+#[tokio::test]
+async fn view_first_binding_and_placeholder_fallbacks() -> TestResult {
+    let tree = fixtures()?;
+    let with_global = router(&tree, true).await?;
+    let (status, bound) = get(&with_global, "/bound").await?;
+    assert_eq!(status, 200, "{bound}");
+    assert!(bound.contains("Bound count: 7"), "{bound}");
+    assert!(!bound.contains("class template"));
+    let mounted = with_global
+        .clone()
+        .oneshot(Request::get(format!("{ORIGIN}/bound")).body(Body::empty())?)
+        .await?;
+    let cookies = mounted
+        .headers()
+        .get_all("set-cookie")
+        .iter()
+        .filter_map(|header| header.to_str().ok()?.split(';').next())
+        .collect::<Vec<_>>()
+        .join("; ");
+    let html = String::from_utf8(to_bytes(mounted.into_body(), 2_000_000).await?.to_vec())?;
+    let request = Request::post(format!("{ORIGIN}/oxwire/update"))
+        .header("Cookie", cookies)
+        .header("Content-Type", "application/json")
+        .header("X-Livewire", "1")
+        .body(Body::from(json!({
+            "_token": attribute(&html, "data-csrf")?,
+            "components": [{ "snapshot": attribute(&html, "wire:snapshot")?, "updates": { "count": 12 }, "calls": [] }]
+        }).to_string()))?;
+    let updated = with_global.clone().oneshot(request).await?;
+    let status = updated.status();
+    let body = to_bytes(updated.into_body(), 2_000_000).await?;
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+    let payload: Value = serde_json::from_slice(&body)?;
+    let html = payload["components"][0]["effects"]["html"]
+        .as_str()
+        .ok_or("missing bound view update")?;
+    assert!(html.contains("Bound count: 12"), "{html}");
+    assert!(html.contains(r#"wire:name="bound""#));
+
+    for (path, expected) in [
+        ("/local", "Loading from file"),
+        ("/global", "Global skeleton"),
+        ("/explicit", "</div>"),
+    ] {
+        let (status, body) = get(&with_global, path).await?;
+        assert_eq!(status, 200, "{body}");
+        assert!(body.contains(expected), "{body}");
+        assert!(body.contains("__lazyLoad"));
+        assert!(!body.contains("Do not use extracted"));
+        assert!(!body.contains("Bound count:"));
+        if path == "/explicit" {
+            assert!(!body.contains("Global skeleton"));
+        }
+    }
+    let without_global = router(&tree, false).await?;
+    let (status, body) = get(&without_global, "/global").await?;
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("</div>"));
+    assert!(!body.contains("Global skeleton"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn module_bodies_and_mount_delivery_match_php_and_generation_reloads_sidecars() -> TestResult {
+    let tree = fixtures()?;
+    let before = router(&tree, false).await?;
+    assert_eq!(get(&before, "/oxwire/js/panel.js").await?.0, 404);
+    tree.put(
+        "panel/panel.js",
+        "import thing from './thing.js';\nconsole.log(thing);\n",
+    )?;
+    tree.put("panel/panel.css", "main { color: red; }\n")?;
+    tree.put("panel/panel.global.css", "body { color: black; }\n")?;
+
+    let loaded = router(&tree, false).await?;
+    // Native Livewire v4.4.11, conformance/php/view-preparation-oracle.php.
+    let oracle: Value = serde_json::from_str(include_str!(
+        "../../../conformance/fixtures/wp4-view-modules.json"
+    ))?;
+    for name in ["panel", "single"] {
+        let (status, html) = get(&loaded, &format!("/{name}")).await?;
+        assert_eq!(status, 200, "{html}");
+        assert!(html.contains("Module panel"));
+        assert!(!html.contains("<script>\nimport"));
+        let effects = effects(&html)?;
+        for key in oracle["effects"].as_array().ok_or("oracle effect list")? {
+            assert!(
+                effects[key.as_str().ok_or("effect key")?].as_u64().is_some(),
+                "{effects}"
+            );
+        }
+        let version = effects["scriptModule"].as_u64().ok_or("script version")?;
+        assert!(
+            html.contains(&format!(
+                r#"rel="modulepreload" href="{ORIGIN}/oxwire/js/{name}.js?v={version}""#
+            )),
+            "{html}"
+        );
+        let js = get(&loaded, &format!("/oxwire/js/{name}.js")).await?;
+        let scoped = get(&loaded, &format!("/oxwire/css/{name}.css")).await?;
+        let global = get(&loaded, &format!("/oxwire/css/{name}.global.css")).await?;
+        assert_eq!(js, (200, oracle["js"].as_str().ok_or("oracle js")?.into()));
+        assert_eq!(
+            scoped,
+            (
+                200,
+                oracle["scoped"]
+                    .as_str()
+                    .ok_or("oracle css")?
+                    .replace("{name}", name)
+            )
+        );
+        assert_eq!(
+            global,
+            (200, oracle["global"].as_str().ok_or("oracle global css")?.into())
+        );
+        assert_eq!(
+            get(&loaded, &format!("/oxwire/js/{name}.js?v={version}")).await?,
+            js
+        );
+    }
+    let original = effects(&get(&loaded, "/panel").await?.1)?["scriptModule"].clone();
+    let (status, lazy) = get(&loaded, "/local").await?;
+    assert_eq!(status, 200, "{lazy}");
+    assert!(lazy.contains("rel=\"modulepreload\""));
+    assert!(effects(&lazy)?.get("scriptModule").is_none());
+
+    tree.put("panel/panel.js", "console.log('changed');")?;
+    fs::remove_file(tree.0.join("panel/panel.global.css"))?;
+    let after = router(&tree, false).await?;
+    assert!(
+        get(&loaded, "/oxwire/js/panel.js")
+            .await?
+            .1
+            .contains("console.log(thing)")
+    );
+    assert!(
+        get(&after, "/oxwire/js/panel.js")
+            .await?
+            .1
+            .contains("console.log('changed')")
+    );
+    assert_eq!(get(&after, "/oxwire/css/panel.global.css").await?.0, 404);
+    let next = effects(&get(&after, "/panel").await?.1)?;
+    assert_ne!(original, next["scriptModule"]);
+    assert!(next.get("globalStyleModule").is_none());
+    Ok(())
+}

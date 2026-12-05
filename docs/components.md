@@ -87,3 +87,18 @@ error instead of mounting a different child.
 
 The demo's counter shows an inline view. Its book table uses a named
 view and an async `with` query. See [getting started](getting-started.md).
+
+
+## Select a view per render
+
+Call `cx.select_view(RenderView::named("inbox.compact"))` from `with()` to
+choose a Blade view for this render. The component retains its name, state, and
+action table. View data supplied with `RenderView::with` is a default. Component
+fields take precedence, followed by the data returned from the component's
+`with()` method.
+
+`RenderView::inline(identity, source)` is for trusted inline templates. Give it
+a stable, app-relative identity and supply user input as view data. On full-page
+mounts, `RenderView::layout` and `RenderView::title` override the route defaults.
+Oxwire retains that selection for its synchronous layout replay without calling
+the component's `with()` method again.

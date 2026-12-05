@@ -128,6 +128,7 @@ mod page;
 mod pagination;
 mod provider;
 mod routes;
+mod view_sources;
 
 /// Detect a Livewire request signal, regardless of route, MIME type or header value.
 /// Do not use the header as proof of authenticity.

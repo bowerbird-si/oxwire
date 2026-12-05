@@ -6,7 +6,12 @@ use std::{
     sync::Arc,
 };
 
-use crate::{OxwireConfig, component::Registration, modules};
+use crate::{
+    OxwireConfig,
+    component::Registration,
+    modules,
+    view_sources::{PreparedSource, VIEW_ONLY},
+};
 
 pub(crate) type MissingResolver = Arc<dyn Fn(&str) -> Option<&'static str> + Send + Sync>;
 
@@ -28,7 +33,7 @@ fn valid_name(name: &str) -> bool {
 
 pub(crate) enum Found<'a> {
     Class(&'static Registration),
-    View(&'a ViewSource),
+    View(&'a PreparedSource),
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -40,6 +45,7 @@ pub(crate) enum ViewKind {
 #[derive(Debug)]
 pub(crate) struct ViewSource {
     path: PathBuf,
+    root: Arc<Path>,
     pub(crate) identity: String,
     pub(crate) kind: ViewKind,
 }
@@ -51,6 +57,7 @@ pub(crate) struct Catalogue {
     aliases: BTreeMap<String, String>,
     views: BTreeMap<String, (Rank, ViewSource)>,
     resolvers: Vec<MissingResolver>,
+    prepared: BTreeMap<String, PreparedSource>,
 }
 
 impl Catalogue {
@@ -85,6 +92,7 @@ impl Catalogue {
             aliases,
             views: BTreeMap::new(),
             resolvers,
+            prepared: BTreeMap::new(),
         };
         for (index, root) in config.component_locations.iter().enumerate() {
             catalogue.discover(base, root, None, index)?;
@@ -95,11 +103,57 @@ impl Catalogue {
             }
             catalogue.discover(base, root, Some(namespace), 0)?;
         }
+        catalogue.prepare(config)?;
         Ok(catalogue)
     }
 
     pub(crate) fn registrations(&self) -> impl Iterator<Item = &'static Registration> + '_ {
         self.classes.values().copied()
+    }
+
+    fn prepare(&mut self, config: &OxwireConfig) -> Result<(), String> {
+        let mut bindings = BTreeMap::new();
+        for (name, behavior) in &config.component_view_bindings {
+            let name = normalize(name).ok_or_else(|| format!("invalid Oxwire view binding {name}"))?;
+            if !self.views.contains_key(&name)
+                || self.classes.contains_key(&name)
+                || self.aliases.contains_key(&name)
+            {
+                return Err(format!(
+                    "Oxwire view binding {name} must name an unshadowed discovered view"
+                ));
+            }
+            let target = normalize(behavior)
+                .and_then(|behavior| self.classes.get(&behavior).copied())
+                .ok_or_else(|| {
+                    format!("Oxwire view binding {name} must target a registered Rust component")
+                })?;
+            if bindings.insert(name.clone(), target).is_some() {
+                return Err(format!("duplicate Oxwire view binding {name}"));
+            }
+        }
+        // Keep source processing separate from the render/output limit. A small skeleton
+        // or a large module may legitimately use very different budgets.
+        const MAX_SOURCE_BYTES: usize = 8 * 1024 * 1024;
+        for (name, (_, source)) in &self.views {
+            if !self.classes.contains_key(name) && !self.aliases.contains_key(name) {
+                let behavior = bindings.get(name).copied().unwrap_or(&VIEW_ONLY);
+                let prepared = PreparedSource::load(
+                    &source.path,
+                    &source.root,
+                    &source.identity,
+                    source.kind,
+                    behavior,
+                    MAX_SOURCE_BYTES,
+                )?;
+                self.prepared.insert(name.clone(), prepared);
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn prepared(&self, name: &str) -> Option<&PreparedSource> {
+        self.prepared.get(name)
     }
 
     pub(crate) fn find(&self, name: &str) -> Option<Found<'_>> {
@@ -108,8 +162,7 @@ impl Catalogue {
         if let Some(entry) = self.classes.get(target) {
             return Some(Found::Class(entry));
         }
-        if let Some((_, source)) = self.views.get(name) {
-            debug_assert!(source.path.is_absolute());
+        if let Some(source) = self.prepared.get(name) {
             return Some(Found::View(source));
         }
         self.resolvers
@@ -162,6 +215,7 @@ impl Catalogue {
                     .join("/")
             },
         );
+        let root: Arc<Path> = Arc::from(canonical.as_path());
         let mut directories = vec![canonical.clone()];
         while let Some(directory) = directories.pop() {
             let entries = fs::read_dir(&directory)
@@ -204,6 +258,7 @@ impl Catalogue {
                         ViewKind::Single,
                         root_index,
                         &path,
+                        &root,
                         &identity,
                     );
                     if let Some((folder, parents)) = parents.split_last()
@@ -216,6 +271,7 @@ impl Catalogue {
                             ViewKind::Multi,
                             root_index,
                             &path,
+                            &root,
                             &identity,
                         );
                     }
@@ -234,6 +290,7 @@ impl Catalogue {
         kind: ViewKind,
         root_index: usize,
         path: &Path,
+        root: &Arc<Path>,
         identity: &str,
     ) {
         let Some((stem, decorator)) = decorated(leaf) else {
@@ -267,6 +324,7 @@ impl Catalogue {
                     rank,
                     ViewSource {
                         path: path.to_owned(),
+                        root: Arc::clone(root),
                         identity: identity.to_owned(),
                         kind,
                     },
@@ -354,10 +412,10 @@ mod tests {
     }
 
     fn identity<'a>(catalogue: &'a Catalogue, name: &str) -> Option<&'a str> {
-        match catalogue.find(name)? {
-            Found::View(source) => Some(&source.identity),
-            Found::Class(_) => None,
-        }
+        catalogue
+            .views
+            .get(name)
+            .map(|(_, source)| source.identity.as_str())
     }
 
     #[test]

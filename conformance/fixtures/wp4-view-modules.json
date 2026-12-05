@@ -1,0 +1,6 @@
+{
+  "effects": ["scriptModule", "styleModule", "globalStyleModule"],
+  "js": "import thing from './thing.js';\n\nexport function run($wire, $js) {\n    console.log(thing);\n}",
+  "scoped": "[wire\\:name=\"{name}\"] {\nmain { color: red; }\n}",
+  "global": "body { color: black; }"
+}

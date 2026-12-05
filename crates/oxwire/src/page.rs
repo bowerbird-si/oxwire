@@ -508,8 +508,8 @@ impl Budget {
             .fetch_or(cx.disable_history_cache, Ordering::Relaxed);
     }
 
-    fn module(&self, name: &str, entry: &Registration, include: bool) -> Result<()> {
-        if include && let Some(source) = entry.modules[0] {
+    fn module(&self, name: &str, module: Option<&str>, include: bool) -> Result<()> {
+        if include && let Some(source) = module {
             self.modules
                 .lock()
                 .map_err(|_| protocol(Error::Dehydrate))?
@@ -581,7 +581,8 @@ struct Frame {
     origin: String,
     token: String,
     page: bool,
-    inline: Option<&'static str>,
+    inline: Option<Arc<str>>,
+    placeholder: bool,
     full_page: Option<FullPage>,
     capture_security: bool,
     security_request: Option<Parts>,
@@ -607,6 +608,7 @@ impl Frame {
             token,
             page,
             inline: None,
+            placeholder: false,
             full_page: None,
             capture_security: false,
             security_request: None,
@@ -696,6 +698,9 @@ fn render_tag(
     let final_render = FRAME
         .try_with(|frame| {
             let mut frame = frame.borrow_mut();
+            if frame.placeholder {
+                return Err(blade_error("Oxwire placeholders cannot mount a component"));
+            }
             let budget = frame.budget.clone();
             let track = frame.page || frame.replay.is_some() || budget.discover.load(Ordering::Relaxed);
             let address = if track {
@@ -870,15 +875,16 @@ fn try_extensions(
         FRAME
             .try_with(|frame| {
                 let frame = frame.borrow();
-                if frame.computed.is_none() {
-                    return source.to_owned();
-                }
                 let source = if source == include_str!("../assets/views/component.blade.html") {
-                    frame.inline.unwrap_or(source)
+                    frame.inline.as_deref().unwrap_or(source)
                 } else {
                     source
                 };
-                format!("@inject(this: OxwireComponent){source}")
+                if frame.computed.is_some() {
+                    format!("@inject(this: OxwireComponent){source}")
+                } else {
+                    source.to_owned()
+                }
             })
             .unwrap_or_else(|_| source.to_owned())
     });
@@ -1192,10 +1198,10 @@ impl Render<'_> {
         recipe: Option<RenderRecipe>,
         runtime: Arc<Runtime>,
     ) -> Result<(String, Frame, bool, Arc<Budget>)> {
-        let full_page = frame.full_page.take();
-        if let Some(options) = &full_page {
+        let mut full_page = frame.full_page.take();
+        if let Some(options) = &mut full_page {
             self.budget.next_mount().ok_or_else(|| protocol(Error::Limit))?;
-            let (markup, _, slots) = self
+            let (markup, _, slots, presentation) = self
                 .mount(
                     Pending {
                         address: Some(replay::Address::full_page()),
@@ -1214,6 +1220,8 @@ impl Render<'_> {
                     1,
                 )
                 .await?;
+            options.layout = presentation.layout.or_else(|| options.layout.take());
+            options.title = presentation.title.or_else(|| options.title.take());
             let view = layout_view(options, &self.runtime.config, markup, slots);
             let (rendered, layout_frame) =
                 sync_scoped(frame, || replay::discover(&view, &self.runtime.config));
@@ -1321,7 +1329,7 @@ impl Render<'_> {
                     slot_hints.extend(hints);
                     fragments.extend(effects);
                 }
-                let (markup, child, _) = if let Some((parent, existing)) = parent {
+                let (markup, child, _, _) = if let Some((parent, existing)) = parent {
                     if let Some(child) = existing.get(&key).filter(|kid| kid.name == item.name) {
                         for (name, content) in &item.slots {
                             let fragment = slot_fragment(name, &child.id, Some(parent), Some(content));
@@ -1341,7 +1349,12 @@ impl Render<'_> {
                                     model,
                                 },
                             );
-                        (stub(child, &key), child.clone(), LayoutSlots::new())
+                        (
+                            stub(child, &key),
+                            child.clone(),
+                            LayoutSlots::new(),
+                            Default::default(),
+                        )
                     } else {
                         self.mount(
                             item,
@@ -1401,23 +1414,16 @@ impl Render<'_> {
         parent: Option<ParentLink>,
         parent_state: Option<&Value>,
         depth: usize,
-    ) -> Result<(String, ChildDescriptor, LayoutSlots)> {
-        let registration = match self.runtime.find_component(&item.name) {
-            Some(crate::finder::Found::Class(entry)) => entry,
-            Some(crate::finder::Found::View(source)) => {
-                tracing::debug!(source = %source.identity, kind = ?source.kind, "Oxwire discovered a view-first component");
-                return Err(laravel::abort_with(
-                    500,
-                    "Oxwire view-first component rendering is not enabled",
-                ));
-            }
-            None => {
-                return Err(laravel::abort_with(
-                    500,
-                    format!("unknown Oxwire component {}", item.name),
-                ));
-            }
-        };
+    ) -> Result<(
+        String,
+        ChildDescriptor,
+        LayoutSlots,
+        crate::component::PagePresentation,
+    )> {
+        let registration = self
+            .runtime
+            .component(&item.name)
+            .ok_or_else(|| laravel::abort_with(500, format!("unknown Oxwire component {}", item.name)))?;
         let mut memo = page.clone();
         memo.id = random_id(20);
         memo.name = item.name;
@@ -1486,13 +1492,14 @@ impl Render<'_> {
             memo.extra.insert("lazyIsolated".into(), json!(isolated));
             instance.apply_mount_props(&cx, &item.props)?;
             cx.skip_render();
+            let skeleton = self.placeholder(registration, instance.as_ref(), &memo, &item.props)?;
             let known = instance.state()?;
             item.props.retain(|name, _| {
                 known.get(name).is_none() && !(registration.mount_args)().contains(&name.as_str())
             });
             Some(
                 splice_root(
-                    (registration.placeholder)(),
+                    &skeleton,
                     &[(if defer { "x-init" } else { "x-intersect" }, &expression)],
                 )
                 .map_err(protocol)?,
@@ -1596,9 +1603,10 @@ impl Render<'_> {
         {
             return Err(laravel::Error::new(302, MountRedirect(target.clone())));
         }
-        crate::modules::effects(&mut cx, registration, lazy.is_none(), true);
+        let modules = crate::modules::sources(self.runtime, &memo.name, registration);
+        crate::modules::effects(&mut cx, modules, lazy.is_none(), true);
         self.budget
-            .module(&memo.name, registration, !cx.is_update() || lazy.is_none())?;
+            .module(&memo.name, modules[0], !cx.is_update() || lazy.is_none())?;
         let data = instance.dehydrate()?;
         let snapshot = self
             .runtime
@@ -1663,6 +1671,7 @@ impl Render<'_> {
                 tag,
             },
             slots,
+            cx.view_presentation,
         ))
     }
 
@@ -1718,7 +1727,12 @@ impl Render<'_> {
             (Some(html), hints, instance)
         };
         dehydrate(registration, instance.as_mut(), cx, memo, send_listeners).await?;
-        crate::modules::effects(cx, registration, send_listeners, false);
+        crate::modules::effects(
+            cx,
+            crate::modules::sources(self.runtime, &memo.name, registration),
+            send_listeners,
+            false,
+        );
         let modules = self.budget.take_modules()?;
         if !modules.is_empty() {
             cx.effects.extra.insert(
@@ -1732,6 +1746,47 @@ impl Render<'_> {
             );
         }
         Ok((html, hints, instance))
+    }
+
+    fn placeholder(
+        &self,
+        registration: &Registration,
+        instance: &dyn Instance,
+        memo: &Memo,
+        params: &Props,
+    ) -> Result<String> {
+        let explicit = (registration.placeholder)();
+        if (registration.has_placeholder)() || explicit != "<div></div>" {
+            return Ok(explicit.to_owned());
+        }
+
+        let mut frame = Frame::new(self.budget.clone(), memo.origin.clone(), String::new(), false);
+        frame.owner = memo.id.clone();
+        frame.placeholder = true;
+        let view = if let Some(inline) = self
+            .runtime
+            .prepared_source(&memo.name)
+            .and_then(|view| view.placeholder.clone())
+        {
+            let mut data = instance.view_fields()?;
+            data.insert("params".into(), Value::Object(params.clone()));
+            frame.inline = Some(inline);
+            laravel::view::view("oxwire-inline::component", data)
+        } else if let Some(name) = &self.runtime.config.component_placeholder {
+            laravel::view::view(name.clone(), ())
+        } else {
+            return Ok(explicit.to_owned());
+        };
+        let (rendered, frame) = sync_scoped(frame, || {
+            oxblade_laravel::render_view_with_request(&view, &RequestContext::default())
+        });
+        if !frame.pending.is_empty() || !frame.captures.is_empty() {
+            return Err(laravel::abort_with(
+                500,
+                "Oxwire placeholders cannot mount components or capture effects",
+            ));
+        }
+        Ok(replay::html(rendered?)?.into_string())
     }
 
     async fn component_view(
@@ -1788,14 +1843,26 @@ impl Render<'_> {
                 selection.data.extend(fields);
             }
             data = Value::Object(selection.data);
-            (selection.name, None)
+            cx.view_presentation = selection.presentation;
+            match selection.source {
+                crate::component::RenderSource::Named(name) => (name, None),
+                crate::component::RenderSource::Inline { identity, blade } => (
+                    "oxwire-inline::component".to_owned(),
+                    Some(crate::view_sources::inline(&identity, "view", &blade)),
+                ),
+            }
         } else {
-            let inline = registration
-                .files
-                .first()
-                .map(|(_, source)| std::str::from_utf8(source))
-                .transpose()
-                .map_err(|error| laravel::Error::new(500, error))?;
+            let inline = if let Some(source) = self.runtime.prepared_source(&memo.name) {
+                Some(Arc::clone(&source.view))
+            } else {
+                registration
+                    .files
+                    .first()
+                    .map(|(_, source)| std::str::from_utf8(source))
+                    .transpose()
+                    .map_err(|error| laravel::Error::new(500, error))?
+                    .map(Arc::from)
+            };
             let name = if inline.is_some() {
                 "oxwire-inline::component".to_owned()
             } else {
@@ -1818,7 +1885,7 @@ impl Render<'_> {
         }
         let mut template = replay::Template {
             name,
-            inline,
+            inline: inline.clone(),
             data,
             fields: Props::new(),
             context: Props::new(),

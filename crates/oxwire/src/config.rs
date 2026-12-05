@@ -24,6 +24,10 @@ pub struct OxwireConfig {
     pub component_namespaces: BTreeMap<String, PathBuf>,
     /// Additional public names for inventory-registered components. Targets must be registered names.
     pub component_aliases: BTreeMap<String, String>,
+    /// Optional native Rust behavior for a discovered view, keyed by its public component name.
+    pub component_view_bindings: BTreeMap<String, String>,
+    /// Global named Blade skeleton used when a lazy component has no placeholder of its own.
+    pub component_placeholder: Option<String>,
     /// Default layout for full-page components, e.g. `"layouts::app"`.
     pub component_layout: String,
     /// Deployment release identifier. Change it to expire old snapshots.
@@ -77,6 +81,8 @@ impl Default for OxwireConfig {
                 ("pages".into(), "resources/views/pages".into()),
             ]),
             component_aliases: BTreeMap::new(),
+            component_view_bindings: BTreeMap::new(),
+            component_placeholder: None,
             component_layout: "layouts::app".into(),
             release: "a".into(),
             timezone: "UTC".into(),

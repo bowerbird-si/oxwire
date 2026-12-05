@@ -16,6 +16,8 @@ The dotted names below describe fields, not environment variable names.
 | `oxwire.component_locations` | `resources/views/components`, `resources/views/livewire` | Ordered roots for the view-first component catalogue. |
 | `oxwire.component_namespaces` | `layouts`, `pages` under `resources/views` | Roots for named catalogues, such as `pages::inbox`. |
 | `oxwire.component_aliases` | Empty | Public alias to registered Rust component name. |
+| `oxwire.component_view_bindings` | Empty | Map a discovered view name to registered Rust behavior. |
+| `oxwire.component_placeholder` | `None` | Named Blade skeleton fallback for lazy/deferred mounts. |
 | `oxwire.component_layout` | `"layouts::app"` | Default full-page layout. |
 | `oxwire.release` | `"a"` | Deployment identifier. Change it to expire old snapshots. |
 | `oxwire.timezone` | `"UTC"` | Application timezone used for local date and datetime edits. Set it to the same IANA zone as the app. |
@@ -56,8 +58,23 @@ Oxwire indexes view-first files at boot in configured roots without following sy
 descendants. Relative roots must resolve under the app base path. Use an explicit absolute
 path for trusted external roots. Within a namespace it never falls back to an unnamespaced root. The catalogue
 recognizes `.blade.html` files and multi-file directories with a same-stem Blade view.
-Rendering those entries is separate from catalogue discovery. Existing Rust components and
-their aliases still resolve first.
+Existing Rust components and their aliases still resolve first.
+
+A view-first source defaults to a component with no actions or state. To attach a
+compiled Rust component, set the discovered name in `component_view_bindings` with
+the registered behavior name as its value. This does not change the discovered
+component's public name or default view. Do not put Rust or PHP source in the Blade file.
+
+A file can declare one component-level `@placeholder … @endplaceholder` skeleton.
+An explicit component hook takes precedence, then the extracted skeleton, then
+`component_placeholder`, then an empty `<div>`. Island skeletons stay in the
+original view. The separately rendered skeleton has the declared component fields
+and a `params` map containing its mount inputs.
+
+A single file can declare source-level trailing script and style modules. A multi-file
+directory uses same-stem `.js`, `.css`, and `.global.css` files. These sources are read
+with the catalogue at boot. Restart the app to pick up changes and deletions.
+Explicit Rust module declarations win over discovered modules of the same kind.
 
 A provider can add ordered, deterministic resolvers with `resolve_missing_component`.
 Resolvers run only after lookup misses and can return an existing Rust component name,

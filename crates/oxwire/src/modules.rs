@@ -41,10 +41,10 @@ pub(crate) async fn javascript(runtime: Inject<Arc<Runtime>>, request: Request) 
         .and_then(decode_name)
         .ok_or_else(not_found)?;
     let entry = runtime.component(&name).ok_or_else(not_found)?;
-    let source = entry.modules[0].ok_or_else(not_found)?;
+    let source = sources(&runtime, &name, entry)[0].ok_or_else(not_found)?;
     Ok(asset(
         &request,
-        source,
+        source.to_owned(),
         "text/javascript; charset=utf-8",
         version(source),
     ))
@@ -58,7 +58,7 @@ pub(crate) async fn stylesheet(runtime: Inject<Arc<Runtime>>, request: Request) 
     };
     let name = decode_name(name).ok_or_else(not_found)?;
     let entry = runtime.component(&name).ok_or_else(not_found)?;
-    let source = entry.modules[kind].ok_or_else(not_found)?;
+    let source = sources(&runtime, &name, entry)[kind].ok_or_else(not_found)?;
     // Livewire 4.4.11, SupportCssModules (MIT), wraps scoped styles in a CSS
     // nesting selector. Scope styles to the public name written to the component root.
     let content = if kind == 1 {
@@ -102,13 +102,18 @@ pub(crate) fn version(text: &str) -> u32 {
     crate::session::crc32(text.bytes()).max(1)
 }
 
-pub(crate) fn effects(cx: &mut Cx, entry: &Registration, script: bool, styles: bool) {
+pub(crate) fn sources<'a>(runtime: &'a Runtime, name: &str, entry: &'a Registration) -> [Option<&'a str>; 3] {
+    let source = runtime.prepared_source(name);
+    std::array::from_fn(|index| entry.modules[index].or_else(|| source?.modules[index].as_deref()))
+}
+
+pub(crate) fn effects(cx: &mut Cx, modules: [Option<&str>; 3], script: bool, styles: bool) {
     for (index, key) in ["scriptModule", "styleModule", "globalStyleModule"]
         .into_iter()
         .enumerate()
     {
         if (if index == 0 { script } else { styles })
-            && let Some(source) = entry.modules[index]
+            && let Some(source) = modules[index]
         {
             cx.effects.extra.insert(key.into(), json!(version(source)));
         }

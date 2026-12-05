@@ -22,8 +22,20 @@ pub type Result<T> = laravel::Result<T>;
 /// let view = RenderView::named("inbox.compact");
 /// ```
 pub struct RenderView {
-    pub(crate) name: String,
+    pub(crate) source: RenderSource,
+    pub(crate) presentation: PagePresentation,
     pub(crate) data: Props,
+}
+
+pub(crate) enum RenderSource {
+    Named(String),
+    Inline { identity: String, blade: String },
+}
+
+#[derive(Default)]
+pub(crate) struct PagePresentation {
+    pub(crate) layout: Option<String>,
+    pub(crate) title: Option<String>,
 }
 
 impl RenderView {
@@ -34,9 +46,48 @@ impl RenderView {
     /// ```
     pub fn named(name: impl Into<String>) -> Self {
         Self {
-            name: name.into(),
+            source: RenderSource::Named(name.into()),
+            presentation: PagePresentation::default(),
             data: Props::new(),
         }
+    }
+
+    /// Select trusted inline Blade source with an app-relative logical identity.
+    ///
+    /// Do not pass client-controlled text as a template. Pass it as view data instead.
+    ///
+    /// ```
+    /// let view = oxwire::RenderView::inline("inbox/compact", "<article>{{ caption }}</article>");
+    /// ```
+    pub fn inline(identity: impl Into<String>, blade: impl Into<String>) -> Self {
+        Self {
+            source: RenderSource::Inline {
+                identity: identity.into(),
+                blade: blade.into(),
+            },
+            presentation: PagePresentation::default(),
+            data: Props::new(),
+        }
+    }
+
+    /// Select the layout of an initial full-page mount.
+    ///
+    /// ```
+    /// let view = oxwire::RenderView::named("inbox").layout("layouts::account");
+    /// ```
+    pub fn layout(mut self, name: impl Into<String>) -> Self {
+        self.presentation.layout = Some(name.into());
+        self
+    }
+
+    /// Select the title supplied to an initial full-page layout.
+    ///
+    /// ```
+    /// let view = oxwire::RenderView::named("inbox").title("Inbox");
+    /// ```
+    pub fn title(mut self, title: impl Into<String>) -> Self {
+        self.presentation.title = Some(title.into());
+        self
     }
 
     /// Supply data to the selected view. Component fields and `with()` take precedence.
@@ -84,6 +135,7 @@ pub struct Cx {
     pub(crate) reactive_values: Props,
     pub(crate) view_attributes: Props,
     pub(crate) selected_view: Option<RenderView>,
+    pub(crate) view_presentation: PagePresentation,
     pub(crate) without_url_pagination: bool,
 }
 
@@ -118,6 +170,7 @@ impl Cx {
             reactive_values: Props::new(),
             view_attributes: Props::new(),
             selected_view: None,
+            view_presentation: Default::default(),
             without_url_pagination: false,
         }
     }
@@ -561,6 +614,11 @@ pub trait Component: Wire + Default + Send + 'static {
         "<div></div>"
     }
 
+    #[doc(hidden)]
+    fn __has_placeholder() -> bool {
+        false
+    }
+
     /// Initialize view properties from authenticated mount parameters.
     /// The component macro implements this without running mount hooks.
     fn apply_mount_props(&mut self, _: &Cx, _: &Props) -> Result<()> {
@@ -709,6 +767,9 @@ pub trait Defaults: Sized + 'static {
     fn __oxwire_placeholder() -> &'static str {
         "<div></div>"
     }
+
+    /// Whether a generated component declares a placeholder.
+    const __OXWIRE_HAS_PLACEHOLDER: bool = false;
 
     /// Default mount when the component does not declare one.
     fn __oxwire_mount<'a>(&'a mut self, _: &'a mut Cx, _: &'a mut Props) -> ActionFuture<'a> {
@@ -1053,6 +1114,7 @@ pub struct Registration {
     pub(crate) lazy: bool,
     pub(crate) mount_args: fn() -> &'static [&'static str],
     pub(crate) placeholder: fn() -> &'static str,
+    pub(crate) has_placeholder: fn() -> bool,
     pub(crate) reactive: &'static [&'static str],
     pub(crate) modelable: Option<&'static str>,
     pub(crate) uploads: &'static [crate::upload::UploadField],
@@ -1080,6 +1142,7 @@ impl Registration {
             lazy: T::LAZY,
             mount_args: T::mount_args,
             placeholder: T::placeholder,
+            has_placeholder: T::__has_placeholder,
             reactive: T::REACTIVE,
             modelable: T::MODELABLE,
             uploads: &[],

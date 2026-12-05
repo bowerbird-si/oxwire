@@ -311,8 +311,12 @@ impl Runtime {
         let name = crate::finder::normalize(name)?;
         match self.find_component(&name)? {
             Found::Class(entry) => Some(entry),
-            Found::View(_) => None,
+            Found::View(source) => Some(source.behavior),
         }
+    }
+
+    pub(crate) fn prepared_source(&self, name: &str) -> Option<&crate::view_sources::PreparedSource> {
+        self.catalogue.as_ref().ok()?.prepared(name)
     }
 
     pub(crate) fn keys(&self) -> Result<&SnapshotKeys> {
@@ -326,7 +330,9 @@ impl Runtime {
             component.release,
             crate::PERSISTED_FORMAT
         );
-        if name == component.name {
+        if let Some(source) = self.prepared_source(name) {
+            format!("view:{}:{release}", source.release_identity)
+        } else if name == component.name {
             release
         } else {
             // Alias rebinding must not hydrate an old snapshot into another type.
@@ -375,13 +381,8 @@ impl ServiceProvider for OxwireServiceProvider {
                 }
             }
         }
-        if inventory::iter::<Registration>
-            .into_iter()
-            .any(|entry| !entry.files.is_empty())
-        {
-            app.views()
-                .namespace("oxwire-inline", laravel::embed!("assets/views"));
-        }
+        app.views()
+            .namespace("oxwire-inline", laravel::embed!("assets/views"));
         app.views()
             .namespace("oxwire-pagination", laravel::embed!("assets/pagination"));
         let capture_security = config.bind == BindMode::Strict

@@ -26,7 +26,7 @@ pub(super) fn discover(view: &View, config: &OxwireConfig) -> Result<Html> {
     }
 }
 
-fn html(rendered: RenderedView) -> Result<Html> {
+pub(super) fn html(rendered: RenderedView) -> Result<Html> {
     match rendered {
         RenderedView::Html(html) => Ok(html),
         RenderedView::PlainText(_) => Err(laravel::abort_with(500, "Oxwire mounts require HTML views")),
@@ -74,7 +74,7 @@ impl Address {
 
 pub(super) struct Template {
     pub(super) name: String,
-    pub(super) inline: Option<&'static str>,
+    pub(super) inline: Option<Arc<str>>,
     pub(super) data: Value,
     pub(super) fields: Props,
     pub(super) context: Props,
