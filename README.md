@@ -59,7 +59,7 @@ See [getting started](docs/getting-started.md) for the application setup,
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-92 tests · 10 fuzz targets (counted by `kit readme`)
+104 tests · 10 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 ## Contributing

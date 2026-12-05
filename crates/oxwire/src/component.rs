@@ -695,7 +695,7 @@ impl Arguments {
             CallParams::Named(values) => values.shift_remove(name),
         };
         self.index += 1;
-        serde_json::from_value(match value {
+        oxwire_core::__private::decode_argument(match value {
             Some(value) => value,
             None if optional => Value::Null,
             None => return Err(InvalidArguments::error()),

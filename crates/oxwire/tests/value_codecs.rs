@@ -339,3 +339,94 @@ fn keyed_collection_replacements_keep_protected_state_with_the_identity() {
     );
     assert_eq!(state.rows.items().get(9).unwrap().owner, 42);
 }
+
+#[test]
+fn action_args_treat_nested_dynamic_values_as_plain_data() {
+    #[derive(Deserialize)]
+    struct Input {
+        value: Vec<PhpValue>,
+    }
+    let mut args = oxwire::__adapter::Arguments::new(oxwire::CallParams::Positional(vec![
+        json!({"value": [{"kind": "Stringable", "value": "plain"}]}),
+    ]));
+    let input: Input = args.take("input", false).unwrap();
+    assert!(matches!(&input.value[0], PhpValue::Array(items)
+        if matches!(items.get("kind"), Some(PhpValue::String(label)) if label == "Stringable")));
+}
+
+#[test]
+fn synthesized_ancestors_obey_hard_depth_even_without_a_configured_limit() {
+    let path = vec!["x"; 49].join(".");
+    assert!(matches!(
+        Path::parse_with_limit(&path, usize::MAX),
+        Err(PathError::Depth)
+    ));
+    let path = vec!["x"; 25].join(".");
+    let path = Path::parse_with_limit(&path, usize::MAX).unwrap();
+    let value = (0..25).fold(Value::Null, |v, _| Value::Array(vec![v]));
+    let mut state = PhpValue::Null;
+    assert_eq!(state.set(&path, value), Err(PathError::Depth));
+    assert_eq!(state, PhpValue::Null);
+}
+
+#[derive(Default, Deserialize, Serialize, Wire)]
+struct SmallFloats {
+    direct: f32,
+    optional: Option<f32>,
+    rows: PhpArray<f32>,
+}
+
+#[test]
+fn float_width_is_checked_before_direct_or_aggregate_assignment() {
+    let mut state = SmallFloats::default();
+    let magnitude = fixture()["numbers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["value"] == "1e100")
+        .unwrap()["value"]
+        .clone();
+    assert_eq!(
+        state.set(&Path::parse("direct").unwrap(), magnitude.clone()),
+        Err(PathError::Value)
+    );
+    assert_eq!(
+        state.set(&Path::parse("optional").unwrap(), magnitude.clone()),
+        Err(PathError::Value)
+    );
+    assert_eq!(
+        state.set(&Path::parse("rows.9").unwrap(), magnitude.clone()),
+        Err(PathError::Value)
+    );
+    assert_eq!(
+        state.set(&Path::parse("rows").unwrap(), json!([magnitude])),
+        Err(PathError::Value)
+    );
+    assert_eq!(state.direct, 0.0);
+    assert_eq!(state.optional, None);
+    assert!(state.rows.get(9).is_none());
+}
+
+#[test]
+fn opaque_integral_float_cannot_issue_an_unrestorable_snapshot() {
+    let mut state = state();
+    state
+        .object
+        .fields_mut()
+        .insert("wide", PhpValue::Number(json!(1e16).as_number().unwrap().clone()));
+    assert!(matches!(dehydrate(&state), Err(Error::UnsafeInteger(_))));
+}
+
+#[test]
+fn ordered_rebuild_retains_the_incoming_order() {
+    let mut state = state();
+    state.mixed.insert("end", "old".into());
+    state
+        .set(
+            &Path::parse("mixed").unwrap(),
+            json!({"end":"new","0":"zero","01":"leading","1":"one"}),
+        )
+        .unwrap();
+    let order: Vec<_> = state.mixed.iter().map(|(key, _)| key.to_string()).collect();
+    assert_eq!(order, ["end", "0", "01", "1"]);
+}

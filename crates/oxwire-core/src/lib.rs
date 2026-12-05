@@ -28,7 +28,7 @@ pub use wire::{ModelKey, Path, UploadHandle, Wire};
 /// Implementation surface for the lockstep derive crate, not an application API.
 #[doc(hidden)]
 pub mod __private {
-    pub use crate::value::{OrderedKind, ScalarCodec, scalar_edit};
+    pub use crate::value::{OrderedKind, ScalarCodec, decode_argument, scalar_edit};
     pub use crate::wire::{
         Edit, Field, Leaf, Shape, as_string_shape, decode_new, leaf_edit, leaf_get, protected_echo,
         read_as_string, snapshot_serde,

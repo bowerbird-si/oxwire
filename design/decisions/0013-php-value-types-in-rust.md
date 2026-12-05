@@ -503,3 +503,13 @@ exceptions for MAC, memo and upload state. Keep policy tests for protected
 paths and caller-supplied tuple metadata separate from byte comparisons.
 Close each parity row only with a passing case or an accepted documented
 difference.
+
+### Boundary review amendments
+
+The audited edit boundary has a hard internal ceiling even with path limits
+disabled. Check path depth plus incoming subtree depth before synthesizing
+ancestors. Decode unsigned action arguments as the declared Rust type, with
+plain JSON for dynamic PHP values at every depth. Signed snapshot restore
+can use a builtin discriminator only inside the declared closed sum.
+Reject narrow float overflow in every assignment path, and reject unsafe
+opaque numbers based on the token that will actually be signed.

@@ -24,6 +24,8 @@ use crate::{
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Path<'a>(Vec<&'a str>);
 
+const MAX_EDIT_DEPTH: usize = 48;
+
 impl<'a> Path<'a> {
     /// Parse a path using the default maximum depth.
     pub fn parse(path: &'a str) -> Result<Self, PathError> {
@@ -37,7 +39,7 @@ impl<'a> Path<'a> {
             if segment.is_empty() || segment.chars().any(char::is_control) {
                 return Err(PathError::Syntax);
             }
-            if segments.len() == max_depth {
+            if segments.len() == max_depth.min(MAX_EDIT_DEPTH) {
                 return Err(PathError::Depth);
             }
             segments.push(segment);
@@ -66,7 +68,13 @@ pub trait Wire: Serialize + DeserializeOwned + 'static {
         if path.segments().len() > 1 && value.as_str() == Some("__rm__") {
             return self.unset(path);
         }
+        self.assign(path, value)
+    }
+
+    /// Assign plain data without treating a string as a removal operation.
+    fn assign(&mut self, path: &Path<'_>, value: Value) -> Result<(), PathError> {
         Self::shape().check_path(path.segments())?;
+        check_edit_depth(path.segments().len(), &value)?;
         self.edit(path.segments(), Some(value))?(self);
         Ok(())
     }
@@ -121,6 +129,8 @@ pub enum Leaf {
     Unsigned,
     /// Accept a floating-point number or numeric text.
     Float,
+    /// A finite single-precision float.
+    Float32,
 }
 
 #[derive(Clone, Copy)]
@@ -280,7 +290,7 @@ pub(crate) fn coerce(leaf: Leaf, value: Value) -> Value {
     // PHP's weak property assignment, which truncates for integer fields.
     match (leaf, &value) {
         (Leaf::Signed | Leaf::Unsigned, Value::Bool(v)) => return Value::from(u8::from(*v)),
-        (Leaf::Float, Value::Bool(v)) => return Value::from(f64::from(u8::from(*v))),
+        (Leaf::Float | Leaf::Float32, Value::Bool(v)) => return Value::from(f64::from(u8::from(*v))),
         (Leaf::Signed | Leaf::Unsigned, Value::Number(n)) if n.as_str().contains(['.', 'e', 'E']) => {
             return n.as_f64().and_then(weak_integer).map_or(value, Value::Number);
         }
@@ -312,7 +322,7 @@ pub(crate) fn coerce(leaf: Leaf, value: Value) -> Value {
                 .ok()
                 .and_then(weak_integer),
         },
-        Leaf::Float => s
+        Leaf::Float | Leaf::Float32 => s
             .trim_matches(php_space)
             .parse::<f64>()
             .ok()
@@ -336,7 +346,7 @@ fn weak_integer(value: f64) -> Option<Number> {
 
 fn clears_scalar(shape: Shape, value: &Value) -> bool {
     match shape {
-        Shape::Leaf(Leaf::Signed | Leaf::Unsigned | Leaf::Float) => {
+        Shape::Leaf(Leaf::Signed | Leaf::Unsigned | Leaf::Float | Leaf::Float32) => {
             value.is_null() || value.as_str() == Some("")
         }
         Shape::Scalar(codec) => codec.clears(value),
@@ -395,8 +405,20 @@ fn integer_text(input: &str) -> Option<String> {
     Some(output)
 }
 
+pub(crate) fn check_edit_depth(depth: usize, value: &Value) -> Result<(), PathError> {
+    if depth > MAX_EDIT_DEPTH {
+        return Err(PathError::Depth);
+    }
+    match value {
+        Value::Array(children) => children.iter().try_for_each(|v| check_edit_depth(depth + 1, v)),
+        Value::Object(children) => children.values().try_for_each(|v| check_edit_depth(depth + 1, v)),
+        _ => Ok(()),
+    }
+}
+
 /// Validate plain browser input then decode a new typed value.
 pub fn decode_new<T: DeserializeOwned>(shape: Shape, value: Value) -> Result<T, PathError> {
+    check_edit_depth(0, &value)?;
     let value = normalize_new(shape, value)?;
     fn validate(value: &Value) -> Result<(), PathError> {
         match value {
@@ -418,7 +440,15 @@ fn normalize_new(shape: Shape, value: Value) -> Result<Value, PathError> {
             if clears_scalar(shape, &value) {
                 return Err(PathError::RequiredScalar);
             }
-            coerce(leaf, value)
+            let value = coerce(leaf, value);
+            if matches!(leaf, Leaf::Float | Leaf::Float32)
+                && !value.as_f64().is_some_and(|n| {
+                    n.is_finite() && (!matches!(leaf, Leaf::Float32) || (n as f32).is_finite())
+                })
+            {
+                return Err(PathError::Value);
+            }
+            value
         }
         Shape::Scalar(codec) => codec.edit(value)?,
         Shape::Dynamic => {
@@ -499,12 +529,12 @@ macro_rules! leaves {
 leaves!(Signed; i8, i16, i32, i64, i128, isize);
 leaves!(Unsigned; u8, u16, u32, u64, u128, usize);
 macro_rules! float {
-    ($($ty:ty),*) => {$(
+    ($($ty:ty => $leaf:ident),*) => {$(
         impl Wire for $ty {
-            fn shape() -> Shape { Shape::Leaf(Leaf::Float) }
+            fn shape() -> Shape { Shape::Leaf(Leaf::$leaf) }
             fn read(&self, path: &[&str]) -> Result<Value, PathError> { leaf_get(self, path) }
             fn edit(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
-                let edit: Edit<Self> = leaf_edit(path, value, Leaf::Float)?;
+                let edit: Edit<Self> = leaf_edit(path, value, Leaf::$leaf)?;
                 // serde will accept a finite f64 that overflows an f32.
                 let mut next = Self::default();
                 edit(&mut next);
@@ -522,7 +552,7 @@ macro_rules! float {
         }
     )*};
 }
-float!(f32, f64);
+float!(f32 => Float32, f64 => Float);
 leaves!(Opaque; String, char, (), Value);
 leaves!(Bool; bool);
 

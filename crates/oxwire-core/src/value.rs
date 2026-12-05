@@ -397,7 +397,7 @@ fn ordered_edit<T: Wire>(
                         map.insert(key, next);
                     }
                     Entry::Existing(old_key, edit) => {
-                        if let Some(mut item) = old.shift_remove(&old_key) {
+                        if let Some(mut item) = old.swap_remove(&old_key) {
                             edit(&mut item);
                             map.insert(key, item);
                         }
@@ -432,6 +432,7 @@ fn ordered_edit<T: Wire>(
     let Some(mut value) = value else {
         return Ok(Box::new(|_| {}));
     };
+    crate::wire::check_edit_depth(path.len(), &value)?;
     for part in tail.iter().rev() {
         value = Value::Object(Map::from_iter([((*part).to_owned(), value)]));
     }
@@ -615,7 +616,7 @@ impl<T: Wire> Wire for StdObject<T> {
 /// let items = PhpArray::from([PhpValue::Stringable(WireString::from("rust")), PhpValue::Null]);
 /// assert!(matches!(items.get(0), Some(PhpValue::Stringable(_))));
 /// ~~~
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(tag = "kind", content = "value")]
 pub enum PhpValue {
     /// PHP null.
@@ -639,10 +640,62 @@ pub enum PhpValue {
     Date(crate::Date),
 }
 
+#[derive(Deserialize)]
+#[serde(remote = "PhpValue", tag = "kind", content = "value")]
+enum StoredPhpValue {
+    /// PHP null.
+    Null,
+    /// Ordinary boolean.
+    Bool(bool),
+    /// A JSON number, kept distinct from a string.
+    Number(serde_json::Number),
+    /// Ordinary string.
+    String(String),
+    /// PHP array.
+    Array(PhpArray<PhpValue>),
+    /// Laravel collection.
+    Collection(Collection<PhpValue>),
+    /// stdClass object.
+    Object(StdObject<PhpValue>),
+    /// Laravel Stringable.
+    Stringable(WireString),
+    /// An Illuminate date/time.
+    Date(crate::Date),
+}
+
+thread_local! { static PLAIN_ARGUMENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+
+/// Deserialize an unsigned argument, treating dynamic values at every depth as plain JSON.
+pub fn decode_argument<T: serde::de::DeserializeOwned>(value: Value) -> Result<T, serde_json::Error> {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            PLAIN_ARGUMENT.set(self.0);
+        }
+    }
+    let _restore = Restore(PLAIN_ARGUMENT.replace(true));
+    serde_json::from_value(value)
+}
+
+impl<'de> Deserialize<'de> for PhpValue {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        if PLAIN_ARGUMENT.get() {
+            Self::from_plain(Value::deserialize(deserializer)?).map_err(D::Error::custom)
+        } else {
+            StoredPhpValue::deserialize(deserializer)
+        }
+    }
+}
+
 impl PhpValue {
     /// Construct a plain PHP value from JS data. An object or array here
     /// is an array, even if it happens to contain tuple-like fields.
     pub fn from_plain(value: Value) -> Result<Self, PathError> {
+        crate::wire::check_edit_depth(0, &value)?;
+        Self::from_plain_inner(value)
+    }
+
+    fn from_plain_inner(value: Value) -> Result<Self, PathError> {
         Ok(match value {
             Value::Null => Self::Null,
             Value::Bool(v) => Self::Bool(v),
@@ -655,7 +708,7 @@ impl PhpValue {
                         if crate::json::reserved_key(&key) {
                             return Err(PathError::Value);
                         }
-                        Ok((key, Self::from_plain(value)?))
+                        Ok((key, Self::from_plain_inner(value)?))
                     })
                     .collect::<Result<_, PathError>>()?,
             )),
@@ -729,6 +782,7 @@ impl Wire for PhpValue {
         if !path.is_empty() && !matches!(self, Self::Null) {
             return Err(PathError::Unknown);
         }
+        crate::wire::check_edit_depth(path.len(), &value)?;
         for part in path.iter().rev() {
             if crate::json::reserved_key(part) {
                 return Err(PathError::Value);

@@ -344,7 +344,7 @@ fn transform(
         }
         (Shape::Leaf(leaf), value) => {
             if let Value::Number(number) = &value
-                && !matches!(leaf, crate::wire::Leaf::Float)
+                && !matches!(leaf, crate::wire::Leaf::Float | crate::wire::Leaf::Float32)
             {
                 check_number(number, path, direction)?;
             }
@@ -440,12 +440,17 @@ fn integer(number: &Number) -> bool {
 }
 
 fn check_number(number: &Number, path: &str, direction: Direction) -> Result<(), Error> {
-    if integer(number)
-        && !number
+    let unsafe_token = if integer(number) {
+        !number
             .as_str()
             .parse::<i128>()
             .is_ok_and(|n| n.unsigned_abs() <= u128::from(MAX_SAFE_INTEGER))
-    {
+    } else {
+        number
+            .as_f64()
+            .is_some_and(|n| n.fract() == 0.0 && n.abs() > MAX_SAFE_INTEGER as f64 && n.abs() < 1e17)
+    };
+    if unsafe_token {
         return Err(match direction {
             Direction::Encode => Error::UnsafeInteger(path.to_owned()),
             Direction::Decode => Error::Snapshot,

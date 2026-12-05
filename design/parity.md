@@ -74,3 +74,13 @@ Each difference here is deliberate. Component guards and snapshot binding are of
 | Cursor type encoding | PHP primitive values | Matching scalar keys and directions, including qualified columns. Some non-JSON native Rust types use tagged values. | Preserve Laravel for Rust's typed SQL binding. |
 | HTML passed to `rendered` on a full page load | Final component HTML | Discovery HTML | Shared once keys and local stack yields can change the final component HTML. |
 | Session writes during a streamed update on the cookie session driver | Lost: the session cookie can't be sent after the stream starts | Lost, for the same reason | Not a difference: both stacks behave the same. Other session drivers keep the writes. It's listed here so nobody mistakes it for a bug. |
+
+### Hydration boundary differences
+
+Oxwire enforces an internal edit-depth ceiling even when the configurable
+path limit is disabled. Synthesized ancestors and incoming subtrees share
+that ceiling. Unsigned action arguments decoded as dynamic PHP values are
+plain JSON, not rich values selected by metadata. Signed snapshots may still
+restore the closed set of builtin dynamic variants. Narrow Rust floats
+reject overflow during assignment, and opaque numbers whose serialized
+integer token exceeds the JavaScript-safe range do not produce a snapshot.
