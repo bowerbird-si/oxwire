@@ -48,6 +48,10 @@ jobs:
         run: |
           set -e
           for target in $(cargo "+$NIGHTLY" fuzz list); do
+            if [ -z "$(ls -A "fuzz/corpus/$target" 2>/dev/null)" ]; then
+              echo "::error::fuzz/corpus/$target is missing or empty; commit a minimised seed corpus"
+              exit 1
+            fi
             scratch="$RUNNER_TEMP/corpus-$target"
             mkdir -p "$scratch"
             cargo "+$NIGHTLY" fuzz run -O "$target" "$scratch" "fuzz/corpus/$target" -- \
