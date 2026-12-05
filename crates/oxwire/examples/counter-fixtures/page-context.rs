@@ -36,10 +36,11 @@ impl PageContext {
 
     pub fn check(&mut self, #[cx] cx: &mut Cx) {
         self.count += 1;
-        if let Some(session) = cx.session() {
-            if let Some(trace) = session.get::<String>("fixture.route-trace") {
-                self.message = trace;
-            }
+        if let Some(trace) = cx
+            .session()
+            .and_then(|session| session.get::<String>("fixture.route-trace"))
+        {
+            self.message = trace;
         }
         self.locale = laravel::context::get_hidden("oxblade.locale").unwrap_or_default();
     }
