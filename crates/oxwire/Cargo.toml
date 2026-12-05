@@ -1,6 +1,6 @@
 [package]
 name = "oxwire"
-description = "Server-driven, reactive components for Laravel for Rust, rendered with oxblade and driven by Livewire's own JavaScript, and not affiliated with Livewire. Community package, not affiliated with Laravel."
+description = "Server-driven, reactive components for Laravel for Rust, rendered with oxblade and driven by Livewire's own JavaScript (not affiliated with Livewire). Community package, not affiliated with Laravel."
 documentation = "https://docs.rs/oxwire"
 readme = "README.md"
 keywords = ["oxwire", "laravel", "livewire", "blade", "components"]
