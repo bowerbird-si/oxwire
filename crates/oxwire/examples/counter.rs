@@ -74,8 +74,10 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
             });
         })
         .try_create()?;
-    app.boot().await.map_err(|error| error.to_string())?;
+    let router = OxwireServiceProvider::router(app)
+        .await
+        .map_err(|error| error.to_string())?;
     println!("OXWIRE_FIXTURE {origin}");
-    axum::serve(listener, app.into_router()).await?;
+    axum::serve(listener, router).await?;
     Ok(())
 }

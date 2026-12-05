@@ -1,8 +1,4 @@
-use std::{
-    collections::{BTreeMap, HashSet},
-    sync::Arc,
-    time::Duration,
-};
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use axum::body::{Body, Bytes, to_bytes};
 use laravel::{
@@ -16,7 +12,8 @@ use crate::{
     component::protocol,
     page::{Budget, Render},
     provider::Runtime,
-    routes, validate_bundle,
+    routes::{Reenter, Replay, ReplayOutcome},
+    validate_bundle,
 };
 
 /// Catch update requests before the web group reads the body for CSRF. The
@@ -30,6 +27,9 @@ struct RawUpdate(Bytes);
 
 impl Middleware for Ingress {
     async fn handle(&self, request: Request, next: Next) -> Result<Response> {
+        if let Some(replay) = request.extension::<Reenter>().cloned() {
+            return replay.dispatch(request).await;
+        }
         if request.method() != Method::POST || request.path() != self.0.update_path {
             return Ok(next.run(request).await);
         }
@@ -106,20 +106,26 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
         registry.push(*entry);
     }
 
+    let replay = request.extension::<Arc<Replay>>().cloned().ok_or_else(|| {
+        laravel::abort_with(500, "serve the application with OxwireServiceProvider::router")
+    })?;
     let (parts, _) = request.into_http().into_parts();
-    let mut checked = HashSet::new();
+    let mut last_route = None;
     for snapshot in &verified {
         let memo = snapshot.memo();
         if memo.origin != origin {
             return Err(laravel::abort(404));
         }
-        if checked.insert((
-            memo.method.as_str(),
-            memo.path.as_str(),
-            memo.route.as_ref().map(ToString::to_string),
-        )) && let Some(response) = routes::authorize(runtime.routes()?, &parts, client, memo).await?
-        {
-            return Ok(response);
+        let route = (&memo.method, &memo.path, &memo.route);
+        if last_route != Some(route) {
+            match replay
+                .authorize(&parts, client, &runtime.update_path, memo)
+                .await?
+            {
+                ReplayOutcome::Skipped => {}
+                ReplayOutcome::Allowed => last_route = Some(route),
+                ReplayOutcome::Denied(response) => return Ok(response),
+            }
         }
     }
     validate_bundle(&verified).map_err(protocol)?;

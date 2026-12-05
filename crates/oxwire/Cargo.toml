@@ -5,7 +5,7 @@ documentation = "https://docs.rs/oxwire"
 readme = "README.md"
 keywords = ["oxwire", "laravel", "livewire", "blade", "components"]
 categories = ["web-programming"]
-include = ["src/**", "examples/**", "assets/livewire/**", "README.md", "LICENSE", "NOTICE", "Cargo.toml"]
+include = ["src/**", "examples/**", "assets/livewire/**", "assets/views/**", "README.md", "LICENSE", "NOTICE", "Cargo.toml"]
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -20,9 +20,7 @@ oxwire-macros.workspace = true
 
 serde.workspace = true
 serde_json.workspace = true
-laravel = { package = "laravel-rust", version = "=0.2.0", default-features = false }
-laravel-http = { package = "laravel-rust-http", version = "=0.2.0", default-features = false }
-laravel-core = { package = "laravel-rust-core", version = "=0.2.0", default-features = false }
+laravel = { package = "laravel-rust", version = "0.2", default-features = false }
 oxblade = "0.2"
 oxblade-laravel = "0.2"
 inventory = "0.3"
@@ -34,9 +32,12 @@ rand = "0.9"
 sha2 = "0.10"
 base64 = "0.22"
 mime = "0.3"
+matchit = "0.8.4"
+percent-encoding = "2"
 tracing = "0.1"
 
 [dev-dependencies]
+laravel = { package = "laravel-rust", version = "0.2", default-features = false, features = ["database-sqlite"] }
 trybuild = "1"
 
 [lints]

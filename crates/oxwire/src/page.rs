@@ -225,6 +225,7 @@ struct Frame {
     origin: String,
     token: String,
     page: bool,
+    inline: Option<&'static str>,
 }
 
 impl Frame {
@@ -237,6 +238,7 @@ impl Frame {
             origin,
             token,
             page,
+            inline: None,
         }
     }
 }
@@ -337,7 +339,23 @@ fn attribute(value: &AttributeValue) -> Value {
     }
 }
 
-pub(crate) fn extensions(builder: BladeExtensions, config: &laravel::config::Config) -> BladeExtensions {
+pub(crate) fn extensions(mut builder: BladeExtensions, config: &laravel::config::Config) -> BladeExtensions {
+    if inventory::iter::<Registration>
+        .into_iter()
+        .any(|entry| !entry.files.is_empty())
+    {
+        // The finder sees a real embedded view. Supply the selected component's
+        // static Rust literal before Blade parses it, using the same engine,
+        // render data and extensions as any other Blade view.
+        builder = builder.prepare_source(|source| {
+            if source == include_str!("../assets/views/component.blade.html")
+                && let Ok(Some(template)) = FRAME.try_with(|frame| frame.borrow().inline)
+            {
+                return template.to_owned();
+            }
+            source.to_owned()
+        });
+    }
     let style_options = config.section::<OxwireConfig>().clone();
     let script_options = style_options.clone();
     let script_config_options = style_options.clone();
@@ -587,8 +605,14 @@ impl Render<'_> {
         instance: &dyn Instance,
         memo: &Memo,
     ) -> Result<(String, Vec<Pending>)> {
-        let name = if !registration.files.is_empty() {
-            format!("{}::component", inline_namespace(registration.name))
+        let inline = registration
+            .files
+            .first()
+            .map(|(_, source)| std::str::from_utf8(source))
+            .transpose()
+            .map_err(|error| laravel::Error::new(500, error))?;
+        let name = if inline.is_some() {
+            "oxwire-inline::component".to_owned()
         } else {
             registration.view.map_or_else(
                 || format!("{}.{}", self.runtime.config.view_path, registration.name),
@@ -605,7 +629,8 @@ impl Render<'_> {
         if let Some(slot) = memo.extra.get("oxwireSlot").and_then(Value::as_str) {
             view = view.with_html("slot", Html::raw(slot));
         }
-        let frame = Frame::new(self.budget.clone(), memo.origin.clone(), String::new(), false);
+        let mut frame = Frame::new(self.budget.clone(), memo.origin.clone(), String::new(), false);
+        frame.inline = inline;
         let (rendered, frame) = FRAME.sync_scope(RefCell::new(frame), || {
             let rendered = view.render();
             let frame = FRAME.with(|frame| {
@@ -623,10 +648,6 @@ impl Render<'_> {
         }
         Ok((rendered?.into_string(), frame.pending))
     }
-}
-
-pub(crate) fn inline_namespace(name: &str) -> String {
-    format!("oxwire-inline-{name}")
 }
 
 fn stub(child: &ChildDescriptor, key: &str) -> String {

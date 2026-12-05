@@ -149,9 +149,11 @@ does the same:
 - At mount, the signed memo records the route identity (`memo.route`: URI and domain), the page path, method and
   origin.
 - On update, Oxwire matches that method and path against the **current** routes, compares the URI template and
-  domain, filters the current, ordered middleware stack with its arguments, and runs it against a request
-  rebuilt from the memo, before anything is hydrated. Model binding resolves the original route parameters under
-  the current user.
+  domain, and replays registered policy checks in route order before anything is hydrated. Middleware
+  configuration isn't in the public route list, so an app must register the check with the same configuration
+  as its original route. Unlisted middleware is not a guard on updates. Model binding uses the original
+  route parameters. An explicit scope setting on the page must also be set on the provider until the framework
+  exposes it.
 - A route that no longer resolves, or a different origin, is a 404, as in Livewire. If the original context
   can't be rebuilt, the update fails closed.
 

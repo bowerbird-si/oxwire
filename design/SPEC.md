@@ -66,7 +66,7 @@ defines that and how each feature is proven.
 | Actions | A compile-time table of the `pub` methods in `#[oxwire::actions]`. Nothing else is callable. |
 | Signing | HMAC-SHA256 over the exact snapshot bytes ([0005](decisions/0005-byte-exact-snapshot-mac.md)), with keys derived from `APP_KEY` by HKDF, one label per purpose. Previous keys accepted, constant-time compare, failures rate-limited. |
 | Binding | Session binding is opt-in (`session`, `strict`) and off by default, for parity ([0006](decisions/0006-session-binding-opt-in.md)). |
-| Authorization on updates | Persistent middleware re-runs the original route's middleware on every update, as in Livewire, through executable route matching ([0007](decisions/0007-persistent-middleware-route-matching.md)). Component guards are an optional extra. |
+| Authorization on updates | Persistent middleware re-runs the listed policies on the original route on updates, as in Livewire, through executable route matching ([0007](decisions/0007-persistent-middleware-route-matching.md)). Component guards are an optional extra. |
 | Templates | oxblade. `<oxwire:counter :count="5" />` and `@oxwire('counter', {count: 5})`. Morph markers from an oxblade compile hook. Child mounts use a two-pass render ([0008](decisions/0008-two-pass-render.md)). |
 | Crates | `oxwire` (the Laravel for Rust adapter), `oxwire-core` (protocol, signing, paths; framework-free), `oxwire-macros`. One repository, lockstep versions. |
 | Drift | A differential suite drives the pinned JavaScript against a pinned Laravel 13 and Livewire 4.4.11 app and against Oxwire, with the same user interactions, and compares requests, HTML, snapshots, effects and status codes. A browser suite runs on every pull request. |
@@ -1069,12 +1069,14 @@ async fn can_view_project(cx: &mut GuardCx) -> oxwire::Result<()> {
 
 ```rust
 // src/app.rs
-Application::configure()
+let app = Application::configure()
     .with_providers(|p| {
         p.add(BladeServiceProvider::new(|_| BladeEngine::new()));
         p.add(oxwire::OxwireServiceProvider::default());
     })
     .with_routing(|routing, _| { routing.web(routes::web::routes); })
+    .create();
+let router = OxwireServiceProvider::router(app).await?;
 ```
 
 `OxwireServiceProvider` registers its Blade extensions in the provider's `config` hook
@@ -1263,15 +1265,14 @@ final compile is cached), and template-defined directives aren't cached at all. 
   `request.current_route()`), the page path, method and origin. On update, Oxwire resolves that route again
   against the **current** routes and runs the persistent middleware it has against a request rebuilt from the
   memo, before anything is hydrated. A route that no longer resolves, or a different origin, is a 404, as in
-  Livewire. The default persistent list covers the framework's authentication, authorization and tenancy
-  middleware. Route matching comes from the framework's matcher once it offers path matching
-  ([laravel/rust-framework#860](https://github.com/laravel/rust-framework/issues/860)), and until then from a
-  registration-time copy of the route table that Oxwire's provider builds from the routes the app registers,
-  kept equal to the framework's routing by tests. The 0.2 adapter compiles handler-free
-routes with the framework matcher and requires separately configured values for non-default
-policies. The 0.2 route listing does not expose middleware instances or scoped-binding
-settings. If the original context can't be rebuilt, the update fails
-  closed.
+  Livewire. The default list covers session authentication, email verification, and guest redirects.
+  Register typed request guards and authorization policies explicitly. The matcher uses the public
+  `Application::routes()` listing until native matching is available
+  ([laravel/rust-framework#860](https://github.com/laravel/rust-framework/issues/860)).
+  A handler-free router built with public APIs gives replay Laravel's route model binding and auth responses
+  without invoking the page handler. The route listing doesn't expose explicit binding scopes
+  ([laravel/rust-framework#911](https://github.com/laravel/rust-framework/issues/911)), so mirror overrides
+  with `binding_scope`. By default, a child with a custom key is scoped.
 - **Sessions.** Session binding uses the session store; streamed runs save it at the end of the producer.
 - **Validation.** The framework's `Rules` and `Rule` constructors.
 - **Pagination.** The framework's paginators, with the original page path.

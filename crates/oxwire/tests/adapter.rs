@@ -6,12 +6,16 @@ use axum::{
 };
 use laravel::{
     Application,
-    config::Env,
+    auth::{Auth, Authenticatable, Authenticate, RememberToken, UserProvider},
+    config::{Env, database::ConnectionConfig},
+    db,
+    foundation::ApplicationBuilder,
+    hash::PasswordHash,
     http::{Middleware, Next, Request, Response},
     view::Html,
 };
 use oxblade_laravel::{BladeEngine, BladeServiceProvider};
-use oxwire::{OxwireServiceProvider, PersistentMiddleware, prelude::*};
+use oxwire::{BindingScope, OxwireServiceProvider, PersistentMiddleware, PersistentPolicy, prelude::*};
 use tower::ServiceExt as _;
 
 const ORIGIN: &str = "http://app.test";
@@ -72,10 +76,8 @@ impl Middleware for Policy {
     }
 }
 
-async fn router(policy: Option<Policy>, static_route: bool, use_directive: bool) -> TestResult<axum::Router> {
-    let policy = policy.map(PersistentMiddleware::new);
-    let provider = OxwireServiceProvider::default().persistent_middleware(policy.clone());
-    let application = Application::configure()
+fn application(provider: OxwireServiceProvider) -> ApplicationBuilder {
+    Application::configure()
         .replace_env(Env::default())
         .with_env("APP_URL", ORIGIN)
         .with_env("APP_ENV", "production")
@@ -84,6 +86,44 @@ async fn router(policy: Option<Policy>, static_route: bool, use_directive: bool)
             providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
             providers.add(provider);
         })
+        .with_views(|views, _| {
+            views.namespace("oxwire-test", laravel::embed!("tests/views"));
+        })
+}
+
+fn tag_page() -> laravel::view::View {
+    laravel::view::view("oxwire-test::tag", ())
+}
+
+struct CheckParameter;
+
+impl PersistentPolicy for CheckParameter {
+    async fn check(&self, request: &Request) -> Result<Option<Response>> {
+        if request.method() != "GET" || request.path() != "/one/9" || request.route("record") != Some("9") {
+            return Err(laravel::abort(403));
+        }
+        Ok(None)
+    }
+}
+
+struct Unlisted;
+
+impl Middleware for Unlisted {
+    async fn handle(&self, request: Request, next: Next) -> Result<Response> {
+        // The real page does have a query. The reconstructed replay doesn't.
+        if request.uri().query() != Some("page=yes") {
+            return Err(laravel::abort(403));
+        }
+        Ok(next.run(request).await)
+    }
+}
+
+async fn router(policy: Option<Policy>, static_route: bool, use_directive: bool) -> TestResult<axum::Router> {
+    let configured = policy.map(|policy| match policy {
+        Policy::CheckParameter => PersistentMiddleware::new::<Policy>(CheckParameter),
+        _ => PersistentMiddleware::native(policy),
+    });
+    let application = application(OxwireServiceProvider::default().persistent_middleware(configured))
         .with_routing(move |routing, _| {
             routing.web(move |routes| {
                 let page = move || async move {
@@ -97,19 +137,17 @@ async fn router(policy: Option<Policy>, static_route: bool, use_directive: bool)
                     record.middleware(policy);
                 }
                 routes.get("/two", page);
-                routes.get("/scoped/{team}/{record}", page).scope_bindings();
+                routes.get("/unlisted", page).middleware(Unlisted);
                 if static_route {
                     routes.get("/one/9", page);
                 }
                 routes.get("/non-html", || async { Html::raw("<div>No component</div>") });
             });
         })
-        .with_views(|views, _| {
-            views.namespace("oxwire-test", laravel::embed!("tests/views"));
-        })
         .try_create()?;
-    application.boot().await.map_err(|error| error.to_string())?;
-    Ok(application.into_router())
+    Ok(OxwireServiceProvider::router(application)
+        .await
+        .map_err(|error| error.to_string())?)
 }
 
 struct Page {
@@ -138,13 +176,7 @@ async fn page(router: &axum::Router, path: &str, cookies: Option<&str>) -> TestR
     }
     let response = router.clone().oneshot(request.body(Body::empty())?).await?;
     let status = response.status();
-    let cookies = response
-        .headers()
-        .get_all(header::SET_COOKIE)
-        .iter()
-        .filter_map(|value| value.to_str().ok()?.split(';').next())
-        .collect::<Vec<_>>()
-        .join("; ");
+    let cookies = response_cookies(&response);
     let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
     assert_eq!(status, StatusCode::OK, "{html}");
     Ok(Page {
@@ -152,6 +184,16 @@ async fn page(router: &axum::Router, path: &str, cookies: Option<&str>) -> TestR
         snapshot: attribute(&html, "wire:snapshot")?,
         cookies,
     })
+}
+
+fn response_cookies(response: &axum::response::Response) -> String {
+    response
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok()?.split(';').next())
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 fn component(page: &Page, updates: Value, calls: Value) -> Value {
@@ -270,17 +312,29 @@ async fn current_route_policy_rematch_and_redirect() -> TestResult {
 }
 
 #[tokio::test]
-async fn scoped_route_settings_that_cannot_be_rebuilt_fail_closed() -> TestResult {
+async fn an_unlisted_middleware_does_not_run_on_replay() -> TestResult {
     let router = router(None, false, false).await?;
-    let page = page(&router, "/scoped/1/9", None).await?;
-    let response = send(
-        &router,
-        &page,
-        &page.token,
-        vec![component(&page, json!({}), json!([]))],
-    )
-    .await?;
-    assert_eq!(response.status(), 404);
+    let page = page(&router, "/unlisted?page=yes", None).await?;
+    update(&router, &page, vec![component(&page, json!({}), json!([]))]).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_snapshot_from_a_different_origin_is_rejected() -> TestResult {
+    let router = router(None, false, false).await?;
+    let page = page(&router, "/two", None).await?;
+    let request = HttpRequest::post("http://different.app.test/oxwire/update")
+        .header(header::COOKIE, &page.cookies)
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("x-livewire", "1")
+        .body(Body::from(
+            json!({
+                "_token": page.token,
+                "components": [component(&page, json!({}), json!([]))],
+            })
+            .to_string(),
+        ))?;
+    assert_eq!(router.oneshot(request).await?.status(), 404);
     Ok(())
 }
 
@@ -329,5 +383,332 @@ async fn headers_and_snapshot_failure_quota_precede_protocol_work() -> TestResul
     let valid = component(&page, json!({}), json!([]));
     let limited = send(&router, &page, &page.token, vec![valid]).await?;
     assert_eq!(limited.status(), 429);
+    Ok(())
+}
+
+#[derive(Clone, Authenticatable)]
+struct Member {
+    id: i64,
+    password: Option<PasswordHash>,
+    remember_token: Option<RememberToken>,
+}
+
+struct Members;
+
+impl UserProvider for Members {
+    type User = Member;
+
+    async fn find(&self, id: &i64) -> Result<Option<Member>> {
+        Ok((*id == 1).then(member))
+    }
+
+    async fn find_for_login(&self, _: &str) -> Result<Option<Member>> {
+        Ok(Some(member()))
+    }
+
+    async fn update_password(&self, _: &Member, _: &PasswordHash) -> Result<()> {
+        Ok(())
+    }
+
+    async fn update_remember_token(&self, _: &Member, _: &str) -> Result<()> {
+        Ok(())
+    }
+}
+
+fn member() -> Member {
+    Member {
+        id: 1,
+        password: None,
+        remember_token: None,
+    }
+}
+
+#[laravel::auth::page(login)]
+async fn login_form() -> &'static str {
+    "Log in"
+}
+
+async fn sign_in(auth: Auth<Member>) -> Result<laravel::http::Redirect> {
+    auth.login(&member()).await?;
+    Ok(laravel::http::Redirect::intended(login_form, ()))
+}
+
+fn auth_app(provider: OxwireServiceProvider) -> ApplicationBuilder {
+    application(provider)
+        .with_services(|services| {
+            services.instance(Members);
+        })
+        .with_auth(|auth, _| {
+            auth.discover(env!("CARGO_CRATE_NAME")).session::<Members>();
+        })
+        .with_routing(|routing, _| {
+            routing.web(|routes| {
+                routes.get("/login", login_form);
+                routes.get("/test-sign-in", sign_in);
+            });
+        })
+}
+
+#[tokio::test]
+async fn native_authentication_redirects_like_the_real_route() -> TestResult {
+    let build = |protected| {
+        auth_app(OxwireServiceProvider::default())
+            .with_routing(move |routing, _| {
+                routing.web(move |routes| {
+                    let route = routes.get("/private", || async { tag_page() });
+                    if protected {
+                        route.middleware(Authenticate);
+                    }
+                });
+            })
+            .try_create()
+    };
+    let original = OxwireServiceProvider::router(build(false)?)
+        .await
+        .map_err(|error| error.to_string())?;
+    let page = page(&original, "/private", None).await?;
+    let current = OxwireServiceProvider::router(build(true)?)
+        .await
+        .map_err(|error| error.to_string())?;
+    let direct = current
+        .clone()
+        .oneshot(HttpRequest::get(format!("{ORIGIN}/private")).body(Body::empty())?)
+        .await?;
+    let replay = send(
+        &current,
+        &page,
+        &page.token,
+        vec![component(&page, json!({}), json!([]))],
+    )
+    .await?;
+    assert_eq!(direct.status(), 302);
+    assert_eq!(replay.status(), direct.status());
+    assert_eq!(
+        replay.headers()[header::LOCATION],
+        direct.headers()[header::LOCATION]
+    );
+    let intended = current
+        .oneshot(
+            HttpRequest::get(format!("{ORIGIN}/test-sign-in"))
+                .header(header::COOKIE, response_cookies(&replay))
+                .body(Body::empty())?,
+        )
+        .await?;
+    assert_eq!(intended.headers()[header::LOCATION], format!("{ORIGIN}/private"));
+    Ok(())
+}
+
+#[laravel::model::model]
+struct Team {
+    id: i64,
+}
+
+#[laravel::model::model]
+struct Record {
+    id: i64,
+    team_id: i64,
+    owner_id: i64,
+    slug: String,
+    #[belongs_to]
+    team: laravel::model::BelongsTo<Team>,
+}
+
+struct MayEdit;
+
+#[laravel::auth::policy]
+impl MayEdit {
+    fn edit(member: &Member, record: &Record) -> bool {
+        member.id == record.owner_id
+    }
+}
+
+async fn authorize_edit(request: &Request) -> Result<()> {
+    let record = request.model::<Record>("record").await?;
+    request.authorize(MayEdit::edit, &record).await
+}
+
+impl Middleware for MayEdit {
+    async fn handle(&self, request: Request, next: Next) -> Result<Response> {
+        authorize_edit(&request).await?;
+        Ok(next.run(request).await)
+    }
+}
+
+#[tokio::test]
+async fn model_binding_and_ownership_are_checked_again_on_replay() -> TestResult {
+    let provider = OxwireServiceProvider::default()
+        .persistent_middleware([PersistentMiddleware::authorize::<MayEdit>(|request| {
+            Box::pin(authorize_edit(request))
+        })])
+        .binding_scope(
+            laravel::http::Method::GET,
+            "/scoped/{team}/{record}",
+            None,
+            BindingScope::Scoped,
+        )
+        .binding_scope(
+            laravel::http::Method::GET,
+            "/unscoped/{team}/{record:slug}",
+            None,
+            BindingScope::Unscoped,
+        );
+    let app = auth_app(provider)
+        .with_config(|config, _| {
+            let mut connection = ConnectionConfig::new("sqlite::memory:");
+            connection.max_connections = 1;
+            config.database.default = "test".into();
+            config.database.add_connection("test", connection);
+        })
+        .with_routing(|routing, _| {
+            routing.web(|routes| {
+                let page = || async { tag_page() };
+                routes
+                    .get("/default/{team}/{record:slug}", page)
+                    .middleware(MayEdit);
+                routes.get("/plain/{team}/{record}", page).middleware(MayEdit);
+                routes
+                    .get("/scoped/{team}/{record}", page)
+                    .scope_bindings()
+                    .middleware(MayEdit);
+                routes
+                    .get("/unscoped/{team}/{record:slug}", page)
+                    .without_scoped_bindings()
+                    .middleware(MayEdit);
+            });
+        })
+        .try_create()?;
+    app.scope(async || -> Result<()> {
+        db::query!("CREATE TABLE teams (id INTEGER PRIMARY KEY)").statement().await?;
+        db::query!("CREATE TABLE records (id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL, owner_id INTEGER NOT NULL, slug TEXT NOT NULL)").statement().await?;
+        db::query!("INSERT INTO teams (id) VALUES (1), (2)").statement().await?;
+        db::query!("INSERT INTO records (id, team_id, owner_id, slug) VALUES (9, 1, 1, 'first')").statement().await?;
+        Ok(())
+    }).await.map_err(|error| error.to_string())?;
+    let router = OxwireServiceProvider::router(app.clone())
+        .await
+        .map_err(|error| error.to_string())?;
+    let login = router
+        .clone()
+        .oneshot(HttpRequest::get(format!("{ORIGIN}/test-sign-in")).body(Body::empty())?)
+        .await?;
+    let session = response_cookies(&login);
+    assert!(!session.is_empty(), "login did not issue a session cookie");
+    let mut pages = Vec::new();
+    for (path, status) in [
+        ("/default/1/first", StatusCode::NOT_FOUND),
+        ("/plain/1/9", StatusCode::OK),
+        ("/scoped/1/9", StatusCode::NOT_FOUND),
+        ("/unscoped/1/first", StatusCode::OK),
+    ] {
+        let page = page(&router, path, Some(&session)).await?;
+        update(&router, &page, vec![component(&page, json!({}), json!([]))]).await?;
+        pages.push((page, status));
+    }
+
+    app.scope(async || {
+        db::query!("UPDATE records SET team_id = 2 WHERE id = 9")
+            .statement()
+            .await
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+    for (page, status) in &pages {
+        let response = send(
+            &router,
+            page,
+            &page.token,
+            vec![component(page, json!({}), json!([]))],
+        )
+        .await?;
+        assert_eq!(response.status(), *status);
+    }
+    app.scope(async || {
+        db::query!("UPDATE records SET owner_id = 2 WHERE id = 9")
+            .statement()
+            .await
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+    let (page, _) = &pages[1];
+    let response = send(
+        &router,
+        page,
+        &page.token,
+        vec![component(page, json!({}), json!([]))],
+    )
+    .await?;
+    assert_eq!(response.status(), 403);
+    Ok(())
+}
+
+struct HeaderGuard;
+
+impl laravel::auth::RequestGuard for HeaderGuard {
+    type User = Member;
+
+    async fn user(&self, request: &Request) -> Result<Option<Member>> {
+        Ok((request.header("x-test-member") == Some("present")).then(member))
+    }
+}
+
+struct RequireMember;
+
+impl Middleware for RequireMember {
+    async fn handle(&self, request: Request, next: Next) -> Result<Response> {
+        require_member(&request).await?;
+        Ok(next.run(request).await)
+    }
+}
+
+async fn require_member(request: &Request) -> Result<()> {
+    match request.user::<Member>().await? {
+        Some(member) if member.id == 1 => Ok(()),
+        _ => Err(laravel::abort(403)),
+    }
+}
+
+#[tokio::test]
+async fn replayed_request_guard_supplies_the_principal_to_later_policies() -> TestResult {
+    let build = |protected| {
+        let provider = OxwireServiceProvider::default().persistent_middleware([
+            PersistentMiddleware::guard::<HeaderGuard>(),
+            PersistentMiddleware::authorize::<RequireMember>(|request| Box::pin(require_member(request))),
+        ]);
+        auth_app(provider)
+            .with_services(|services| {
+                services.instance(HeaderGuard);
+            })
+            .with_routing(move |routing, _| {
+                routing.web(move |routes| {
+                    let route = routes.get("/guarded", || async { tag_page() });
+                    if protected {
+                        route
+                            .middleware(Authenticate::via::<HeaderGuard>())
+                            .middleware(RequireMember);
+                    }
+                });
+            })
+            .try_create()
+    };
+    let original = OxwireServiceProvider::router(build(false)?)
+        .await
+        .map_err(|error| error.to_string())?;
+    let page = page(&original, "/guarded", None).await?;
+    let current = OxwireServiceProvider::router(build(true)?)
+        .await
+        .map_err(|error| error.to_string())?;
+    let payload = vec![component(&page, json!({}), json!([]))];
+    let denied = send(&current, &page, &page.token, payload.clone()).await?;
+    assert_eq!(denied.status(), 302);
+
+    let authenticated = HttpRequest::post(format!("{ORIGIN}/oxwire/update"))
+        .header(header::COOKIE, &page.cookies)
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("x-livewire", "1")
+        .header("x-test-member", "present")
+        .body(Body::from(
+            json!({ "_token": page.token, "components": payload }).to_string(),
+        ))?;
+    assert_eq!(current.oneshot(authenticated).await?.status(), 200);
     Ok(())
 }

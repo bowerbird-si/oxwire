@@ -1,43 +1,76 @@
 use std::{
     any::type_name,
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
+    fmt::Write,
+    future::Future,
     net::{IpAddr, SocketAddr},
-    path::Path,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
     },
 };
 
-use axum::body::Body;
+use axum::{body::Body, http::Uri};
+use futures_util::future::BoxFuture;
 use laravel::{
-    auth::{Authenticate, RedirectIfAuthenticated, RequireVerifiedEmail},
+    Application,
+    auth::{Authenticate, RedirectIfAuthenticated, RequestGuard, RequireVerifiedEmail},
+    config::Env,
     context::Context,
+    cookie::EncryptCookies,
     http::{
-        IntoMiddleware, Method, Middleware, MiddlewareConfig, MiddlewareGroup, Next, Request, Response,
-        StatusCode, header,
+        IntoMiddleware, Method, Middleware, MiddlewareGroup, Next, Request, Response, StatusCode, header,
+        middleware,
     },
-    routing::{RouteInfo, RouteTable, Router, Routing},
+    routing::{RouteInfo, RouteTable, Router},
     session::Session,
 };
-use laravel_core::context::Internals as _;
-use laravel_http::routing::{
-    assets::Assets,
-    table::{Serving, compile},
-};
-use tower::{ServiceExt as _, layer::util::Identity};
+use tower::ServiceExt as _;
 
 use crate::{Memo, Result, page::PageRender};
 
-/// A configured middleware to replay when it appears on the original page route.
+/// An authorization check for an update, run with the current user and session
+/// and the original page's method, path and fresh route parameters.
 ///
-/// Use the same configuration for the original route and replay. Applications that
-/// need different policy settings should give each policy its own middleware type.
+/// ```
+/// use laravel::http::{Request, Response};
+/// use oxwire::PersistentPolicy;
+///
+/// struct CheckTeam;
+/// impl PersistentPolicy for CheckTeam {
+///     async fn check(&self, request: &Request) -> oxwire::Result<Option<Response>> {
+///         let permitted = request.session()?.get::<String>("team");
+///         if permitted.is_some() && permitted.as_deref() == request.route("team") {
+///             Ok(None)
+///         } else {
+///             Err(laravel::abort(403))
+///         }
+///     }
+/// }
+/// ```
+pub trait PersistentPolicy: Send + Sync + 'static {
+    /// Allow with `Ok(None)`, or stop replay with an HTTP response or error.
+    /// Use `request.model::<T>(name)` to load a bound model for the matched route.
+    fn check(&self, request: &Request) -> impl Future<Output = Result<Option<Response>>> + Send;
+}
+
+struct CheckPolicy<P>(P);
+
+impl<P: PersistentPolicy> Middleware for CheckPolicy<P> {
+    async fn handle(&self, request: Request, next: Next) -> Result<Response> {
+        if let Some(response) = self.0.check(&request).await? {
+            return Ok(response);
+        }
+        Ok(next.run(request).await)
+    }
+}
+
+/// A replay policy keyed by the original route middleware's Rust type.
 ///
 /// ```
 /// use oxwire::{OxwireServiceProvider, PersistentMiddleware};
 /// let provider = OxwireServiceProvider::default().persistent_middleware([
-///     PersistentMiddleware::new(laravel::auth::Authenticate),
+///     PersistentMiddleware::native(laravel::auth::Authenticate),
 /// ]);
 /// ```
 #[derive(Clone)]
@@ -47,36 +80,75 @@ pub struct PersistentMiddleware {
 }
 
 impl PersistentMiddleware {
-    /// Register one middleware value, such as a tenant or authorization policy.
-    pub fn new<M: Middleware>(middleware: M) -> Self {
+    /// Replay `policy` wherever the route lists middleware type `M`.
+    pub fn new<M: 'static>(policy: impl PersistentPolicy) -> Self {
+        Self {
+            name: type_name::<M>(),
+            group: CheckPolicy(policy).into_group(),
+        }
+    }
+
+    /// Replay middleware itself when it is safe to run on a bodyless request.
+    /// Supply the same configuration as the original route.
+    pub fn native<M: Middleware>(middleware: M) -> Self {
         Self {
             name: type_name::<M>(),
             group: middleware.into_group(),
         }
     }
+
+    /// Replay the same guard as `Authenticate::via::<G>()` on a page route.
+    /// Each request guard has a distinct middleware type and must be listed.
+    pub fn guard<G: RequestGuard>() -> Self {
+        Self::native(Authenticate::via::<G>())
+    }
+
+    /// Replay a route middleware's authorization check. Call the framework's
+    /// `request.authorize` in the check to preserve policy denial statuses.
+    ///
+    /// ```
+    /// # use laravel::http::{Middleware, Next, Request, Response};
+    /// # struct CanEdit;
+    /// # impl Middleware for CanEdit {
+    /// #     async fn handle(&self, request: Request, next: Next) -> oxwire::Result<Response> {
+    /// #         Ok(next.run(request).await)
+    /// #     }
+    /// # }
+    /// use oxwire::PersistentMiddleware;
+    /// let policy = PersistentMiddleware::authorize::<CanEdit>(|request| Box::pin(async move {
+    ///     if request.route("post").is_none() {
+    ///         return Err(laravel::abort(404));
+    ///     }
+    ///     Ok(())
+    /// }));
+    /// ```
+    pub fn authorize<M: 'static>(check: for<'a> fn(&'a Request) -> BoxFuture<'a, Result<()>>) -> Self {
+        Self::new::<M>(Authorize(check))
+    }
+
+    pub(crate) fn into_entry(self) -> (&'static str, MiddlewareGroup) {
+        (self.name, self.group)
+    }
 }
 
-impl IntoMiddleware for PersistentMiddleware {
-    fn into_group(self) -> MiddlewareGroup {
-        self.group
+struct Authorize(for<'a> fn(&'a Request) -> BoxFuture<'a, Result<()>>);
+
+impl PersistentPolicy for Authorize {
+    async fn check(&self, request: &Request) -> Result<Option<Response>> {
+        (self.0)(request).await?;
+        Ok(None)
     }
 }
 
 pub(crate) fn defaults() -> HashMap<&'static str, MiddlewareGroup> {
     [
-        PersistentMiddleware::new(Authenticate),
-        PersistentMiddleware::new(RequireVerifiedEmail),
-        PersistentMiddleware::new(RedirectIfAuthenticated),
+        PersistentMiddleware::native(Authenticate),
+        PersistentMiddleware::native(RequireVerifiedEmail),
+        PersistentMiddleware::native(RedirectIfAuthenticated),
     ]
     .into_iter()
     .map(PersistentMiddleware::into_entry)
     .collect()
-}
-
-impl PersistentMiddleware {
-    pub(crate) fn into_entry(self) -> (&'static str, MiddlewareGroup) {
-        (self.name, self.group)
-    }
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -88,122 +160,561 @@ pub(crate) struct RouteIdentity {
 impl RouteIdentity {
     pub(crate) fn of(request: &Request) -> Option<Self> {
         let route = request.current_route()?;
-        Some(Self {
-            uri: route.uri().trim_start_matches('/').to_owned(),
-            domain: route.domain().map(str::to_owned),
-        })
+        Some(Self::new(route.uri(), route.domain()))
     }
-}
 
-/// A compiled, handler-free copy of the app's registered routes. No page
-/// handler can run during replay. Use the same router for matching (including
-/// optional/custom parameters, host precedence and URI decoding), rather than
-/// approximating it with a new pattern matcher. Replace this with the native
-/// matching API when https://github.com/laravel/rust-framework/issues/860 lands.
-pub(crate) fn shadow(persistent: &HashMap<&'static str, MiddlewareGroup>) -> Result<axum::Router> {
-    let context = Context::current().ok_or_else(|| laravel::abort(500))?;
-    let records = context.part::<RouteTable>().iter().cloned().collect::<Vec<_>>();
-    let mut routing = Routing::default();
-    let persistent = persistent.clone();
-    routing.routes(move |router| {
-        for route in records {
-            if let Some(domain) = route.domain.clone() {
-                router
-                    .domain(&domain)
-                    .group(|router| register(router, &route, &persistent));
-            } else {
-                register(router, &route, &persistent);
-            }
+    pub(crate) fn new(uri: &str, domain: Option<&str>) -> Self {
+        Self {
+            uri: uri.trim_start_matches('/').to_owned(),
+            domain: domain.map(str::to_owned),
         }
-    });
-
-    let assets = Arc::new(Assets::new(Vec::new(), false));
-    let serving = Serving {
-        boundary: Identity::new(),
-        leaf_boundary: Identity::new(),
-        unmatched: |request| Box::pin(async move { Err(request) }),
-    };
-    compile(
-        routing.collect(),
-        None,
-        &MiddlewareConfig::default(),
-        &serving,
-        Path::new(""),
-        &assets,
-    )
-    .map(|(router, _)| router)
-    .map_err(|errors| {
-        tracing::error!(?errors, "cannot compile the Oxwire persistent route table");
-        laravel::abort(500)
-    })
-}
-
-fn register(router: &mut Router, info: &RouteInfo, policy: &HashMap<&'static str, MiddlewareGroup>) {
-    let skipped = [
-        type_name::<laravel::cookie::EncryptCookies>(),
-        type_name::<SessionStarter>(),
-        type_name::<laravel::http::middleware::LimitBody>(),
-        type_name::<laravel::http::middleware::LimitUploads>(),
-        type_name::<laravel::http::middleware::Timeout>(),
-        type_name::<laravel::http::middleware::PreventRequestForgery>(),
-        type_name::<PageRender>(),
-    ];
-    // Unknown route middleware may be a policy. Never authorize a request by
-    // silently dropping it. Register the configured policy with the provider.
-    // RouteInfo exposes custom keys in the URI, but not scope_bindings or
-    // without_scoped_bindings. With more than one parameter a binding could
-    // authorize a model outside its parent on replay. Refuse that context
-    // until the framework can return the original binding settings.
-    let params = info.uri.bytes().filter(|&b| b == b'{').count()
-        + info
-            .domain
-            .as_deref()
-            .map_or(0, |domain| domain.bytes().filter(|&b| b == b'{').count());
-    let supported = params <= 1
-        && !info.handler.starts_with("redirect ")
-        && info
-            .middleware
-            .iter()
-            .all(|name| skipped.contains(&name.as_str()) || policy.contains_key(name.as_str()));
-    let stack = info
-        .middleware
-        .iter()
-        .filter_map(|name| policy.get(name.as_str()));
-    let methods = info
-        .methods
-        .iter()
-        .filter_map(|value| value.parse::<Method>().ok())
-        .collect::<Vec<_>>();
-    let route = if info.uri.ends_with("/{fallback}") {
-        return;
-    } else if info.methods.iter().any(|method| method == "ANY") {
-        router.any(&info.uri, authorized)
-    } else {
-        router.on(&methods, &info.uri, authorized)
-    };
-    route.middleware(CheckMatch(supported));
-    for policy in stack {
-        route.middleware(policy.clone());
     }
 }
 
-type SessionStarter = laravel_http::session::StartSession;
+#[derive(Default)]
+struct Host {
+    paths: matchit::Router<Vec<usize>>,
+}
 
 #[derive(Clone)]
-struct Expected(RouteIdentity, Arc<AtomicBool>);
+struct Entry {
+    identity: RouteIdentity,
+    methods: Vec<Method>,
+    info: RouteInfo,
+    has_policy: bool,
+}
 
-struct CheckMatch(bool);
+struct Matcher {
+    hosts: HashMap<Option<String>, Host>,
+    entries: Vec<Entry>,
+}
+
+// Replace this matcher and the handler-free replay router when the framework
+// exposes matching and middleware/binding metadata:
+// https://github.com/laravel/rust-framework/issues/860
+// https://github.com/laravel/rust-framework/issues/911
+impl Matcher {
+    fn new(table: &RouteTable) -> Result<Self> {
+        let mut entries = Vec::new();
+        let mut groups = HashMap::<_, HashMap<String, Vec<usize>>>::new();
+        // Fallbacks are listed after ordinary routes. A user route may also
+        // use the parameter name "fallback", so only exclude the trailing
+        // fallback-shaped records.
+        let fallback_like = |route: &RouteInfo| {
+            route.uri.ends_with("/{fallback}") && route.methods.iter().any(|m| m == "ANY")
+        };
+        let first_fallback = table
+            .iter()
+            .enumerate()
+            .filter(|(_, route)| !fallback_like(route))
+            .map(|(index, _)| index + 1)
+            .last()
+            .unwrap_or_default();
+        for info in table.iter().take(first_fallback) {
+            let methods = if info.methods.iter().any(|m| m == "ANY") {
+                vec![
+                    Method::GET,
+                    Method::HEAD,
+                    Method::POST,
+                    Method::PUT,
+                    Method::PATCH,
+                    Method::DELETE,
+                    Method::OPTIONS,
+                ]
+            } else {
+                info.methods
+                    .iter()
+                    .map(|m| m.parse().map_err(|error| laravel::Error::new(500, error)))
+                    .collect::<Result<_>>()?
+            };
+            let paths = groups.entry(info.domain.clone()).or_default();
+            for pattern in patterns(&info.uri) {
+                paths.entry(pattern).or_default().push(entries.len());
+            }
+            entries.push(Entry {
+                identity: RouteIdentity::new(&info.uri, info.domain.as_deref()),
+                methods,
+                info: info.clone(),
+                has_policy: false,
+            });
+        }
+
+        let mut hosts = HashMap::new();
+        for (domain, paths) in groups {
+            let mut host = Host::default();
+            for (pattern, entries) in paths {
+                host.paths
+                    .insert(pattern, entries)
+                    .map_err(|error| laravel::Error::new(500, error))?;
+            }
+            hosts.insert(domain, host);
+        }
+        Ok(Self { hosts, entries })
+    }
+
+    fn resolve(&self, host: &str, path: &str, method: &Method) -> Option<(usize, Params)> {
+        let mut best = None;
+        for (domain, routes) in &self.hosts {
+            let Some(mut params) = domain_captures(domain.as_deref(), host) else {
+                continue;
+            };
+            let Ok(found) = routes.paths.at(path) else {
+                continue;
+            };
+            // First pick the most specific path, even if it lacks this
+            // method. Do not retry a less specific path in the same domain.
+            let chosen = found
+                .value
+                .iter()
+                .copied()
+                .find(|&index| {
+                    let methods = &self.entries[index].methods;
+                    methods.contains(method)
+                        && (*method != Method::HEAD || !implicit_head(&self.entries[index]))
+                })
+                .or_else(|| {
+                    (*method == Method::HEAD)
+                        .then(|| {
+                            found
+                                .value
+                                .iter()
+                                .copied()
+                                .find(|&index| self.entries[index].methods.contains(&Method::GET))
+                        })
+                        .flatten()
+                });
+            let Some(index) = chosen else { continue };
+            let priority = (domain.is_none(), index);
+            if best.as_ref().is_some_and(|(winner, _)| *winner <= priority) {
+                continue;
+            }
+            // Decode only the winning route, just like Axum. Bad UTF-8
+            // cannot fall through to a different domain or path.
+            params.extend(
+                found
+                    .params
+                    .iter()
+                    .map(|(key, value)| (key.to_owned(), value.to_owned())),
+            );
+            let first_path = params.len() - found.params.len();
+            best = Some((priority, (params, first_path)));
+        }
+        let ((_, index), (mut params, first_path)) = best?;
+        for (_, value) in &mut params[first_path..] {
+            *value = percent_encoding::percent_decode_str(value)
+                .decode_utf8()
+                .ok()?
+                .into_owned();
+        }
+        Some((index, params))
+    }
+}
+
+type Params = Vec<(String, String)>;
+
+fn domain_captures(pattern: Option<&str>, host: &str) -> Option<Params> {
+    let Some(pattern) = pattern else {
+        return Some(Vec::new());
+    };
+    let mut labels = host.split('.');
+    let mut params = Vec::new();
+    for label in pattern.split('.') {
+        let value = labels.next()?;
+        if let Some(name) = label.strip_prefix('{').and_then(|label| label.strip_suffix('}')) {
+            if value.is_empty()
+                || !value
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+            {
+                return None;
+            }
+            params.push((name.to_owned(), value.to_ascii_lowercase()));
+        } else if !label.eq_ignore_ascii_case(value) {
+            return None;
+        }
+    }
+    labels.next().is_none().then_some(params)
+}
+
+fn patterns(template: &str) -> Vec<String> {
+    let mut result = Vec::new();
+    let mut path = String::new();
+    for segment in template.trim_start_matches('/').split('/') {
+        let mut chars = segment.char_indices().peekable();
+        let mut tail = None;
+        let mut text = String::new();
+        while let Some((index, c)) = chars.next() {
+            if matches!(c, '{' | '}') && chars.peek().is_some_and(|&(_, next)| next == c) {
+                chars.next();
+            } else if c == '{' {
+                tail = segment[index + 1..].strip_suffix('}');
+                break;
+            }
+            text.push(c);
+        }
+        let parameter = tail.map(|tail| tail.strip_suffix('?').map_or((tail, false), |name| (name, true)));
+        if parameter.is_some_and(|(_, optional)| optional) {
+            result.push(if path.is_empty() {
+                "/".to_owned()
+            } else {
+                path.clone()
+            });
+        }
+        path.push('/');
+        for byte in text.bytes() {
+            if !(b'!'..b'\x7f').contains(&byte) || b"\"#<>?^`{}".contains(&byte) {
+                let _ = write!(path, "%{byte:02X}");
+            } else {
+                path.push(char::from(byte));
+            }
+        }
+        if let Some((parameter, _)) = parameter {
+            let name = parameter.split_once(':').map_or(parameter, |(name, _)| name);
+            let _ = write!(path, "{{{name}}}");
+        }
+    }
+    result.push(path);
+    result
+}
+
+/// An explicit binding setting the framework's route list cannot describe.
+///
+/// ```
+/// use laravel::http::Method;
+/// use oxwire::{BindingScope, OxwireServiceProvider};
+/// let provider = OxwireServiceProvider::default().binding_scope(
+///     Method::GET, "/teams/{team}/posts/{post}", None, BindingScope::Scoped,
+/// );
+/// ```
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum BindingScope {
+    /// Like `Route::scope_bindings`: scope every child to its parent.
+    Scoped,
+    /// Like `Route::without_scoped_bindings`: bind each parameter independently.
+    Unscoped,
+}
+
+pub(crate) type Scopes = HashMap<(RouteIdentity, Method), BindingScope>;
+
+pub(crate) enum ReplayOutcome {
+    Skipped,
+    Allowed,
+    Denied(Response),
+}
+
+pub(crate) struct Replay {
+    matcher: Matcher,
+    shadow: axum::Router,
+    real: axum::Router,
+}
+
+impl Replay {
+    pub(crate) fn new(
+        app: Application,
+        policies: &HashMap<&'static str, MiddlewareGroup>,
+        scopes: &Scopes,
+    ) -> Result<Self> {
+        let mut matcher = Matcher::new(app.routes())?;
+        let scopes = resolve_scopes(&matcher.entries, scopes)?;
+        let mut skipped = HashMap::<_, BTreeSet<_>>::new();
+        for entry in &mut matcher.entries {
+            for name in &entry.info.middleware {
+                if policies.contains_key(name.as_str()) {
+                    entry.has_policy = true;
+                } else if app.config().app.debug
+                    && entry
+                        .info
+                        .middleware
+                        .iter()
+                        .any(|name| name == type_name::<PageRender>())
+                {
+                    skipped.entry(&entry.identity).or_default().insert(name);
+                }
+            }
+        }
+        for (route, skipped) in skipped {
+            tracing::warn!(uri = %route.uri, domain = ?route.domain, ?skipped,
+                "Oxwire will not replay unlisted route middleware");
+        }
+        let entries = matcher.entries.clone();
+        let policies = policies.clone();
+        let base_path = app.config().app.base_path.clone();
+        let shadow = Application::configure()
+            .replace_env(Env::default())
+            .with_config(move |config, _| {
+                config.app.base_path = base_path;
+            })
+            .with_middleware(|global, _| {
+                global.prepend(ReplayScope);
+                global.remove::<middleware::SecurityHeaders>();
+                global.remove::<middleware::TrustHosts>();
+                global.remove::<middleware::HandleCors>();
+                global.remove::<middleware::SpoofMethods>();
+                global.remove::<middleware::TrimStrings>();
+                global.remove::<middleware::ConvertEmptyStringsToNull>();
+            })
+            .with_routing(move |routing, _| {
+                routing.routes(move |router| {
+                    for (id, entry) in entries.iter().enumerate() {
+                        // Only the page layer can issue a mounted snapshot. The
+                        // matcher still considers *all* routes, including ones
+                        // that would now shadow a page route.
+                        if !entry.has_policy
+                            || !entry
+                                .info
+                                .middleware
+                                .iter()
+                                .any(|name| name == type_name::<PageRender>())
+                        {
+                            continue;
+                        }
+                        if let Some(domain) = &entry.info.domain {
+                            router.domain(domain).group(|router| {
+                                register(router, id, entry, &policies, scopes.get(&id).copied())
+                            });
+                        } else {
+                            register(router, id, entry, &policies, scopes.get(&id).copied());
+                        }
+                    }
+                });
+            })
+            .try_create()
+            .map_err(|error| laravel::Error::new(500, error))?
+            .into_router();
+        let real = app.into_router();
+        Ok(Self {
+            matcher,
+            shadow,
+            real,
+        })
+    }
+
+    pub(crate) fn router(self) -> axum::Router {
+        self.real.clone().layer(axum::Extension(Arc::new(self)))
+    }
+
+    pub(crate) async fn authorize(
+        &self,
+        source: &axum::http::request::Parts,
+        client: IpAddr,
+        update_path: &str,
+        memo: &Memo,
+    ) -> Result<ReplayOutcome> {
+        let identity: RouteIdentity =
+            serde_json::from_value(memo.route.clone().ok_or_else(|| laravel::abort(404))?)
+                .map_err(|_| laravel::abort(404))?;
+        let original: Uri = format!("{}/{}", memo.origin, memo.path)
+            .parse()
+            .map_err(|_| laravel::abort(404))?;
+        let method: Method = memo.method.parse().map_err(|_| laravel::abort(404))?;
+        let (id, params) = self
+            .matcher
+            .resolve(
+                original.host().ok_or_else(|| laravel::abort(404))?,
+                original.path(),
+                &method,
+            )
+            .filter(|(index, _)| self.matcher.entries[*index].identity == identity)
+            .ok_or_else(|| laravel::abort(404))?;
+        if !self.matcher.entries[id].has_policy {
+            return Ok(ReplayOutcome::Skipped);
+        }
+        let matched = Arc::new(AtomicBool::new(false));
+        // Enter the real app's kernel on the update URI, never the page URI.
+        // Ingress takes this private extension into the handler-free router,
+        // under a fresh context with the real app's container and origin.
+        let mut request = axum::http::Request::builder()
+            .uri(format!("{}{update_path}", memo.origin))
+            .method(Method::POST)
+            .body(Body::empty())
+            .map_err(|_| laravel::abort(404))?;
+        *request.headers_mut() = source.headers.clone();
+        // Keep credentials used by request guards, but do not claim the empty
+        // replay carries the update's transport/body or forwarding metadata.
+        request.headers_mut().retain(|name, _| {
+            !matches!(
+                name,
+                &header::HOST
+                    | &header::CONTENT_TYPE
+                    | &header::CONTENT_LENGTH
+                    | &header::CONTENT_ENCODING
+                    | &header::TRANSFER_ENCODING
+            ) && name.as_str() != "forwarded"
+                && !name.as_str().starts_with("x-forwarded-")
+        });
+        if let Some(authority) = original.authority() {
+            let host = authority.as_str().parse().map_err(|_| laravel::abort(404))?;
+            request.headers_mut().insert(header::HOST, host);
+        }
+        if let Some(session) = source.extensions.get::<Session>() {
+            request.extensions_mut().insert(session.clone());
+        }
+        if let Some(cookies) = source.extensions.get::<EncryptCookies>() {
+            request.extensions_mut().insert(cookies.clone());
+        }
+        request
+            .extensions_mut()
+            .insert(axum::extract::ConnectInfo(SocketAddr::new(client, 0)));
+        request.extensions_mut().insert(Reenter {
+            shadow: self.shadow.clone(),
+            original,
+            method,
+            expected: Expected {
+                id,
+                params,
+                matched: matched.clone(),
+            },
+        });
+        let response = self
+            .real
+            .clone()
+            .oneshot(request)
+            .await
+            .unwrap_or_else(|never| match never {});
+        if !matched.load(Ordering::Relaxed) {
+            return Err(laravel::abort(404));
+        }
+        if response.extensions().get::<Authorized>().is_some() && response.status().is_success() {
+            Ok(ReplayOutcome::Allowed)
+        } else {
+            Ok(ReplayOutcome::Denied(Response::from_http(response)))
+        }
+    }
+}
+
+fn register(
+    router: &mut Router,
+    id: usize,
+    entry: &Entry,
+    policy: &HashMap<&'static str, MiddlewareGroup>,
+    scope: Option<BindingScope>,
+) {
+    // The listing appends implicit HEAD after GET. Register explicit HEAD
+    // separately so it wins over that implicit fallback, as in the real app.
+    let mut methods = entry.methods.clone();
+    if implicit_head(entry) {
+        methods.retain(|method| *method != Method::HEAD);
+    }
+    let route = router.on(&methods, &entry.info.uri, authorized);
+    if let Some(scope) = scope {
+        match scope {
+            BindingScope::Scoped => route.scope_bindings(),
+            BindingScope::Unscoped => route.without_scoped_bindings(),
+        };
+    }
+    route.middleware(CheckMatch(id));
+    for name in &entry.info.middleware {
+        if let Some(middleware) = policy.get(name.as_str()) {
+            route.middleware(middleware.clone());
+        }
+    }
+}
+
+fn resolve_scopes(entries: &[Entry], scopes: &Scopes) -> Result<HashMap<usize, BindingScope>> {
+    let mut resolved = HashMap::new();
+    for ((identity, method), scope) in scopes {
+        let matching = || {
+            entries
+                .iter()
+                .enumerate()
+                .filter(|(_, entry)| &entry.identity == identity && entry.methods.contains(method))
+        };
+        let found = matching()
+            .find(|(_, entry)| *method != Method::HEAD || !implicit_head(entry))
+            .or_else(|| matching().next());
+        let Some((id, _)) = found else {
+            return Err(laravel::abort_with(
+                500,
+                format!(
+                    "no listed route for Oxwire binding scope: {method} /{}",
+                    identity.uri
+                ),
+            ));
+        };
+        if resolved
+            .insert(id, *scope)
+            .is_some_and(|earlier| earlier != *scope)
+        {
+            return Err(laravel::abort_with(
+                500,
+                format!("conflicting Oxwire binding scopes for /{}", identity.uri),
+            ));
+        }
+    }
+    Ok(resolved)
+}
+
+fn implicit_head(entry: &Entry) -> bool {
+    // An explicitly combined GET+HEAD entry has the same behavior on both
+    // methods. Ambiguity only matters when a separate HEAD record exists.
+    entry.methods.contains(&Method::GET) && !entry.info.methods.iter().any(|m| m == "ANY")
+}
+
+#[derive(Clone)]
+pub(crate) struct Reenter {
+    shadow: axum::Router,
+    original: Uri,
+    method: Method,
+    expected: Expected,
+}
+
+impl Reenter {
+    pub(crate) async fn dispatch(self, request: Request) -> Result<Response> {
+        let context = Context::current().ok_or_else(|| laravel::abort(500))?;
+        let mut request = request.into_http();
+        *request.uri_mut() = self.original;
+        *request.method_mut() = self.method;
+        request.extensions_mut().remove::<axum::extract::OriginalUri>();
+        request.extensions_mut().insert(UseContext(context));
+        request.extensions_mut().insert(self.expected);
+        let response = self
+            .shadow
+            .oneshot(request)
+            .await
+            .unwrap_or_else(|never| match never {});
+        Ok(Response::from_http(response))
+    }
+}
+
+#[derive(Clone)]
+struct UseContext(Context);
+
+struct ReplayScope;
+
+impl Middleware for ReplayScope {
+    async fn handle(&self, request: Request, next: Next) -> Result<Response> {
+        let context = request
+            .extension::<UseContext>()
+            .ok_or_else(|| laravel::abort(404))?
+            .0
+            .clone();
+        Ok(context.scope(next.run(request)).await)
+    }
+}
+
+#[derive(Clone)]
+struct Expected {
+    id: usize,
+    params: Params,
+    matched: Arc<AtomicBool>,
+}
+
+struct CheckMatch(usize);
 
 impl Middleware for CheckMatch {
     async fn handle(&self, request: Request, next: Next) -> Result<Response> {
-        if self.0
-            && let Some(expected) = request.extension::<Expected>()
-            && RouteIdentity::of(&request).as_ref() == Some(&expected.0)
+        let expected = request
+            .extension::<Expected>()
+            .ok_or_else(|| laravel::abort(404))?;
+        if expected.id != self.0
+            || request
+                .current_route()
+                .is_none_or(|route| route.params() != expected.params)
         {
-            expected.1.store(true, Ordering::Relaxed);
-            return Ok(next.run(request).await);
+            return Err(laravel::abort(404));
         }
-        Ok(Response::default().with_status(StatusCode::NOT_FOUND))
+        expected.matched.store(true, Ordering::Relaxed);
+        Ok(next.run(request).await)
     }
 }
 
@@ -211,72 +722,113 @@ impl Middleware for CheckMatch {
 struct Authorized;
 
 async fn authorized() -> Response {
-    let mut response = Response::default().with_status(StatusCode::NO_CONTENT);
+    let mut response = Response::default()
+        .with_status(StatusCode::NO_CONTENT)
+        .into_http();
     response.extensions_mut().insert(Authorized);
-    response
+    Response::from_http(response)
 }
 
-pub(crate) async fn authorize(
-    router: &axum::Router,
-    source: &axum::http::request::Parts,
-    client: IpAddr,
-    memo: &Memo,
-) -> Result<Option<Response>> {
-    let context = Context::current().ok_or_else(|| laravel::abort(500))?;
-    let identity: RouteIdentity =
-        serde_json::from_value(memo.route.clone().ok_or_else(|| laravel::abort(404))?)
-            .map_err(|_| laravel::abort(404))?;
-    let uri = format!("{}/{}", memo.origin, memo.path);
-    let mut request = axum::http::Request::builder()
-        .uri(uri)
-        .method(memo.method.as_str())
-        .body(Body::empty())
-        .map_err(|_| laravel::abort(404))?;
-    // Rebuild the HTTP request without the update's loaded input, stale route,
-    // or cached principal. Only transfer facts that belong to this session.
-    for name in [
-        header::HOST,
-        header::COOKIE,
-        header::AUTHORIZATION,
-        header::USER_AGENT,
-    ] {
-        for value in source.headers.get_all(&name) {
-            request.headers_mut().append(name.clone(), value.clone());
-        }
-    }
-    if let Some(session) = source.extensions.get::<Session>() {
-        request.extensions_mut().insert(session.clone());
-    }
-    request
-        .extensions_mut()
-        .insert(axum::extract::ConnectInfo(SocketAddr::new(client, 0)));
-    let matched = Arc::new(AtomicBool::new(false));
-    request
-        .extensions_mut()
-        .insert(Expected(identity, matched.clone()));
+#[cfg(test)]
+mod tests {
+    use laravel::http::{HeaderValue, header::HeaderName};
 
-    // A replay must not overwrite the outer request's route or reuse its
-    // request-local authorizations. With no request state, Laravel attaches
-    // its genuine CurrentRoute and route parameters to the rebuilt request.
-    let response = context
-        .of_application()
-        .scope(router.clone().oneshot(request))
-        .await;
-    let response = match response {
-        Ok(response) => response,
-        Err(never) => match never {},
-    };
-    if !matched.load(Ordering::Relaxed) {
-        return Err(laravel::abort(404));
+    use super::*;
+
+    async fn report(request: Request) -> Result<Response> {
+        let route = request.current_route().ok_or_else(|| laravel::abort(500))?;
+        let data = serde_json::to_string(&(RouteIdentity::of(&request), route.params()))
+            .map_err(|error| laravel::Error::new(500, error))?;
+        let value =
+            HeaderValue::from_bytes(data.as_bytes()).map_err(|error| laravel::Error::new(500, error))?;
+        Ok(Response::default().with_header(HeaderName::from_static("x-route"), value))
     }
-    if response.status().is_success() {
-        if response.extensions().get::<Authorized>().is_some() {
-            Ok(None)
-        } else {
-            // A 2xx short circuit did not reach the replay authorization gate.
-            Err(laravel::abort(403))
+
+    async fn fallback() -> Response {
+        Response::default().with_header("x-fallback", "true")
+    }
+
+    #[tokio::test]
+    async fn public_matcher_agrees_with_the_framework_router() -> Result<()> {
+        let app = Application::configure()
+            .replace_env(Env::default())
+            .with_middleware(|global, _| {
+                global.remove::<middleware::TrustHosts>();
+            })
+            .with_routing(|routing, _| {
+                routing.routes(|routes| {
+                    routes.get("/items/{id}", report);
+                    routes.post("/items/new", report);
+                    routes.on(&[Method::HEAD], "/items/{id:key}", report);
+                    routes.get("/archive/{year?}/{month?}", report);
+                    routes.get("/doc/pre-{id}", report);
+                    routes.get("/files/{*rest}", report);
+                    routes.get("/café/{{map}}/{record:slug?}", report);
+                    routes.any("/any", report);
+                    routes.any("/ordinary/{fallback}", report);
+                    routes.get("/host/fixed", report);
+                    routes.domain("{team}.example.test").group(|routes| {
+                        routes.get("/host/{id:key}", report);
+                    });
+                    routes.domain("blue.example.test").group(|routes| {
+                        routes.get("/host/fixed", report);
+                        routes.post("/host/fixed", report);
+                    });
+                    routes.fallback(fallback);
+                });
+            })
+            .try_create()
+            .map_err(|error| laravel::Error::new(500, error))?;
+        let matcher = Matcher::new(app.routes())?;
+        let real = app.into_router();
+        let host = "app.test";
+        for (domain, method, path) in [
+            (host, Method::GET, "/items/%E2%98%83"),
+            (host, Method::HEAD, "/items/9"),
+            (host, Method::HEAD, "/archive"),
+            (host, Method::GET, "/archive/2026"),
+            (host, Method::GET, "/archive/2026/12"),
+            (host, Method::GET, "/items/new"),
+            (host, Method::POST, "/items/new"),
+            (host, Method::GET, "/doc/pre-9"),
+            (host, Method::GET, "/files/a/b%2Fc"),
+            (host, Method::GET, "/files/%FF"),
+            (host, Method::GET, "/caf%C3%A9/%7Bmap%7D"),
+            (host, Method::GET, "/caf%C3%A9/%7Bmap%7D/prent"),
+            (host, Method::DELETE, "/any"),
+            (host, Method::OPTIONS, "/any"),
+            (host, Method::GET, "/ordinary/7"),
+            (host, Method::TRACE, "/any"),
+            ("BLUE.example.test", Method::GET, "/host/fixed"),
+            ("blue.example.test", Method::POST, "/host/fixed"),
+            ("red.example.test", Method::GET, "/host/fixed"),
+            ("example.test", Method::GET, "/host/fixed"),
+            (host, Method::GET, "/missing"),
+        ] {
+            let ours = matcher
+                .resolve(domain, path, &method)
+                .map(|(index, params)| (Some(matcher.entries[index].identity.clone()), params));
+            let request = axum::http::Request::builder()
+                .uri(format!("http://{domain}:8888{path}"))
+                .method(method.clone())
+                .body(Body::empty())
+                .map_err(|error| laravel::Error::new(500, error))?;
+            let response = real
+                .clone()
+                .oneshot(request)
+                .await
+                .unwrap_or_else(|never| match never {});
+            let expected: Option<(Option<RouteIdentity>, Params)> = response
+                .headers()
+                .get("x-route")
+                .map(|value| serde_json::from_slice(value.as_bytes()))
+                .transpose()
+                .map_err(|error| laravel::Error::new(500, error))?;
+            assert_eq!(ours, expected, "{method} {domain}{path}");
+            if path == "/missing" {
+                assert!(response.headers().contains_key("x-fallback"));
+            }
         }
-    } else {
-        Ok(Some(Response::from_http(response)))
+        Ok(())
     }
 }

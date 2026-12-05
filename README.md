@@ -54,13 +54,13 @@ for provider registration and current limitations.
 <!-- kit:compatibility -->
 | Crate | Framework | MSRV |
 | --- | --- | --- |
-| `oxwire` | `laravel-rust` =0.2.0 | 1.99 |
+| `oxwire` | `laravel-rust` 0.2 | 1.99 |
 | `oxwire-core` | none | 1.99 |
 | `oxwire-macros` | none | 1.99 |
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-27 tests · 3 fuzz targets (counted by `kit readme`)
+32 tests · 3 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 ## Contributing

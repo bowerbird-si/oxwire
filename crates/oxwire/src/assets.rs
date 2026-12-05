@@ -1,5 +1,4 @@
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use laravel_core::embed::EmbeddedInternals as _;
 use serde_json::json;
 use sha2::{Digest, Sha384};
 
@@ -7,7 +6,7 @@ use crate::{OxwireConfig, escape_attribute};
 
 const NORMAL: &str = "livewire.min.js";
 const CSP: &str = "livewire.csp.min.js";
-pub(crate) const EMBEDDED: laravel_core::embed::Embedded = laravel::embed!("assets/livewire");
+const EMBEDDED: laravel::embed::Embedded = laravel::embed!("assets/livewire");
 
 // Livewire v4.4.11, FrontendAssets::styles (MIT). See the adjacent provenance file.
 const STYLE: &str = include_str!("../assets/livewire/styles.html");
@@ -57,15 +56,20 @@ pub(crate) fn scripts(config: &OxwireConfig, origin: &str, csrf: &str, mode: Scr
             let filename = if config.csp { CSP } else { NORMAL };
             let src = laravel::url::vendor_asset("oxwire", filename);
             // Hash the exact bytes that the framework serves, including app overrides.
-            let bytes = laravel::config().app.public_path("vendor/oxwire").join(filename);
-            let integrity = match std::fs::read(bytes) {
-                Ok(bytes) => STANDARD.encode(Sha384::digest(bytes)),
-                Err(_) => STANDARD.encode(Sha384::digest(
-                    EMBEDDED
-                        .read(filename, laravel::config().app.debug)
-                        .unwrap_or_default(),
-                )),
-            };
+            let app = &laravel::config().app;
+            let published = app.public_path("vendor/oxwire").join(filename);
+            let source = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/livewire"));
+            let on_disk = std::fs::read(published).ok().or_else(|| {
+                app.debug
+                    .then(|| std::fs::read(source.join(filename)).ok())
+                    .flatten()
+            });
+            let integrity = STANDARD.encode(Sha384::digest(
+                on_disk
+                    .as_deref()
+                    .or_else(|| EMBEDDED.get(filename))
+                    .unwrap_or_default(),
+            ));
             let progress = if progress.is_empty() {
                 ""
             } else {

@@ -90,4 +90,4 @@ mod routes;
 
 pub use config::OxwireConfig;
 pub use provider::OxwireServiceProvider;
-pub use routes::PersistentMiddleware;
+pub use routes::{BindingScope, PersistentMiddleware, PersistentPolicy};

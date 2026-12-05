@@ -4,18 +4,19 @@ use std::{
 };
 
 use laravel::{
+    Application,
     config::{Config, Env},
     container::{Container, Registrar},
+    crypt::Encrypter,
     foundation::ServiceProvider,
-    http::{MiddlewareGroup, middleware::LimitBody},
+    http::{Method, MiddlewareGroup, middleware::LimitBody},
 };
-use laravel_core::{crypt::Encrypter, embed::Embedded};
 
 use crate::{
-    OxwireConfig, PersistentMiddleware, Result, SnapshotKeys, assets,
+    BindingScope, OxwireConfig, PersistentMiddleware, Result, SnapshotKeys,
     component::{Registration, protocol},
     endpoint::{Ingress, update},
-    page::{PageRender, extensions, inline_namespace},
+    page::{PageRender, extensions},
     routes,
 };
 
@@ -26,26 +27,31 @@ use crate::{
 /// use oxblade_laravel::{BladeEngine, BladeServiceProvider};
 /// use oxwire::OxwireServiceProvider;
 ///
+/// # async fn app() -> oxwire::Result<axum::Router> {
 /// let app = Application::configure().with_providers(|providers| {
 ///     providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
 ///     providers.add(OxwireServiceProvider::default());
-/// });
+/// }).create();
+/// OxwireServiceProvider::router(app).await
+/// # }
 /// ```
 pub struct OxwireServiceProvider {
     persistent: HashMap<&'static str, MiddlewareGroup>,
+    scopes: routes::Scopes,
 }
 
 impl Default for OxwireServiceProvider {
     fn default() -> Self {
         Self {
             persistent: routes::defaults(),
+            scopes: routes::Scopes::new(),
         }
     }
 }
 
 impl OxwireServiceProvider {
     /// Add or replace replay middleware whose type occurs on the original
-    /// route. Unrecognized route middleware makes updates fail closed.
+    /// route. Unregistered middleware is skipped, as in Livewire.
     pub fn persistent_middleware(
         mut self,
         middleware: impl IntoIterator<Item = PersistentMiddleware>,
@@ -54,13 +60,47 @@ impl OxwireServiceProvider {
             .extend(middleware.into_iter().map(PersistentMiddleware::into_entry));
         self
     }
+
+    /// Mirror a route's explicit binding setting. Without an override, only
+    /// child parameters with a custom key (such as `{post:slug}`) are scoped.
+    /// Use the same HTTP method, URI template and domain as the page route.
+    pub fn binding_scope(
+        mut self,
+        method: Method,
+        uri: &str,
+        domain: Option<&str>,
+        scope: BindingScope,
+    ) -> Self {
+        self.scopes
+            .insert((routes::RouteIdentity::new(uri, domain), method), scope);
+        self
+    }
+
+    /// Boot an application with Oxwire and prepare its router for update replay.
+    ///
+    /// The public route list is available only on the built application, not
+    /// in a provider's boot hook. Serve the router returned here instead of
+    /// calling `Application::into_router` directly.
+    ///
+    /// ```no_run
+    /// # async fn serve(app: laravel::Application) -> oxwire::Result<()> {
+    /// let router = oxwire::OxwireServiceProvider::router(app).await?;
+    /// # drop(router);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub async fn router(app: Application) -> Result<axum::Router> {
+        app.boot().await?;
+        let runtime = app.resolve::<Arc<Runtime>>().await;
+        Ok(routes::Replay::new(app, &runtime.persistent, &runtime.scopes)?.router())
+    }
 }
 
 pub(crate) struct Runtime {
     pub config: OxwireConfig,
     pub update_path: String,
     pub components: HashMap<&'static str, &'static Registration>,
-    pub shadow: OnceLock<axum::Router>,
+    scopes: routes::Scopes,
     persistent: HashMap<&'static str, MiddlewareGroup>,
     keys: OnceLock<SnapshotKeys>,
 }
@@ -68,10 +108,6 @@ pub(crate) struct Runtime {
 impl Runtime {
     pub(crate) fn keys(&self) -> Result<&SnapshotKeys> {
         self.keys.get().ok_or_else(|| laravel::abort(500))
-    }
-
-    pub(crate) fn routes(&self) -> Result<&axum::Router> {
-        self.shadow.get().ok_or_else(|| laravel::abort(500))
     }
 
     pub(crate) fn release(&self, component: &Registration) -> String {
@@ -92,10 +128,10 @@ impl ServiceProvider for OxwireServiceProvider {
         let mut components = HashMap::new();
         for entry in inventory::iter::<Registration> {
             components.insert(entry.name, entry);
-            if !entry.files.is_empty() {
-                app.views()
-                    .namespace(&inline_namespace(entry.name), Embedded::__new("", entry.files));
-            }
+        }
+        if components.values().any(|entry| !entry.files.is_empty()) {
+            app.views()
+                .namespace("oxwire-inline", laravel::embed!("assets/views"));
         }
         let runtime = Arc::new(Runtime {
             config,
@@ -103,7 +139,7 @@ impl ServiceProvider for OxwireServiceProvider {
             components,
             persistent: self.persistent.clone(),
             keys: OnceLock::new(),
-            shadow: OnceLock::new(),
+            scopes: self.scopes.clone(),
         });
         app.instance(runtime.clone());
         app.middleware().prepend(Ingress(runtime.clone()));
@@ -115,7 +151,7 @@ impl ServiceProvider for OxwireServiceProvider {
                 .post(&update_path, update)
                 .middleware(LimitBody::bytes(max_body));
         });
-        app.routing().assets("oxwire", assets::EMBEDDED);
+        app.routing().assets("oxwire", laravel::embed!("assets/livewire"));
     }
 
     async fn boot(&self, app: &Container) -> Result<()> {
@@ -136,7 +172,6 @@ impl ServiceProvider for OxwireServiceProvider {
         let _ = runtime
             .keys
             .set(SnapshotKeys::new(current, &previous).map_err(protocol)?);
-        let _ = runtime.shadow.set(routes::shadow(&runtime.persistent)?);
         Ok(())
     }
 }

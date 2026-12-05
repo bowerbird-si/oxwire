@@ -23,16 +23,24 @@ Laravel for Rust 0.2 has no public API to match a path to its route and middlewa
   has against a request rebuilt from the memo. A route that no longer resolves, or a different origin, is a 404,
   as in Livewire. If the context can't be rebuilt, the update fails closed.
 - Matching uses the framework's matcher once it offers path matching. Until then, Oxwire's provider builds a
-  registration-time copy of the route table from the routes the app registers, with the same semantics, kept
-  equal to the framework's routing by tests.
-- `persistent_middleware([..])` is Livewire's `addPersistentMiddleware`. The defaults cover the framework's
-  authentication, authorization and tenancy middleware.
+  matcher from the built application's public route listing, kept equal to the framework's routing by tests.
+  A second, handler-free router built through the public builder lets the selected policies use native
+  model binding and auth responses. The application serves it through `OxwireServiceProvider::router`.
+- `persistent_middleware([..])` is Livewire's `addPersistentMiddleware`. The defaults cover session auth,
+  email verification and guest redirects. Register typed guards and app policies explicitly. Skip middleware
+  that is not on the persistent list.
+- Use Laravel's default custom-key scoping unless the provider sets an explicit per-route binding override.
+  The public listing does not expose those settings yet ([laravel/rust-framework#911](https://github.com/laravel/rust-framework/issues/911)).
 - Component guards stay an optional extra, not a replacement.
 
 ## Consequences
 
 - Authorization on updates matches Livewire's.
 - Until the framework's matcher exists, Oxwire keeps a second copy of routing semantics; tests keep it honest.
+- Model binding is on demand from a replay check. The listing does not expose typed handler arguments.
+- Replay takes a fresh trip through the application kernel for its request-local auth state and origin.
+  The replay branches at Oxwire's global ingress. Application middleware prepended before that ingress
+  also sees the internal request, and the original page handler never runs.
 - The tests cover a policy added after mount, a route that rematches differently, a record whose ownership
   changed, middleware that redirects, and a bundled request whose components come from different original
   routes.

@@ -1,6 +1,6 @@
 use std::{future::Future, pin::Pin};
 
-use axum::extract::FromRequestParts;
+use axum::{body::Body, extract::FromRequestParts, response::IntoResponse as _};
 use laravel::{http::Request, session::Session};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
@@ -49,9 +49,14 @@ impl Cx {
     /// }
     /// ```
     pub async fn extract<T: FromRequestParts<()>>(&mut self) -> Result<T> {
-        laravel_http::http::__extract(&mut self.request)
-            .await
-            .map_err(|response| laravel::abort(response.status()))
+        let request = std::mem::replace(
+            &mut self.request,
+            Request::from_http(axum::http::Request::new(Body::empty())),
+        );
+        let (mut parts, body) = request.into_http().into_parts();
+        let result = T::from_request_parts(&mut parts, &()).await;
+        self.request = Request::from_http(axum::http::Request::from_parts(parts, body));
+        result.map_err(|rejection| laravel::abort(rejection.into_response().status()))
     }
 }
 

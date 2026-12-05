@@ -16,8 +16,15 @@ let app = Application::configure()
     })
     .with_config(|config, _| {
         config.section_mut::<OxwireConfig>().csp = true;
-    });
+    })
+    .create();
+let router = OxwireServiceProvider::router(app).await?;
+// Serve `router` with Axum.
 ```
+
+Oxwire needs the finished application's route list. Use
+`OxwireServiceProvider::router(app)` in place of `app.into_router()` for HTTP
+serving. It also boots the application.
 
 Declare the component and the actions the client may call:
 
@@ -49,18 +56,45 @@ Use a separate view by omitting `template`. The default for `Counter` is
 
 ## Authorization on updates
 
-Oxwire re-matches the original page route before it hydrates any component.
-It replays the route's supported auth middleware and any policies registered
-through `OxwireServiceProvider::persistent_middleware`. Create one `PersistentMiddleware::new(policy)` and clone
-it into both the page route and the provider. Give separate policy
-configurations distinct middleware types. A route with unknown middleware
-fails closed. Use request-parts extractors and the rebuilt request's route
-parameters in replay policies. The overlay cannot replay page handlers,
-reconstruct their handler identity or recover the original query string.
-Routes with multiple parameters are denied because Laravel 0.2 does not
-expose their scoped route binding settings. Authorize the current principal in each action that makes a protected
-change. An action's `Cx` extractors see the update request, not the rebuilt page
-request.
+Oxwire checks the signed origin and re-matches the original page route before
+it hydrates any component. If the route is gone or its URI template or domain
+changed, the update returns 404.
+
+The default persistent list runs Laravel's `Authenticate`,
+`RequireVerifiedEmail` and `RedirectIfAuthenticated`. Register typed request
+guards with `PersistentMiddleware::guard::<G>()` for routes using
+`Authenticate::via::<G>()`. Laravel for Rust 0.2 exposes `Request::authorize`
+rather than a generic `can` route middleware. Use
+`PersistentMiddleware::authorize::<M>(check)` to replay the same policy check
+as the original middleware type `M`, or implement `PersistentPolicy` and
+register it as `PersistentMiddleware::new::<M>(policy)` through
+`OxwireServiceProvider::persistent_middleware`. Use a different middleware
+type for each policy configuration, or choose the setting from the matched
+route in the replay check. As in Livewire, unlisted route middleware is skipped.
+Debug mode logs the skipped type names once per route.
+
+Use the rebuilt `Request` for its user, session and route parameters.
+`request.model::<T>(name)` resolves the current record on demand. The listing
+doesn't describe the handler's typed arguments, so add a persistent check if
+an update must fail when a record bound by the page handler disappears.
+The handler, query string and body aren't replayed. Use the matched URI
+template or domain, not `request.route_is`, to distinguish page routes in a
+check. A child binding is scoped by default
+when its URI names a custom key, such as `{post:slug}`. The public route list
+doesn't expose `scope_bindings` or `without_scoped_bindings`. Mirror either
+setting in the provider until the framework exposes it:
+
+```rust
+use laravel::http::Method;
+use oxwire::{BindingScope, OxwireServiceProvider};
+
+let provider = OxwireServiceProvider::default().binding_scope(
+    Method::GET, "/teams/{team}/posts/{post}", None, BindingScope::Scoped,
+);
+```
+
+An action's `Cx` extractors still see the update request. Authorize the current
+principal in each action that makes a protected change.
 
 This milestone covers basic components, mounts, typed writes, plain actions
 and the counter browser round trip. It does not claim full Livewire parity.

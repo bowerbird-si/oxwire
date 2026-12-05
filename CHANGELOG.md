@@ -15,3 +15,11 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 - Laravel for Rust integration for mounting Blade components, typed updates,
   action dispatch, persistent route middleware and embedded browser assets.
 - Differential browser coverage for the counter with the standard and CSP bundles.
+
+### Changed
+
+- **Breaking:** Serve the application with `OxwireServiceProvider::router` to
+  prepare replay from the public route list. Register app checks as
+  `PersistentMiddleware::new::<OriginalMiddleware>(policy)`.
+- Updates replay only listed policies and use Laravel's default nested model
+  binding, with explicit per-route overrides for custom scoping.
