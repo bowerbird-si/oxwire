@@ -378,6 +378,7 @@ mod adapter {
     #[derive(Serialize, Deserialize)]
     struct OptionalFormProbe {
         finished: Vec<String>,
+        hook_argument: Value,
         form: Option<OptionalForm>,
     }
 
@@ -385,6 +386,7 @@ mod adapter {
         fn default() -> Self {
             Self {
                 finished: vec![],
+                hook_argument: Value::Null,
                 form: Some(OptionalForm {
                     owner: "owner".into(),
                     title: "title".into(),
@@ -403,6 +405,12 @@ mod adapter {
     impl oxwire::Hooks for OptionalFormProbe {
         fn boot(&mut self, _: &mut Cx) -> oxwire::Result<()> {
             FORM_HOOKS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+        fn updating(&mut self, path: &Path<'_>, value: &Value, _: &mut Cx) -> oxwire::Result<()> {
+            if path.segments() == ["form", "nested"] {
+                self.hook_argument = value.clone();
+            }
             Ok(())
         }
     }
@@ -429,7 +437,7 @@ mod adapter {
             .set(
                 "form",
                 json!({"title":"__rm__","owner":"owner","factor":1,
-                                 "nested":{"weight":1000000000000000000_u64,"title":"new"}}),
+                                 "nested":{"weight":1000000000000000001_u64,"title":"new"}}),
             )
             .await
             .assert_status(200);
@@ -437,6 +445,14 @@ mod adapter {
         assert_eq!(mounted.get("form.sibling"), Some(json!("sibling")));
         assert_eq!(mounted.get("finished"), Some(json!(["form.title"])));
         assert_eq!(mounted.get("form.nested.title"), Some(json!("new")));
+        assert_eq!(mounted.get("hook_argument"), Some(json!({"title":"new"})));
+        assert_eq!(mounted.instance().form.as_ref().unwrap().nested.weight, 1e18);
+
+        mounted
+            .set("form", json!({"nested":{"weight":1000000000000000001_u64}}))
+            .await
+            .assert_status(200);
+        assert_eq!(mounted.get("hook_argument"), Some(json!({"title":"new"})));
         let hooks = FORM_HOOKS.load(std::sync::atomic::Ordering::SeqCst);
         mounted
             .set("form", json!({"title":"ignored","nested":{"weight":2}}))
@@ -460,6 +476,84 @@ mod adapter {
             .set("form", json!({"owner":"other"}))
             .await
             .assert_status(419);
+    }
+
+    #[derive(Serialize, Deserialize, Wire)]
+    #[wire(key = "id")]
+    struct KeyedRow {
+        id: u32,
+        #[locked]
+        owner: String,
+        title: String,
+    }
+
+    #[oxwire::component(template = "<div>batch</div>")]
+    #[derive(Serialize, Deserialize)]
+    struct KeyedBatch {
+        rows: Vec<KeyedRow>,
+    }
+
+    impl Default for KeyedBatch {
+        fn default() -> Self {
+            Self {
+                rows: vec![
+                    KeyedRow {
+                        id: 1,
+                        owner: "first".into(),
+                        title: "one".into(),
+                    },
+                    KeyedRow {
+                        id: 2,
+                        owner: "second".into(),
+                        title: "two".into(),
+                    },
+                ],
+            }
+        }
+    }
+
+    static BATCH_HOOKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    impl oxwire::Hooks for KeyedBatch {
+        fn boot(&mut self, _: &mut Cx) -> oxwire::Result<()> {
+            BATCH_HOOKS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+        fn updating(&mut self, _: &Path<'_>, _: &Value, _: &mut Cx) -> oxwire::Result<()> {
+            BATCH_HOOKS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn positional_writes_are_checked_against_the_staged_keyed_order() {
+        let app = application();
+        let mut mounted = oxwire::test::<KeyedBatch>(&app).mount(()).await;
+        let hooks = BATCH_HOOKS.load(std::sync::atomic::Ordering::SeqCst);
+        mounted
+            .set_batch(json!({
+                "rows":[{"id":2},{"id":1}],
+                "rows.0":{"owner":"first","title":"rejected"}
+            }))
+            .await
+            .assert_status(419);
+        mounted
+            .set_batch(json!({
+                "rows.0":{"owner":"first","title":"cannot remap"},
+                "rows":[{"id":2},{"id":1}]
+            }))
+            .await
+            .assert_status(419);
+        assert_eq!(BATCH_HOOKS.load(std::sync::atomic::Ordering::SeqCst), hooks);
+        mounted
+            .set_batch(json!({
+                "rows":[{"id":2},{"id":1}],
+                "rows.0":{"owner":"second","title":"accepted"}
+            }))
+            .await
+            .assert_status(200);
+        assert_eq!(mounted.get("rows.0.title"), Some(json!("accepted")));
+        assert_eq!(mounted.get("rows.0.owner"), Some(json!("second")));
     }
 
     #[oxwire::component(template = "<div>{{ count }}</div>")]

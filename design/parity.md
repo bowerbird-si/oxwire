@@ -135,3 +135,13 @@ Protected descendant edits are checked for the whole update bundle before
 application hooks run. Locked float echoes use browser numeric
 equality and are discarded without writing. A numeric string is not a
 numeric echo.
+
+### Staged property batches
+
+Oxwire validates browser updates in request order on hydrated scratch state
+before running any update lifecycle hooks. A positional path is checked
+against the staged collection and must still address the same keyed row
+when the batch is complete. Updating hooks receive writable input only,
+without protected echoes, and run before the touched wire roots are committed.
+Updated hooks see the committed batch. A rejected batch runs neither hook.
+An unchanged browser numeric echo does not replace the exact stored value.

@@ -103,13 +103,11 @@ pub fn wire_echo_eq(original: &Value, incoming: &Value) -> bool {
             if a == b {
                 return true;
             }
-            // Keep integer-to-integer comparisons exact. If either operand is
-            // floating-point, compare at browser precision. An equal echo is
-            // discarded rather than installed into the protected field.
-            (a.as_str().contains(['.', 'e', 'E']) || b.as_str().contains(['.', 'e', 'E']))
-                && a.as_f64()
-                    .zip(b.as_f64())
-                    .is_some_and(|(a, b)| a.is_finite() && a == b)
+            // The browser compares JSON numbers as binary64. An equal echo
+            // is discarded rather than installed into the protected field.
+            a.as_f64()
+                .zip(b.as_f64())
+                .is_some_and(|(a, b)| a.is_finite() && a == b)
         }
         (Value::Array(a), Value::Array(b)) => {
             a.len() == b.len() && a.iter().zip(b).all(|(a, b)| wire_echo_eq(a, b))

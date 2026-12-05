@@ -630,6 +630,11 @@ pub trait Component: Wire + Default + Send + 'static {
     /// State field declared as the target of an outer `wire:model`, e.g. `Some("value")`.
     const MODELABLE: Option<&'static str> = None;
 
+    #[doc(hidden)]
+    fn __commit_staged(&mut self, staged: Self, _: &std::collections::BTreeSet<String>) {
+        *self = staged;
+    }
+
     /// Assign a field declared for parent-to-child composition.
     /// The component macro implements this for declared fields only.
     fn set_composition_prop(&mut self, _: &str, _: Value) -> Result<()> {
@@ -907,7 +912,6 @@ pub(crate) fn event_params(params: CallParams) -> Result<(String, CallParams)> {
 }
 
 pub(crate) trait Instance: Send {
-    #[cfg(feature = "testing")]
     fn into_any(self: Box<Self>) -> Box<dyn std::any::Any + Send>;
     fn apply_mount_props(&mut self, cx: &Cx, props: &Props) -> Result<()>;
     fn mount<'a>(&'a mut self, cx: &'a mut Cx, props: &'a mut Props) -> ActionFuture<'a>;
@@ -923,7 +927,13 @@ pub(crate) trait Instance: Send {
     fn state(&self) -> Result<Value>;
     fn listener_names(&self) -> Result<Vec<String>>;
     fn client_js(&mut self) -> Props;
-    fn preflight_write(&self, path: &crate::Path<'_>, value: &Value, literal: bool) -> Result<()>;
+    fn keyed_identities(&self, path: &crate::Path<'_>) -> Vec<(usize, Value)>;
+    fn hook_value(&self, path: &crate::Path<'_>, value: Value) -> Option<Value>;
+    fn commit_staged(
+        &mut self,
+        staged: Box<dyn Instance>,
+        roots: &std::collections::BTreeSet<String>,
+    ) -> Result<()>;
     fn permits_path(&self, path: &crate::Path<'_>) -> bool;
     fn hook<'a>(&'a mut self, phase: Lifecycle<'a>, cx: &'a mut Cx) -> HookFuture<'a>;
     fn wire_properties(&self) -> &'static [oxwire_core::__private::Field];
@@ -939,7 +949,6 @@ impl<T: Component> Instance for T {
         T::apply_mount_props(self, cx, props)
     }
 
-    #[cfg(feature = "testing")]
     fn into_any(self: Box<Self>) -> Box<dyn std::any::Any + Send> {
         self
     }
@@ -1007,15 +1016,50 @@ impl<T: Component> Instance for T {
         action_value(self)
     }
 
-    fn preflight_write(&self, path: &crate::Path<'_>, value: &Value, literal: bool) -> Result<()> {
-        oxwire_core::__private::check_edit_depth(path.segments().len(), value)
-            .map_err(|error| protocol(error.into()))?;
-        if T::shape().edit_needs_preflight(path.segments()) {
-            let removed = !literal && path.segments().len() > 1 && value.as_str() == Some("__rm__");
-            let _ = self
-                .edit(path.segments(), (!removed).then(|| value.clone()))
-                .map_err(|error| protocol(error.into()))?;
+    fn keyed_identities(&self, path: &crate::Path<'_>) -> Vec<(usize, Value)> {
+        use oxwire_core::__private::Shape;
+        fn peel(mut shape: Shape) -> Shape {
+            while let Shape::Option(inner) | Shape::Tagged { inner, .. } = shape {
+                shape = inner();
+            }
+            shape
         }
+
+        let parts = path.segments();
+        (1..parts.len())
+            .filter_map(|len| {
+                let (Shape::List(inner) | Shape::Ordered(_, inner)) =
+                    peel(T::shape().shape_at(&parts[..len])?)
+                else {
+                    return None;
+                };
+                let Shape::Struct { key: Some(key), .. } = peel(inner()) else {
+                    return None;
+                };
+                let mut key_path = parts[..=len].to_vec();
+                key_path.push(key);
+                self.read(&key_path).ok().map(|value| (len, value))
+            })
+            .collect()
+    }
+
+    fn hook_value(&self, path: &crate::Path<'_>, value: Value) -> Option<Value> {
+        match T::shape().shape_at(path.segments()) {
+            Some(shape) => shape.without_echoes(value),
+            None => Some(value),
+        }
+    }
+
+    fn commit_staged(
+        &mut self,
+        staged: Box<dyn Instance>,
+        roots: &std::collections::BTreeSet<String>,
+    ) -> Result<()> {
+        let staged = staged
+            .into_any()
+            .downcast::<T>()
+            .map_err(|_| laravel::abort(500))?;
+        self.__commit_staged(*staged, roots);
         Ok(())
     }
 

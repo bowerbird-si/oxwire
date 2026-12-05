@@ -286,19 +286,68 @@ impl Shape {
         }
     }
 
-    /// Whether a path edit can replace protected descendants or legacy state.
-    pub fn edit_needs_preflight(&self, path: &[&str]) -> bool {
-        match (*self, path.split_first()) {
-            (Self::LegacyModel | Self::TypedModel(crate::synth::ModelCodec { legacy: true, .. }), _) => true,
-            (Self::Option(inner) | Self::Tagged { inner, .. }, _) => inner().edit_needs_preflight(path),
-            (Self::Struct { fields, .. }, Some((head, tail))) => {
-                field(fields, head).is_ok_and(|f| (f.shape)().edit_needs_preflight(tail))
+    /// Find a declared shape at a path for hook projection.
+    pub fn shape_at(self, path: &[&str]) -> Option<Self> {
+        let Some((head, tail)) = path.split_first() else {
+            return Some(self);
+        };
+        match self {
+            Self::Option(inner) | Self::Tagged { inner, .. } => inner().shape_at(path),
+            Self::Struct { fields, .. } => (field(fields, head).ok()?.shape)().shape_at(tail),
+            Self::List(inner) | Self::Map(inner) | Self::Ordered(_, inner) => inner().shape_at(tail),
+            _ => None,
+        }
+    }
+
+    /// Omit protected members from a validated hook argument.
+    pub fn without_echoes(self, value: Value) -> Option<Value> {
+        match (self, value) {
+            (Self::Option(inner) | Self::Tagged { inner, .. }, value) => inner().without_echoes(value),
+            (Self::Struct { fields, key, .. }, Value::Object(mut object)) => {
+                let was_empty = object.is_empty();
+                object.retain(|name, value| {
+                    let Ok(field) = field(fields, name) else {
+                        return true;
+                    };
+                    let shape = (field.shape)();
+                    if field.locked || key == Some(name.as_str()) || protected_echo(shape) {
+                        return false;
+                    }
+                    if let Some(child) = shape.without_echoes(std::mem::take(value)) {
+                        *value = child;
+                        true
+                    } else {
+                        false
+                    }
+                });
+                (was_empty || !object.is_empty()).then_some(Value::Object(object))
             }
-            (Self::List(inner) | Self::Map(inner) | Self::Ordered(_, inner), Some((_, tail))) => {
-                inner().edit_needs_preflight(tail)
+            (Self::List(inner) | Self::Ordered(_, inner), Value::Array(values)) => {
+                let mut visible = values.is_empty();
+                let values = values
+                    .into_iter()
+                    .map(|value| {
+                        let child = inner().without_echoes(value);
+                        visible |= child.is_some();
+                        child.unwrap_or_default()
+                    })
+                    .collect();
+                visible.then_some(Value::Array(values))
             }
-            (shape, None) => shape.protected() || matches!(shape, Self::Struct { key: Some(_), .. }),
-            _ => false,
+            (Self::Map(inner) | Self::Ordered(_, inner), Value::Object(mut values)) => {
+                let ordered = matches!(self, Self::Ordered(_, _));
+                let mut visible = values.is_empty();
+                values.retain(|_, value| match inner().without_echoes(std::mem::take(value)) {
+                    Some(child) => {
+                        *value = child;
+                        visible = true;
+                        true
+                    }
+                    None => ordered,
+                });
+                visible.then_some(Value::Object(values))
+            }
+            (_, value) => Some(value),
         }
     }
 
