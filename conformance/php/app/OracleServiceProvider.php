@@ -14,6 +14,9 @@ final class OracleServiceProvider extends ServiceProvider
 
     public function register(): void
     {
+        if (getenv('OXWIRE_ORACLE_CASE') === 'pagination') {
+            config(['livewire.pagination_theme' => 'bootstrap']);
+        }
         if (getenv('OXWIRE_ORACLE_CASE') === 'legacy') {
             config(['livewire.legacy_model_binding' => true]);
         }
@@ -91,10 +94,18 @@ final class OracleServiceProvider extends ServiceProvider
             ]);
         }
         if (getenv('OXWIRE_ORACLE_CASE') === 'uploads') {
-            config(['livewire.temporary_file_upload.rules' => ['required', 'file', 'image', 'max:1']]);
-            if ($root = getenv('OXWIRE_ORACLE_SESSION_DIR')) {
-                config(['filesystems.disks.local.root' => $root.'/uploads']);
-            }
+            config([
+                'livewire.temporary_file_upload.rules' => 'required|file|image|max:1',
+                'livewire.temporary_file_upload.directory' => 'fixture-tmp',
+                'livewire.temporary_file_upload.max_upload_time' => 3,
+                'livewire.temporary_file_upload.preview_mimes' => ['png'],
+                'livewire.temporary_file_upload.middleware' => UploadMiddleware::class,
+                'livewire.temporary_file_upload.disk' => 'fixture-local',
+                'filesystems.disks.fixture-local' => [
+                    'driver' => 'local',
+                    'root' => getenv('OXWIRE_ORACLE_SESSION_DIR').'/uploads',
+                ],
+            ]);
         }
         Livewire::component('events', Events::class);
         Livewire::component('blade-effects', BladeEffects::class);

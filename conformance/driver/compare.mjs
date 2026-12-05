@@ -18,7 +18,7 @@ export function extractData(value) {
   return value;
 }
 
-function normalizeRun(run, { backend, origin, s3Origin }) {
+function normalizeRun(run, { backend, origin, s3Origin, compareLimits }) {
   const ids = new Map();
   function id(value) {
     assert.equal(typeof value, 'string', 'component id must be a string');
@@ -273,7 +273,11 @@ function normalizeRun(run, { backend, origin, s3Origin }) {
       },
     };
   });
-  return { assetSha384: run.assetSha384, initial, updates, negative: statusClasses(run.negative) };
+  // Raw limit outcomes are pinned for a backend. The boundary recorder
+  // checks each backend's different status/frame budget before comparison.
+  const boundaries = run.boundaries && { ...run.boundaries };
+  if (boundaries && !compareLimits) delete boundaries.limits;
+  return { assetSha384: run.assetSha384, initial, updates, boundaries, negative: statusClasses(run.negative) };
 }
 
 // The pinned client reacts to a failed update in only three ways
@@ -334,6 +338,7 @@ export function compare(left, right) {
   return ['normal', 'csp'].flatMap(bundle => {
     const normalize = recording => normalizeRun(recording.bundles[bundle], {
       ...recording.provenance,
+      compareLimits: left.provenance.backend === right.provenance.backend,
       origin: recording.provenance.origins?.[bundle] ?? recording.provenance.origin,
     });
     const a = normalize(left);

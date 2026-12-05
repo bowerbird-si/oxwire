@@ -41,7 +41,7 @@ try {
   const driver = spawn(process.execPath, [
     fileURLToPath(new URL('./record.mjs', import.meta.url)), '--base', origin, '--php',
     '--out', out, '--case', caseId,
-  ], { stdio: 'inherit' });
+  ], { stdio: 'inherit', env: { ...process.env, OXWIRE_TEST_UPLOAD_STORAGE: join(sessionDir, 'uploads') } });
   const [code] = await once(driver, 'exit');
   if (code !== 0) throw new Error(`recorder exited (${code})`);
 } catch (error) {

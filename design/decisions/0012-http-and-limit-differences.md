@@ -42,3 +42,13 @@ multiple requests. Test that rejection and recovery with a later valid update.
 Separate independently configurable Livewire limits from the decoding and
 execution bounds that defend the service. Document the latter as Oxwire
 differences rather than masking them in the parity matrix.
+
+
+A streaming update can use the normal HTTP error response until it commits
+its first frame. After that frame, an action error or an exceeded frame
+budget ends the transport cleanly without a final component envelope.
+Returning a body error at that point can discard a frame that has not
+flushed yet. It also bypasses the unchanged client's error handler because
+the client's stream reader does not catch rejected reads. Clean EOF preserves
+the earlier frames and gives the client an empty final payload, which it
+already handles as an error. Oxwire does not append an exception page.

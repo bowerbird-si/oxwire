@@ -45,6 +45,8 @@ pub struct OxwireServiceProvider {
     persistent: HashMap<&'static str, MiddlewareGroup>,
     scopes: routes::Scopes,
     update_middleware: MiddlewareGroup,
+    upload_middleware: Option<MiddlewareGroup>,
+    preview_signer: Option<Arc<crate::upload::PreviewSigner>>,
     request_hooks: Vec<RequestHook>,
     response_hooks: Vec<ResponseHook>,
     default_guard: Option<guard::DefaultGuard>,
@@ -59,6 +61,8 @@ impl Default for OxwireServiceProvider {
             persistent: routes::defaults(),
             scopes: routes::Scopes::new(),
             update_middleware: MiddlewareGroup::default(),
+            upload_middleware: None,
+            preview_signer: None,
             request_hooks: Vec::new(),
             response_hooks: Vec::new(),
             default_guard: None,
@@ -160,6 +164,42 @@ impl OxwireServiceProvider {
         self
     }
 
+    /// Configure middleware for the local multipart route, replacing the default throttle.
+    /// The web group and Oxwire's signed, session-bound upload guard always run.
+    /// This does not affect the update route or direct S3 PUTs.
+    ///
+    /// ```
+    /// let provider = oxwire::OxwireServiceProvider::default()
+    ///     .upload_middleware(laravel::auth::Authenticate);
+    /// ```
+    pub fn upload_middleware(mut self, middleware: impl IntoMiddleware) -> Self {
+        self.upload_middleware
+            .get_or_insert_with(MiddlewareGroup::default)
+            .append(middleware);
+        self
+    }
+
+    /// Build a provider preview URL after Oxwire verifies the preview request and file.
+    /// Return `None` to serve the file through Oxwire. Returned URLs are bearer URLs.
+    /// Only install a signer for a trusted private disk or gateway.
+    ///
+    /// ```
+    /// let provider = oxwire::OxwireServiceProvider::default().preview_signer(|file| async move {
+    ///     if file.disk_name != "fixture-s3" {
+    ///         return Ok(None);
+    ///     }
+    ///     file.disk.temporary_url(&file.key, file.expires_at).await.map(Some)
+    /// });
+    /// ```
+    pub fn preview_signer<F, Fut>(mut self, signer: F) -> Self
+    where
+        F: Fn(crate::PreviewFile) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<Option<String>>> + Send + 'static,
+    {
+        self.preview_signer = Some(Arc::new(move |file| Box::pin(signer(file))));
+        self
+    }
+
     /// Append middleware to the single update route, after the web group.
     /// Set [`OxwireConfig::update_uri`] to change the path it serves.
     ///
@@ -257,6 +297,9 @@ pub(crate) struct Runtime {
     pub capture_security: bool,
     pub request_hooks: Vec<RequestHook>,
     pub response_hooks: Vec<ResponseHook>,
+    pub preview_signer: Option<Arc<crate::upload::PreviewSigner>>,
+    pub upload_cleanup_at: std::sync::Mutex<Option<std::time::Instant>>,
+    pub default_upload_throttle: bool,
 }
 
 impl Runtime {
@@ -354,6 +397,9 @@ impl ServiceProvider for OxwireServiceProvider {
             capture_security,
             request_hooks: self.request_hooks.clone(),
             response_hooks: self.response_hooks.clone(),
+            preview_signer: self.preview_signer.clone(),
+            upload_cleanup_at: Default::default(),
+            default_upload_throttle: self.upload_middleware.is_none(),
         });
         app.commands().add::<crate::upload::CleanUploads>();
         crate::commands::register(app.commands());
@@ -371,9 +417,11 @@ impl ServiceProvider for OxwireServiceProvider {
             app.config().section::<OxwireConfig>().path
         );
         let update_middleware = self.update_middleware.clone();
+        let upload_middleware = self.upload_middleware.clone().unwrap_or_default();
         app.routing().web(move |route| {
             route
                 .post(&upload_path, crate::upload::upload)
+                .middleware(upload_middleware)
                 .middleware(upload_guard);
             route.get(&preview_path, crate::upload::preview);
             route.get(&js_path, crate::modules::javascript);
@@ -410,7 +458,7 @@ impl ServiceProvider for OxwireServiceProvider {
         {
             return Err(laravel::abort_with(500, "invalid Oxwire mount concurrency"));
         }
-        if runtime.config.temporary_file_upload.requests_per_minute == 0 {
+        if runtime.default_upload_throttle && runtime.config.temporary_file_upload.requests_per_minute == 0 {
             return Err(laravel::abort_with(500, "Oxwire upload quota must be nonzero"));
         }
         if runtime.config.bind == BindMode::Strict && runtime.binding_user.is_none() {

@@ -29,8 +29,35 @@ impl Streaming {
             .unwrap_or_default();
     }
 
-    pub fn stream_download(&mut self) -> oxwire::Download {
-        oxwire::Download::stream("stream.txt", laravel::stream::iter(["one", "two"]))
+    pub fn stream_download(&mut self) -> Result<oxwire::Download> {
+        oxwire::Download::from_response(
+            "stream.txt",
+            laravel::http::Streamed::new(laravel::stream::iter(["one", "two"])).content_type("text/plain"),
+        )
+    }
+
+    pub fn download_error(&mut self) -> oxwire::Download {
+        oxwire::Download::try_stream(
+            "error.txt",
+            laravel::stream::iter([Ok("leak!"), Err(laravel::abort(500))]),
+        )
+    }
+
+    #[renderless]
+    pub fn download_over_limit(&mut self) -> oxwire::Download {
+        oxwire::Download::stream("limit.txt", laravel::stream::iter(["one", "two!"]))
             .content_type("text/plain")
+    }
+
+    #[renderless]
+    pub async fn stream_boundary(&mut self, #[cx] cx: &mut Cx, mode: String) -> Result<()> {
+        if matches!(mode.as_str(), "error-after" | "limit-after") {
+            cx.stream("answer").append("kept").await?;
+        }
+        if matches!(mode.as_str(), "limit-before" | "limit-after") {
+            cx.stream("answer").append("x".repeat(65_536)).await
+        } else {
+            Err(laravel::abort(409))
+        }
     }
 }

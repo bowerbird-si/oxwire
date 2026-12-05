@@ -39,7 +39,16 @@ impl PaginationPanel {
         let query = || PaginationRow::query().order_by("id");
         let rows = cx.paginate(&self.paginators, query(), 1).await?;
         let simple = cx.simple_paginate(&self.paginators, query(), 1, "other").await?;
-        let cursor = cx.cursor_paginate(&self.paginators, query(), 1, "cursor").await?;
+        let cursor = cx
+            .cursor_paginate(
+                &self.paginators,
+                PaginationRow::query()
+                    .order_by(PaginationRow::id.desc())
+                    .order_by(PaginationRow::title),
+                1,
+                "cursor",
+            )
+            .await?;
         let path = rows
             .url(1)
             .parse::<axum::http::Uri>()
@@ -51,7 +60,8 @@ impl PaginationPanel {
             "simple": simple,
             "simple_row": simple.items().first().map(|row| &row.title),
             "cursor_row": cursor.items().first().map(|row| &row.title),
-            "next_cursor": serde_json::to_value(cursor)?.get("next_cursor").cloned(),
+            "next_cursor": cursor.next_cursor(),
+            "previous_cursor": cursor.previous_cursor(),
             "pagination_path": path,
         }))
     }

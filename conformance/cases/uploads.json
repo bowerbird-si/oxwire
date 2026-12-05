@@ -1,12 +1,14 @@
 {
   "id": "uploads",
   "path": "/uploads",
+  "uploadConfiguration": true,
   "negative": { "trigger": "#commit", "checks": ["invalid-upload-handle"] },
   "steps": [
     { "upload": "#photo", "files": ["pixel.png"] },
     { "idle": true, "updates": 2 },
     { "text": "#uploaded", "equals": "pixel.png" },
-    { "previewUpload": true },
+    { "uploadConfiguration": true },
+    { "previewUpload": "provider" },
     { "idle": true, "updates": 3 },
     { "removeUpload": "photo" },
     { "idle": true, "updates": 4 },
@@ -19,6 +21,10 @@
     { "idle": true, "updates": 10 },
     { "error": "photo", "equals": "The photo field must be an image." },
     { "cancelUpload": "photo" },
-    { "idle": true, "updates": 11 }
+    { "idle": true, "updates": 11 },
+    { "upload": "#photo", "files": ["fallback.png"] },
+    { "idle": true, "updates": 13 },
+    { "previewUpload": "gateway" },
+    { "idle": true, "updates": 14 }
   ]
 }

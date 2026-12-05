@@ -32,6 +32,36 @@ final class Streaming extends Component
         }, 'stream.txt', ['Content-Type' => 'text/plain']);
     }
 
+    public function download_error()
+    {
+        return response()->streamDownload(static function () {
+            echo 'leak!';
+            abort(500);
+        }, 'error.txt', ['Content-Type' => 'text/plain']);
+    }
+
+    #[Renderless]
+    public function download_over_limit()
+    {
+        return response()->streamDownload(static function () {
+            echo 'one';
+            echo 'two!';
+        }, 'limit.txt', ['Content-Type' => 'text/plain']);
+    }
+
+    #[Renderless]
+    public function stream_boundary(string $mode)
+    {
+        if (in_array($mode, ['error-after', 'limit-after'], true)) {
+            $this->stream(content: 'kept', name: 'answer');
+        }
+        if (in_array($mode, ['limit-before', 'limit-after'], true)) {
+            $this->stream(content: str_repeat('x', 65536), name: 'answer');
+        } else {
+            abort(409);
+        }
+    }
+
     public function render()
     {
         return view('streaming');

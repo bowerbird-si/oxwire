@@ -13,6 +13,7 @@ pub(crate) fn register(commands: &mut Commands) {
     commands.add::<Layout>();
     commands.add::<Stubs>();
     commands.add::<Convert>();
+    commands.add::<PublishPagination>();
 }
 
 struct Name {
@@ -123,6 +124,46 @@ async fn generate(files: Vec<(PathBuf, String)>, console: &mut Console) -> Resul
         created.push(path);
     }
     Ok(())
+}
+
+/// Copy the four pagination views into the application's vendor view directory.
+#[derive(clap::Parser)]
+#[command(name = "oxwire:publish-pagination")]
+struct PublishPagination;
+
+#[laravel::console::command]
+impl PublishPagination {
+    async fn handle(self, console: &mut Console) -> Result<()> {
+        let directory = laravel::config()
+            .app
+            .resource_path("views/vendor/oxwire-pagination");
+        let files = [
+            (
+                "tailwind.blade.html",
+                include_str!("../assets/pagination/tailwind.blade.html"),
+            ),
+            (
+                "simple-tailwind.blade.html",
+                include_str!("../assets/pagination/simple-tailwind.blade.html"),
+            ),
+            (
+                "bootstrap.blade.html",
+                include_str!("../assets/pagination/bootstrap.blade.html"),
+            ),
+            (
+                "simple-bootstrap.blade.html",
+                include_str!("../assets/pagination/simple-bootstrap.blade.html"),
+            ),
+        ];
+        generate(
+            files
+                .into_iter()
+                .map(|(name, content)| (directory.join(name), content.into()))
+                .collect(),
+            console,
+        )
+        .await
+    }
 }
 
 /// Generate an Oxwire component, its view, and a test.
@@ -361,6 +402,16 @@ mod tests {
                 providers.add(crate::OxwireServiceProvider::default());
             })
             .create();
+
+        app.command("oxwire:publish-pagination").await.assert_successful();
+        let published = base.0.join("resources/views/vendor/oxwire-pagination");
+        for name in ["tailwind", "simple-tailwind", "bootstrap", "simple-bootstrap"] {
+            assert!(published.join(format!("{name}.blade.html")).is_file());
+        }
+        let edited = published.join("simple-bootstrap.blade.html");
+        tokio::fs::write(&edited, "Customized").await?;
+        app.command("oxwire:publish-pagination").await.assert_failed();
+        assert_eq!(tokio::fs::read_to_string(edited).await?, "Customized");
 
         app.command("oxwire:stubs").await.assert_successful();
         app.command("oxwire:layout dashboard").await.assert_successful();

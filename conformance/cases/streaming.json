@@ -1,6 +1,7 @@
 {
   "id": "streaming",
   "path": "/streaming",
+  "responseBoundaries": true,
   "steps": [
     { "click": "#stream" },
     { "idle": true, "updates": 1 },

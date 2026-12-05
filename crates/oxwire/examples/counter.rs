@@ -86,6 +86,9 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let origin = format!("http://{}", listener.local_addr()?);
     let fixture = std::env::var("OXWIRE_FIXTURE_CASE");
     let page_context = fixture.as_deref() == Ok("page-context");
+    let uploads = fixture.as_deref() == Ok("uploads");
+    let streaming = fixture.as_deref() == Ok("streaming");
+    let pagination = fixture.as_deref() == Ok("pagination");
     let lifecycle = fixture.as_deref() == Ok("lifecycle");
     let app = Application::configure()
         .replace_env(Env::default())
@@ -134,6 +137,24 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
             } else {
                 provider
             };
+            let provider = if uploads {
+                provider
+                    .upload_middleware(uploads::UploadMiddleware)
+                    .preview_signer(|file| async move {
+                        assert_eq!(file.disk_name, "fixture-local");
+                        if file.original_name != "pixel.png" {
+                            return Ok(None);
+                        }
+                        assert_eq!(file.content_type, "image/png");
+                        assert!(file.key.starts_with("fixture-tmp/"));
+                        file.disk
+                            .temporary_url(&file.key, file.expires_at)
+                            .await
+                            .map(Some)
+                    })
+            } else {
+                provider
+            };
             providers.add(provider);
         })
         .with_config(move |config, _| {
@@ -141,8 +162,18 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
             connection.max_connections = 1;
             config.database.default = "fixture".into();
             config.database.add_connection("fixture", connection);
+            if pagination {
+                config.app.base_path = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/counter-app").into();
+            }
             let oxwire = config.section_mut::<OxwireConfig>();
             oxwire.csp = csp;
+            if streaming {
+                oxwire.max_output_bytes = 65_536;
+                oxwire.max_download_bytes = 6;
+            }
+            if pagination {
+                oxwire.pagination_theme = oxwire::PaginationTheme::Bootstrap;
+            }
             if page_context {
                 oxwire.update_uri = Some("/fixture/actions".into());
             }
@@ -163,10 +194,20 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
                 config.section_mut::<OxwireConfig>().temporary_file_upload.disk = Some("fixture-s3".into());
             }
             if let Some(directory) = std::env::var_os("OXWIRE_FIXTURE_STORAGE") {
-                config.filesystems.add_disk(
-                    "local",
-                    laravel::config::filesystems::LocalDisk::new(std::path::PathBuf::from(directory)),
-                );
+                let disk = laravel::config::filesystems::LocalDisk::new(std::path::PathBuf::from(directory));
+                if uploads {
+                    config
+                        .filesystems
+                        .add_disk("fixture-local", disk.mount("/fixture-private"));
+                    let temporary = &mut config.section_mut::<OxwireConfig>().temporary_file_upload;
+                    temporary.disk = Some("fixture-local".into());
+                    temporary.directory = "fixture-tmp".into();
+                    temporary.max_upload_time = 3;
+                    temporary.preview_mimes = vec!["png".into()];
+                    temporary.rules = vec![oxwire::UploadRule::Image, oxwire::UploadRule::MaxKilobytes(1)];
+                } else {
+                    config.filesystems.add_disk("local", disk);
+                }
             }
         })
         .with_views(|views, _| {

@@ -22,8 +22,12 @@ for a signed preview URL after the upload finishes. Render that URL in
 
 Set `temporary_file_upload.disk` to a private Laravel disk, or leave
 it unset to use Laravel's default disk. Local uploads go through
-Oxwire's signed multipart route. Run `oxwire:clean-uploads` from your
-app's console on a schedule to remove expired temporary files.
+Oxwire's signed multipart route. After a successful upload, Oxwire
+sweeps its own files and metadata older than 24 hours, at most once per
+minute per application instance. Schedule `oxwire:clean-uploads` to sweep
+during idle periods too. Set `cleanup = false` to disable both local
+sweeps. This does not change signed file lifetimes or any installed bucket
+lifecycle rules.
 
 ## Direct S3 uploads
 
@@ -31,9 +35,37 @@ Enable Oxwire's `s3` feature, register a private S3 disk in Laravel,
 and select it as the temporary upload disk. Allow PUT from your site's
 origin in the bucket's CORS settings. The browser uploads one file at a
 time to a signed staging URL. Oxwire checks the object against byte and
-file rules before retaining it. S3 previews still go through Oxwire.
+file rules before retaining it. By default S3 previews still go through Oxwire.
 Use the `oxwire:configure-s3-upload-cleanup` console command to set up bucket
 expiration for the temporary prefix.
+
+## Provider preview URLs
+
+The optional signer gets the Laravel storage disk, a verified object key,
+the original filename and the requested expiration. Install it on the provider.
+
+```rust
+use oxwire::OxwireServiceProvider;
+
+let provider = OxwireServiceProvider::default().preview_signer(|file| async move {
+    if file.disk_name != "assets-s3" {
+        return Ok(None);
+    }
+    file.disk.temporary_url(&file.key, file.expires_at).await.map(Some)
+});
+```
+
+The browser still requests the signed Oxwire URL first. Oxwire checks the
+file and session, then redirects to the provider URL. Return `None` to
+keep the built-in response. The provider URL is a bearer URL, so keep its
+lifetime within the supplied expiry and use a private backend that serves
+a safe MIME type and disposition. SVG and other active content are always
+served by Oxwire as attachments instead.
+
+Laravel for Rust 0.2 has no GCS storage disk. The callback can sign URLs
+on a custom gateway that can read the validated object, but does not add
+a GCS upload or storage driver. The framework's built-in temporary URL
+signer does not support a per-URL Content-Disposition override.
 
 The preview allow-list, limits, throttle and URL lifetime are in
 [configuration](configuration.md). See [security](security.md) for

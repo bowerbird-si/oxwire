@@ -8,6 +8,12 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ### Added
 
+- Publish the bundled Tailwind and Bootstrap pagination views with
+  `oxwire:publish-pagination`. Choose a theme in app config or a view per component.
+- Replace local upload throttling with app middleware and opt into provider preview
+  signing behind the authorized Oxwire preview route.
+- Adapt a Laravel file or streamed response explicitly with `Download::from_response`.
+
 - Add request and response hooks, component initialization and action interception,
   typed action policies, replacement markup for renderless actions and history-cache controls.
 
@@ -36,6 +42,13 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   opt-in `testing` feature.
 
 ### Changed
+
+- **Breaking:** Exhaustive `OxwireConfig` struct literals must supply `pagination_theme`.
+  Add `pagination_theme: PaginationTheme::Tailwind` or use `..Default::default()`.
+- With cleanup enabled, successful local upload finalization opportunistically
+  sweeps expired files and their metadata. The console cleanup command remains available.
+- End failed, already-committed streams cleanly without a final update, preserving
+  earlier frames and allowing the stock client to handle the request error.
 
 - **Breaking:** The four Livewire payload limits use `Option<usize>`. Wrap
   nondefault numeric values in `Some(value)` or use `None` to disable an

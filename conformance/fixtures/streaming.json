@@ -11,7 +11,7 @@
     "framework": "v13.39.0",
     "livewire": "v4.4.11",
     "livewireCommit": "53f6c77b796cd7eb310300875afa877cfdf86bf5",
-    "composerLockSha256": "dbc0b427444f261c1d4ad61030ecef88c44ebe2cbe87614ad39de353378238bc",
+    "composerLockSha256": "16699587bb8b318bd7d38c7f56a0e4d18786ab5695f8b71eb4b2100468209de7",
     "clock": "2026-12-04T10:00:00+00:00",
     "debug": false
   },
@@ -19,6 +19,54 @@
     "normal": {
       "assetSha384": "58df645dcf594e87a5c41c4e9351c87a6b29be42d09f9cd3aa24af008b03d7b3aa53da252c614e1f92edd48a8aaafda1",
       "initial": "<div wire:key=\"streaming-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;result&quot;:&quot;&quot;},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;streaming&quot;,&quot;path&quot;:&quot;streaming&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;streaming&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;149398f22cbee0a850ece97250b08b502458e5eef4bc645346da665bb38fb76b&quot;}\" wire:effects=\"[]\" wire:id=\"273fdd106845612e7594\" wire:name=\"streaming\">\n    <button id=\"stream\" wire:click=\"stream_answer\">Stream</button>\n    <button id=\"session\" wire:click=\"session_check\">Session</button>\n    <button id=\"download\" wire:click=\"stream_download\">Download</button>\n    <output id=\"result\"></output>\n    <span id=\"primary\" wire:stream=\"answer\">first </span>\n    <span id=\"secondary\">second </span>\n    <span id=\"summary\" wire:ref=\"summary\">replace</span>\n</div>\n",
+      "boundaries": {
+        "preCommitError": {
+          "status": 409,
+          "streaming": false,
+          "frameBytes": [],
+          "finalUpdate": false
+        },
+        "postCommitError": {
+          "status": 200,
+          "streaming": true,
+          "frameBytes": [
+            4
+          ],
+          "finalUpdate": false
+        },
+        "downloadError": {
+          "status": 500,
+          "streaming": false,
+          "frameBytes": [],
+          "finalUpdate": false
+        },
+        "clientRecovery": 200,
+        "limits": {
+          "limit-before": {
+            "status": 200,
+            "streaming": true,
+            "frameBytes": [
+              65536
+            ],
+            "finalUpdate": true
+          },
+          "limit-after": {
+            "status": 200,
+            "streaming": true,
+            "frameBytes": [
+              4,
+              65536
+            ],
+            "finalUpdate": true
+          },
+          "download": {
+            "status": 200,
+            "streaming": false,
+            "frameBytes": [],
+            "finalUpdate": true
+          }
+        }
+      },
       "updates": [
         {
           "request": {
@@ -185,6 +233,54 @@
     "csp": {
       "assetSha384": "0e1f20b7010c0e642526db47fb6c56c1e59acc8c337580596423d283f30468414fd168820a47ee0fb2eedeff4793965e",
       "initial": "<div wire:key=\"streaming-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;result&quot;:&quot;&quot;},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;streaming&quot;,&quot;path&quot;:&quot;streaming&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;streaming&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;149398f22cbee0a850ece97250b08b502458e5eef4bc645346da665bb38fb76b&quot;}\" wire:effects=\"[]\" wire:id=\"273fdd106845612e7594\" wire:name=\"streaming\">\n    <button id=\"stream\" wire:click=\"stream_answer\">Stream</button>\n    <button id=\"session\" wire:click=\"session_check\">Session</button>\n    <button id=\"download\" wire:click=\"stream_download\">Download</button>\n    <output id=\"result\"></output>\n    <span id=\"primary\" wire:stream=\"answer\">first </span>\n    <span id=\"secondary\">second </span>\n    <span id=\"summary\" wire:ref=\"summary\">replace</span>\n</div>\n",
+      "boundaries": {
+        "preCommitError": {
+          "status": 409,
+          "streaming": false,
+          "frameBytes": [],
+          "finalUpdate": false
+        },
+        "postCommitError": {
+          "status": 200,
+          "streaming": true,
+          "frameBytes": [
+            4
+          ],
+          "finalUpdate": false
+        },
+        "downloadError": {
+          "status": 500,
+          "streaming": false,
+          "frameBytes": [],
+          "finalUpdate": false
+        },
+        "clientRecovery": 200,
+        "limits": {
+          "limit-before": {
+            "status": 200,
+            "streaming": true,
+            "frameBytes": [
+              65536
+            ],
+            "finalUpdate": true
+          },
+          "limit-after": {
+            "status": 200,
+            "streaming": true,
+            "frameBytes": [
+              4,
+              65536
+            ],
+            "finalUpdate": true
+          },
+          "download": {
+            "status": 200,
+            "streaming": false,
+            "frameBytes": [],
+            "finalUpdate": true
+          }
+        }
+      },
       "updates": [
         {
           "request": {

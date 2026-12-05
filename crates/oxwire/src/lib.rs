@@ -69,7 +69,7 @@ pub use stream::{Stream, StreamTarget};
 mod upload;
 mod url;
 
-pub use upload::{TemporaryUpload, UploadConfig, UploadRule, UploadStore, temporary_url};
+pub use upload::{PreviewFile, TemporaryUpload, UploadConfig, UploadRule, UploadStore, temporary_url};
 mod validation;
 
 pub use component::{Component, Cx, Result};
@@ -142,7 +142,7 @@ pub fn has_livewire_header(request: &laravel::http::Request) -> bool {
 
 pub use config::{BindMode, DiscoveryBudget, OxwireConfig};
 pub use page::{Page, page, page_named, recorded_view, view};
-pub use pagination::Paginators;
+pub use pagination::{PaginationTheme, Paginators};
 pub use provider::OxwireServiceProvider;
 pub use routes::{BindingScope, PersistentMiddleware, PersistentPolicy};
 

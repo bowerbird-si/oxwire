@@ -883,6 +883,7 @@ fn try_extensions(
             .unwrap_or_else(|_| source.to_owned())
     });
     let style_options = config.section::<OxwireConfig>().clone();
+    let pagination_theme = style_options.pagination_theme;
     let script_options = style_options.clone();
     let script_config_options = style_options.clone();
     builder
@@ -912,6 +913,14 @@ fn try_extensions(
                 crate::temporary_url(&upload)
                     .map(BladeValue::string)
                     .map_err(|_| blade_error("temporary upload is not previewable"))
+            }),
+        )
+        .helper(
+            "oxwirePaginationView",
+            Arc::new(move |args| match args {
+                [] | [BladeValue::Bool(false)] => Ok(BladeValue::string(pagination_theme.view(false))),
+                [BladeValue::Bool(true)] => Ok(BladeValue::string(pagination_theme.view(true))),
+                _ => Err(blade_error("expected a boolean for simple pagination")),
             }),
         )
         .helper(

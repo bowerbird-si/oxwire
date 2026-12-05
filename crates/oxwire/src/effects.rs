@@ -127,6 +127,41 @@ impl Download {
         }
     }
 
+    /// Adapt an explicit framework file or streamed response to a Livewire download.
+    /// The chosen name is used instead of the response's Content-Disposition header.
+    /// A failed response or body read does not produce a partial download effect.
+    ///
+    /// ```
+    /// # fn report() -> oxwire::Result<oxwire::Download> {
+    /// let response = laravel::http::Streamed::new(laravel::stream::iter(["one", "two"]));
+    /// oxwire::Download::from_response("report.txt", response)
+    /// # }
+    /// ```
+    pub fn from_response(
+        name: impl Into<String>,
+        response: impl laravel::http::IntoResponse,
+    ) -> Result<Self> {
+        use laravel::http::header;
+        let response = response.into_response();
+        if !response.status().is_success() {
+            return Err(laravel::abort(response.status()));
+        }
+        let (parts, body) = response.into_http().into_parts();
+        let mut download = Self::try_stream(
+            name,
+            body.into_data_stream()
+                .map(|chunk| chunk.map_err(|error| laravel::Error::new(500, error))),
+        );
+        if let Some(content_type) = parts
+            .headers
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+        {
+            download = download.content_type(content_type);
+        }
+        Ok(download)
+    }
+
     /// Set the MIME type, e.g. `text/plain`.
     #[must_use]
     pub fn content_type(mut self, content_type: impl Into<String>) -> Self {

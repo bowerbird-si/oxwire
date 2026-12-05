@@ -24,3 +24,25 @@ from a streaming action cannot be persisted with Laravel's cookie session
 driver. Use a server-side session driver if the action must save session
 data. Check that your proxy does not buffer the stream. Island streams
 are not implemented.
+
+
+## Errors and limits
+
+An error before the first frame uses the ordinary update error response.
+Once the first frame is sent, the HTTP status is already committed. On an
+error, Oxwire ends the body without sending a final update envelope. The
+client may have applied the frames it received, so do not treat streamed
+markup as proof that the action completed. The next valid request can
+still use its most recent complete snapshot.
+
+`max_output_bytes` also limits the total encoded stream frames in one
+update. A frame that exceeds the limit is not sent. If no frame has been
+sent, the request returns 413. If streaming has begun, the body ends
+early instead. Livewire has no matching stream limit.
+
+A `Download` action result is separate from `wire:stream`. Even a streamed
+file producer is collected into one base64 download effect for the
+unchanged client. Use `Download::from_response("report.txt", response)`
+to adapt a Laravel file or streamed response explicitly. A read failure
+or a size over `max_download_bytes` sends no partial download effect.
+Use a normal authorized file route for larger files.

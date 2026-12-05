@@ -3,5 +3,6 @@
 /fuzz/target
 /fuzz/corpus/*/.*
 /conformance/driver/node_modules
-/conformance/php/.env
+.env
+/crates/oxwire/.env
 /conformance/php/storage/logs

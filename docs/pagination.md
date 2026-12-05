@@ -14,7 +14,26 @@ paginator uses `page`.
 {{ books.links('oxwire-pagination::bootstrap') }}
 ```
 
-Oxwire supplies Tailwind and Bootstrap views. Its links call Livewire
+Oxwire supplies Tailwind and Bootstrap views. Set
+`OxwireConfig::pagination_theme` to `PaginationTheme::Bootstrap` to
+change the default Tailwind theme. In the template, pass the selected view
+to `links()`. Use `oxwirePaginationView(true)` for simple and cursor
+paginators. Pass `page_name` for a named paginator other than the defaults
+(`page` for numbered or simple pagination, `cursor` for cursor pagination).
+
+```blade
+{{ books.links(oxwirePaginationView()) }}
+{{ recent.links(oxwirePaginationView(true), { page_name: 'recent' }) }}
+```
+
+Run `oxwire:publish-pagination` from your app console to copy all four
+views into `resources/views/vendor/oxwire-pagination/`. The command does
+not overwrite files. Laravel checks for an app override before it loads
+the bundled view. For an override used by only one component, pass its
+view name directly to `links()`. A bare `links()` uses the ordinary
+Oxblade paginator view.
+
+Its links call Livewire
 pagination actions. You can also use `wire:click="nextPage"`,
 `previousPage`, `gotoPage` or `setPage`. Add a paginator name when
 the action targets a non-default paginator. Use
@@ -28,8 +47,10 @@ to observe browser page changes.
 
 ## Cursor URLs shared with PHP
 
-Use `Post::query().order_by("id")` when `id` uniquely orders the
-results and the unqualified column is unambiguous. The typed
-`Post::id` column encodes `posts.id` in a Laravel for Rust cursor,
-while Eloquent encodes `id`. A cursor from one backend only works on
-the other when the encoded ordering keys agree.
+Use stable ordering with a unique tie breaker, such as
+`Post::query().order_by(Post::id.desc())`. Both Laravel for Rust and
+Eloquent retain a qualified key such as `posts.id` in the cursor if the
+query orders by that key. Use the same ordering keys and directions on
+both backends. Cursors over common scalar values such as integer IDs and
+text are portable. Laravel for Rust can embed Rust-specific type tags for
+values such as timestamps, so do not assume every typed cursor is portable.

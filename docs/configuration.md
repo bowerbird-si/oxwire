@@ -27,9 +27,10 @@ The dotted names below describe fields, not environment variable names.
 | `oxwire.max_mounts` | `200` | Total mounts in a request, including nested mounts. |
 | `oxwire.max_mount_depth` | `10` | Maximum nested mount depth. |
 | `oxwire.concurrent_mounts` | `8` | Maximum simultaneous mount invocations. |
-| `oxwire.max_output_bytes` | `8388608` (8 MiB) | Aggregate rendered HTML budget. |
+| `oxwire.max_output_bytes` | `8388608` (8 MiB) | Aggregate rendered HTML budget and, separately, total encoded stream frame budget. |
 | `oxwire.discovery_budget` | `PerRender` (`"per_render"`) | Give each discovery render its own Blade limits. |
-| `oxwire.max_download_bytes` | `10485760` (10 MiB) | Maximum unencoded download bytes in one response. |
+| `oxwire.max_download_bytes` | `10485760` (10 MiB) | Maximum unencoded bytes per collected download. Livewire has no equivalent cap. |
+| `oxwire.pagination_theme` | `PaginationTheme::Tailwind` | Selects the view returned by `oxwirePaginationView()` and `oxwirePaginationView(true)`. |
 | `oxwire.payload` | `Limits::default()` | Update envelope limits below. |
 | `oxwire.temporary_file_upload` | `UploadConfig::default()` | Temporary file settings below. |
 
@@ -118,21 +119,23 @@ them. Oxwire does not remove any header your application has set.
 
 ## Temporary uploads
 
-| Field | Default | Use |
+| Livewire key | Livewire 4.4.11 default | Oxwire equivalent |
 | --- | --- | --- |
-| `oxwire.temporary_file_upload.disk` | `None` | Use Laravel's default disk unless set. |
-| `oxwire.temporary_file_upload.directory` | `"oxwire-tmp"` | Dedicated temporary prefix. |
-| `oxwire.temporary_file_upload.rules` | `File`, `MaxKilobytes(12288)` | Checks applied to all uploads. |
-| `oxwire.temporary_file_upload.requests_per_minute` | `60` | Multipart requests per client IP per minute. |
-| `oxwire.temporary_file_upload.preview_mimes` | `png, gif, bmp, svg, wav, mp4, mov, avi, wmv, mp3, m4a, jpg, jpeg, mpga, webp, wma` | Previewable detected extensions. |
-| `oxwire.temporary_file_upload.max_upload_time` | `5` | Lifetime in minutes for signed upload ingress. |
-| `oxwire.temporary_file_upload.max_direct_bytes` | `12582912` (12 MiB) | Maximum bytes read from a staged direct upload. |
-| `oxwire.temporary_file_upload.cleanup` | `true` | Let the cleanup command remove expired local files. |
+| `disk` | `LIVEWIRE_TEMPORARY_FILE_UPLOAD_DISK`, falling back to Laravel's default disk | `disk: None` uses Laravel's default. To use an environment override, read it when configuring your app. Uploads require a private local or S3 disk. |
+| `directory` | `livewire-tmp` | `directory` defaults to `oxwire-tmp`. Keep it dedicated to temporary uploads. |
+| `rules` | `required\|file\|max:12288` for each file | Assign a typed `Vec<UploadRule>` to replace the defaults. The default 12 MiB size check can be replaced. Required multipart parts must still be files, and rules on a component field remain additive. |
+| `middleware` | Laravel web middleware plus `throttle:60,1` | The default is web middleware plus `requests_per_minute: 60` per IP. `OxwireServiceProvider::upload_middleware` replaces the throttle with app middleware without removing the web or signed-upload checks. Local multipart only. |
+| `preview_mimes` | `png, gif, bmp, svg, wav, mp4, mov, avi, wmv, mp3, m4a, jpg, jpeg, mpga, webp, wma` | Same default list. Entries match detected extensions, not the name or MIME type supplied by the browser. The set of formats recognized by Laravel for Rust's detector can differ. |
+| `max_upload_time` | `5` minutes to use a signed upload URL | `max_upload_time`, also 5 minutes (including when set to zero). Independent of the one-day file reference lifetime. |
+| `cleanup` | `true`, deleting local temporary files older than 24 hours on finish | `true`, sweeping managed local files after a successful finish at most once per minute per app instance. The console cleanup command also respects this flag. S3 uses bucket lifecycle rules. |
 
-These tables list the fields of the current public configuration structs.
-Livewire's `navigate` table is flat here. Choose a pagination theme per
-view. Legacy model binding is an explicit wrapper. Global component
-locations, a default placeholder, automatic morph markers and smart wire keys are not configurable.
+These keys are fields on `OxwireConfig::temporary_file_upload`. Oxwire
+also sets `max_direct_bytes` to 12 MiB by default, an independent cap on
+the bytes it reads back from a staging object when validating a direct upload.
+
+Livewire's `navigate` table is flat here. Legacy model binding is an explicit
+wrapper. Global component locations, a default placeholder, automatic morph
+markers and smart wire keys are not configurable.
 
 ## Discovery budget
 

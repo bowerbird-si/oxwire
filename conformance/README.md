@@ -198,3 +198,16 @@ The events, action-effects and page-context fixtures cover nested event
 listeners and dispatch targeting, server action effects, full-page routing and
 layout slots, and locale and history-cache handling. The page case can assert a
 document title and the cache headers on both page and update responses.
+
+The pagination fixture checks Bootstrap selected by config, an app override
+of the simple view, and qualified multi-column cursors in both directions.
+The native upload recorders seed stale fixtures in the selected temporary
+disk and verify they are gone after finalization. They also check custom
+middleware and ingress expiry. The Oxwire recording verifies that a provider
+redirect only happens for the session that owns the file.
+
+The streaming case probes the raw response before and after commitment and
+checks the pinned client's recovery from a late error. It checks the response
+headers, delivered frames, final envelope (or its absence), and exact status
+for oversized frames and downloads under each backend's policy. Error bodies
+and the large payloads used for the limits are not saved.

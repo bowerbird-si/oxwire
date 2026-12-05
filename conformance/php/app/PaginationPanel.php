@@ -25,6 +25,11 @@ final class PaginationPanel extends \Livewire\Component
         $this->after = $this->getPage();
     }
 
+    public function paginationSimpleView(): string
+    {
+        return 'livewire::simple-bootstrap';
+    }
+
     public function render()
     {
         if (!$this->show) {
@@ -33,13 +38,14 @@ final class PaginationPanel extends \Livewire\Component
 
         $rows = ModelRow::query()->orderBy('id')->paginate(1);
         $simple = ModelRow::query()->orderBy('id')->simplePaginate(1, ['*'], 'other');
-        $cursor = ModelRow::query()->orderBy('id')->cursorPaginate(1);
+        $cursor = ModelRow::query()->orderByDesc('fixture_rows.id')->orderBy('fixture_rows.title')->cursorPaginate(1);
         return view('pagination-panel', [
             'row' => $rows->items()[0]->title,
             'rows' => $rows,
             'simple' => $simple,
             'simple_row' => $simple->items()[0]->title,
             'cursor_row' => $cursor->items()[0]->title,
+            'previous_cursor' => $cursor->previousCursor()?->encode(),
             'next_cursor' => $cursor->nextCursor()?->encode(),
             'pagination_path' => parse_url($rows->url(1), PHP_URL_PATH),
         ]);

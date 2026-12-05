@@ -15,8 +15,12 @@
     { "idle": true, "updates": 3 },
     { "text": "#simple-row", "equals": "Second" },
     { "query": "other", "equals": "2" },
+    { "text": "#cursor-row", "equals": "Second" },
     { "click": "#next-cursor" },
     { "idle": true, "updates": 4 },
+    { "text": "#cursor-row", "equals": "First" },
+    { "click": "#previous-cursor" },
+    { "idle": true, "updates": 5 },
     { "text": "#cursor-row", "equals": "Second" }
   ]
 }

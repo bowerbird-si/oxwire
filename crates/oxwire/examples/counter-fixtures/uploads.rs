@@ -30,3 +30,20 @@ impl Uploads {
             .map(Option::unwrap_or_default)
     }
 }
+
+pub struct UploadMiddleware;
+
+impl laravel::http::Middleware for UploadMiddleware {
+    async fn handle(
+        &self,
+        request: laravel::http::Request,
+        next: laravel::http::Next,
+    ) -> Result<laravel::http::Response> {
+        let mut response = next.run(request).await;
+        response.headers_mut().insert(
+            "x-fixture-upload",
+            laravel::http::HeaderValue::from_static("custom"),
+        );
+        Ok(response)
+    }
+}

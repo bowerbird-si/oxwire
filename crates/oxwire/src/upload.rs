@@ -1,7 +1,7 @@
 use std::{
     future::{Future, IntoFuture},
     pin::Pin,
-    time::Duration,
+    time::{Duration, Instant, SystemTime},
 };
 
 use laravel::{
@@ -72,7 +72,7 @@ pub struct UploadConfig {
     pub disk: Option<String>,
     /// Dedicated storage prefix, such as `"oxwire-tmp"`.
     pub directory: String,
-    /// Additional rules applied to every file, before any file in the request is stored.
+    /// Global rules replacing the defaults when assigned. Field rules are additive.
     pub rules: Vec<UploadRule>,
     /// Maximum number of upload requests per minute per client IP.
     pub requests_per_minute: u32,
@@ -82,7 +82,7 @@ pub struct UploadConfig {
     pub max_upload_time: u64,
     /// Maximum bytes read from a direct-upload staging object at finalization.
     pub max_direct_bytes: u64,
-    /// Whether the cleanup command removes this disk's expired uploads.
+    /// Sweep expired local uploads after finalization and when the cleanup command runs.
     pub cleanup: bool,
 }
 
@@ -107,6 +107,14 @@ impl Default for UploadConfig {
 }
 
 impl UploadConfig {
+    fn upload_minutes(&self) -> u64 {
+        if self.max_upload_time == 0 {
+            5
+        } else {
+            self.max_upload_time
+        }
+    }
+
     fn disk(&self) -> Result<Disk> {
         let config = laravel::config();
         let name = self.disk.as_deref().unwrap_or(&config.filesystems.default);
@@ -570,11 +578,13 @@ impl laravel::http::Middleware for Guard {
     async fn handle(&self, mut request: Request, next: laravel::http::Next) -> Result<Response> {
         let runtime = &self.0;
         let settings = &runtime.config.temporary_file_upload;
-        rate_limit::attempt(
-            &format!("oxwire:upload:{}", request.ip()),
-            Limit::per(settings.requests_per_minute, Duration::from_secs(60)),
-        )
-        .await??;
+        if runtime.default_upload_throttle {
+            rate_limit::attempt(
+                &format!("oxwire:upload:{}", request.ip()),
+                Limit::per(settings.requests_per_minute, Duration::from_secs(60)),
+            )
+            .await??;
+        }
         if settings.direct() || !request.has_valid_signature() {
             return Err(forbidden());
         }
@@ -663,6 +673,32 @@ pub fn temporary_url(upload: &TemporaryUpload) -> Result<String> {
     laravel::url::temporary_signed_route(preview, expiration(expires)?, params)
 }
 
+/// A verified private file passed to an application preview signer.
+///
+/// ```
+/// # async fn sign(file: oxwire::PreviewFile) -> oxwire::Result<String> {
+/// file.disk.temporary_url(&file.key, file.expires_at).await
+/// # }
+/// ```
+#[non_exhaustive]
+pub struct PreviewFile {
+    /// Disk selected by the temporary upload configuration.
+    pub disk: Disk,
+    /// Configured name of the disk, e.g. `"s3"`.
+    pub disk_name: String,
+    /// Validated disk-relative key, never derived from the client's filename.
+    pub key: String,
+    /// Original filename for a safe attachment disposition.
+    pub original_name: String,
+    /// Detected media type, e.g. `"image/png"`.
+    pub content_type: String,
+    /// Latest permitted expiration of the provider URL.
+    pub expires_at: laravel::time::Timestamp,
+}
+
+pub(crate) type PreviewSigner =
+    dyn Fn(PreviewFile) -> Pin<Box<dyn Future<Output = Result<Option<String>>> + Send>> + Send + Sync;
+
 pub(crate) async fn preview(runtime: Inject<std::sync::Arc<Runtime>>, request: Request) -> Result<Response> {
     if !request.has_valid_signature() {
         return Err(forbidden());
@@ -686,11 +722,54 @@ pub(crate) async fn preview(runtime: Inject<std::sync::Arc<Runtime>>, request: R
     if !preview_allowed(settings, &meta) {
         return Err(laravel::abort(404));
     }
-    let file = if settings.direct()
-        || matches!(
-            meta.content_type.as_str(),
-            "image/svg+xml" | "text/html" | "application/xhtml+xml"
-        ) {
+    // Never delegate active content. An external host might send it inline,
+    // without the sandbox and attachment headers of the Oxwire route.
+    let active = matches!(
+        meta.content_type.as_str(),
+        "image/svg+xml" | "text/html" | "application/xhtml+xml"
+    );
+    if !active && let Some(signer) = &runtime.preview_signer {
+        let (_, expires, _) = parse_handle(token)?;
+        // Do not let a provider URL outlive either the initiating signed
+        // preview URL or the file reference itself.
+        let route_expires = crate::url::query(request.uri())
+            .get("expires")
+            .and_then(Value::as_str)
+            .and_then(|value| value.parse::<u64>().ok())
+            .ok_or_else(forbidden)?;
+        let disk_name = settings
+            .disk
+            .clone()
+            .unwrap_or_else(|| laravel::config().filesystems.default.clone());
+        if let Some(url) = signer(PreviewFile {
+            disk: disk.clone(),
+            disk_name,
+            key: key.clone(),
+            original_name: meta.name,
+            content_type: meta.content_type.clone(),
+            expires_at: expiration(expires.min(route_expires))?,
+        })
+        .await?
+        {
+            let uri = url.parse::<axum::http::Uri>().map_err(|_| laravel::abort(500))?;
+            if !matches!(uri.scheme_str(), Some("http" | "https")) || uri.authority().is_none() {
+                return Err(laravel::abort(500));
+            }
+            let mut response = laravel::http::StatusCode::TEMPORARY_REDIRECT.into_response();
+            response
+                .headers_mut()
+                .insert(header::LOCATION, HeaderValue::from_str(&url)?);
+            response.headers_mut().insert(
+                header::CACHE_CONTROL,
+                HeaderValue::from_static("private, no-store"),
+            );
+            response
+                .headers_mut()
+                .insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+            return Ok(response);
+        }
+    }
+    let file = if settings.direct() || active {
         disk.download(&key)?.name("preview")
     } else {
         disk.response(&key)?
@@ -740,7 +819,7 @@ pub(crate) async fn call(
                 return Err(forbidden());
             }
             let _ = settings.disk()?;
-            let expires = now().saturating_add(settings.max_upload_time.saturating_mul(60));
+            let expires = now().saturating_add(settings.upload_minutes().saturating_mul(60));
             #[cfg(feature = "s3")]
             if settings.direct() {
                 if *multiple {
@@ -842,6 +921,7 @@ pub(crate) async fn call(
                 .with(json!({"name": name, "tmpFilenames": names}))
                 .to_self();
             write(instance, cx, &field_path, name, value).await?;
+            clean_after_finish(runtime, settings, &disk).await;
         }
         ("_removeUpload", [_, Value::String(token)]) => {
             let mut values = current_files(instance, &field_path)?;
@@ -990,6 +1070,53 @@ async fn write(
     instance.hook(Lifecycle::Updated(path), cx).await
 }
 
+async fn clean_after_finish(runtime: &Runtime, settings: &UploadConfig, disk: &Disk) {
+    if !settings.cleanup || settings.direct() {
+        return;
+    }
+    {
+        let mut last = runtime
+            .upload_cleanup_at
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if last.is_some_and(|last| last.elapsed() < Duration::from_secs(60)) {
+            return;
+        }
+        *last = Some(Instant::now());
+    }
+    // A housekeeping failure must not discard a successfully validated upload.
+    if let Err(error) = clean_expired(settings, disk).await {
+        tracing::warn!(status = %error.status(), "Oxwire temporary upload cleanup failed");
+    }
+}
+
+async fn clean_expired(settings: &UploadConfig, disk: &Disk) -> Result<usize> {
+    use futures_util::TryStreamExt as _;
+    if !disk.directory_exists(&settings.directory).await? {
+        return Ok(0);
+    }
+    let cutoff = SystemTime::now() - Duration::from_secs(DAY);
+    let mut files = disk.files(&settings.directory);
+    let mut removed = 0;
+    while let Some(file) = files.try_next().await? {
+        let name = file.rsplit('/').next().unwrap_or_default();
+        if !valid_id(name.strip_suffix(".json").unwrap_or(name)) {
+            continue;
+        }
+        match disk.last_modified(&file).await {
+            Ok(Some(modified)) if modified < cutoff => match disk.delete(&file).await {
+                Ok(()) => removed += 1,
+                Err(error) if error.downcast_ref::<storage::NotFound>().is_some() => {}
+                Err(error) => return Err(error),
+            },
+            Ok(_) => {}
+            Err(error) if error.downcast_ref::<storage::NotFound>().is_some() => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(removed)
+}
+
 /// Remove expired files from the private temporary upload directory.
 #[derive(clap::Parser)]
 #[command(name = "oxwire:clean-uploads")]
@@ -998,34 +1125,12 @@ pub(crate) struct CleanUploads;
 #[laravel::console::command]
 impl CleanUploads {
     async fn handle(self, console: &mut Console) -> Result<()> {
-        use futures_util::TryStreamExt as _;
         let config = laravel::config();
         let settings = &config.section::<crate::OxwireConfig>().temporary_file_upload;
         if !settings.cleanup || settings.direct() {
             return Ok(());
         }
-        let disk = settings.disk()?;
-        if !disk.directory_exists(&settings.directory).await? {
-            return Ok(());
-        }
-        let cutoff = std::time::SystemTime::now() - Duration::from_secs(DAY);
-        let mut files = disk.files(&settings.directory);
-        let mut removed = 0;
-        while let Some(file) = files.try_next().await? {
-            let name = file.rsplit('/').next().unwrap_or_default();
-            if !valid_id(name.strip_suffix(".json").unwrap_or(name)) {
-                continue;
-            }
-            match disk.last_modified(&file).await {
-                Ok(Some(modified)) if modified < cutoff => {
-                    disk.delete(&file).await?;
-                    removed += 1;
-                }
-                Ok(_) => {}
-                Err(error) if error.downcast_ref::<storage::NotFound>().is_some() => {}
-                Err(error) => return Err(error),
-            }
-        }
+        let removed = clean_expired(settings, &settings.disk()?).await?;
         console.info(format!("Removed {removed} expired temporary upload entries."));
         Ok(())
     }
@@ -1117,21 +1222,30 @@ mod tests {
             std::fs::File::create(path)?.set_modified(old)?;
         }
         std::fs::File::create(&recent)?;
-        let storage = root.0.clone();
-        let app = laravel::Application::configure()
-            .replace_env(laravel::config::Env::default())
-            .with_env("APP_ENV", "testing")
-            .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
-            .with_providers(|providers| {
-                providers.add(crate::OxwireServiceProvider::default());
-            })
-            .with_config(move |config, _| {
-                config
-                    .filesystems
-                    .add_disk("local", laravel::config::filesystems::LocalDisk::new(&storage));
-            })
-            .create();
-        app.command("oxwire:clean-uploads").await.assert_successful();
+        for cleanup in [false, true] {
+            let storage = root.0.clone();
+            let app = laravel::Application::configure()
+                .replace_env(laravel::config::Env::default())
+                .with_env("APP_ENV", "testing")
+                .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+                .with_providers(|providers| {
+                    providers.add(crate::OxwireServiceProvider::default());
+                })
+                .with_config(move |config, _| {
+                    config
+                        .filesystems
+                        .add_disk("local", laravel::config::filesystems::LocalDisk::new(&storage));
+                    config
+                        .section_mut::<crate::OxwireConfig>()
+                        .temporary_file_upload
+                        .cleanup = cleanup;
+                })
+                .create();
+            app.command("oxwire:clean-uploads").await.assert_successful();
+            if !cleanup {
+                assert!(expired.is_file() && expired_sidecar.is_file());
+            }
+        }
         assert!(!expired.exists() && !expired_sidecar.exists());
         assert!(recent.is_file() && unrelated.is_file());
         Ok(())

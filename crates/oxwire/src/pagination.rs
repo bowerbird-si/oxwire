@@ -19,6 +19,40 @@ use serde_json::{Value, json};
 
 use crate::{Cx, PathError, Result, Wire};
 
+/// Theme used by the `oxwirePaginationView` Blade helper.
+///
+/// ```
+/// let config = oxwire::OxwireConfig {
+///     pagination_theme: oxwire::PaginationTheme::Bootstrap,
+///     ..Default::default()
+/// };
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PaginationTheme {
+    /// Tailwind pagination controls.
+    #[default]
+    Tailwind,
+    /// Bootstrap pagination controls.
+    Bootstrap,
+}
+
+impl PaginationTheme {
+    /// Resolve the bundled view name, using the simple view for cursor or simple pagination.
+    ///
+    /// ```
+    /// assert_eq!(oxwire::PaginationTheme::Bootstrap.view(true), "oxwire-pagination::simple-bootstrap");
+    /// ```
+    pub const fn view(self, simple: bool) -> &'static str {
+        match (self, simple) {
+            (Self::Tailwind, false) => "oxwire-pagination::tailwind",
+            (Self::Tailwind, true) => "oxwire-pagination::simple-tailwind",
+            (Self::Bootstrap, false) => "oxwire-pagination::bootstrap",
+            (Self::Bootstrap, true) => "oxwire-pagination::simple-bootstrap",
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, oxwire_macros::Wire)]
 #[serde(untagged)]
 enum Position {
@@ -230,6 +264,7 @@ impl Cx {
 
     /// Fetch a cursor paginator using a caller-named query parameter.
     /// The query must supply a stable ordering, for example by primary key.
+    /// Qualified ordering keys (e.g. `posts.id`) are kept in the cursor.
     pub async fn cursor_paginate<T: Model>(
         &mut self,
         state: &Paginators,

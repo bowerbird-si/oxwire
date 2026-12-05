@@ -114,3 +114,20 @@ test('unlisted events must open the error dialog instead of expiring the page', 
   assert.equal(failures.length, 1);
   assert.match(failures[0], /negative.*unlisted-event.*error-dialog.*expired/);
 });
+
+test('file boundaries compare exact shared statuses and pin backend-specific limits', () => {
+  const oracle = JSON.parse(readFileSync(new URL('../fixtures/streaming.json', import.meta.url)));
+  const candidate = structuredClone(oracle);
+  const boundary = candidate.bundles.normal.boundaries;
+
+  assert.deepEqual(boundary.postCommitError, {
+    status: 200, streaming: true, frameBytes: [4], finalUpdate: false,
+  });
+  boundary.limits.download.status = 413;
+  assert.match(compare(oracle, candidate)[0], /boundaries.*limits.*download.*status/);
+
+  candidate.provenance.backend = 'oxwire';
+  assert.deepEqual(compare(oracle, candidate), []);
+  boundary.preCommitError.status = 500;
+  assert.match(compare(oracle, candidate)[0], /boundaries.*preCommitError.*status/);
+});

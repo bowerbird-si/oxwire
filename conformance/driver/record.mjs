@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, utimes, writeFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { chromium } from 'playwright';
 import { initialMarkup, protocolMarkup } from './html.mjs';
 import { invalidBody, negativeResult } from './negative.mjs';
+import { assertResponseBoundaries } from './file-boundaries.mjs';
 
 const { values: options } = parseArgs({
   options: {
@@ -25,7 +27,7 @@ assert.equal(scenario.id, options.case);
 for (const origin of Object.values(bases)) {
   assert.ok(['http:', 'https:'].includes(origin.protocol) && !origin.username && !origin.password, 'expected an HTTP(S) fixture origin');
   assert.equal(new URL(scenario.path, origin).origin, origin.origin, 'scenario path must stay on the fixture origin');
-  if (scenario.negative) {
+  if (scenario.negative || scenario.responseBoundaries || scenario.uploadConfiguration) {
     assert.ok(['127.0.0.1', '[::1]', 'localhost'].includes(origin.hostname),
       'cases with invalid-input checks require a loopback fixture server');
   }
@@ -228,7 +230,13 @@ async function completedUpdates(updates, expected) {
 
 async function record(bundle) {
   const base = bases[bundle];
+  const cleanup = scenario.uploadConfiguration ? await seedUploadCleanup(bundle) : null;
   const positive = await fixturePage(bundle, async ({ page, idle, markup, assetSha384 }) => {
+    const ingress = [];
+    if (cleanup) page.on('response', response => {
+      if (response.request().method() === 'POST'
+        && /\/(?:upload|upload-file)\?/.test(response.url())) ingress.push(response);
+    });
     for (const step of scenario.steps) {
       if (step.bundle !== undefined && step.bundle !== bundle) continue;
       if ('type' in step) {
@@ -324,13 +332,42 @@ async function record(bundle) {
             assert.equal((await validate(payload)).status(), 422);
           }
         }
+      } else if (step.uploadConfiguration) {
+        const [response] = ingress;
+        assert.equal(response.status(), 200);
+        assert.equal(response.headers()['x-fixture-upload'], 'custom');
+        const expires = Number(new URL(response.url()).searchParams.get('expires'));
+        const clock = options.php ? Date.parse(provenance.clock) : Date.now();
+        assert.ok(Math.abs(expires - clock / 1000 - 180) <= 5, 'configured upload URL lifetime');
+        for (const expired of cleanup.expired) {
+          await assert.rejects(stat(expired), { code: 'ENOENT' });
+        }
+        assert.ok((await stat(cleanup.recent)).isFile());
       } else if ('previewUpload' in step) {
         const signed = await page.evaluate(() => window.Livewire.first().preview());
         const url = new URL(signed, base);
         assert.equal(url.origin, base.origin);
+        const provider = step.previewUpload === "provider" && !options.php;
+        if (provider) {
+          const redirect = await page.request.get(url.href, { maxRedirects: 0 });
+          assert.equal(redirect.status(), 307);
+          assert.equal(redirect.headers()['cache-control'], 'private, no-store');
+          const location = new URL(redirect.headers().location);
+          assert.equal(location.origin, base.origin);
+          assert.match(location.pathname, /^\/fixture-private\/fixture-tmp\/[a-zA-Z0-9]{40}$/);
+          assert.ok(Number(location.searchParams.get('expires')) <= Number(url.searchParams.get('expires')));
+          const guest = await browser.newContext();
+          try {
+            assert.equal((await guest.request.get(url.href, { maxRedirects: 0 })).status(), 403);
+          } finally {
+            await guest.close();
+          }
+        }
         const preview = await page.request.get(url.href);
         assert.equal(preview.status(), 200);
-        assert.match(preview.headers()['content-type'], /^image\/png/);
+        assert.equal(preview.headers()['content-type'].split(';')[0], provider
+          ? 'application/octet-stream' : 'image/png');
+        assert.equal((await preview.body()).subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
         url.searchParams.set('signature', 'bogus');
         assert.equal((await page.request.get(url.href)).status(), (options.php ? 401 : 403));
       } else if ('removeUpload' in step) {
@@ -407,6 +444,9 @@ async function record(bundle) {
     }
     const exchanges = await idle();
     assert.ok(exchanges.length > 0, 'case did not generate any updates');
+    const boundaries = scenario.responseBoundaries
+      ? await assertResponseBoundaries(page, exchanges.at(-1), { base, path: scenario.path, php: options.php })
+      : undefined;
     if (scenario.mountRedirect) {
       const [from, to] = scenario.mountRedirect;
       const response = await page.request.get(new URL(from, base).href, { maxRedirects: 0 });
@@ -466,6 +506,7 @@ async function record(bundle) {
     return {
       assetSha384,
       initial: markup,
+      boundaries,
       updates: exchanges.map(({ request, response }) => {
         assert.equal(typeof request.body._token, 'string', 'browser update did not send a CSRF token');
         return { request: { ...request, body: { ...request.body, _token: '<session>' } }, response };
@@ -506,6 +547,23 @@ async function record(bundle) {
   }
   return { ...positive, negative };
 }
+
+async function seedUploadCleanup(bundle) {
+  const root = process.env.OXWIRE_TEST_UPLOAD_STORAGE;
+  // Also allow manual recording against a preconfigured external fixture.
+  assert.ok(root, 'use the native backend recorder for the upload config case');
+  const dir = options.php ? join(root, 'fixture-tmp') : join(root, bundle, 'fixture-tmp');
+  await mkdir(dir, { recursive: true });
+  const expired = ['E'.repeat(40), 'E'.repeat(40) + '.json'].map(name => join(dir, name));
+  const recent = join(dir, 'R'.repeat(40));
+  for (const path of expired) {
+    await writeFile(path, 'old');
+    await utimes(path, 1_000_000_000, 1_000_000_000);
+  }
+  await writeFile(recent, 'keep');
+  return { expired, recent };
+}
+
 
 function post(page, exchange, body, readJson = false) {
   return page.evaluate(async ({ url, headers, body, readJson }) => {

@@ -45,9 +45,10 @@ impl Writer {
     }
 }
 
-// Until it emits a chunk, the update may still select its ordinary HTTP
-// response, including an error. After the first chunk, errors terminate
-// the body and are reported by Laravel's Streamed response.
+// Before the first frame, the update can still return an HTTP error. After
+// commitment, close cleanly without a final envelope on application errors.
+// Resetting the body can discard frames that Hyper hasn't flushed yet, and
+// the pinned Livewire reader does not catch errors from reader.read().
 pub(crate) async fn run<F>(limit: usize, produce: impl FnOnce(Writer) -> F) -> Result<Response>
 where
     F: Future<Output = Result<Response>> + Send + 'static,
@@ -66,16 +67,13 @@ where
                 let _ = choice.send(Some(response));
                 return Ok(());
             }
-            let response = response?;
-            if !response.status().is_success() {
-                return Err(laravel::abort(response.status()));
+            match finish(response, limit).await {
+                Ok(body) => writer.sender.send(body).await,
+                Err(error) => {
+                    tracing::warn!(status = %error.status(), "Oxwire stream ended without a final update");
+                    Ok(())
+                }
             }
-            let (_, body) = response.into_http().into_parts();
-            let body = to_bytes(body, limit.saturating_mul(8))
-                .await
-                .map_err(|_| protocol(Error::Limit))?;
-            let body = std::str::from_utf8(&body).map_err(|_| protocol(Error::Dehydrate))?;
-            writer.sender.send(final_payload(body)).await
         }
     })
     .content_type("text/event-stream");
@@ -89,6 +87,19 @@ where
         .await
         .map_err(|_| laravel::abort(500))?
         .unwrap_or(Ok(response))
+}
+
+async fn finish(response: Result<Response>, limit: usize) -> Result<String> {
+    let response = response?;
+    if !response.status().is_success() {
+        return Err(laravel::abort(response.status()));
+    }
+    let (_, body) = response.into_http().into_parts();
+    let body = to_bytes(body, limit.saturating_mul(8))
+        .await
+        .map_err(|_| protocol(Error::Limit))?;
+    let body = std::str::from_utf8(&body).map_err(|_| protocol(Error::Dehydrate))?;
+    Ok(final_payload(body))
 }
 
 // Livewire v4.4.11, js/request/index.js (MIT), does not use a streaming text
