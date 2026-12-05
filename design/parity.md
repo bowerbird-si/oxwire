@@ -1,14 +1,14 @@
 # Livewire 4 parity matrix
 
-**Covered** means that the PHP oracle exercises the case and has committed
-fixtures for both bundles. No row has been verified against Oxwire yet. Before
-claiming parity, run the same cases against the Rust server, add server-side
-assertions for invariants the browser can't observe, and document any accepted
-divergences on the affected rows.
+**Covered** means that both backends match the PHP oracle in Chromium with both
+pinned bundles. Server-side tests cover invariants the browser can't observe.
+The counter view spells its morph markers explicitly until oxblade has a
+compile hook. Oversized bodies return 413 in Oxwire and 500 in the oracle, a
+difference in HTTP status but not in the client's reaction.
 
 | Area | Livewire feature | Oxwire spelling | Case IDs | Status |
 | --- | --- | --- | --- | --- |
-| Counter | Typed scalar state, `wire:model.live`, `wire:click`, and a conditional morph | TBD | `counter` | Covered (PHP oracle) |
+| Counter | Typed scalar state, `wire:model.live`, `wire:click`, and a conditional morph | `#[oxwire::component]`, `#[oxwire::actions]` | `counter` | Covered |
 | Components | Class components; single- and multi-file components, with component-local `<script>` and `<style>` served as modules (`scriptModule`, `styleModule`, `globalStyleModule`); `render()`/inline templates, `with()`; placeholders; dynamic and recursive components; registration, namespaces and locations; `oxwire:make`, `oxwire:form`, `oxwire:layout`, `oxwire:stubs`, `oxwire:convert` console commands | TBD | — | Pending |
 | Properties | Public state and all value kinds (scalars, enums, dates, collections, nested structs, forms, `Wireable`-style custom types via a `Synth`-like trait); nested paths and bracket notation; `__rm__`; type coercions; `fill`, `reset`, `reset_except`, `pull`, `only`, `except`, `all` | TBD | — | Pending |
 | Attributes | `#[Locked]`, `#[Computed]` (lazy, `persist`, `cache`, `unset`), `#[Url]` (`as`, `history`, `keep`, `except`, nullable), `#[Session]`, `#[Reactive]`, `#[Modelable]`, `#[Validate]`, `#[Renderless]`, `#[Async]`, `#[Js]`, `#[Json]`, `#[Isolate]`, `#[Lazy]`, `#[Defer]`, `#[Title]`, `#[Layout]`, `#[On]`, `#[Authorize]`, `#[Transition]` | TBD | — | Pending |

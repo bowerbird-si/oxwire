@@ -18,9 +18,26 @@ authors.workspace = true
 oxwire-core.workspace = true
 oxwire-macros.workspace = true
 
-[dev-dependencies]
 serde.workspace = true
 serde_json.workspace = true
+laravel = { package = "laravel-rust", version = "=0.2.0", default-features = false }
+laravel-http = { package = "laravel-rust-http", version = "=0.2.0", default-features = false }
+laravel-core = { package = "laravel-rust-core", version = "=0.2.0", default-features = false }
+oxblade = "0.2"
+oxblade-laravel = "0.2"
+inventory = "0.3"
+axum = "0.8"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+tower = { version = "0.5", features = ["util"] }
+futures-util = "0.3"
+rand = "0.9"
+sha2 = "0.10"
+base64 = "0.22"
+mime = "0.3"
+tracing = "0.1"
+
+[dev-dependencies]
+trybuild = "1"
 
 [lints]
 workspace = true

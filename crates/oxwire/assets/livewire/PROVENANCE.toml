@@ -8,3 +8,9 @@ license = "MIT"
 "livewire.csp.min.js" = "0e1f20b7010c0e642526db47fb6c56c1e59acc8c337580596423d283f30468414fd168820a47ee0fb2eedeff4793965e"
 "manifest.json" = "360b82a178b787acda7cb568613f531948601b17a6f36e33bf2b06f86295d060d0d13e9b8a47618c67c94f9729046c5e"
 "LICENSE-livewire.md" = "998bb8c0a31f49533c158a44e72dbab9b9aa7de5061b83e304af56c9e837e25beeac2312f62fdbeac851f2f609a21ea4"
+
+[styles]
+source = "src/Mechanisms/FrontendAssets/FrontendAssets.php"
+function = "FrontendAssets::styles"
+# styles.html is the upstream minified output with placeholders for nonce and color.
+sha384 = "94827dfa1ef24e8e81c86cf3c1ef4d3588549d81514efb43ac94200dccf630d2c9f35d4c27e8b083a349dce97be2e588"

@@ -5,14 +5,20 @@ on:
     paths:
       - '.github/workflows/conformance.yml'
       - 'conformance/**'
-      - 'crates/oxwire/assets/livewire/**'
+      - 'crates/**'
+      - 'Cargo.lock'
+      - 'Cargo.toml'
+      - 'rust-toolchain.toml'
       - 'scripts/verify-livewire-assets'
   push:
     branches: [main]
     paths:
       - '.github/workflows/conformance.yml'
       - 'conformance/**'
-      - 'crates/oxwire/assets/livewire/**'
+      - 'crates/**'
+      - 'Cargo.lock'
+      - 'Cargo.toml'
+      - 'rust-toolchain.toml'
       - 'scripts/verify-livewire-assets'
 
 permissions:
@@ -25,7 +31,7 @@ concurrency:
 jobs:
   oracle:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -54,3 +60,9 @@ jobs:
             node conformance/driver/record-php.mjs "$fresh" "$case_id"
             node conformance/driver/compare.mjs "$fixture" "$fresh"
           done
+
+      - name: Record and compare the Rust counter
+        run: |
+          cargo build --locked -p oxwire --example counter
+          node conformance/driver/record-rust.mjs "$RUNNER_TEMP/oxwire-rust-counter.json"
+          node conformance/driver/compare.mjs "$RUNNER_TEMP/oxwire-counter.json" "$RUNNER_TEMP/oxwire-rust-counter.json"

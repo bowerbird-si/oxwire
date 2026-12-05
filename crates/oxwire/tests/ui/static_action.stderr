@@ -1,0 +1,5 @@
+error: Oxwire methods require &mut self
+ --> tests/ui/static_action.rs:5:9
+  |
+5 |     pub fn no_receiver() {}
+  |         ^^

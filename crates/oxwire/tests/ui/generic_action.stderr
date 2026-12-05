@@ -1,0 +1,5 @@
+error: unsupported Oxwire method signature
+ --> tests/ui/generic_action.rs:5:9
+  |
+5 |     pub fn generic<T>(&mut self, value: T) {}
+  |         ^^

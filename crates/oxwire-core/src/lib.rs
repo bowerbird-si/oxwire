@@ -9,7 +9,7 @@ mod transport;
 mod wire;
 
 pub use error::{Error, PathError};
-pub use html::{escape_attribute, mount_html, splice_root, update_html};
+pub use html::{escape_attribute, mount_html, root_tag, splice_root, update_html};
 pub use protocol::*;
 pub use snapshot::{DerivedKeys, KeyPurpose, SnapshotKeys, VerifiedSnapshot, encode_child_key};
 pub use transport::{MAX_SAFE_INTEGER, dehydrate};

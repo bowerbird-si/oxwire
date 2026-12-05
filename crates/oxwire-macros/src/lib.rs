@@ -14,8 +14,8 @@ use syn::{
 /// A field can use `#[locked]`, `#[wire(skip)]`, `#[wire(leaf)]`, or
 /// `#[wire(as_string)]`. Use `#[wire(key = "id")]` on a struct used as a list element
 /// with protected state. With this standalone derive, pair `#[wire(skip)]` with
-/// `#[serde(skip)]` so trusted hydration restores the field's default. A future
-/// component attribute can add `#[serde(skip)]` before the derives expand.
+/// `#[serde(skip)]` so trusted hydration restores the field's default. The
+/// component attribute adds `#[serde(skip)]` before the derives expand.
 #[proc_macro_derive(Wire, attributes(wire, locked))]
 pub fn derive_wire(input: TokenStream) -> TokenStream {
     expand(&parse_macro_input!(input as DeriveInput))
@@ -119,10 +119,10 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
         return Ok(quote! {
             impl #impl_generics #core::Wire for #name #ty_generics #where_clause {
                 fn shape() -> #p::Shape { #p::Shape::Leaf(#p::Leaf::Opaque) }
-                fn read(&self, path: &[&str]) -> Result<#p::Value, #core::PathError> {
+                fn read(&self, path: &[&str]) -> ::core::result::Result<#p::Value, #core::PathError> {
                     #p::leaf_get(self, path)
                 }
-                fn edit(&self, path: &[&str], value: Option<#p::Value>) -> Result<#p::Edit<Self>, #core::PathError> {
+                fn edit(&self, path: &[&str], value: Option<#p::Value>) -> ::core::result::Result<#p::Edit<Self>, #core::PathError> {
                     #p::leaf_edit(path, value, #p::Leaf::Opaque)
                 }
             }
@@ -252,7 +252,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
             fn shape() -> #p::Shape {
                 #p::Shape::named::<Self>(const { &[#(#descriptors),*] }, #key)
             }
-            fn read(&self, path: &[&str]) -> Result<#p::Value, #core::PathError> {
+            fn read(&self, path: &[&str]) -> ::core::result::Result<#p::Value, #core::PathError> {
                 if let Some((head, tail)) = path.split_first() {
                     return match *head {
                         #(#readers,)*
@@ -269,7 +269,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                 }
                 Ok(value)
             }
-            fn edit(&self, path: &[&str], value: Option<#p::Value>) -> Result<#p::Edit<Self>, #core::PathError> {
+            fn edit(&self, path: &[&str], value: Option<#p::Value>) -> ::core::result::Result<#p::Edit<Self>, #core::PathError> {
                 if let Some((head, tail)) = path.split_first() {
                     Self::shape().check_path(path)?;
                     return match *head {
@@ -377,4 +377,36 @@ fn apply_case(field: &str, rule: Option<&str>) -> String {
         }
         _ => field.to_owned(),
     }
+}
+
+mod component;
+
+/// Register a named, non-generic struct as an Oxwire component and derive its wire policy.
+///
+/// ```ignore
+/// #[oxwire::component(template = "<div>{{ count }}</div>")]
+/// #[derive(serde::Serialize, serde::Deserialize, Default)]
+/// struct Counter { count: i64 }
+/// ```
+#[proc_macro_attribute]
+pub fn component(args: TokenStream, input: TokenStream) -> TokenStream {
+    component::component(args.into(), parse_macro_input!(input as DeriveInput))
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
+/// Expose public methods in this inherent impl to the browser. The reserved `mount`
+/// method takes named props and is never accessible as an action.
+///
+/// ```ignore
+/// #[oxwire::actions]
+/// impl Counter {
+///     pub fn increment(&mut self) { self.count += 1; }
+/// }
+/// ```
+#[proc_macro_attribute]
+pub fn actions(args: TokenStream, input: TokenStream) -> TokenStream {
+    component::actions(args.into(), parse_macro_input!(input as syn::ItemImpl))
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
 }

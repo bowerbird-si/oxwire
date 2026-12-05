@@ -102,6 +102,19 @@ pub fn update_html(html: &str, id: &str, name: &str) -> Result<String, Error> {
     splice_root(html, &[("wire:id", id), ("wire:name", name)])
 }
 
+/// Return the tag name of a balanced markup fragment's root.
+///
+/// ```
+/// assert_eq!(oxwire_core::root_tag("<!-- lead --><main></main>").ok(), Some("main"));
+/// ```
+pub fn root_tag(html: &str) -> Result<&str, Error> {
+    let end = root_position(html, &BTreeSet::new())?;
+    html[..end]
+        .rsplit_once('<')
+        .map(|(_, tag)| tag)
+        .ok_or(Error::RootElement)
+}
+
 fn root_position(html: &str, inserted_names: &BTreeSet<String>) -> Result<usize, Error> {
     let mut stack: Vec<(&str, bool)> = Vec::new();
     let mut root = None;

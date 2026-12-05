@@ -10,6 +10,7 @@ import { invalidBody, invalidCases } from './negative.mjs';
 const { values: options } = parseArgs({
   options: {
     base: { type: 'string' },
+    'csp-base': { type: 'string' },
     case: { type: 'string', default: 'counter' },
     out: { type: 'string' },
     php: { type: 'boolean', default: false },
@@ -17,14 +18,17 @@ const { values: options } = parseArgs({
 });
 assert.ok(options.base && options.out, 'usage: record.mjs --base URL --out FILE [--case ID] [--php]');
 assert.match(options.case, /^[a-z0-9-]+$/);
-const base = new URL(options.base);
-assert.ok(['http:', 'https:'].includes(base.protocol) && !base.username && !base.password, 'expected an HTTP(S) fixture origin');
+const bases = { normal: new URL(options.base), csp: new URL(options['csp-base'] ?? options.base) };
+const base = bases.normal;
 const scenario = JSON.parse(await readFile(new URL(`../cases/${options.case}.json`, import.meta.url), 'utf8'));
 assert.equal(scenario.id, options.case);
-assert.equal(new URL(scenario.path, base).origin, base.origin, 'scenario path must stay on the fixture origin');
-if (scenario.negative) {
-  assert.ok(['127.0.0.1', '[::1]', 'localhost'].includes(base.hostname),
-    'cases with invalid-input checks require a loopback fixture server');
+for (const origin of Object.values(bases)) {
+  assert.ok(['http:', 'https:'].includes(origin.protocol) && !origin.username && !origin.password, 'expected an HTTP(S) fixture origin');
+  assert.equal(new URL(scenario.path, origin).origin, origin.origin, 'scenario path must stay on the fixture origin');
+  if (scenario.negative) {
+    assert.ok(['127.0.0.1', '[::1]', 'localhost'].includes(origin.hostname),
+      'cases with invalid-input checks require a loopback fixture server');
+  }
 }
 
 const sha384 = bytes => createHash('sha384').update(bytes).digest('hex');
@@ -33,6 +37,7 @@ const provenance = {
   generator: 'conformance/driver/record.mjs',
   backend: options.php ? 'php' : 'oxwire',
   origin: base.origin,
+  ...(bases.csp.origin === base.origin ? {} : { origins: { csp: bases.csp.origin } }),
   node: process.version,
   chromium: browser.version(),
 };
@@ -56,6 +61,7 @@ try {
 }
 
 async function fixturePage(bundle, inspect) {
+  const base = bases[bundle];
   const context = await browser.newContext({ locale: 'en-US', timezoneId: 'UTC', serviceWorkers: 'block' });
   try {
     const page = await context.newPage();
@@ -100,6 +106,15 @@ async function fixturePage(bundle, inspect) {
     const filename = bundle === 'csp' ? 'livewire.csp.min.js' : 'livewire.min.js';
     const vendored = await readFile(new URL(`../../crates/oxwire/assets/livewire/${filename}`, import.meta.url));
     assert.equal(assetSha384, sha384(vendored), `${bundle} asset differs from the checked-in bundle`);
+    if (!options.php) {
+      const expected = 'sha384-' + createHash('sha384').update(vendored).digest('base64');
+      assert.equal(await script.getAttribute('integrity'), expected);
+      assert.equal(asset.headers()['cache-control'], 'public, max-age=31536000, immutable');
+      const etag = asset.headers().etag;
+      assert.ok(etag, 'framework asset must have an ETag');
+      const conditional = await context.request.get(assetUrl.href, { headers: { 'if-none-match': etag } });
+      assert.equal(conditional.status(), 304);
+    }
     await page.waitForFunction(() => window.Livewire?.all().length > 0);
     const idle = async expected => {
       const deadline = performance.now() + 10_000;
@@ -154,6 +169,7 @@ async function completedUpdates(updates, expected) {
 }
 
 async function record(bundle) {
+  const base = bases[bundle];
   const positive = await fixturePage(bundle, async ({ page, idle, markup, assetSha384 }) => {
     for (const step of scenario.steps) {
       if ('type' in step) {

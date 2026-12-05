@@ -1,5 +1,5 @@
-//! Typed state and the Livewire update protocol. The Laravel adapter will use
-//! these same protocol and write-policy types.
+//! Server-driven Blade components for Laravel for Rust, using the Livewire
+//! update protocol and typed state. The protocol is also usable on its own.
 //!
 //! ```
 //! use oxwire::{Path, Wire};
@@ -22,7 +22,7 @@
 //! ```
 //!
 //! The standalone derive never modifies serde attributes. The component macro
-//! can apply `#[serde(skip)]` to its input before invoking the derives.
+//! applies `#[serde(skip)]` to its input before invoking the derives.
 //!
 //! ```compile_fail
 //! use oxwire::Wire;
@@ -51,3 +51,43 @@ extern crate self as oxwire;
 
 pub use oxwire_core::*;
 pub use oxwire_macros::Wire;
+
+mod component;
+
+pub use component::{Component, Cx, Result};
+pub use oxwire_macros::{actions, component};
+
+/// Common imports for declaring Oxwire components and actions.
+///
+/// ```
+/// use oxwire::prelude::*;
+///
+/// #[oxwire::component]
+/// #[derive(Serialize, Deserialize, Default)]
+/// struct Counter { count: i64 }
+/// ```
+pub mod prelude {
+    pub use crate::{Component, Cx, Result, Wire};
+    pub use serde::{Deserialize, Serialize};
+    pub use serde_json::{Value, json};
+}
+
+#[doc(hidden)]
+pub mod __adapter {
+    pub use crate::component::{
+        Action, ActionFuture, Arguments, Defaults, Props, Registration, action_value, mount_arg, prop,
+        protocol,
+    };
+    pub use inventory;
+}
+
+mod assets;
+mod config;
+mod endpoint;
+mod page;
+mod provider;
+mod routes;
+
+pub use config::OxwireConfig;
+pub use provider::OxwireServiceProvider;
+pub use routes::PersistentMiddleware;

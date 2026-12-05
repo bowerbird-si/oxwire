@@ -1,0 +1,237 @@
+use std::{future::Future, pin::Pin};
+
+use axum::extract::FromRequestParts;
+use laravel::{http::Request, session::Session};
+use serde::{Serialize, de::DeserializeOwned};
+use serde_json::{Map, Value};
+
+use crate::{Call, CallParams, Error, Wire};
+
+/// A result from a component's mount or action.
+///
+/// ```
+/// fn save() -> oxwire::Result<()> { Ok(()) }
+/// assert!(save().is_ok());
+/// ```
+pub type Result<T> = laravel::Result<T>;
+
+/// The current request and the mounted page's URL.
+///
+/// ```
+/// fn page(cx: &oxwire::Cx) -> &str { cx.page_url() }
+/// ```
+pub struct Cx {
+    request: Request,
+    page_url: String,
+}
+
+impl Cx {
+    pub(crate) fn new(request: Request, page_url: String) -> Self {
+        Self { request, page_url }
+    }
+
+    /// The original page URL without its query string, e.g. `https://app.test/counter`.
+    pub fn page_url(&self) -> &str {
+        &self.page_url
+    }
+
+    /// The web session of the current request, if one is active.
+    pub fn session(&self) -> Option<Session> {
+        self.request.extension::<Session>().cloned()
+    }
+
+    /// Run a request-parts extractor against the current request. On updates this
+    /// sees the update endpoint, not the original page's route parameters.
+    ///
+    /// ```
+    /// async fn read(cx: &mut oxwire::Cx) -> oxwire::Result<laravel::session::Session> {
+    ///     cx.extract().await
+    /// }
+    /// ```
+    pub async fn extract<T: FromRequestParts<()>>(&mut self) -> Result<T> {
+        laravel_http::http::__extract(&mut self.request)
+            .await
+            .map_err(|response| laravel::abort(response.status()))
+    }
+}
+
+/// A component registered by [`crate::component`].
+///
+/// ```
+/// #[oxwire::component]
+/// #[derive(serde::Serialize, serde::Deserialize, Default)]
+/// struct Counter { count: i64 }
+/// assert_eq!(<Counter as oxwire::Component>::NAME, "counter");
+/// ```
+pub trait Component: Wire + Default + Send {
+    /// The registry name that appears on the wire, e.g. `counter`.
+    const NAME: &'static str;
+    /// Optional explicit Blade view name, e.g. `widgets.counter`.
+    const VIEW: Option<&'static str> = None;
+    /// Optional inline Blade template, e.g. `<div>{{ count }}</div>`.
+    const TEMPLATE: Option<&'static str> = None;
+    /// Per-component release suffix, for example `"2"` for a new state shape.
+    const RELEASE: &'static str = "1";
+
+    #[doc(hidden)]
+    fn __mount<'a>(&'a mut self, cx: &'a mut Cx, props: &'a mut Props) -> ActionFuture<'a>;
+
+    #[doc(hidden)]
+    fn __dispatch<'a>(&'a mut self, cx: &'a mut Cx, call: Call) -> ActionFuture<'a>;
+}
+
+/// Owned mount properties.
+pub type Props = Map<String, Value>;
+
+/// A boxed component invocation borrowing state and request context.
+pub type ActionFuture<'a> = Pin<Box<dyn Future<Output = Result<Value>> + Send + 'a>>;
+
+/// A statically declared action shim.
+pub type Action<T> = for<'a> fn(&'a mut T, &'a mut Cx, CallParams) -> ActionFuture<'a>;
+
+/// Allows a component without an actions block (or without a mount method).
+pub trait Defaults {
+    /// Default mount when the component does not declare one.
+    fn __oxwire_mount<'a>(&'a mut self, _: &'a mut Cx, _: &'a mut Props) -> ActionFuture<'a> {
+        Box::pin(async { Ok(Value::Null) })
+    }
+
+    /// Reject calls when the component has no actions.
+    fn __oxwire_dispatch<'a>(&'a mut self, _: &'a mut Cx, _: Call) -> ActionFuture<'a> {
+        Box::pin(async { Err(protocol(Error::Snapshot)) })
+    }
+}
+impl<T: Component> Defaults for T {}
+
+/// An invocation’s positional or named argument binder.
+pub struct Arguments {
+    values: CallParams,
+    index: usize,
+}
+
+impl Arguments {
+    /// Begin binding the client arguments.
+    pub fn new(values: CallParams) -> Self {
+        Self { values, index: 0 }
+    }
+
+    /// Decode the next argument into its declared type.
+    pub fn take<T: DeserializeOwned>(&mut self, name: &str, optional: bool) -> Result<T> {
+        let value = match &mut self.values {
+            CallParams::Positional(values) => values.get_mut(self.index).map(std::mem::take),
+            CallParams::Named(values) => values.shift_remove(name),
+        };
+        self.index += 1;
+        serde_json::from_value(match value {
+            Some(value) => value,
+            None if optional => Value::Null,
+            None => return Err(protocol(Error::Snapshot)),
+        })
+        .map_err(|_| protocol(Error::Snapshot))
+    }
+
+    /// Reject extra positional or named arguments.
+    pub fn finish(self) -> Result<()> {
+        let extra = match self.values {
+            CallParams::Positional(values) => values.len() > self.index,
+            CallParams::Named(values) => !values.is_empty(),
+        };
+        if extra {
+            Err(protocol(Error::Snapshot))
+        } else {
+            Ok(())
+        }
+    }
+}
+
+/// Decode a named mount parameter, accepting its kebab-case spelling.
+pub fn mount_arg<T: DeserializeOwned>(
+    props: &mut Props,
+    name: &str,
+    kebab: &str,
+    optional: bool,
+) -> Result<T> {
+    let value = match props.shift_remove(kebab).or_else(|| props.shift_remove(name)) {
+        Some(value) => value,
+        None if optional => Value::Null,
+        None => {
+            return Err(laravel::abort_with(
+                500,
+                format!("missing Oxwire mount prop {name}"),
+            ));
+        }
+    };
+    prop(name, value)
+}
+
+/// Convert an owned Blade prop to its declared type.
+pub fn prop<T: DeserializeOwned>(name: &str, value: Value) -> Result<T> {
+    serde_json::from_value(value)
+        .map_err(|_| laravel::abort_with(500, format!("invalid Oxwire mount prop {name}")))
+}
+
+/// Serialize an action’s return value before its borrows end.
+pub fn action_value(value: impl Serialize) -> Result<Value> {
+    serde_json::to_value(value).map_err(|_| protocol(Error::Dehydrate))
+}
+
+/// Map a protocol error to a framework error without exposing state.
+pub fn protocol(error: Error) -> laravel::Error {
+    laravel::abort(error.status())
+}
+
+pub(crate) trait Instance: Send {
+    fn mount<'a>(&'a mut self, cx: &'a mut Cx, props: &'a mut Props) -> ActionFuture<'a>;
+    fn call<'a>(&'a mut self, cx: &'a mut Cx, call: Call) -> ActionFuture<'a>;
+    fn set(&mut self, path: &crate::Path<'_>, value: Value) -> std::result::Result<(), crate::PathError>;
+    fn view_data(&self) -> Result<Value>;
+    fn dehydrate(&self) -> Result<Props>;
+}
+
+impl<T: Component> Instance for T {
+    fn mount<'a>(&'a mut self, cx: &'a mut Cx, props: &'a mut Props) -> ActionFuture<'a> {
+        self.__mount(cx, props)
+    }
+
+    fn call<'a>(&'a mut self, cx: &'a mut Cx, call: Call) -> ActionFuture<'a> {
+        self.__dispatch(cx, call)
+    }
+
+    fn set(&mut self, path: &crate::Path<'_>, value: Value) -> std::result::Result<(), crate::PathError> {
+        Wire::set(self, path, value)
+    }
+
+    fn view_data(&self) -> Result<Value> {
+        action_value(self)
+    }
+
+    fn dehydrate(&self) -> Result<Props> {
+        crate::dehydrate(self).map_err(protocol)
+    }
+}
+
+/// An inventory entry with the type-erased state factory.
+pub struct Registration {
+    pub(crate) name: &'static str,
+    pub(crate) view: Option<&'static str>,
+    pub(crate) files: &'static [(&'static str, &'static [u8])],
+    pub(crate) release: &'static str,
+    pub(crate) new: fn() -> Box<dyn Instance>,
+    pub(crate) hydrate: fn(&crate::VerifiedSnapshot) -> Result<Box<dyn Instance>>,
+}
+
+impl Registration {
+    /// Build an inventory entry for a concrete component type.
+    pub const fn new<T: Component>(files: &'static [(&'static str, &'static [u8])]) -> Self {
+        Self {
+            name: T::NAME,
+            view: T::VIEW,
+            files,
+            release: T::RELEASE,
+            new: || Box::new(T::default()),
+            hydrate: |snapshot| Ok(Box::new(snapshot.hydrate::<T>().map_err(protocol)?)),
+        }
+    }
+}
+
+inventory::collect!(Registration);

@@ -1,7 +1,7 @@
 # Livewire conformance
 
 The reference backend is Laravel 13 with Livewire 4.4.11, pinned by
-[Composer](php/composer.lock). The Rust backend is not implemented yet.
+[Composer](php/composer.lock). The Rust counter runs on Laravel for Rust 0.2 with the Oxwire adapter.
 Chromium runs the same user interactions for each backend and bundle. It
 gets all snapshots, checksums and session tokens from the backend under test.
 A PHP recording is never replayed against Oxwire.
@@ -16,7 +16,9 @@ composer install --working-dir=conformance/php --no-interaction
 npm ci --prefix conformance/driver
 PLAYWRIGHT_SKIP_BROWSER_GC=1 npm exec --prefix conformance/driver -- playwright install --only-shell chromium
 PHP_BIN=php8.4 node conformance/driver/record-php.mjs conformance/fixtures/counter.json
-node conformance/driver/compare.mjs conformance/fixtures/counter.json conformance/fixtures/counter.json
+cargo build --locked -p oxwire --example counter
+node conformance/driver/record-rust.mjs /tmp/oxwire-rust-counter.json
+node conformance/driver/compare.mjs conformance/fixtures/counter.json /tmp/oxwire-rust-counter.json
 npm test --prefix conformance/driver
 ```
 
@@ -30,11 +32,15 @@ To run the oracle separately, start `php artisan serve --host=127.0.0.1 --port=1
 in `conformance/php/`. This app uses a public fixture key, a frozen Laravel clock
 and deterministic component IDs. It is for local tests only.
 
+The Rust recorder starts two loopback-only instances, one per bundle, and stops
+them after the recording. It checks the served bytes, script integrity, versioned
+cache policy and conditional 304 response for both assets.
+
 For a separate backend, run the recorder against its fixture origin:
 
 ```sh
 node conformance/driver/record.mjs --base http://127.0.0.1:19813 --php --out /tmp/oxwire-php-counter.json
-node conformance/driver/record.mjs --base http://127.0.0.1:3000 --out /tmp/oxwire-rust-counter.json
+node conformance/driver/record.mjs --base http://127.0.0.1:3000 --csp-base http://127.0.0.1:3001 --out /tmp/oxwire-rust-counter.json
 node conformance/driver/compare.mjs /tmp/oxwire-php-counter.json /tmp/oxwire-rust-counter.json
 ```
 
@@ -94,7 +100,7 @@ The fixtures keep the raw codes.
    successful action, the fixture's locked and typed paths, a no-op lifecycle
    hook and the body cap. This part of the driver requires loopback.
 4. Record with `record-php.mjs conformance/fixtures/<id>.json <id>`. Add the
-   matching Oxwire fixture route when available, and update the
+   matching Oxwire fixture route, and update the
    [parity matrix](../design/parity.md). Add server-side assertions for any
    invariants the browser can't observe.
 

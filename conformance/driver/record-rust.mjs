@@ -1,0 +1,46 @@
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
+
+const [out, binary = fileURLToPath(new URL('../../target/debug/examples/counter', import.meta.url))] = process.argv.slice(2);
+if (!out || process.argv.length > 4) throw new Error('usage: record-rust.mjs OUTPUT [COUNTER_BINARY]');
+
+const servers = [];
+try {
+  const origins = [];
+  for (const bundle of ['normal', 'csp']) {
+    const server = spawn(binary, [bundle], { stdio: ['ignore', 'pipe', 'inherit'] });
+    const exit = once(server, 'close');
+    // Keep an early startup failure observable while the second backend starts.
+    exit.catch(() => {});
+    servers.push({ server, exit });
+    origins.push(await new Promise((resolve, reject) => {
+      const lines = createInterface({ input: server.stdout });
+      const timeout = setTimeout(() => reject(new Error(`Oxwire ${bundle} backend did not start`)), 15_000);
+      lines.on('line', line => {
+        const match = /^OXWIRE_FIXTURE (http:\/\/127\.0\.0\.1:\d+)$/.exec(line);
+        if (match) {
+          clearTimeout(timeout);
+          resolve(match[1]);
+        }
+      });
+      exit.then(([code]) => {
+        clearTimeout(timeout);
+        reject(new Error(`Oxwire ${bundle} backend exited (${code})`));
+      }, error => {
+        clearTimeout(timeout);
+        reject(error);
+      });
+    }));
+  }
+  const driver = spawn(process.execPath, [
+    fileURLToPath(new URL('./record.mjs', import.meta.url)), '--base', origins[0],
+    '--csp-base', origins[1], '--out', out,
+  ], { stdio: 'inherit' });
+  const [code] = await once(driver, 'exit');
+  if (code !== 0) throw new Error(`recorder exited (${code})`);
+} finally {
+  for (const { server } of servers) server.kill();
+  await Promise.allSettled(servers.map(({ exit }) => exit));
+}

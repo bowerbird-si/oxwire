@@ -1,0 +1,62 @@
+use crate::Limits;
+
+/// The Oxwire configuration section, registered by [`crate::OxwireServiceProvider`].
+///
+/// ```
+/// use oxwire::OxwireConfig;
+/// let mut config = OxwireConfig::default();
+/// config.csp = true;
+/// assert_eq!(config.path, "/oxwire");
+/// ```
+#[derive(Clone, Debug)]
+pub struct OxwireConfig {
+    /// Mount prefix for the Oxwire endpoints, such as `"/oxwire"`.
+    pub path: String,
+    /// Dot-delimited prefix for component views, e.g. `"oxwire"`.
+    pub view_path: String,
+    /// Deployment release identifier. Change it to expire old snapshots.
+    pub release: String,
+    /// Serve the CSP-safe client bundle.
+    pub csp: bool,
+    /// Inject styles and client scripts into qualifying HTML documents.
+    pub inject_assets: bool,
+    /// Show the navigation progress bar.
+    pub show_progress_bar: bool,
+    /// CSS hexadecimal navigation progress bar color.
+    pub progress_bar_color: String,
+    /// The update envelope's raw and decoded limits.
+    pub payload: Limits,
+    /// Request-wide number of mounts (including nested invocations).
+    pub max_mounts: usize,
+    /// Maximum depth of nested mounts.
+    pub max_mount_depth: usize,
+    /// Maximum number of mounts executing concurrently.
+    pub concurrent_mounts: usize,
+    /// Maximum aggregate rendered bytes, including final response HTML.
+    pub max_output_bytes: usize,
+}
+
+impl Default for OxwireConfig {
+    fn default() -> Self {
+        Self {
+            path: "/oxwire".into(),
+            view_path: "oxwire".into(),
+            release: "a".into(),
+            csp: false,
+            inject_assets: true,
+            show_progress_bar: true,
+            progress_bar_color: "#2299dd".into(),
+            payload: Limits::default(),
+            max_mounts: 200,
+            max_mount_depth: 10,
+            concurrent_mounts: 8,
+            max_output_bytes: 8 * 1024 * 1024,
+        }
+    }
+}
+
+impl OxwireConfig {
+    pub(crate) fn update_path(&self) -> String {
+        format!("{}/update", self.path)
+    }
+}

@@ -2,7 +2,7 @@
 
 The authority on what Oxwire does. Change it in the same pull request as the behaviour.
 
-Written 5 December 2026. Nothing is implemented yet: this is the design the code will follow. The threat model
+Written 5 December 2026. The parity matrix tracks which features have been verified. The threat model
 is in [`threat-model.md`](threat-model.md) and the open choices are decided in [`decisions/`](decisions/).
 
 ## Contents
@@ -1121,7 +1121,8 @@ Every `config/livewire.php` key with a meaning on the server is available under 
 Oxwire also caps the length of each string and array in an update value, and, for the two-pass render, the
 number of children, the nesting depth, the concurrent mounts and the output bytes of one request. Each of these
 is configurable. Their defaults are set during implementation and recorded here; they stay above what any
-request within Livewire's payload limits needs.
+request within Livewire's payload limits needs. The initial limits are 200 mounts,
+10 nested levels, eight simultaneous mount invocations and 8 MiB of rendered output per request.
 
 ## Behaviour at the edges
 
@@ -1139,6 +1140,7 @@ request within Livewire's payload limits needs.
 | A locked, model or upload path written, or a container over them replaced | 419 | |
 | Unknown path, path into a leaf, a value that doesn't decode into the field or parameter type | 419 | as Livewire's type errors |
 | A call to something that isn't an action, or an event the component doesn't listen to | 419 | as Livewire's unknown method |
+| A direct call to the reserved `mount` lifecycle method | 500 | pinned Livewire rejects lifecycle calls separately |
 | Bad child or parent descriptors in a bundle: duplicate ids, a different component at a key, reordering | 419 | |
 | Origin mismatch, or the original route no longer resolves | 404 | as Livewire's persistent middleware |
 | Persistent middleware or a guard denies | its own response (often 403 or a redirect) | |
@@ -1265,7 +1267,10 @@ final compile is cached), and template-defined directives aren't cached at all. 
   middleware. Route matching comes from the framework's matcher once it offers path matching
   ([laravel/rust-framework#860](https://github.com/laravel/rust-framework/issues/860)), and until then from a
   registration-time copy of the route table that Oxwire's provider builds from the routes the app registers,
-  kept equal to the framework's routing by tests. If the original context can't be rebuilt, the update fails
+  kept equal to the framework's routing by tests. The 0.2 adapter compiles handler-free
+routes with the framework matcher and requires separately configured values for non-default
+policies. The 0.2 route listing does not expose middleware instances or scoped-binding
+settings. If the original context can't be rebuilt, the update fails
   closed.
 - **Sessions.** Session binding uses the session store; streamed runs save it at the end of the producer.
 - **Validation.** The framework's `Rules` and `Rule` constructors.

@@ -1,0 +1,189 @@
+use std::{
+    collections::{BTreeMap, HashSet},
+    sync::Arc,
+    time::Duration,
+};
+
+use axum::body::{Body, Bytes, to_bytes};
+use laravel::{
+    container::Inject,
+    http::{Json, Method, Middleware, Next, Request, Response, header},
+    rate_limit::{self, Limit},
+};
+
+use crate::{
+    ComponentResponse, Effects, Error, Path, Result, UpdateRequest, UpdateResponse,
+    component::protocol,
+    page::{Budget, Render},
+    provider::Runtime,
+    routes, validate_bundle,
+};
+
+/// Catch update requests before the web group reads the body for CSRF. The
+/// framework's TrimStrings and ConvertEmptyStringsToNull normalize only
+/// parsed input, not these raw bytes (nor the reconstituted HTTP body).
+#[derive(Clone)]
+pub(crate) struct Ingress(pub Arc<Runtime>);
+
+#[derive(Clone)]
+struct RawUpdate(Bytes);
+
+impl Middleware for Ingress {
+    async fn handle(&self, request: Request, next: Next) -> Result<Response> {
+        if request.method() != Method::POST || request.path() != self.0.update_path {
+            return Ok(next.run(request).await);
+        }
+        let is_json = request
+            .header(header::CONTENT_TYPE)
+            .and_then(|value| value.parse::<mime::Mime>().ok())
+            .is_some_and(|content| {
+                content.type_() == mime::APPLICATION
+                    && content.subtype() == mime::JSON
+                    && content.suffix().is_none()
+            });
+        if !request.headers().contains_key("x-livewire") || !is_json {
+            return Err(laravel::abort(404));
+        }
+        let (mut parts, body) = request.into_http().into_parts();
+        let bytes = to_bytes(body, self.0.config.payload.max_body_bytes)
+            .await
+            .map_err(|_| protocol(Error::Limit))?;
+        parts.extensions.insert(RawUpdate(bytes.clone()));
+        let mut response = next
+            .run(Request::from_http(axum::http::Request::from_parts(
+                parts,
+                Body::from(bytes.clone()),
+            )))
+            .await;
+        // The framework's stock CSRF middleware can reject invalid JSON with
+        // 400 before the handler sees it. Only translate invalid JSON here.
+        // Leave application or middleware errors at their own status.
+        if response.status() == 400 && serde_json::from_slice::<serde::de::IgnoredAny>(&bytes).is_err() {
+            // This branch is finalized after CSRF so 419 never becomes 404.
+            *response.status_mut() = laravel::http::StatusCode::NOT_FOUND;
+        }
+        Ok(response)
+    }
+}
+
+#[laravel::routing::debug_handler]
+pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> Result<Response> {
+    let origin = request.origin();
+    let raw = request
+        .extension::<RawUpdate>()
+        .ok_or_else(|| laravel::abort(404))?
+        .0
+        .clone();
+    let client = request.ip();
+    let quota_key = format!("oxwire:snapshot:{client}");
+    let quota = Limit::per(10, Duration::from_secs(600));
+    rate_limit::check(&quota_key, quota).await??;
+    let input = UpdateRequest::parse(&raw, &runtime.config.payload).map_err(protocol)?;
+
+    // Authenticate every snapshot before authorizing routes or running any
+    // application action. Never inspect a release token from unauthenticated data.
+    let mut verified = Vec::with_capacity(input.components.len());
+    let mut registry = Vec::with_capacity(input.components.len());
+    for component in &input.components {
+        let snapshot = match runtime.keys()?.verify(&component.snapshot) {
+            Ok(snapshot) => snapshot,
+            Err(Error::Checksum) => {
+                rate_limit::attempt(&quota_key, quota).await??;
+                tracing::warn!("Oxwire snapshot authentication failed");
+                return Err(protocol(Error::Checksum));
+            }
+            Err(error) => return Err(protocol(error)),
+        };
+        let memo = snapshot.memo();
+        let entry = runtime
+            .components
+            .get(memo.name.as_str())
+            .ok_or_else(|| protocol(Error::Snapshot))?;
+        if memo.release != runtime.release(entry) || memo.bind.is_some() {
+            return Err(protocol(Error::Snapshot));
+        }
+        verified.push(snapshot);
+        registry.push(*entry);
+    }
+
+    let (parts, _) = request.into_http().into_parts();
+    let mut checked = HashSet::new();
+    for snapshot in &verified {
+        let memo = snapshot.memo();
+        if memo.origin != origin {
+            return Err(laravel::abort(404));
+        }
+        if checked.insert((
+            memo.method.as_str(),
+            memo.path.as_str(),
+            memo.route.as_ref().map(ToString::to_string),
+        )) && let Some(response) = routes::authorize(runtime.routes()?, &parts, client, memo).await?
+        {
+            return Ok(response);
+        }
+    }
+    validate_bundle(&verified).map_err(protocol)?;
+
+    // Validate typed updates across the bundle before running any calls.
+    let mut instances = Vec::with_capacity(verified.len());
+    let mut calls = Vec::with_capacity(verified.len());
+    for ((snapshot, entry), component) in verified.iter().zip(&registry).zip(input.components) {
+        let mut instance = (entry.hydrate)(snapshot)?;
+        for (path, value) in component.updates {
+            let path = Path::parse_with_limit(&path, runtime.config.payload.max_path_depth)
+                .map_err(|error| protocol(error.into()))?;
+            instance
+                .set(&path, value)
+                .map_err(|error| protocol(error.into()))?;
+        }
+        instances.push(instance);
+        calls.push(component.calls);
+    }
+
+    let render = Render {
+        runtime: &runtime,
+        budget: Arc::new(Budget::new(&runtime.config)),
+        request: &parts,
+    };
+    let mut responses = Vec::with_capacity(verified.len());
+    for (((snapshot, entry), mut instance), calls) in verified.iter().zip(registry).zip(instances).zip(calls)
+    {
+        let mut memo = snapshot.memo().clone();
+        let mut cx = render.cx(&memo);
+        let mut returns = Vec::with_capacity(calls.len());
+        for call in calls {
+            let result = match call.method.as_str() {
+                "$refresh" | "$commit" | "$sync" | "$set" => serde_json::Value::Null,
+                // Livewire 4.4.11 rejects a direct lifecycle call as an
+                // application error (500), before searching its action table.
+                "mount" => return Err(laravel::abort(500)),
+                _ => instance.call(&mut cx, call).await?,
+            };
+            returns.push(result);
+        }
+        let retained: BTreeMap<_, _> = snapshot
+            .retained_children()
+            .map(|(key, child)| (key.to_owned(), child.clone()))
+            .collect();
+        let (html, hints) = render
+            .update(entry, instance.as_mut(), &mut memo, &retained)
+            .await?;
+        let effects = Effects {
+            html: Some(html),
+            returns: Some(returns),
+            ..Default::default()
+        };
+        let signed = runtime
+            .keys()?
+            .sign(&memo, &hints, &instance.dehydrate()?)
+            .map_err(protocol)?;
+        responses.push(ComponentResponse::Updated {
+            snapshot: signed,
+            effects: Box::new(effects),
+        });
+    }
+    Ok(Response::new(Json(UpdateResponse {
+        components: responses,
+        ..Default::default()
+    })))
+}

@@ -155,8 +155,12 @@ export function compare(left, right) {
   }
   assert.equal(left.case, right.case, 'compare two recordings of the same case');
   return ['normal', 'csp'].flatMap(bundle => {
-    const a = normalizeRun(left.bundles[bundle], left.provenance);
-    const b = normalizeRun(right.bundles[bundle], right.provenance);
+    const normalize = recording => normalizeRun(recording.bundles[bundle], {
+      ...recording.provenance,
+      origin: recording.provenance.origins?.[bundle] ?? recording.provenance.origin,
+    });
+    const a = normalize(left);
+    const b = normalize(right);
     const mismatch = difference(a, b, `${left.case}/${bundle}`);
     return mismatch ? [mismatch] : [];
   });

@@ -1,0 +1,5 @@
+error: Oxwire parameters must be owned Deserialize types
+ --> tests/ui/unsupported_action.rs:5:43
+  |
+5 |     pub fn by_reference(&mut self, value: &str) {}
+  |                                           ^

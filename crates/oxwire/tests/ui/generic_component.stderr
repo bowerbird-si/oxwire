@@ -1,0 +1,5 @@
+error: Oxwire components cannot be generic
+ --> tests/ui/generic_component.rs:2:15
+  |
+2 | struct Generic<T> {
+  |               ^

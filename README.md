@@ -45,20 +45,22 @@ CI builds and runs it.
 
 ## Installation and configuration
 
-See the [guide](docs/index.md).
+The Laravel adapter supports async mounts, typed state updates and plain actions
+with the unchanged Livewire bundle. See the [getting started guide](docs/getting-started.md)
+for provider registration and current limitations.
 
 ## Compatibility
 
 <!-- kit:compatibility -->
 | Crate | Framework | MSRV |
 | --- | --- | --- |
-| `oxwire` | none | 1.99 |
+| `oxwire` | `laravel-rust` =0.2.0 | 1.99 |
 | `oxwire-core` | none | 1.99 |
 | `oxwire-macros` | none | 1.99 |
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-21 tests · 3 fuzz targets (counted by `kit readme`)
+27 tests · 3 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 ## Contributing

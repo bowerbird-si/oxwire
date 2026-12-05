@@ -1,0 +1,81 @@
+//! Loopback-only counter application for the differential browser harness.
+
+use laravel::{Application, config::Env, http::Response, view::view};
+use oxblade_laravel::{BladeEngine, BladeServiceProvider};
+use oxwire::{OxwireConfig, OxwireServiceProvider, prelude::*};
+
+#[oxwire::component(view = "counter-fixture::counter")]
+#[derive(Serialize, Deserialize)]
+struct Counter {
+    count: i64,
+    #[locked]
+    label: String,
+}
+
+impl Default for Counter {
+    fn default() -> Self {
+        Self {
+            count: 0,
+            label: "Counter".into(),
+        }
+    }
+}
+
+#[oxwire::actions]
+impl Counter {
+    pub fn mount(&mut self) {}
+
+    pub fn increment(&mut self) {
+        self.count += 1;
+    }
+}
+
+#[tokio::main]
+async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
+    let csp = std::env::args().nth(1).as_deref() == Some("csp");
+    let port = std::env::args()
+        .nth(2)
+        .map(|port| port.parse::<u16>())
+        .transpose()?
+        .unwrap_or(0);
+    let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await?;
+    let origin = format!("http://{}", listener.local_addr()?);
+    let app = Application::configure()
+        .replace_env(Env::default())
+        .with_env("APP_ENV", "production")
+        .with_env("APP_DEBUG", "false")
+        .with_env("APP_URL", &origin)
+        // Public key for this loopback-only browser fixture. Never use it in an app.
+        .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+        .with_providers(|providers| {
+            providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+            providers.add(OxwireServiceProvider::default());
+        })
+        .with_config(move |config, _| {
+            config.section_mut::<OxwireConfig>().csp = csp;
+        })
+        .with_views(|views, _| {
+            views.namespace("counter-fixture", laravel::embed!("examples/counter-views"));
+        })
+        .with_routing(move |routing, _| {
+            routing.web(move |routes| {
+                routes.get("/counter", move || async move {
+                    let mut response = Response::new(view("counter-fixture::page", ()));
+                    if csp {
+                        response.headers_mut().insert(
+                            "content-security-policy",
+                            laravel::http::HeaderValue::from_static(
+                                "script-src 'self'; object-src 'none'; base-uri 'none'",
+                            ),
+                        );
+                    }
+                    response
+                });
+            });
+        })
+        .try_create()?;
+    app.boot().await.map_err(|error| error.to_string())?;
+    println!("OXWIRE_FIXTURE {origin}");
+    axum::serve(listener, app.into_router()).await?;
+    Ok(())
+}
