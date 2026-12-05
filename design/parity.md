@@ -44,3 +44,9 @@ Laravel's `assert_redirect_to(destination)`.
 | Views and body | `assert_view_is`, `assert_view_has`, `assert_view_present`, `assert_view_where`, `assert_view_missing`, `assert_fragment_is`, `assert_head`, `assert_inertia`, `assert_see_in_order`, `assert_body_failed` | planned |
 | HTTP validation and session | `assert_invalid`, `assert_invalid_in`, `assert_invalid_messages`, `assert_valid`, `assert_session_has`, `assert_session_missing`, `assert_session_present`, `assert_session_where`, `assert_session_has_input`, `assert_session_missing_input` | planned |
 | Auth and error reporting | `assert_authenticated`, `assert_guest`, `assert_authenticated_as`, `assert_error`, `assert_error_where`, `assert_reported`, `assert_not_reported`, `assert_nothing_reported` | planned |
+
+## Upstream behaviours matched on purpose
+
+| Behaviour | Upstream | Oxwire |
+| --- | --- | --- |
+| A child tag with both `wire:ref` and `wire:model` renders its root without the generated `wire:model` and `x-modelable` attributes, although the snapshot still records the binding | [livewire/livewire#10937](https://github.com/livewire/livewire/issues/10937) | Matched for parity. A re-pin to a Livewire release that fixes it changes this row. |
