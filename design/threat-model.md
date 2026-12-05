@@ -202,7 +202,9 @@ hooks run or anything renders.
   - active types (SVG, anything HTML-like) also get `Content-Disposition: attachment`, so a navigation to them
     can't run script on the app's origin.
 
-  On S3 the preview is a bucket temporary URL with attachment disposition, as in Livewire.
+  On S3, Livewire returns a bucket URL. Oxwire serves a separately signed preview from
+  the pinned private object with attachment disposition and the same protection headers.
+  The framework's public S3 temporary URL API cannot attach those response headers.
 - **S3 direct uploads** follow Livewire's contract. `_startUpload` answers with
   `upload:generatedSignedUrlForS3 {name, payload: {path, url, headers}}` for a single file and rejects multiple
   files, as Livewire does. `path` is Oxwire's full-length handle; the URL is a presigned PUT to a random key in

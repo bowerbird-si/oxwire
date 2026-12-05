@@ -147,6 +147,8 @@ impl ServiceProvider for OxwireServiceProvider {
         });
         app.commands().add::<crate::upload::CleanUploads>();
         crate::commands::register(app.commands());
+        #[cfg(feature = "s3")]
+        app.commands().add::<crate::upload::s3::ConfigureCleanup>();
         app.instance(runtime.clone());
         app.middleware().prepend(Ingress(runtime.clone()));
         let upload_guard = crate::upload::Guard(runtime.clone());

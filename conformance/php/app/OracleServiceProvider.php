@@ -21,7 +21,9 @@ final class OracleServiceProvider extends ServiceProvider
 
     public function boot(): void
     {
-        Date::setTestNow(self::CLOCK);
+        if (getenv('OXWIRE_ORACLE_CASE') !== 'uploads-s3') {
+            Date::setTestNow(self::CLOCK);
+        }
 
         $sequence = 0;
         Str::createRandomStringsUsing(static function (int $length) use (&$sequence): string {
@@ -50,6 +52,20 @@ final class OracleServiceProvider extends ServiceProvider
         Livewire::addNamespace('fixture', resource_path('views/modules'));
         Livewire::component('uploads', Uploads::class);
         Livewire::component('streaming', Streaming::class);
+        if (getenv('OXWIRE_ORACLE_CASE') === 'uploads-s3') {
+            config([
+                'livewire.temporary_file_upload.disk' => 'fixture-s3',
+                'filesystems.disks.fixture-s3' => [
+                    'driver' => 's3',
+                    'endpoint' => getenv('OXWIRE_FIXTURE_S3_ENDPOINT'),
+                    'bucket' => getenv('OXWIRE_FIXTURE_S3_BUCKET'),
+                    'region' => 'us-east-1',
+                    'key' => getenv('OXWIRE_FIXTURE_S3_KEY'),
+                    'secret' => getenv('OXWIRE_FIXTURE_S3_SECRET'),
+                    'use_path_style_endpoint' => true,
+                ],
+            ]);
+        }
         if (getenv('OXWIRE_ORACLE_CASE') === 'uploads') {
             config(['livewire.temporary_file_upload.rules' => ['required', 'file', 'image', 'max:1']]);
             if ($root = getenv('OXWIRE_ORACLE_SESSION_DIR')) {

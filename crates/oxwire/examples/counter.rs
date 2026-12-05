@@ -94,6 +94,22 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
             config.database.default = "fixture".into();
             config.database.add_connection("fixture", connection);
             config.section_mut::<OxwireConfig>().csp = csp;
+            #[cfg(feature = "s3")]
+            if let (Ok(endpoint), Ok(bucket), Ok(key), Ok(secret)) = (
+                std::env::var("OXWIRE_FIXTURE_S3_ENDPOINT"),
+                std::env::var("OXWIRE_FIXTURE_S3_BUCKET"),
+                std::env::var("OXWIRE_FIXTURE_S3_KEY"),
+                std::env::var("OXWIRE_FIXTURE_S3_SECRET"),
+            ) {
+                config.filesystems.add_disk(
+                    "fixture-s3",
+                    laravel::config::filesystems::S3Disk::new(bucket, "us-east-1")
+                        .endpoint(endpoint)
+                        .path_style()
+                        .credentials(key, secret),
+                );
+                config.section_mut::<OxwireConfig>().temporary_file_upload.disk = Some("fixture-s3".into());
+            }
             if let Some(directory) = std::env::var_os("OXWIRE_FIXTURE_STORAGE") {
                 config.filesystems.add_disk(
                     "local",
@@ -128,6 +144,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
                     ("/modelable", "counter-fixture::modelable-page"),
                     ("/action-effects", "counter-fixture::action-effects-page"),
                     ("/uploads", "counter-fixture::uploads-page"),
+                    ("/uploads-s3", "counter-fixture::uploads-s3-page"),
                     ("/modules", "counter-fixture::modules-page"),
                     ("/streaming", "counter-fixture::streaming-page"),
                     ("/counter", "counter-fixture::page"),

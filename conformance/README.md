@@ -139,6 +139,21 @@ The recorder checks those JSON effects before comparing the HTTP reaction class.
    [parity matrix](../design/parity.md). Add server-side assertions for any
    invariants the browser can't observe.
 
+## Compare direct S3 uploads
+
+The native MinIO recorder starts a loopback-only bucket with disposable credentials
+and storage. It stops the server and removes the bucket data on exit. It compares
+both bundles, including single-file upload and rejection of multiple files.
+The Rust run also tests a spoofed object, an oversized object and a second PUT
+to the staging key after finalization. It checks that installing the bucket
+cleanup rule twice does not add a duplicate rule.
+
+```sh
+cargo build --locked -p oxwire --features database-sqlite,s3 --example counter --example console
+MINIO_BIN=/path/to/minio PHP_BIN=php8.4 node conformance/driver/record-s3.mjs \
+  /tmp/uploads-s3-php.json /tmp/uploads-s3-rust.json target/debug/examples/counter target/debug/examples/console
+```
+
 ## Compare console commands
 
 Console commands use no client bundle. This check runs the native Laravel for Rust

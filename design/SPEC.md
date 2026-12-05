@@ -1013,6 +1013,12 @@ impl Users {
   the component and the property). The verified size, the sniffed type and the rule outcome are stored in the
   upload's metadata sidecar, and `cx.validate` re-checks them from there at save time without re-reading the
   file. `#[rules(required)]` still applies to the field as a whole.
+- **Direct S3 uploads.** Enable the `s3` feature and select a private S3 disk. The browser uploads a
+  single file to a staging key. Oxwire checks the stored object's size and validates the captured
+  bytes before copying them to a private key that the staging URL cannot change. Signed previews
+  use the Oxwire preview route so it can set the same hardened headers for local and S3 storage.
+  Run `oxwire:configure-s3-upload-cleanup` to install a one-day rule for Oxwire's prefix without
+  replacing the bucket's unrelated lifecycle rules. Run or schedule `oxwire:clean-uploads` for local disks.
 - **Pagination.** Enable the Oxwire feature matching your Laravel database driver (`database-sqlite`,
   `database-postgres` or `database-mysql`). `cx.paginate(&self.paginators, query, per_page)` calls the
   framework's paginator with the page from `paginators` and the **original page path** (the update request's

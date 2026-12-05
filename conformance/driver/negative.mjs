@@ -35,6 +35,10 @@ const invalidCases = {
   'missing-json-argument'(component) {
     component.calls.push(call('json_argument', []));
   },
+  's3-multiple-files'(component) {
+    const file = { name: 'pixel.png', type: 'image/png', size: 68 };
+    component.calls.push(call('_startUpload', ['photos', [file, file], true]));
+  },
   'invalid-upload-handle'(component) {
     component.calls.push(call('_finishUpload', ['photo', ['fixture-invalid'], false, false]));
   },

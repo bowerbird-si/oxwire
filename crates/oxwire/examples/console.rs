@@ -12,6 +12,27 @@ fn main() -> std::process::ExitCode {
         .with_providers(|providers| {
             providers.add(OxwireServiceProvider::default());
         })
+        .with_config(|_config, _| {
+            #[cfg(feature = "s3")]
+            if let (Ok(endpoint), Ok(bucket), Ok(key), Ok(secret)) = (
+                std::env::var("OXWIRE_FIXTURE_S3_ENDPOINT"),
+                std::env::var("OXWIRE_FIXTURE_S3_BUCKET"),
+                std::env::var("OXWIRE_FIXTURE_S3_KEY"),
+                std::env::var("OXWIRE_FIXTURE_S3_SECRET"),
+            ) {
+                _config.filesystems.add_disk(
+                    "fixture-s3",
+                    laravel::config::filesystems::S3Disk::new(bucket, "us-east-1")
+                        .endpoint(endpoint)
+                        .path_style()
+                        .credentials(key, secret),
+                );
+                _config
+                    .section_mut::<oxwire::OxwireConfig>()
+                    .temporary_file_upload
+                    .disk = Some("fixture-s3".into());
+            }
+        })
         .create()
         .run()
 }

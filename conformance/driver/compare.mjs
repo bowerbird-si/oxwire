@@ -18,7 +18,7 @@ export function extractData(value) {
   return value;
 }
 
-function normalizeRun(run, { backend, origin }) {
+function normalizeRun(run, { backend, origin, s3Origin }) {
   const ids = new Map();
   function id(value) {
     assert.equal(typeof value, 'string', 'component id must be a string');
@@ -164,6 +164,14 @@ function normalizeRun(run, { backend, origin }) {
             return { ...event, params: { ...event.params, tmpFilenames: event.params.tmpFilenames.map(file => upload(file, false)) } };
           case 'upload:removed':
             return { ...event, params: { ...event.params, tmpFilename: upload(event.params.tmpFilename, false) } };
+          case 'upload:generatedSignedUrlForS3': {
+            const { name, payload } = event.params;
+            const url = new URL(payload.url);
+            assert.equal(url.origin, s3Origin);
+            assert.match(url.searchParams.get('X-Amz-Signature'), /^[0-9a-f]{64}$/);
+            assert.equal(typeof payload.headers, 'object');
+            return { ...event, params: { name, payload: { path: upload(payload.path), url: '<signed-s3-put>' } } };
+          }
           case 'upload:generatedSignedUrl':
             return { ...event, params: { ...event.params, url: uploadUrl(event.params.url, 'upload') } };
           default:
@@ -171,6 +179,14 @@ function normalizeRun(run, { backend, origin }) {
         }
       });
       if (key === 'returns') return entry.map(value => {
+        if (typeof value === 'string' && /^https?:/.test(value) && s3Origin) {
+          const url = new URL(value);
+          if (url.origin === s3Origin) {
+            assert.match(url.searchParams.get('X-Amz-Signature'), /^[0-9a-f]{64}$/);
+            assert.match(url.searchParams.get('response-content-disposition'), /^attachment/);
+            return '<signed-preview-url>';
+          }
+        }
         if (typeof value === 'string' && /^https?:\/\/.*\/preview(?:-file)?\//.test(value)) {
           return uploadUrl(value, 'preview');
         }
@@ -188,6 +204,18 @@ function normalizeRun(run, { backend, origin }) {
     const { _token, components, ...requestBody } = request.body;
     assert.equal(_token, '<session>', 'recording must redact the real CSRF token');
     assert.ok(components.length > 0, 'update has no request components');
+    if (backend === 'oxwire' && s3Origin) {
+      for (const [index, requestEntry] of components.entries()) {
+        const finish = requestEntry.calls.find(call => call.method === '_finishUpload');
+        const result = response.body.components[index]?.effects?.dispatches?.find(event => event.name === 'upload:finished');
+        if (finish && result) {
+          const [incoming] = finish.params[1];
+          const [pinned] = result.params.tmpFilenames;
+          assert.notEqual(incoming, pinned, 'staging key must differ from pinned key');
+          uploads.set(pinned, upload(incoming));
+        }
+      }
+    }
     return {
       request: {
         ...request,

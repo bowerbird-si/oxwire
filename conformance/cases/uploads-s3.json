@@ -1,0 +1,45 @@
+{
+  "id": "uploads-s3",
+  "path": "/uploads-s3",
+  "steps": [
+    {
+      "upload": "#photo",
+      "files": [
+        "pixel.png"
+      ]
+    },
+    {
+      "idle": true,
+      "updates": 2
+    },
+    {
+      "text": "#uploaded",
+      "equals": "pixel.png"
+    },
+    {
+      "s3PreviewUpload": true
+    },
+    {
+      "idle": true,
+      "updates": 3
+    },
+    {
+      "removeUpload": "photo"
+    },
+    {
+      "idle": true,
+      "updates": 4
+    },
+    {
+      "text": "#uploaded",
+      "equals": ""
+    }
+  ],
+  "negative": {
+    "trigger": "#commit",
+    "checks": [
+      "invalid-upload-handle",
+      "s3-multiple-files"
+    ]
+  }
+}

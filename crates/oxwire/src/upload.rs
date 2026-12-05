@@ -23,6 +23,9 @@ use crate::{
     provider::Runtime,
 };
 
+#[cfg(feature = "s3")]
+pub(crate) mod s3;
+
 const DAY: u64 = 86_400;
 const OCTET_STREAM: &str = "application/octet-stream";
 const MAX_FILES: usize = 20;
@@ -77,6 +80,8 @@ pub struct UploadConfig {
     pub preview_mimes: Vec<String>,
     /// Lifetime of the signed ingress URL, in minutes.
     pub max_upload_time: u64,
+    /// Maximum bytes read from a direct-upload staging object at finalization.
+    pub max_direct_bytes: u64,
     /// Whether the cleanup command removes this disk's expired uploads.
     pub cleanup: bool,
 }
@@ -96,6 +101,7 @@ impl Default for UploadConfig {
             .into(),
             max_upload_time: 5,
             cleanup: true,
+            max_direct_bytes: 12 * 1024 * 1024,
         }
     }
 }
@@ -104,13 +110,28 @@ impl UploadConfig {
     fn disk(&self) -> Result<Disk> {
         let config = laravel::config();
         let name = self.disk.as_deref().unwrap_or(&config.filesystems.default);
-        if !matches!(config.filesystems.disks.get(name), Some(DiskConfig::Local(local)) if !local.public) {
+        let allowed = match config.filesystems.disks.get(name) {
+            Some(DiskConfig::Local(local)) => !local.public,
+            #[cfg(feature = "s3")]
+            Some(DiskConfig::S3(_)) => true,
+            _ => false,
+        };
+        if !allowed {
             return Err(laravel::abort_with(
                 500,
-                "Oxwire temporary uploads require a private disk",
+                "Oxwire temporary uploads require a private local or S3 disk",
             ));
         }
         storage::disk(name)
+    }
+
+    fn direct(&self) -> bool {
+        #[cfg(feature = "s3")]
+        {
+            s3::disk(self).is_some()
+        }
+        #[cfg(not(feature = "s3"))]
+        false
     }
 
     fn key(&self, id: &str) -> String {
@@ -121,6 +142,7 @@ impl UploadConfig {
 /// Information verified at ingress, not copied from the upload's declared MIME type.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 struct Metadata {
+    policy: String,
     name: String,
     size: u64,
     content_type: String,
@@ -457,7 +479,16 @@ impl ValidatesRequest for MultipartFiles {
     }
 }
 
-async fn metadata(file: &UploadedFile) -> Result<Metadata> {
+fn validation_policy(rules: impl IntoIterator<Item = UploadRule>) -> String {
+    use sha2::Digest as _;
+    let mut hash = sha2::Sha256::new();
+    for rule in rules {
+        hash.update(format!("{rule:?}\n").as_bytes());
+    }
+    format!("{:x}", hash.finalize())
+}
+
+async fn metadata(file: &UploadedFile, rules: &[UploadRule]) -> Result<Metadata> {
     let mut content_type = file.content_type().unwrap_or(OCTET_STREAM);
     let mut extension = file.extension();
     if extension.is_none() {
@@ -486,6 +517,7 @@ async fn metadata(file: &UploadedFile) -> Result<Metadata> {
         }
     }
     Ok(Metadata {
+        policy: validation_policy(rules.iter().copied()),
         name: file.client_name().into(),
         size: file.size(),
         content_type: content_type.into(),
@@ -512,7 +544,7 @@ impl laravel::http::Middleware for Guard {
             Limit::per(settings.requests_per_minute, Duration::from_secs(60)),
         )
         .await??;
-        if !request.has_valid_signature() {
+        if settings.direct() || !request.has_valid_signature() {
             return Err(forbidden());
         }
         let scope = Field::from_query(&request)?;
@@ -547,6 +579,7 @@ pub(crate) async fn upload(runtime: Inject<std::sync::Arc<Runtime>>, request: Re
         .ok_or_else(forbidden)?;
     let settings = &runtime.config.temporary_file_upload;
     let disk = settings.disk()?;
+    let policy = request.extension::<IngressRules>().ok_or_else(forbidden)?;
     let MultipartFiles { files } = request.validate().await?;
     if files.is_empty() || files.len() > if list { MAX_FILES } else { 1 } {
         return Ok((
@@ -563,7 +596,7 @@ pub(crate) async fn upload(runtime: Inject<std::sync::Arc<Runtime>>, request: Re
     for file in files {
         let id = random_name();
         let token = handle(runtime.keys()?, "file", &scope, &session, &id, expires)?;
-        let meta = metadata(&file).await?;
+        let meta = metadata(&file, &policy.0).await?;
         let key = disk.put_file_as(&settings.directory, &file, &id).await?;
         disk.put(&sidecar(&key), serde_json::to_vec(&meta)?).await?;
         paths.push(token);
@@ -621,10 +654,11 @@ pub(crate) async fn preview(runtime: Inject<std::sync::Arc<Runtime>>, request: R
     if !preview_allowed(settings, &meta) {
         return Err(laravel::abort(404));
     }
-    let file = if matches!(
-        meta.content_type.as_str(),
-        "image/svg+xml" | "text/html" | "application/xhtml+xml"
-    ) {
+    let file = if settings.direct()
+        || matches!(
+            meta.content_type.as_str(),
+            "image/svg+xml" | "text/html" | "application/xhtml+xml"
+        ) {
         disk.download(&key)?.name("preview")
     } else {
         disk.response(&key)?
@@ -675,6 +709,22 @@ pub(crate) async fn call(
             }
             let _ = settings.disk()?;
             let expires = now().saturating_add(settings.max_upload_time.saturating_mul(60));
+            #[cfg(feature = "s3")]
+            if settings.direct() {
+                if *multiple {
+                    return Err(laravel::abort_with(
+                        422,
+                        "S3 direct upload accepts one file per request",
+                    ));
+                }
+                let payload =
+                    s3::start(runtime.keys()?, &scope, &session, settings, &files[0], expires).await?;
+                cx.dispatch("upload:generatedSignedUrlForS3")
+                    .with(json!({"name": name, "payload": payload}))
+                    .to_self();
+                cx.renderless_call();
+                return Ok(Value::Null);
+            }
             let ticket = handle(
                 runtime.keys()?,
                 "ingress",
@@ -704,11 +754,23 @@ pub(crate) async fn call(
             {
                 return Err(forbidden());
             }
+            if settings.direct() && *multiple {
+                return Err(forbidden());
+            }
             let disk = settings.disk()?;
             let mut uploads = Vec::with_capacity(paths.len());
             let mut names = Vec::with_capacity(paths.len());
             for token in paths {
                 let token = token.as_str().ok_or_else(forbidden)?;
+                #[cfg(feature = "s3")]
+                let finalized;
+                #[cfg(feature = "s3")]
+                let token = if settings.direct() {
+                    finalized = s3::finalize(runtime, field, &scope, &session, token).await?;
+                    finalized.as_str()
+                } else {
+                    token
+                };
                 let id = verify(runtime.keys()?, "file", &scope, &session, token)?;
                 let key = settings.key(id);
                 let meta: Metadata = disk.json(&sidecar(&key)).await.map_err(|error| {
@@ -718,7 +780,9 @@ pub(crate) async fn call(
                         error
                     }
                 })?;
-                if !disk.exists(&key).await? {
+                if meta.policy != validation_policy(settings.rules.iter().chain(field.rules).copied())
+                    || !disk.exists(&key).await?
+                {
                     return Err(forbidden());
                 }
                 let (_, expires, _) = parse_handle(token)?;
@@ -848,7 +912,12 @@ pub(crate) async fn validate_metadata(
                 let disk = settings.disk()?;
                 let key = file.key(settings).await?;
                 let valid: Metadata = disk.json(&sidecar(&key)).await?;
-                Ok::<_, laravel::Error>(valid == file.meta && disk.exists(&key).await?)
+                Ok::<_, laravel::Error>(
+                    valid == file.meta
+                        && valid.policy
+                            == validation_policy(settings.rules.iter().chain(field.rules).copied())
+                        && disk.exists(&key).await?,
+                )
             };
             match check.await {
                 Ok(true) => {}
@@ -900,7 +969,7 @@ impl CleanUploads {
         use futures_util::TryStreamExt as _;
         let config = laravel::config();
         let settings = &config.section::<crate::OxwireConfig>().temporary_file_upload;
-        if !settings.cleanup {
+        if !settings.cleanup || settings.direct() {
             return Ok(());
         }
         let disk = settings.disk()?;
@@ -993,6 +1062,46 @@ mod tests {
             .is_err()
         );
         assert!(parse_handle(&format!("../{token}")).is_err());
+        Ok(())
+    }
+    #[tokio::test]
+    async fn local_cleanup_preserves_recent_and_unrelated_files() -> Result<()> {
+        use laravel::testing::MakesConsoleRequests as _;
+        struct Directory(std::path::PathBuf);
+        impl Drop for Directory {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let root = Directory(std::env::temp_dir().join(format!("oxwire-clean-{}", random_name())));
+        let directory = root.0.join("oxwire-tmp");
+        std::fs::create_dir_all(&directory)?;
+        let expired = directory.join("E".repeat(40));
+        let expired_sidecar = expired.with_extension("json");
+        let recent = directory.join("R".repeat(40));
+        let unrelated = directory.join("unrelated.txt");
+        let old = std::time::SystemTime::now() - Duration::from_secs(DAY * 2);
+        for path in [&expired, &expired_sidecar, &unrelated] {
+            std::fs::File::create(path)?.set_modified(old)?;
+        }
+        std::fs::File::create(&recent)?;
+        let storage = root.0.clone();
+        let app = laravel::Application::configure()
+            .replace_env(laravel::config::Env::default())
+            .with_env("APP_ENV", "testing")
+            .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+            .with_providers(|providers| {
+                providers.add(crate::OxwireServiceProvider::default());
+            })
+            .with_config(move |config, _| {
+                config
+                    .filesystems
+                    .add_disk("local", laravel::config::filesystems::LocalDisk::new(&storage));
+            })
+            .create();
+        app.command("oxwire:clean-uploads").await.assert_successful();
+        assert!(!expired.exists() && !expired_sidecar.exists());
+        assert!(recent.is_file() && unrelated.is_file());
         Ok(())
     }
 }

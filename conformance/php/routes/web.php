@@ -5,7 +5,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use OxwireOracle\OracleServiceProvider;
 
-foreach (['/streaming' => 'streaming-page', '/uploads' => 'uploads-page', '/modules' => 'modules-page', '/pagination-local' => 'pagination-local-page', '/pagination' => 'pagination-page', '/model' => 'model-page', '/legacy' => 'legacy-page', '/lazy-bundle' => 'lazy-bundle-page', '/lazy' => 'lazy-page', '/slots' => 'slots-page', '/modelable' => 'modelable-page', '/reactivity' => 'reactivity-page', '/nesting' => 'nesting-page', '/events' => 'events-page', '/action-effects' => 'action-effects-page', '/counter' => 'page', '/lifecycle' => 'lifecycle-page', '/preferences' => 'preferences-page', '/checkout' => 'checkout-page', '/cart' => 'cart-page'] as $path => $template) {
+foreach (['/streaming' => 'streaming-page', '/uploads' => 'uploads-page', '/uploads-s3' => 'uploads-s3-page', '/modules' => 'modules-page', '/pagination-local' => 'pagination-local-page', '/pagination' => 'pagination-page', '/model' => 'model-page', '/legacy' => 'legacy-page', '/lazy-bundle' => 'lazy-bundle-page', '/lazy' => 'lazy-page', '/slots' => 'slots-page', '/modelable' => 'modelable-page', '/reactivity' => 'reactivity-page', '/nesting' => 'nesting-page', '/events' => 'events-page', '/action-effects' => 'action-effects-page', '/counter' => 'page', '/lifecycle' => 'lifecycle-page', '/preferences' => 'preferences-page', '/checkout' => 'checkout-page', '/cart' => 'cart-page'] as $path => $template) {
     Route::get($path, static function (Request $request) use ($template) {
         $bundle = $request->query('bundle', 'normal');
         abort_unless(in_array($bundle, ['normal', 'csp'], true), 404);
@@ -43,6 +43,6 @@ Route::get('/fixture-provenance', static fn () => [
     'livewire' => InstalledVersions::getPrettyVersion('livewire/livewire'),
     'livewireCommit' => InstalledVersions::getReference('livewire/livewire'),
     'composerLockSha256' => hash_file('sha256', base_path('composer.lock')),
-    'clock' => OracleServiceProvider::CLOCK,
+    'clock' => getenv('OXWIRE_ORACLE_CASE') === 'uploads-s3' ? 'real' : OracleServiceProvider::CLOCK,
     'debug' => config('app.debug'),
 ]);

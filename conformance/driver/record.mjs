@@ -38,6 +38,7 @@ const provenance = {
   backend: options.php ? 'php' : 'oxwire',
   origin: base.origin,
   ...(bases.csp.origin === base.origin ? {} : { origins: { csp: bases.csp.origin } }),
+  ...(scenario.id === 'uploads-s3' ? { s3Origin: process.env.OXWIRE_FIXTURE_S3_ENDPOINT } : {}),
   node: process.version,
   chromium: browser.version(),
 };
@@ -55,7 +56,15 @@ try {
   for (const bundle of ['normal', 'csp']) {
     bundles[bundle] = await record(bundle);
   }
-  await writeFile(options.out, JSON.stringify({ schema: 1, case: scenario.id, provenance, bundles }, null, 2) + '\n');
+  const redact = (_, value) => {
+    if (provenance.s3Origin && typeof value === 'string' && value.startsWith(provenance.s3Origin + '/')) {
+      // The scope remains available for shape checks. Nothing in a recording
+      // is replayable against a running bucket or application.
+      return value.replace(/X-Amz-Credential=[^%&]+(%2f)/i, 'X-Amz-Credential=fixture-key$1');
+    }
+    return value;
+  };
+  await writeFile(options.out, JSON.stringify({ schema: 1, case: scenario.id, provenance, bundles }, redact, 2) + '\n');
 } finally {
   await browser.close();
 }
@@ -255,6 +264,56 @@ async function record(bundle) {
         } finally {
           release();
           await page.unroute(uploadRoute);
+        }
+      } else if ('s3PreviewUpload' in step) {
+        const signed = await page.evaluate(() => window.Livewire.first().preview());
+        const url = new URL(signed);
+        const origin = options.php ? process.env.OXWIRE_FIXTURE_S3_ENDPOINT : base.origin;
+        assert.equal(url.origin, origin);
+        const before = await page.request.get(url.href);
+        assert.equal(before.status(), 200);
+        assert.match(before.headers()['content-disposition'], /^attachment/);
+        if (!options.php) {
+          const [start] = await idle();
+          const event = start.response.body.components[0].effects.dispatches
+            .find(event => event.name === 'upload:generatedSignedUrlForS3');
+          assert.ok(event);
+          const url = new URL(event.params.payload.url);
+          assert.equal(url.origin, process.env.OXWIRE_FIXTURE_S3_ENDPOINT);
+          const retry = await page.request.put(url.href, {
+            data: 'bytes written after validation', headers: event.params.payload.headers,
+          });
+          assert.equal(retry.status(), 200);
+          const after = await page.request.get(signed);
+          assert.equal(after.status(), 200);
+          assert.deepEqual(await after.body(), await before.body());
+          // The PHP oracle lets the uploaded bytes reach component state.
+          // Oxwire must reject a spoofed or oversized object at finalize.
+          const latest = (await idle()).at(-1);
+          const validate = body => page.request.post(latest.url, {
+            headers: latest.request.headers, data: body, maxRedirects: 0,
+          });
+          for (const bad of [Buffer.from('not a PNG'), Buffer.alloc(1025, 65)]) {
+            const payload = structuredClone(latest.request.body);
+            const [component] = payload.components;
+            component.snapshot = latest.response.body.components[0].snapshot;
+            component.updates = {};
+            component.calls = [{ method: '_startUpload', params: ['photo', [
+              { name: 'spoofed.png', type: 'image/png', size: 1 },
+            ], false], metadata: {} }];
+            const begin = await validate(payload);
+            assert.equal(begin.status(), 200);
+            const uploaded = (await begin.json()).components[0];
+            const [{ params: { payload: staged } }] = uploaded.effects.dispatches;
+            assert.equal(new URL(staged.url).origin, process.env.OXWIRE_FIXTURE_S3_ENDPOINT);
+            const result = await page.request.put(staged.url, {
+              data: bad, headers: { ...staged.headers, 'content-type': 'image/png' },
+            });
+            assert.equal(result.status(), 200);
+            component.snapshot = uploaded.snapshot;
+            component.calls = [{ method: '_finishUpload', params: ['photo', [staged.path], false, false], metadata: {} }];
+            assert.equal((await validate(payload)).status(), 422);
+          }
         }
       } else if ('previewUpload' in step) {
         const signed = await page.evaluate(() => window.Livewire.first().preview());
