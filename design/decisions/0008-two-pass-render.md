@@ -21,7 +21,7 @@ Oxwire renders in two passes, with oxblade's current API:
    is left alone.
 
 Only owned inputs cross an `.await`. Request-wide caps bound child count, nesting depth, concurrent mounts and
-output bytes. `@script`, `@assets`, stacks and response headers are finalized once, after every child has
+output bytes. `@script`, `@assets` and response headers are finalized once, after every child has
 rendered, in document order. For normal pages the splice runs in Oxwire's middleware inside `StartSession`, so
 mounts that write the session finish before it is saved.
 
@@ -44,11 +44,12 @@ consume the remaining asset anchors in order, independently of the order
 in which async mounts complete. Slot anchors travel at the caller's mount
 tag instead of becoming part of a signed slot payload.
 
-Oxblade does not expose the opener's source site to block callbacks. Use
-a digest of an explicit key when given, or of the rendered block otherwise.
-Dynamic bodies that should run once must supply stable keys.
+Until oxblade exposes the opener's source site, Oxwire uses a digest of the
+rendered block or its explicit key. An explicit key is the stable choice
+for dynamic blocks. Default keys will switch to `DirectiveContext::site()`,
+a stable key per template revision and opener position, once available.
 
-Native stacks are local to an Oxblade render. `@oxwirePush` and
-`@oxwireStack` declare cross-render contributions and yields on the initial
-page. Oxwire feeds those contributions into the Rust stack API in document
-order and resolves the yields in one final Blade render.
+A child's native `@push` or `@prepend` into a layout's `@stack` is pending
+oxblade shared render state. Oxblade will share stacks, prepends and
+`@once` keys across renders via `RequestContext`, like Laravel's view factory.
+Use `@assets` for head markup on updates.

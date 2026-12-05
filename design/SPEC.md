@@ -1283,7 +1283,7 @@ the optional app-wide and component guards → child and parent descriptors (419
   locking and saves the session after every request, so overlapping requests can lose flash or session writes,
   as with Livewire on a non-locking session driver. The docs say so.
 - Within one request, child mounts, model loads and independent components run concurrently, bounded by the
-  caps above. Effects, `@script`, `@assets`, stacks and headers are finalized once, in document order.
+  caps above. Effects, `@script`, `@assets` and headers are finalized once, in document order.
 - Replaying an older snapshot from the same session is possible in every binding mode. Actions must authorize
   the current principal and make one-shot side effects idempotent ([threat model](threat-model.md)).
 
@@ -1313,7 +1313,7 @@ What Oxwire needs from oxblade, against what oxblade 0.3.0 has:
 | Per-render state for the handler (the child collector) | none | a `RequestContext` extensions slot, or a Tokio task-local set by Oxwire's middleware and visible during the render | v0.1 |
 | Root attributes and a single-root check | none | a static single-root lint for `blade:check`. The definitive check runs on the rendered HTML in Oxwire, which also splices the attributes into the first tag | lint later |
 | Morph markers | none | `EnvironmentBuilder::block_markers(open, close)`, inserting static text around conditional, loop, `while` and `switch` nodes, and an end marker before `@break` and `@continue` that is emitted only when that exit runs. Never inside a tag's attributes or a `<script>` or `<style>` body, and only while rendering an Oxwire component (Livewire's rules, `SupportMorphAwareBladeCompilation.php:167-246`). Part of the compile cache key | v0.1 |
-| Push to stacks and `@once` from Rust | `StackContext` is local to one render. Oxwire uses it in an initial-page finalizer for `@oxwirePush` and `@oxwireStack`. | expose native stack collection and late yields to bridge independent renders | later |
+| Child `@push` / `@prepend` into layout stacks and shared `@once` keys | Native stack state is local to one render. | oxblade shared render state through `RequestContext` | pending |
 | `blade:check` knows package registrations | — | [bowerbird-si/oxblade#40](https://github.com/bowerbird-si/oxblade/issues/40) | v0.1 (the `wire:` lint) |
 | Island and slot fragments rendered independently | none | compile `@island` bodies into separately renderable regions that see component state only (not outer template locals), with stable tokens | v0.1 |
 | Lazy computed values and methods from the view | class components have `#[expose]`; no public way for a package to hand the renderer an object with callable methods | a public object bridge for package values, with method calls | v0.1 |
@@ -1340,7 +1340,7 @@ Details:
 - A nonce authenticates a placeholder but doesn't bound fan-out, and the adapter gives each render a fresh
   output budget. So Oxwire enforces request-wide caps on child count, nesting depth, concurrent mounts and total
   output bytes.
-- `@script`, `@assets`, stacks and response headers are finalized once, after every child has rendered, in
+- `@script`, `@assets` and response headers are finalized once, after every child has rendered, in
   document order.
 
 For normal pages (a controller returning an oxblade view with `<oxwire:…>` in it), the splice runs in Oxwire's

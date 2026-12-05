@@ -1682,14 +1682,12 @@ async fn redirect_can_keep_rendering_enabled() -> TestResult {
 
 #[oxwire::component(template = r#"<main>
 @assets('first')<meta name="asset-first">@endassets
-@oxwirePush('head')<meta name="stack-first">@endoxwirePush
 @if(modern)<oxwire:namespace-child :amount="5" class="wide" wire:model="text" wire:key="child">
 <oxwire:slot name="heading">Heading</oxwire:slot>Body</oxwire:namespace-child><oxwire:namespace-child :amount="8" key="second" />
 @else<x-oxwire-namespace-child :amount="5" class="wide" wire:model="text" wire:key="child">
 <x-oxwire-slot name="heading">Heading</x-oxwire-slot>Body</x-oxwire-namespace-child><x-oxwire-namespace-child :amount="8" key="second" />
 @endif
 @assets('last')<meta name="asset-last">@endassets
-@oxwirePush('head')<meta name="stack-last">@endoxwirePush
 </main>"#)]
 #[derive(Serialize, Deserialize, Default)]
 struct NamespaceParent {
@@ -1735,15 +1733,15 @@ async fn namespace_tags_share_props_slots_keys_and_model_binding_and_finalize_do
         assert!(html.contains(r#"class="wide""#));
         assert!(html.contains("Heading"));
         assert!(html.contains("Body"));
-        for kind in ["asset", "stack"] {
-            let at = |part| {
-                html.find(&format!("name=\"{kind}-{part}\""))
-                    .unwrap_or_else(|| panic!("missing {kind}-{part}"))
-            };
-            assert!(at("first") < at("child") && at("child") < at("last"), "{html}");
-        }
-        assert_eq!(html.matches("name=\"asset-child\"").count(), 1);
-        assert_eq!(html.matches("name=\"stack-child\"").count(), 2);
+        let asset_at = |part| {
+            html.find(&format!(r#"name="asset-{part}""#))
+                .unwrap_or_else(|| panic!("missing asset-{part}"))
+        };
+        assert!(
+            asset_at("first") < asset_at("child") && asset_at("child") < asset_at("last"),
+            "{html}"
+        );
+        assert_eq!(html.matches(r#"name="asset-child""#).count(), 1);
         let mut children = Vec::new();
         for section in html.split("<section ").skip(1) {
             let (section, _) = section.split_once("</section>").ok_or("section end")?;

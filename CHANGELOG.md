@@ -10,8 +10,8 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 - Mount components and named slots with `<oxwire:…>` tags. The legacy
   `<x-oxwire-…>` spelling remains supported.
-- Capture `@script` and `@assets` blocks and collect initial layout stacks
-  across nested components in document order.
+- Capture `@script` and `@assets` blocks and finalize their effects in
+  document order after child renders.
 - The package scaffold.
 - Framework-free Livewire 4.4.11 request types, signed snapshots, state
   transport, payload limits, and root attribute insertion.

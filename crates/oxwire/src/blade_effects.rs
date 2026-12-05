@@ -7,12 +7,7 @@ use std::{
     },
 };
 
-use oxblade::{
-    engine::{Environment, Limits, Options},
-    error::{Error, ErrorKind, Result},
-    loader::MemoryLoader,
-    value::{Value as BladeValue, ValueMap},
-};
+use oxblade::error::{Error, ErrorKind, Result};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
@@ -22,8 +17,6 @@ use crate::{Effects, Memo};
 pub(super) enum Kind {
     Script,
     Asset,
-    Push,
-    Stack,
 }
 
 pub(super) struct Capture {
@@ -35,14 +28,8 @@ pub(super) struct Capture {
 impl Capture {
     pub(super) fn new(kind: Kind, key: Option<&str>, html: &str) -> Self {
         // Oxblade 0.3 does not expose a block's source location to its callback.
+        // Use DirectiveContext::site() for default keys when it is available.
         // An explicit key keeps an interpolated block stable between renders.
-        if matches!(kind, Kind::Push | Kind::Stack) {
-            return Self {
-                kind,
-                key: key.unwrap_or_default().to_owned(),
-                html: html.to_owned(),
-            };
-        }
         let digest = Sha256::digest(key.unwrap_or(html).as_bytes());
         let key = format!("{}-{digest:x}", if key.is_some() { "key" } else { "body" });
         Self {
@@ -58,7 +45,7 @@ pub(super) type Captures = BTreeMap<usize, Capture>;
 #[derive(Default)]
 pub(super) struct EffectsBuffer {
     next: AtomicUsize,
-    document: Mutex<Captures>,
+    assets: Mutex<Captures>,
 }
 
 impl EffectsBuffer {
@@ -90,7 +77,7 @@ impl EffectsBuffer {
         }
         let mut scripts = Map::new();
         let mut assets = self
-            .document
+            .assets
             .lock()
             .map_err(|_| error("Oxwire asset buffer is unavailable"))?;
         let mut consumed = HashSet::new();
@@ -112,10 +99,6 @@ impl EffectsBuffer {
                         memo.scripts.push(capture.key.clone());
                         scripts.insert(capture.key, Value::String(capture.html));
                     }
-                }
-                Kind::Push | Kind::Stack => {
-                    assets.insert(id, capture);
-                    out.push_str(marker);
                 }
                 Kind::Asset => {
                     if let Some((memo, _)) = &mut component {
@@ -143,98 +126,18 @@ impl EffectsBuffer {
         html: &mut String,
         output: &mut Map<String, Value>,
     ) -> Result<()> {
-        let mut assets = self
-            .document
-            .lock()
-            .map_err(|_| error("Oxwire asset buffer is unavailable"))?;
-        *html = rewrite(nonce, html, |id, _, _| {
-            if let Some(capture) = assets.remove(&id)
-                && matches!(capture.kind, Kind::Asset)
-            {
-                output.entry(capture.key).or_insert(Value::String(capture.html));
-            }
-        });
-        Ok(())
-    }
-    pub(super) fn page(
-        &self,
-        nonce: &str,
-        html: &mut String,
-        output: &mut Map<String, Value>,
-        max_output: usize,
-    ) -> Result<()> {
         if !html.contains("<!--oxwire-effect:") {
             return Ok(());
         }
-        let mut document = self
-            .document
+        let mut assets = self
+            .assets
             .lock()
-            .map_err(|_| error("Oxwire effect buffer is unavailable"))?;
-        let mut pushes = Vec::new();
-        let mut yields = Vec::new();
-        // Keep only authenticated, registered yields when creating the final
-        // template. Repeated yields are valid (for example inside a layout).
-        let mut page = rewrite(nonce, html, |id, marker, out| {
-            if let Some(capture) = document.get(&id)
-                && matches!(capture.kind, Kind::Stack)
-            {
-                yields.push(capture.key.clone());
-                out.push_str(marker);
-                return;
-            }
-            if let Some(capture) = document.remove(&id) {
-                match capture.kind {
-                    Kind::Asset => {
-                        output.entry(capture.key).or_insert(Value::String(capture.html));
-                    }
-                    Kind::Push => pushes.push((capture.key, capture.html)),
-                    Kind::Script | Kind::Stack => {}
-                }
+            .map_err(|_| error("Oxwire asset buffer is unavailable"))?;
+        *html = rewrite(nonce, html, |id, _, _| {
+            if let Some(capture) = assets.remove(&id) {
+                output.entry(capture.key).or_insert(Value::String(capture.html));
             }
         });
-        drop(document);
-        if !yields.is_empty() {
-            let count = yields.len();
-            let separator = format!("<!--oxwire-stack:{nonce}-->");
-            // Populate the stacks in one final Blade render, after discovering
-            // pushes in document order. Only internal constants and bounded
-            // indices enter the template. Names and HTML are data.
-            let env = Environment::builder(MemoryLoader::new())
-                .options(Options {
-                    limits: Limits {
-                        output: max_output,
-                        ..Limits::default()
-                    },
-                    ..Options::default()
-                })
-                .directive_fn("oxwireFinalizeStacks", move |_, _, cx| {
-                    for (name, html) in &pushes {
-                        cx.stacks().push(name, |out| out.raw(html))?;
-                    }
-                    Ok(())
-                })?
-                .build();
-            let mut source = "@oxwireFinalizeStacks()".to_owned();
-            let mut data = ValueMap::new();
-            for (index, name) in yields.into_iter().enumerate() {
-                let variable = format!("stack_{index}");
-                source.push_str(&format!("@stack({variable}){separator}"));
-                data.insert(variable, BladeValue::string(name));
-            }
-            let rendered = env.render_str(&source, data)?;
-            let mut parts = rendered.split_terminator(&separator);
-            let mut written = 0;
-            page = rewrite(nonce, &page, |_, _, out| {
-                if let Some(part) = parts.next() {
-                    written += 1;
-                    out.push_str(part);
-                }
-            });
-            if written != count || parts.next().is_some() {
-                return Err(error("Oxwire page stack finalization lost a yield"));
-            }
-        }
-        *html = page;
         Ok(())
     }
 }

@@ -58,17 +58,15 @@ modules or external scripts that your policy allows.
 @endassets
 ```
 
-By default, the rendered block identifies the script or asset. Give a block
-a stable, distinct key, as above, if it interpolates values that can change
-or if byte-identical blocks should run independently. Reuse an asset key
-only for the same asset.
+Oxwire currently uses a digest of the rendered block as the default script
+or asset key. Once oxblade provides `DirectiveContext::site()`, the default
+will identify the block by template revision and opener position. Until
+then, use an explicit key for interpolated blocks or byte-identical blocks
+that should run independently. Reuse an asset key only for the same asset.
 
-To push markup from a child into the initial page layout, wrap it in
-`@oxwirePush('head') … @endoxwirePush` and place `@oxwireStack('head')` where
-the layout should print the stack. Oxwire gathers the pushes in document
-order after the children render. Use `@assets` if an update needs to add
-markup to the head. Native Blade `@push` and `@stack` still share a stack
-only within one oxblade render.
+A child's native `@push` into a layout's `@stack` is pending oxblade shared
+render state. Native stacks currently belong to one render. Use `@assets`
+to add markup to the head, including on updates.
 
 The demo's counter shows an inline view. Its book table uses a named
 view and an async `with` query. See [getting started](getting-started.md).

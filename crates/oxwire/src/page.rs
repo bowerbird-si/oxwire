@@ -234,12 +234,7 @@ impl Middleware for PageRender {
             result => result?,
         };
         let mut page_assets = Map::new();
-        budget.effects.page(
-            &budget.nonce,
-            &mut html,
-            &mut page_assets,
-            runtime.config.max_output_bytes,
-        )?;
+        budget.drain_assets(&mut html, &mut page_assets)?;
         if let Some(head) = closing_tag(&html, "</head>") {
             let markup = page_assets.values().filter_map(Value::as_str).collect::<String>();
             html.insert_str(head, &markup);
@@ -876,12 +871,6 @@ fn try_extensions(
         })?
         .block_directive_fn("assets", "endassets", |args, body, out, _| {
             out.raw(&capture(Kind::Asset, args, body.as_str())?)
-        })?
-        .block_directive_fn("oxwirePush", "endoxwirePush", |args, body, out, _| {
-            out.raw(&capture(Kind::Push, args, body.as_str())?)
-        })?
-        .directive_fn("oxwireStack", |args, out, _| {
-            out.raw(&capture(Kind::Stack, args, "")?)
         })
 }
 
@@ -890,11 +879,9 @@ fn capture(
     args: oxblade::extend::DirectiveArgs<'_, '_>,
     html: &str,
 ) -> oxblade::error::Result<String> {
-    let named_stack = matches!(kind, Kind::Push | Kind::Stack);
     let key = match args.values() {
-        [] if !named_stack => None,
+        [] => None,
         [_] => Some(args.string(0)?),
-        _ if named_stack => return Err(blade_error("Oxwire stacks require one name")),
         _ => {
             return Err(blade_error(
                 "Oxwire script and asset blocks accept at most one key",
