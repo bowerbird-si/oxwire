@@ -27,6 +27,7 @@ pub struct Cx {
     effects: crate::Effects,
     is_update: bool,
     errors: crate::ValidationErrors,
+    pub(crate) computed_state: crate::computed::ComputedState,
 }
 
 impl Cx {
@@ -38,6 +39,7 @@ impl Cx {
             mount_query: Default::default(),
             effects: Default::default(),
             errors: Default::default(),
+            computed_state: Default::default(),
         }
     }
 
@@ -221,6 +223,11 @@ pub trait Component: Wire + Default + Send {
     }
 
     #[doc(hidden)]
+    fn __computed() -> &'static [(crate::__adapter::ComputedSpec, crate::__adapter::Compute<Self>)] {
+        &[]
+    }
+
+    #[doc(hidden)]
     fn __dispatch<'a>(&'a mut self, cx: &'a mut Cx, call: Call) -> ActionFuture<'a>;
 }
 
@@ -237,7 +244,11 @@ pub type HookFuture<'a> = Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>>;
 pub type Action<T> = for<'a> fn(&'a mut T, &'a mut Cx, CallParams) -> ActionFuture<'a>;
 
 /// Allows a component without an actions block (or without a mount method).
-pub trait Defaults {
+pub trait Defaults: Sized + 'static {
+    /// No computed properties without an actions block.
+    const __OXWIRE_COMPUTED: &'static [(crate::__adapter::ComputedSpec, crate::__adapter::Compute<Self>)] =
+        &[];
+
     /// Default mount when the component does not declare one.
     fn __oxwire_mount<'a>(&'a mut self, _: &'a mut Cx, _: &'a mut Props) -> ActionFuture<'a> {
         Box::pin(async { Ok(Value::Null) })
@@ -345,6 +356,7 @@ pub(crate) trait Instance: Send {
     fn hook<'a>(&'a mut self, phase: Lifecycle<'a>, cx: &'a mut Cx) -> HookFuture<'a>;
     fn wire_properties(&self) -> &'static [oxwire_core::__private::Field];
     fn view_data<'a>(&'a mut self, cx: &'a mut Cx) -> ActionFuture<'a>;
+    fn compute(&self, name: &str) -> Result<Value>;
     fn dehydrate(&self) -> Result<Props>;
 }
 
@@ -395,6 +407,14 @@ impl<T: Component> Instance for T {
         })
     }
 
+    fn compute(&self, name: &str) -> Result<Value> {
+        T::__computed()
+            .iter()
+            .find(|(spec, _)| spec.name == name)
+            .ok_or_else(|| laravel::abort_with(500, "Unknown Oxwire computed property"))
+            .and_then(|(_, compute)| compute(self))
+    }
+
     fn dehydrate(&self) -> Result<Props> {
         crate::dehydrate(self).map_err(protocol)
     }
@@ -406,6 +426,7 @@ pub struct Registration {
     pub(crate) view: Option<&'static str>,
     pub(crate) files: &'static [(&'static str, &'static [u8])],
     pub(crate) release: &'static str,
+    pub(crate) computed: fn() -> Vec<crate::__adapter::ComputedSpec>,
     pub(crate) new: fn() -> Box<dyn Instance>,
     pub(crate) hydrate: fn(&crate::VerifiedSnapshot) -> Result<Box<dyn Instance>>,
 }
@@ -418,6 +439,7 @@ impl Registration {
             view: T::VIEW,
             files,
             release: T::RELEASE,
+            computed: || T::__computed().iter().map(|(spec, _)| *spec).collect(),
             new: || Box::new(T::default()),
             hydrate: |snapshot| Ok(Box::new(snapshot.hydrate::<T>().map_err(protocol)?)),
         }

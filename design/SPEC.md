@@ -725,7 +725,7 @@ pub struct Shop {
 
 #[oxwire::actions]
 impl Shop {
-    #[computed]                                         // lazy, memoized per request; usable as {{ total }}
+    #[computed]                                         // lazy, memoized per request
     pub fn total(&self) -> Money { self.form.items.iter().map(|i| i.price).sum() }
 
     pub async fn with(&self, #[cx] cx: &mut Cx) -> oxwire::Result<impl Serialize> {   // Livewire's with()
@@ -735,10 +735,17 @@ impl Shop {
 ```
 
 - **Computed values** are synchronous and lazy, as in Livewire: evaluated on first use in the request (from an
-  action or the view) and memoized. `cx.forget_computed("total")` is Livewire's `unset($this->total)`.
+  action or the view) and memoized. Read them with `cx.computed(self, "total").await?` in Rust or
+  `{{ oxwire().total() }}` through oxblade's render-local component object. Use
+  `cx.forget_computed("total").await?` for Livewire's `unset($this->total)`.
   `#[computed(persist, seconds = 3600)]` and `#[computed(cache, key = "…", tags = [..])]` use the framework
-  cache with Livewire's key scheme. Lazy use from the view needs oxblade's object bridge (the component exposed
-  as an object with callable methods; see [oxblade integration](#oxblade-integration)).
+  cache with Livewire's key scheme. Cache reads are prepared before synchronous Blade rendering, but an
+  unused method is never evaluated. Laravel for Rust's cache stores do not support tags, so the tag list is
+  ignored as it is by Livewire on a store without tag support. Use `cache` only for results that can be shared
+  across users. For results unique to a mounted component, use `persist` instead.
+- **Property helpers** come from the `Properties` trait on `Wire + Default` state. Use `fill`, `reset`,
+  `reset_except`, `pull`, `pull_one`, `only`, `except` and `all`. These path-based helpers respect the
+  write policy even in actions, so change locked fields directly in Rust.
 - **`with()`** supplies async data a view needs. It runs before the render. Both follow oxblade's synchronous
   rendering (no I/O while rendering). View data is built separately from wire data, so a view can see values
   the browser never gets.

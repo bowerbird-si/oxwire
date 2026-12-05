@@ -241,6 +241,12 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                 self.__oxwire_with(cx)
             }
 
+            fn __computed() -> &'static [(#core::__adapter::ComputedSpec, #core::__adapter::Compute<Self>)] {
+                #[allow(unused_imports)]
+                use #core::__adapter::Defaults as _;
+                Self::__OXWIRE_COMPUTED
+            }
+
             fn __dispatch<'a>(
                 &'a mut self,
                 cx: &'a mut #core::Cx,
@@ -272,6 +278,7 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
 
     let core = core();
     let mut arms = Vec::new();
+    let mut computed = Vec::new();
     let mut mount = None;
     let mut with = None;
     let mut hooks = Vec::new();
@@ -279,6 +286,10 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
         let ImplItem::Fn(method) = item else {
             continue;
         };
+        if let Some(spec) = super::computed::take(method, &core)? {
+            computed.push(spec);
+            continue;
+        }
         let name = method.sig.ident.to_string();
         let name = name.strip_prefix("r#").unwrap_or(&name);
         if let Some(hook) = property_hook(method, &core)? {
@@ -354,6 +365,10 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
                     Ok(())
                 })
             }
+
+            const __OXWIRE_COMPUTED: &'static [(#core::__adapter::ComputedSpec, #core::__adapter::Compute<Self>)] = &[
+                #(#computed)*
+            ];
 
             const __OXWIRE_ACTIONS: &'static [(&'static str, #core::__adapter::Action<Self>)] = &[
                 #(#arms)*
@@ -504,7 +519,7 @@ fn shim(method: &mut ImplItemFn, core: &Tokens, mount: bool) -> Result<Tokens> {
     })
 }
 
-fn returns_result(output: &ReturnType) -> bool {
+pub(super) fn returns_result(output: &ReturnType) -> bool {
     matches!(output, ReturnType::Type(_, ty) if matches!(ty.as_ref(), Type::Path(p)
         if p.path.segments.last().is_some_and(|s| s.ident == "Result")))
 }

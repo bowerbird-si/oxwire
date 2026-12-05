@@ -410,3 +410,39 @@ fn recursive_state_has_a_finite_policy() {
     tree.set(&path("children.0.value"), json!("4")).unwrap();
     assert_eq!(tree.children[0].value, 4);
 }
+
+#[test]
+fn property_helpers_do_not_fill_non_wire_fields_or_replace_a_lock() -> Result<(), oxwire::PathError> {
+    use oxwire::Properties as _;
+
+    #[derive(serde::Serialize, serde::Deserialize, oxwire::Wire, Default)]
+    struct State {
+        title: String,
+        count: u32,
+        #[locked]
+        owner: u64,
+    }
+
+    let mut state = State {
+        owner: 42,
+        ..State::default()
+    };
+    state.fill([
+        ("title", serde_json::json!("Draft")),
+        ("count", serde_json::json!("3")),
+        ("missing", serde_json::Value::Null),
+    ])?;
+    assert_eq!(
+        state.only(&["title", "missing"])?["missing"],
+        serde_json::Value::Null
+    );
+    assert_eq!(state.except(&["owner"])?["count"], 3);
+    assert_eq!(state.pull(&["count"])?["count"], 3);
+    assert_eq!(state.count, 0);
+    state.reset_except(&["title"])?;
+    assert_eq!(state.owner, 42);
+    assert_eq!(state.pull_one("title")?, "Draft");
+    assert_eq!(state.all()?["title"], "");
+    assert!(state.fill([("owner", serde_json::json!(43))]).is_err());
+    Ok(())
+}

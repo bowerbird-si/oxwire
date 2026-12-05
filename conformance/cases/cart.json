@@ -1,0 +1,16 @@
+{
+  "id": "cart",
+  "path": "/cart",
+  "steps": [
+    { "text": "#result", "equals": "2|20|20|4|6" },
+    { "click": "#add" },
+    { "idle": true, "updates": 1 },
+    { "text": "#result", "equals": "3|20|20|4|6" },
+    { "click": "#renew" },
+    { "idle": true, "updates": 2 },
+    { "text": "#result", "equals": "4|40|40|8|12" },
+    { "click": "#clear" },
+    { "idle": true, "updates": 3 },
+    { "text": "#result", "equals": "2|20|20|8|12" }
+  ]
+}

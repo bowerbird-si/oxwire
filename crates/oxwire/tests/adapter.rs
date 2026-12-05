@@ -123,6 +123,36 @@ impl ConfirmPanel {
     }
 }
 
+#[oxwire::component(template = "<div>{{ oxwire().personal() }}|{{ oxwire().shared() }}</div>")]
+#[derive(Serialize, Deserialize, Default)]
+struct CachedPanel {
+    #[url]
+    units: u32,
+}
+
+#[oxwire::actions]
+impl CachedPanel {
+    #[computed(persist, seconds = 5)]
+    fn personal(&self) -> u32 {
+        self.units
+    }
+
+    #[computed(cache, seconds = 5)]
+    fn shared(&self) -> u32 {
+        self.units
+    }
+
+    #[computed]
+    fn unused(&self) -> std::result::Result<u32, laravel::Error> {
+        Err(laravel::abort_with(500, "an unread computed value must not run"))
+    }
+
+    pub async fn wipe(&mut self, #[cx] cx: &mut Cx) -> Result<()> {
+        cx.forget_computed("personal").await?;
+        cx.forget_computed("shared").await
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Policy {
     Deny,
@@ -961,6 +991,84 @@ async fn live_form_rules_see_siblings_and_keep_unrelated_errors() -> TestResult 
     assert_eq!(
         snapshot["memo"]["errors"],
         json!({"form.email":["An independent error."]})
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn computed_keys_scope_by_instance_or_component_share_and_expire() -> TestResult {
+    let app = application(OxwireServiceProvider::default())
+        .with_env("CACHE_STORE", "memory")
+        .with_routing(|routing, _| {
+            routing.web(|routes| {
+                routes.get("/cached", || async {
+                    laravel::view::view("oxwire-test::cached", ())
+                });
+            });
+        })
+        .try_create()?;
+    let router = OxwireServiceProvider::router(app.clone())
+        .await
+        .map_err(|error| error.to_string())?;
+    let mut alice = page(&router, "/cached?units=2", None).await?;
+    let bob = page(&router, "/cached?units=9", None).await?;
+    assert_ne!(
+        alice.token, bob.token,
+        "test mounts need independent web sessions"
+    );
+
+    let response = update(
+        &router,
+        &alice,
+        vec![component(&alice, json!({"units":3}), json!([]))],
+    )
+    .await?;
+    assert!(
+        response["components"][0]["effects"]["html"]
+            .as_str()
+            .is_some_and(|html| html.contains(">2|2</div>"))
+    );
+    alice.snapshot = response["components"][0]["snapshot"]
+        .as_str()
+        .ok_or("snapshot missing")?
+        .into();
+
+    let response = update(&router, &bob, vec![component(&bob, json!({}), json!([]))]).await?;
+    assert!(
+        response["components"][0]["effects"]["html"]
+            .as_str()
+            .is_some_and(|html| html.contains(">9|2</div>"))
+    );
+
+    let response = update(
+        &router,
+        &alice,
+        vec![component(
+            &alice,
+            json!({}),
+            json!([{
+                "method":"wipe", "params":[], "metadata":{}
+            }]),
+        )],
+    )
+    .await?;
+    assert!(
+        response["components"][0]["effects"]["html"]
+            .as_str()
+            .is_some_and(|html| html.contains(">3|3</div>"))
+    );
+
+    app.travel(std::time::Duration::from_secs(6));
+    let response = update(
+        &router,
+        &bob,
+        vec![component(&bob, json!({"units":8}), json!([]))],
+    )
+    .await?;
+    assert!(
+        response["components"][0]["effects"]["html"]
+            .as_str()
+            .is_some_and(|html| html.contains(">8|8</div>"))
     );
     Ok(())
 }

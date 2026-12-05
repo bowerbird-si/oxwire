@@ -139,7 +139,7 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
     let mut prepared = Vec::with_capacity(verified.len());
     for ((snapshot, entry), component) in verified.iter().zip(&registry).zip(input.components) {
         let mut instance = (entry.hydrate)(snapshot)?;
-        let mut cx = render.cx(snapshot.memo());
+        let mut cx = render.cx(snapshot.memo(), entry);
         cx.restore_errors(&snapshot.memo().errors);
         let updates = component
             .updates
@@ -196,8 +196,8 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
             .retained_children()
             .map(|(key, child)| (key.to_owned(), child.clone()))
             .collect();
-        let (html, hints) = render
-            .update(entry, instance.as_mut(), &mut cx, &mut memo, &retained)
+        let (html, hints, instance) = render
+            .update(entry, instance, &mut cx, &mut memo, &retained)
             .await?;
         let effects = Effects {
             html: Some(html),

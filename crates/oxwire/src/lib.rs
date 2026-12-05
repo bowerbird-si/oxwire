@@ -53,7 +53,9 @@ pub use oxwire_core::*;
 pub use oxwire_macros::Wire;
 
 mod component;
+mod computed;
 mod lifecycle;
+mod properties;
 mod session;
 mod url;
 mod validation;
@@ -61,6 +63,7 @@ mod validation;
 pub use component::{Component, Cx, Result};
 pub use lifecycle::{Feature, Handled, Hooks, Lifecycle};
 pub use oxwire_macros::{Rules, actions, component};
+pub use properties::Properties;
 pub use validation::{Rules, Validate, ValidationErrors};
 
 /// Common imports for declaring Oxwire components and actions.
@@ -73,7 +76,7 @@ pub use validation::{Rules, Validate, ValidationErrors};
 /// struct Counter { count: i64 }
 /// ```
 pub mod prelude {
-    pub use crate::{Component, Cx, Result, Wire};
+    pub use crate::{Component, Cx, Properties, Result, Wire};
     pub use serde::{Deserialize, Serialize};
     pub use serde_json::{Value, json};
 }
@@ -84,6 +87,7 @@ pub mod __adapter {
         Action, ActionFuture, Arguments, Defaults, HookFuture, Props, Registration, action_value, mount_arg,
         prop, protocol,
     };
+    pub use crate::computed::{Compute, ComputedScope, ComputedSpec};
     pub use crate::lifecycle::{HookTarget, NoHooks, recover};
     pub use crate::session::{restore as restore_session, session_key, store as store_session};
     pub use crate::url::Url;

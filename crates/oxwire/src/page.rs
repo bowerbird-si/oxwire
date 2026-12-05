@@ -34,6 +34,7 @@ use crate::{
     ChildDescriptor, ChildHint, Cx, Error, Lifecycle, Memo, OxwireConfig, ParentLink, Result,
     assets::{self, Scripts},
     component::{Instance, Props, Registration, protocol},
+    computed::{ComputedState, RenderValues},
     escape_attribute, mount_html,
     provider::Runtime,
     root_tag,
@@ -226,6 +227,7 @@ struct Frame {
     token: String,
     page: bool,
     inline: Option<&'static str>,
+    computed: Option<RenderValues>,
 }
 
 impl Frame {
@@ -239,6 +241,7 @@ impl Frame {
             token,
             page,
             inline: None,
+            computed: None,
         }
     }
 }
@@ -318,6 +321,60 @@ fn blade_value(value: &BladeValue<'_>) -> oxblade::error::Result<Value> {
     })
 }
 
+#[derive(Debug)]
+struct CurrentComponent;
+
+impl<'a> oxblade::value::Object<'a> for CurrentComponent {
+    fn type_name(&self) -> &'static str {
+        "OxwireComponent"
+    }
+
+    fn method(
+        &self,
+        name: &str,
+        args: Vec<oxblade::value::Arg<'a, '_>>,
+    ) -> Option<oxblade::error::Result<BladeValue<'a>>> {
+        if !args.is_empty() {
+            return Some(Err(blade_error("computed properties do not take arguments")));
+        }
+        Some(
+            FRAME
+                .try_with(|frame| {
+                    let mut frame = frame.borrow_mut();
+                    let values = frame
+                        .computed
+                        .as_mut()
+                        .ok_or_else(|| blade_error("computed property outside a component view"))?;
+                    values
+                        .read(name)
+                        .map(owned_blade_value)
+                        .map_err(|_| blade_error("could not read Oxwire computed property"))
+                })
+                .unwrap_or_else(|_| Err(blade_error("computed property outside a component view"))),
+        )
+    }
+}
+
+fn owned_blade_value<'a>(value: Value) -> BladeValue<'a> {
+    match value {
+        Value::Null => BladeValue::Null,
+        Value::Bool(value) => BladeValue::Bool(value),
+        Value::Number(value) => value
+            .as_i64()
+            .map(BladeValue::Int)
+            .or_else(|| value.as_f64().map(BladeValue::Float))
+            .unwrap_or(BladeValue::Null),
+        Value::String(value) => BladeValue::string(value),
+        Value::Array(values) => BladeValue::List(values.into_iter().map(owned_blade_value).collect()),
+        Value::Object(values) => BladeValue::Map(
+            values
+                .into_iter()
+                .map(|(key, value)| (key, owned_blade_value(value)))
+                .collect(),
+        ),
+    }
+}
+
 fn attribute(value: &AttributeValue) -> Value {
     match value {
         AttributeValue::Null => Value::Null,
@@ -360,6 +417,21 @@ pub(crate) fn extensions(mut builder: BladeExtensions, config: &laravel::config:
     let script_options = style_options.clone();
     let script_config_options = style_options.clone();
     builder
+        .helper(
+            "oxwire",
+            Arc::new(|args| {
+                if !args.is_empty()
+                    || !FRAME
+                        .try_with(|frame| frame.borrow().computed.is_some())
+                        .unwrap_or_default()
+                {
+                    return Err(blade_error(
+                        "oxwire() requires an active component view and no arguments",
+                    ));
+                }
+                Ok(BladeValue::object(CurrentComponent))
+            }),
+        )
         .component_prefix("oxwire", |_, name, context, output| {
             // Oxblade 0.2 recognizes <x-oxwire-name>. Keep the spelling local
             // to this registration so a tag namespace can later use the same path.
@@ -426,13 +498,15 @@ pub(crate) struct Render<'a> {
 }
 
 impl Render<'_> {
-    pub(crate) fn cx(&self, memo: &Memo) -> Cx {
+    pub(crate) fn cx(&self, memo: &Memo, registration: &Registration) -> Cx {
         let request = Request::from_http(axum::http::Request::from_parts(
             self.request.clone(),
             Body::empty(),
         ));
         let is_update = request.method() == Method::POST && request.path() == self.runtime.update_path;
-        Cx::new(request, format!("{}/{}", memo.origin, memo.path), is_update)
+        let mut cx = Cx::new(request, format!("{}/{}", memo.origin, memo.path), is_update);
+        cx.computed_state = ComputedState::new(memo.id.clone(), memo.name.clone(), (registration.computed)());
+        cx
     }
 
     fn expand<'a>(
@@ -539,7 +613,7 @@ impl Render<'_> {
         memo.kids.clear();
         memo.extra.clear();
         let mut instance = (registration.new)();
-        let mut cx = self.cx(&memo);
+        let mut cx = self.cx(&memo, registration);
         {
             let _permit = self
                 .budget
@@ -555,9 +629,9 @@ impl Render<'_> {
         if !item.slot.is_empty() {
             memo.extra.insert("oxwireSlot".into(), Value::String(item.slot));
         }
-        let data = instance.view_data(&mut cx).await?;
-        instance.hook(Lifecycle::Rendering, &mut cx).await?;
-        let (html, pending) = self.view(registration, data, &cx, &memo)?;
+        let (html, pending, mut instance) = self
+            .component_view(registration, instance, &mut cx, &memo)
+            .await?;
         let existing = Kids::new();
         let (html, kids, hints) = self
             .expand(html, pending, &memo, Some((&memo.id, &existing)), depth + 1)
@@ -592,14 +666,12 @@ impl Render<'_> {
     pub(crate) async fn update(
         &self,
         registration: &Registration,
-        instance: &mut dyn Instance,
+        instance: Box<dyn Instance>,
         cx: &mut Cx,
         memo: &mut Memo,
         retained: &Kids,
-    ) -> Result<(String, Hints)> {
-        let data = instance.view_data(cx).await?;
-        instance.hook(Lifecycle::Rendering, cx).await?;
-        let (html, pending) = self.view(registration, data, cx, memo)?;
+    ) -> Result<(String, Hints, Box<dyn Instance>)> {
+        let (html, pending, mut instance) = self.component_view(registration, instance, cx, memo).await?;
         let (html, kids, hints) = self
             .expand(html, pending, memo, Some((&memo.id, retained)), 1)
             .await?;
@@ -607,8 +679,28 @@ impl Render<'_> {
         let html = update_html(&html, &memo.id, &memo.name).map_err(protocol)?;
         self.budget.charge(html.len())?;
         instance.hook(Lifecycle::Rendered(&html), cx).await?;
-        dehydrate_hooks(instance, cx).await?;
-        Ok((html, hints))
+        dehydrate_hooks(instance.as_mut(), cx).await?;
+        Ok((html, hints, instance))
+    }
+
+    async fn component_view(
+        &self,
+        registration: &Registration,
+        mut instance: Box<dyn Instance>,
+        cx: &mut Cx,
+        memo: &Memo,
+    ) -> Result<(String, Vec<Pending>, Box<dyn Instance>)> {
+        let data = instance.view_data(cx).await?;
+        instance.hook(Lifecycle::Rendering, cx).await?;
+        cx.computed_state.prefetch().await;
+        let values = RenderValues {
+            instance,
+            state: std::mem::take(&mut cx.computed_state),
+        };
+        let (html, pending, values) = self.view(registration, data, cx, memo, values)?;
+        cx.computed_state = values.state;
+        cx.computed_state.flush().await?;
+        Ok((html, pending, values.instance))
     }
 
     fn view(
@@ -617,7 +709,8 @@ impl Render<'_> {
         mut data: Value,
         cx: &Cx,
         memo: &Memo,
-    ) -> Result<(String, Vec<Pending>)> {
+        values: RenderValues,
+    ) -> Result<(String, Vec<Pending>, RenderValues)> {
         let inline = registration
             .files
             .first()
@@ -647,6 +740,7 @@ impl Render<'_> {
         }
         let mut frame = Frame::new(self.budget.clone(), memo.origin.clone(), String::new(), false);
         frame.inline = inline;
+        frame.computed = Some(values);
         let (rendered, frame) = FRAME.sync_scope(RefCell::new(frame), || {
             let rendered = view.render();
             let frame = FRAME.with(|frame| {
@@ -662,7 +756,8 @@ impl Render<'_> {
         if self.budget.exceeded.load(Ordering::Relaxed) {
             return Err(protocol(Error::Limit));
         }
-        Ok((rendered?.into_string(), frame.pending))
+        let values = frame.computed.ok_or_else(|| protocol(Error::Dehydrate))?;
+        Ok((rendered?.into_string(), frame.pending, values))
     }
 }
 

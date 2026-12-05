@@ -5,11 +5,15 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use OxwireOracle\OracleServiceProvider;
 
-foreach (['/counter' => 'page', '/lifecycle' => 'lifecycle-page', '/preferences' => 'preferences-page', '/checkout' => 'checkout-page'] as $path => $template) {
+foreach (['/counter' => 'page', '/lifecycle' => 'lifecycle-page', '/preferences' => 'preferences-page', '/checkout' => 'checkout-page', '/cart' => 'cart-page'] as $path => $template) {
     Route::get($path, static function (Request $request) use ($template) {
         $bundle = $request->query('bundle', 'normal');
         abort_unless(in_array($bundle, ['normal', 'csp'], true), 404);
         $csp = $bundle === 'csp';
+        if ($template === 'cart-page') {
+            // Each bundle starts the cache scenario with an empty fixture store.
+            Illuminate\Support\Facades\Cache::flush();
+        }
         config(['livewire.csp_safe' => $csp]);
 
         $response = response()->view($template, [
