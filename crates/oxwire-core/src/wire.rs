@@ -251,7 +251,7 @@ impl Shape {
                 | Shape::List(inner)
                 | Shape::Map(inner)
                 | Shape::OrderedMap(inner)
-                 | Shape::Ordered(_, inner)
+                | Shape::Ordered(_, inner)
                 | Shape::Tagged { inner, .. } => walk(inner(), visited),
                 Shape::Leaf(_) | Shape::Scalar(_) | Shape::Dynamic => false,
             }
@@ -263,7 +263,7 @@ impl Shape {
     pub fn contains_model_identity(self) -> bool {
         fn walk(shape: Shape, visited: &mut HashSet<&'static str>) -> bool {
             match shape {
-                Shape::Model | Shape::Models | Shape::LegacyModel => true,
+                Shape::Model | Shape::Models | Shape::LegacyModel | Shape::TypedModel(_) => true,
                 Shape::Struct { name, fields, .. } => {
                     visited.insert(name) && fields.iter().any(|f| walk((f.shape)(), visited))
                 }
@@ -271,7 +271,8 @@ impl Shape {
                 | Shape::List(inner)
                 | Shape::Map(inner)
                 | Shape::OrderedMap(inner)
-                | Shape::Ordered(_, inner) => walk(inner(), visited),
+                | Shape::Ordered(_, inner)
+                | Shape::Tagged { inner, .. } => walk(inner(), visited),
                 Shape::Upload | Shape::Skip | Shape::Leaf(_) | Shape::Scalar(_) | Shape::Dynamic => false,
             }
         }
@@ -317,7 +318,9 @@ impl Shape {
         match self {
             Self::Option(inner) | Self::Tagged { inner, .. } => inner().shape_at(path),
             Self::Struct { fields, .. } => (field(fields, head).ok()?.shape)().shape_at(tail),
-            Self::List(inner) | Self::Map(inner) | Self::Ordered(_, inner) => inner().shape_at(tail),
+            Self::List(inner) | Self::Map(inner) | Self::OrderedMap(inner) | Self::Ordered(_, inner) => {
+                inner().shape_at(tail)
+            }
             _ => None,
         }
     }
@@ -371,8 +374,11 @@ impl Shape {
                     .collect();
                 visible.then_some(Value::Array(values))
             }
-            (Self::Map(inner) | Self::Ordered(_, inner), Value::Object(mut values)) => {
-                let ordered = matches!(self, Self::Ordered(_, _));
+            (
+                Self::Map(inner) | Self::OrderedMap(inner) | Self::Ordered(_, inner),
+                Value::Object(mut values),
+            ) => {
+                let ordered = matches!(self, Self::Ordered(_, _) | Self::OrderedMap(_));
                 let mut visible = values.is_empty();
                 values.retain(|_, value| {
                     match inner().project_write(std::mem::take(value), for_commit, for_commit) {
@@ -414,7 +420,7 @@ impl Shape {
             (Self::List(inner) | Self::Ordered(_, inner), Value::Array(a), Value::Array(b)) => {
                 a.len() == b.len() && a.iter().zip(b).all(|(a, b)| inner().same_echo_layout(a, b))
             }
-            (Self::Ordered(_, inner), Value::Object(a), Value::Object(b)) => {
+            (Self::Ordered(_, inner) | Self::OrderedMap(inner), Value::Object(a), Value::Object(b)) => {
                 a.len() == b.len()
                     && a.iter()
                         .zip(b)
@@ -840,7 +846,12 @@ impl<T: Wire> Wire for Option<T> {
             return Ok(Box::new(|state| *state = None));
         }
         if let Some(inner) = self {
-            if !path.is_empty() || shape.protected() {
+            let mut element = shape;
+            while let Shape::Tagged { inner, .. } = element {
+                element = inner();
+            }
+            if !path.is_empty() || shape.protected() || matches!(element, Shape::Struct { key: Some(_), .. })
+            {
                 let edit = inner.edit(path, value)?;
                 return Ok(Box::new(move |state| {
                     if let Some(inner) = state {

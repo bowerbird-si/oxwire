@@ -41,8 +41,8 @@ where PHP semantics differ.
   when Livewire would have had no prior child metadata. Keep array-shaped
   synthesis from treating a scalar replacement as an array, so it reaches
   normal assignment checks. Bad typed values are rejected at the edit boundary.
-- Keep existing lock checks before decoding, including ancestors covering
-  locked descendants. Whole replacements do not evade those checks. Use
+- Check locks against each live path before its updating hook, including
+  ancestors covering locked descendants. Whole replacements do not evade those checks. Use
   existing keyed-identity rules for protected entries, and stage a single
   protected merge before committing it. A compatibility label never confers
   permission. Keep the existing depth and size bounds when decoding nested
@@ -544,7 +544,7 @@ carrier whose visible ID contradicts the signed key.
 
 A consolidated update of an existing form, including an optional form that is
 present, assigns writable fields individually. An identical locked echo runs
-no hooks and a different value is rejected before any field is changed.
+no hook and a different value is rejected before that field's hook or write.
 Literal removal marker strings embedded in a consolidated value are assignments,
 not explicit dotted removals.
 

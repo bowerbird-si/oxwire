@@ -171,6 +171,41 @@ foreach (['unchangedLockedEcho' => ['owner' => 'owner'], 'literalRemovalMarker' 
     }
 }
 
+class ProbeSequentialDomain extends Component
+{
+    public array $rows = [['id' => 1, 'title' => 'one'], ['id' => 2, 'title' => 'two']];
+    public array $row_map = ['slot' => ['id' => 1, 'title' => 'one']];
+    public ?array $optional = null;
+    public array $plain = [['id' => 1, 'title' => 'one'], ['id' => 2, 'title' => 'two']];
+    public string $mode = '';
+    public array $finished = [];
+
+    public function updating($path)
+    {
+        if ($path === 'rows') { array_shift($this->rows); }
+        if ($path === 'row_map.slot.title') { $this->row_map['slot'] = ['id' => 9, 'title' => 'swapped']; }
+        if ($path === 'mode' && $this->mode === 'duplicate') { $this->rows[1]['id'] = $this->rows[0]['id']; }
+        if ($path === 'mode' && $this->mode === 'move') { $this->rows = array_reverse($this->rows); }
+    }
+
+    public function updated($path) { $this->finished[] = $path; }
+    public function mount($mode = '') { $this->mode = $mode; }
+    public function render() { return '<div>sequential</div>'; }
+}
+
+$sequential = [];
+foreach ([
+    'recreate' => ['', ['rows' => [['id' => 1, 'title' => 'recreated'], ['id' => 2, 'title' => 'two']]], 'rows'],
+    'map' => ['', ['row_map.slot.title' => 'written'], 'row_map'],
+    'duplicate' => ['duplicate', ['mode' => '', 'rows.1.title' => 'written'], 'rows'],
+    'moved' => ['move', ['mode' => '', 'rows.0.title' => 'zero', 'rows.1.title' => 'one'], 'rows'],
+    'optional' => ['', ['optional' => ['id' => 7, 'title' => 'new']], 'optional'],
+    'deletion' => ['', ['plain.0' => '__rm__'], 'plain'],
+] as $case => [$mode, $updates, $field]) {
+    $observed = \Livewire\Livewire::test(ProbeSequentialDomain::class, ['mode' => $mode])->update([], $updates);
+    $sequential[$case] = [$observed->get($field), $observed->get('finished')];
+}
+
 $out = [
     'provenance' => [
         'php' => PHP_VERSION,
@@ -182,5 +217,6 @@ $out = [
     'trace' => $trace,
     'missing' => $missing,
     'protectedEdits' => $protectedEdits,
+    'sequential' => $sequential,
 ];
 echo json_encode($out, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR).PHP_EOL;

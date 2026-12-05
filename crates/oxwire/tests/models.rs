@@ -59,6 +59,7 @@ impl WireModel for Row {
 struct ModelPanel {
     row: Option<Model<Row>>,
     rows: Models<Row>,
+    count: u32,
 }
 
 #[oxwire::actions]
@@ -139,13 +140,18 @@ async fn model_fields_share_one_batch_and_missing_rows_are_404()
     assert_eq!(BATCHES.load(Ordering::Relaxed), 1);
     component.set("row", 2).await.assert_status(419);
     component.set("rows.0", 2).await.assert_status(419);
-    assert_eq!(BATCHES.load(Ordering::Relaxed), 1);
+    // Hydration precedes live lock checks in the sequential update lifecycle.
+    // Each denied request still loads one declared batch, never an edited key.
+    assert_eq!(BATCHES.load(Ordering::Relaxed), 3);
+
+    component.set("count", "not a number").await.assert_status(419);
+    assert_eq!(BATCHES.load(Ordering::Relaxed), 3);
 
     let mut missing = oxwire::test::<ModelPanel>(&application)
         .mount(json!({"missing":true}))
         .await;
     missing.refresh().await.assert_status(404);
-    assert_eq!(BATCHES.load(Ordering::Relaxed), 2);
+    assert_eq!(BATCHES.load(Ordering::Relaxed), 4);
     Ok(())
 }
 

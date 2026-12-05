@@ -19,5 +19,86 @@
     "protectedEdits": {
         "unchangedLockedEcho": "Livewire\\Features\\SupportLockedProperties\\CannotUpdateLockedPropertyException",
         "literalRemovalMarker": "Exception"
+    },
+    "sequential": {
+        "recreate": [
+            [
+                {
+                    "id": 1,
+                    "title": "recreated"
+                },
+                {
+                    "id": 2,
+                    "title": "two"
+                }
+            ],
+            [
+                "rows"
+            ]
+        ],
+        "map": [
+            {
+                "slot": {
+                    "id": 9,
+                    "title": "written"
+                }
+            },
+            [
+                "row_map.slot.title"
+            ]
+        ],
+        "duplicate": [
+            [
+                {
+                    "id": 1,
+                    "title": "one"
+                },
+                {
+                    "id": 1,
+                    "title": "written"
+                }
+            ],
+            [
+                "mode",
+                "rows.1.title"
+            ]
+        ],
+        "moved": [
+            [
+                {
+                    "id": 2,
+                    "title": "zero"
+                },
+                {
+                    "id": 1,
+                    "title": "one"
+                }
+            ],
+            [
+                "mode",
+                "rows.0.title",
+                "rows.1.title"
+            ]
+        ],
+        "optional": [
+            {
+                "id": 7,
+                "title": "new"
+            },
+            [
+                "optional"
+            ]
+        ],
+        "deletion": [
+            {
+                "1": {
+                    "id": 2,
+                    "title": "two"
+                }
+            },
+            [
+                "plain.0"
+            ]
+        ]
     }
 }

@@ -157,8 +157,8 @@ impl<T: WireModel> Clone for Model<T> {
     }
 }
 
-impl<T: WireModel> Serialize for Model<T> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+impl<T: WireModel> Model<T> {
+    pub(crate) fn note_unresolved_mount(&self) {
         if self.cell.get().is_none() {
             MOUNT_UNRESOLVED.with(|probe| {
                 if probe.get().is_some() {
@@ -166,6 +166,12 @@ impl<T: WireModel> Serialize for Model<T> {
                 }
             });
         }
+    }
+}
+
+impl<T: WireModel> Serialize for Model<T> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        self.note_unresolved_mount();
         self.key.serialize(serializer)
     }
 }

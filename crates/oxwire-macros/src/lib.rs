@@ -199,21 +199,6 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
         return Ok(quote! {
             impl #impl_generics #core::Wire for #name #ty_generics #where_clause {
                 fn shape() -> #p::Shape { #p::Shape::Leaf(#p::Leaf::Opaque) }
-                fn validate_input(path: &[&str], value: Option<&#p::Value>) -> ::core::result::Result<(), #core::PathError> {
-                let check = |field: &str, tail: &[&str], value: Option<&#p::Value>| match field {
-                    #(#validators,)*
-                    _ => Err(#core::PathError::Unknown),
-                };
-                if let Some((head, tail)) = path.split_first() {
-                    return check(head, tail, value);
-                }
-                match value {
-                    Some(#p::Value::Object(fields)) => fields.iter().try_for_each(|(name, value)| check(name, &[], Some(value))),
-                    None => Ok(()),
-                    _ => Err(#core::PathError::Value),
-                }
-            }
-
             fn read(&self, path: &[&str]) -> ::core::result::Result<#p::Value, #core::PathError> {
                     #p::leaf_get(self, path)
                 }
@@ -381,6 +366,21 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
             }
             fn snapshot_value(&self) -> ::core::result::Result<#p::Value, #core::Error> {
                 Ok(#p::Value::Object([#(#snapshots),*].into_iter().collect()))
+            }
+
+            fn validate_input(path: &[&str], value: Option<&#p::Value>) -> ::core::result::Result<(), #core::PathError> {
+                let check = |field: &str, tail: &[&str], value: Option<&#p::Value>| match field {
+                    #(#validators,)*
+                    _ => Err(#core::PathError::Unknown),
+                };
+                if let Some((head, tail)) = path.split_first() {
+                    return check(head, tail, value);
+                }
+                match value {
+                    Some(#p::Value::Object(fields)) => fields.iter().try_for_each(|(name, value)| check(name, &[], Some(value))),
+                    None => Ok(()),
+                    _ => Err(#core::PathError::Value),
+                }
             }
 
             fn read(&self, path: &[&str]) -> ::core::result::Result<#p::Value, #core::PathError> {

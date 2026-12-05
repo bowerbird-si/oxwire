@@ -106,7 +106,7 @@ fn scope_for(id: &str, key: &str, instance: &str) -> serde_json::Result<String> 
 // containers preserve both their wire keys and their iteration order.
 fn same_mount_value(shape: Shape, a: &Value, b: &Value) -> bool {
     match (shape, a, b) {
-        (Shape::Option(inner), a, b) => same_mount_value(inner(), a, b),
+        (Shape::Option(inner) | Shape::Tagged { inner, .. }, a, b) => same_mount_value(inner(), a, b),
         (Shape::Ordered(_, inner) | Shape::OrderedMap(inner), Value::Object(a), Value::Object(b)) => {
             a.len() == b.len()
                 && a.iter()

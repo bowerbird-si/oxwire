@@ -175,6 +175,7 @@ struct Data<K> {
 
 impl<T: WireModel + Serialize, P: LegacyPolicy> Serialize for LegacyModel<T, P> {
     fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        self.model.note_unresolved_mount();
         Data {
             key: self.model.key(),
             attributes: self.snapshot_attributes(),
@@ -371,6 +372,7 @@ impl<T: WireModel + Serialize, P: LegacyPolicy> Serialize for LegacyModels<T, P>
             attributes: PhpArray::default(),
         };
         for (index, row) in self.entries().iter() {
+            row.model.note_unresolved_mount();
             let key = row.model.key().clone();
             data.keys.push(key.clone());
             if !rules.paths.is_empty() {
