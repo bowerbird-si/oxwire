@@ -267,28 +267,24 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
     // Validate all signed identities and browser write paths before application code.
     let zone =
         jiff::tz::TimeZone::get(&runtime.config.timezone).map_err(|error| laravel::Error::new(500, error))?;
-    let mut prepared = crate::model::hydrate(|| {
-        verified
-            .iter()
-            .zip(&registry)
-            .zip(input.components)
-            .map(|((snapshot, entry), component)| {
-                let instance = (entry.hydrate)(snapshot)?;
-                let staged = (!component.updates.is_empty())
-                    .then(|| (entry.hydrate)(snapshot))
-                    .transpose()?;
-                Ok(Some((instance, component, staged, BTreeSet::new(), Vec::new())))
-            })
-            .collect::<Result<Vec<_>>>()
-    })
-    .await?;
-
-    for (prepared, snapshot) in prepared.iter_mut().zip(&verified) {
-        let (_, component, staged, roots, writes) =
-            prepared.as_mut().ok_or_else(|| protocol(Error::Child))?;
-        let Some(staged) = staged.as_mut() else {
+    let mut components = input.components;
+    let mut plans = Vec::with_capacity(components.len());
+    for ((snapshot, entry), component) in verified.iter().zip(&registry).zip(&mut components) {
+        let mut writes = Vec::new();
+        if component.updates.is_empty() {
+            plans.push(writes);
             continue;
-        };
+        }
+        // Check the raw combined depth before expansion, cloning or projection.
+        for (name, value) in &component.updates {
+            let path = checked_path(name, &runtime)?;
+            oxwire_core::__private::check_edit_depth(path.segments().len(), value)
+                .map_err(|error| protocol(error.into()))?;
+        }
+        // Do not register a model load for the scratch copy. It exists only
+        // to validate the evolving structure and the final row mapping.
+        let mut staged = (entry.hydrate)(snapshot)?;
+        let mut unique = std::collections::HashSet::new();
         let mut expected = Vec::new();
         let literals = expand_form_updates(staged.as_ref(), &mut component.updates, &runtime)?;
         for (name, value) in std::mem::take(&mut component.updates) {
@@ -310,6 +306,8 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
             {
                 return Err(laravel::abort(500));
             }
+            oxwire_core::__private::check_edit_depth(path.segments().len(), &value)
+                .map_err(|error| protocol(error.into()))?;
             let literal = literals.contains(&name);
             if !staged.permits_path(&path) {
                 let removal = !literal && path.segments().len() > 1 && value.as_str() == Some("__rm__");
@@ -322,7 +320,9 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
                 }
                 return Err(protocol(Error::Snapshot));
             }
+            let locator = staged.keyed_identities(&path, &mut unique);
             let hook_value = staged.hook_value(&path, value.clone());
+            let live_value = staged.writable_value(&path, value.clone());
             let before = hook_value.is_none().then(|| staged.get(&path).ok()).flatten();
             oxwire_core::with_date_timezone(zone.clone(), || staged.set(&path, value.clone(), literal))
                 .map_err(|error| {
@@ -340,21 +340,40 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
                     .then_some(Value::Null)
             });
             if let Some(value) = hook_value {
-                if let Some(root) = path.segments().first() {
-                    roots.insert((*root).to_owned());
-                }
-                let identities = staged.keyed_identities(&path);
-                writes.push((name, value));
+                let identities = staged.keyed_identities(&path, &mut unique);
+                let live_value = live_value.ok_or_else(|| protocol(Error::Snapshot))?;
+                writes.push(PlannedWrite {
+                    name,
+                    hook_value: value,
+                    live_value,
+                    literal,
+                    locator,
+                });
                 expected.push(identities);
             }
         }
-        for ((name, _), identities) in writes.iter().zip(expected) {
-            let path = checked_path(name, &runtime)?;
-            if staged.keyed_identities(&path) != identities {
+        for (write, identities) in writes.iter().zip(expected) {
+            let path = checked_path(&write.name, &runtime)?;
+            if staged.keyed_identities(&path, &mut unique) != identities {
                 return Err(protocol(Error::Snapshot));
             }
         }
+        plans.push(writes);
     }
+
+    // Only structurally approved requests reach application model loaders.
+    let mut prepared = crate::model::hydrate(|| {
+        verified
+            .iter()
+            .zip(&registry)
+            .zip(components)
+            .zip(plans)
+            .map(|(((snapshot, entry), component), writes)| {
+                Ok(Some(((entry.hydrate)(snapshot)?, component, writes)))
+            })
+            .collect::<Result<Vec<_>>>()
+    })
+    .await?;
 
     let mut responses: Vec<_> = (0..verified.len()).map(|_| None).collect();
     let mut removed = BTreeSet::new();
@@ -362,7 +381,7 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
     for index in order {
         let snapshot = &verified[index];
         let entry = registry[index];
-        let (mut instance, component, staged, roots, writes) =
+        let (mut instance, component, writes) =
             prepared[index].take().ok_or_else(|| protocol(Error::Child))?;
         let mut memo = snapshot.memo().clone();
         memo.bind = bindings[index].take();
@@ -474,21 +493,29 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
             instance.hook(Lifecycle::Updated(&path), &mut cx).await?;
         }
 
-        // A whole batch was validated on typed scratch state. Deliver only
-        // writable inputs to hooks and commit the approved roots without
-        // re-resolving browser paths against potentially changed live state.
+        // Replay only approved writable input. Each updating hook sees
+        // preceding writes and the live row located by its approved key.
         let mut paths = Vec::with_capacity(writes.len());
-        for (name, value) in &writes {
-            let path = checked_path(name, &runtime)?;
-            instance.hook(Lifecycle::Updating(&path, value), &mut cx).await?;
-            paths.push(path);
+        for write in &writes {
+            let submitted = checked_path(&write.name, &runtime)?;
+            let name = instance.locate_rows(&submitted, &write.locator)?;
+            let path = checked_path(&name, &runtime)?;
+            instance
+                .hook(Lifecycle::Updating(&path, &write.hook_value), &mut cx)
+                .await?;
+            // A trusted hook can move a row. Do not apply to a new occupant.
+            let name = instance.locate_rows(&submitted, &write.locator)?;
+            let path = checked_path(&name, &runtime)?;
+            oxwire_core::with_date_timezone(zone.clone(), || {
+                instance.set(&path, write.live_value.clone(), write.literal)
+            })
+            .map_err(|error| protocol(error.into()))?;
+            paths.push((name, write));
         }
-        if let Some(staged) = staged
-            && !roots.is_empty()
-        {
-            instance.commit_staged(staged, &roots)?;
-        }
-        for path in &paths {
+        for (name, write) in &paths {
+            let submitted = checked_path(name, &runtime)?;
+            let name = instance.locate_rows(&submitted, &write.locator)?;
+            let path = checked_path(&name, &runtime)?;
             if let Some((inner, value)) = &model_seed
                 && path.segments().first() == Some(&inner.as_str())
             {
@@ -496,7 +523,7 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
                 // not undo an update seeded by the parent in this bundle.
                 set_server(instance.as_mut(), inner, value.clone())?;
             }
-            instance.hook(Lifecycle::Updated(path), &mut cx).await?;
+            instance.hook(Lifecycle::Updated(&path), &mut cx).await?;
         }
         let calls = component.calls;
         let mut returns = Vec::with_capacity(calls.len());
@@ -690,6 +717,14 @@ pub(crate) fn lazy_container(
         return Err(protocol(Error::Snapshot));
     };
     Ok((props, page))
+}
+
+struct PlannedWrite {
+    name: String,
+    hook_value: Value,
+    live_value: Value,
+    literal: bool,
+    locator: Vec<crate::component::RowIdentity>,
 }
 
 // Livewire decomposes consolidated top-level form updates before update hooks.

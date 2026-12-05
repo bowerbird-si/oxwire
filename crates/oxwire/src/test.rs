@@ -660,6 +660,11 @@ impl<T: Component> Testable<T> {
         self.change(object(encode(values)), json!([]), false).await
     }
 
+    /// Send ordered property updates and calls in the same browser commit.
+    pub async fn commit_batch(&mut self, values: impl Serialize, calls: impl Serialize) -> &mut Self {
+        self.change(object(encode(values)), encode(calls), false).await
+    }
+
     /// Set several properties in order, e.g. `.set_many(json!({"a": 1, "b": 2})).await`.
     /// Like Livewire, this sends one request per property.
     pub async fn set_many(&mut self, values: impl Serialize) -> &mut Self {

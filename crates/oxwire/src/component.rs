@@ -630,11 +630,6 @@ pub trait Component: Wire + Default + Send + 'static {
     /// State field declared as the target of an outer `wire:model`, e.g. `Some("value")`.
     const MODELABLE: Option<&'static str> = None;
 
-    #[doc(hidden)]
-    fn __commit_staged(&mut self, staged: Self, _: &std::collections::BTreeSet<String>) {
-        *self = staged;
-    }
-
     /// Assign a field declared for parent-to-child composition.
     /// The component macro implements this for declared fields only.
     fn set_composition_prop(&mut self, _: &str, _: Value) -> Result<()> {
@@ -911,7 +906,27 @@ pub(crate) fn event_params(params: CallParams) -> Result<(String, CallParams)> {
     Ok((event, params))
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct RowIdentity {
+    segment: usize,
+    key: &'static str,
+    value: std::sync::Arc<Value>,
+}
+
+fn intern_identity(
+    unique: &mut std::collections::HashSet<std::sync::Arc<Value>>,
+    value: Value,
+) -> std::sync::Arc<Value> {
+    if let Some(shared) = unique.get(&value) {
+        return shared.clone();
+    }
+    let shared = std::sync::Arc::new(value);
+    unique.insert(shared.clone());
+    shared
+}
+
 pub(crate) trait Instance: Send {
+    #[cfg(feature = "testing")]
     fn into_any(self: Box<Self>) -> Box<dyn std::any::Any + Send>;
     fn apply_mount_props(&mut self, cx: &Cx, props: &Props) -> Result<()>;
     fn mount<'a>(&'a mut self, cx: &'a mut Cx, props: &'a mut Props) -> ActionFuture<'a>;
@@ -927,13 +942,14 @@ pub(crate) trait Instance: Send {
     fn state(&self) -> Result<Value>;
     fn listener_names(&self) -> Result<Vec<String>>;
     fn client_js(&mut self) -> Props;
-    fn keyed_identities(&self, path: &crate::Path<'_>) -> Vec<(usize, Value)>;
+    fn keyed_identities(
+        &self,
+        path: &crate::Path<'_>,
+        unique: &mut std::collections::HashSet<std::sync::Arc<Value>>,
+    ) -> Vec<RowIdentity>;
+    fn locate_rows(&self, path: &crate::Path<'_>, identities: &[RowIdentity]) -> Result<String>;
+    fn writable_value(&self, path: &crate::Path<'_>, value: Value) -> Option<Value>;
     fn hook_value(&self, path: &crate::Path<'_>, value: Value) -> Option<Value>;
-    fn commit_staged(
-        &mut self,
-        staged: Box<dyn Instance>,
-        roots: &std::collections::BTreeSet<String>,
-    ) -> Result<()>;
     fn permits_path(&self, path: &crate::Path<'_>) -> bool;
     fn hook<'a>(&'a mut self, phase: Lifecycle<'a>, cx: &'a mut Cx) -> HookFuture<'a>;
     fn wire_properties(&self) -> &'static [oxwire_core::__private::Field];
@@ -949,6 +965,7 @@ impl<T: Component> Instance for T {
         T::apply_mount_props(self, cx, props)
     }
 
+    #[cfg(feature = "testing")]
     fn into_any(self: Box<Self>) -> Box<dyn std::any::Any + Send> {
         self
     }
@@ -1016,7 +1033,11 @@ impl<T: Component> Instance for T {
         action_value(self)
     }
 
-    fn keyed_identities(&self, path: &crate::Path<'_>) -> Vec<(usize, Value)> {
+    fn keyed_identities(
+        &self,
+        path: &crate::Path<'_>,
+        unique: &mut std::collections::HashSet<std::sync::Arc<Value>>,
+    ) -> Vec<RowIdentity> {
         use oxwire_core::__private::Shape;
         fn peel(mut shape: Shape) -> Shape {
             while let Shape::Option(inner) | Shape::Tagged { inner, .. } = shape {
@@ -1038,7 +1059,11 @@ impl<T: Component> Instance for T {
                 };
                 let mut key_path = parts[..=len].to_vec();
                 key_path.push(key);
-                self.read(&key_path).ok().map(|value| (len, value))
+                self.read(&key_path).ok().map(|value| RowIdentity {
+                    segment: len,
+                    key,
+                    value: intern_identity(unique, value),
+                })
             })
             .collect()
     }
@@ -1050,17 +1075,64 @@ impl<T: Component> Instance for T {
         }
     }
 
-    fn commit_staged(
-        &mut self,
-        staged: Box<dyn Instance>,
-        roots: &std::collections::BTreeSet<String>,
-    ) -> Result<()> {
-        let staged = staged
-            .into_any()
-            .downcast::<T>()
-            .map_err(|_| laravel::abort(500))?;
-        self.__commit_staged(*staged, roots);
-        Ok(())
+    fn writable_value(&self, path: &crate::Path<'_>, value: Value) -> Option<Value> {
+        match T::shape().shape_at(path.segments()) {
+            Some(shape) => {
+                let mut target = shape;
+                while let oxwire_core::__private::Shape::Option(inner)
+                | oxwire_core::__private::Shape::Tagged { inner, .. } = target
+                {
+                    target = inner();
+                }
+                let keep_id = matches!(target, oxwire_core::__private::Shape::Struct { key: Some(_), .. })
+                    && self.read(path.segments()).is_err();
+                shape.writable_value(value, keep_id)
+            }
+            None => Some(value),
+        }
+    }
+
+    fn locate_rows(&self, path: &crate::Path<'_>, identities: &[RowIdentity]) -> Result<String> {
+        let mut parts: Vec<_> = path.segments().iter().map(|part| (*part).to_owned()).collect();
+        for identity in identities {
+            let at = identity.segment;
+            // Keep the submitted location on the fast path. Resolve by the
+            // approved identity if a trusted lifecycle hook moved the row.
+            let mut field: Vec<_> = parts[..=at].iter().map(String::as_str).collect();
+            field.push(identity.key);
+            if self.read(&field).is_ok_and(|value| value == *identity.value) {
+                continue;
+            }
+
+            let parent: Vec<_> = parts[..at].iter().map(String::as_str).collect();
+            let matches = |row: &Value| row.get(identity.key) == Some(identity.value.as_ref());
+            let collection = self.read(&parent).map_err(|error| protocol(error.into()))?;
+            let candidates: Vec<_> = match collection {
+                Value::Array(rows) => rows
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, row)| matches(row))
+                    .map(|(i, _)| i.to_string())
+                    .take(2)
+                    .collect(),
+                Value::Object(rows) => rows
+                    .iter()
+                    .filter(|(_, row)| matches(row))
+                    .map(|(name, _)| name.clone())
+                    .take(2)
+                    .collect(),
+                _ => Vec::new(),
+            };
+            let [candidate] = candidates.as_slice() else {
+                return Err(protocol(Error::Snapshot));
+            };
+            // A key containing a dot cannot become a path separator.
+            if candidate.contains('.') {
+                return Err(protocol(Error::Snapshot));
+            }
+            parts[at] = candidate.clone();
+        }
+        Ok(parts.join("."))
     }
 
     fn permits_path(&self, path: &crate::Path<'_>) -> bool {
@@ -1232,3 +1304,18 @@ impl Registration {
 }
 
 inventory::collect!(Registration);
+
+#[cfg(test)]
+mod staged_identity_tests {
+    #[test]
+    fn descendants_share_one_long_identity_allocation() {
+        let input = serde_json::Value::String("x".repeat(16_384));
+        let mut unique = std::collections::HashSet::new();
+        let first = super::intern_identity(&mut unique, input.clone());
+        for _ in 0..64 {
+            let shared = super::intern_identity(&mut unique, input.clone());
+            assert!(std::sync::Arc::ptr_eq(&first, &shared));
+        }
+        assert_eq!(unique.len(), 1);
+    }
+}

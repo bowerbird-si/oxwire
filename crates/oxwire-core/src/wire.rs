@@ -301,8 +301,19 @@ impl Shape {
 
     /// Omit protected members from a validated hook argument.
     pub fn without_echoes(self, value: Value) -> Option<Value> {
+        self.project_write(value, false, false)
+    }
+
+    /// Keep writable data and the selectors needed for a validated live edit.
+    pub fn writable_value(self, value: Value, keep_id: bool) -> Option<Value> {
+        self.project_write(value, true, keep_id)
+    }
+
+    fn project_write(self, value: Value, for_commit: bool, keep_id: bool) -> Option<Value> {
         match (self, value) {
-            (Self::Option(inner) | Self::Tagged { inner, .. }, value) => inner().without_echoes(value),
+            (Self::Option(inner) | Self::Tagged { inner, .. }, value) => {
+                inner().project_write(value, for_commit, keep_id)
+            }
             (Self::Struct { fields, key, .. }, Value::Object(mut object)) => {
                 let was_empty = object.is_empty();
                 object.retain(|name, value| {
@@ -310,10 +321,13 @@ impl Shape {
                         return true;
                     };
                     let shape = (field.shape)();
-                    if field.locked || key == Some(name.as_str()) || protected_echo(shape) {
+                    if key == Some(name.as_str()) {
+                        return keep_id;
+                    }
+                    if field.locked || protected_echo(shape) {
                         return false;
                     }
-                    if let Some(child) = shape.without_echoes(std::mem::take(value)) {
+                    if let Some(child) = shape.project_write(std::mem::take(value), for_commit, false) {
                         *value = child;
                         true
                     } else {
@@ -327,7 +341,7 @@ impl Shape {
                 let values = values
                     .into_iter()
                     .map(|value| {
-                        let child = inner().without_echoes(value);
+                        let child = inner().project_write(value, for_commit, for_commit);
                         visible |= child.is_some();
                         child.unwrap_or_default()
                     })
@@ -337,15 +351,24 @@ impl Shape {
             (Self::Map(inner) | Self::Ordered(_, inner), Value::Object(mut values)) => {
                 let ordered = matches!(self, Self::Ordered(_, _));
                 let mut visible = values.is_empty();
-                values.retain(|_, value| match inner().without_echoes(std::mem::take(value)) {
-                    Some(child) => {
-                        *value = child;
-                        visible = true;
-                        true
+                values.retain(|_, value| {
+                    match inner().project_write(std::mem::take(value), for_commit, for_commit) {
+                        Some(child) => {
+                            *value = child;
+                            visible = true;
+                            true
+                        }
+                        None => ordered,
                     }
-                    None => ordered,
                 });
                 visible.then_some(Value::Object(values))
+            }
+            (Self::TypedModel(codec), Value::Object(mut object))
+                if codec.legacy && codec.collection.is_none() =>
+            {
+                let was_empty = object.is_empty();
+                object.retain(|name, _| !codec.relation_codecs.iter().any(|relation| relation.name == name));
+                (was_empty || !object.is_empty()).then_some(Value::Object(object))
             }
             (_, value) => Some(value),
         }

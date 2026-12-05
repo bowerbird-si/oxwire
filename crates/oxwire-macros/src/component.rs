@@ -197,7 +197,6 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
     let mut reactive = Vec::new();
     let mut modelable = None;
     let mut seeds = Vec::new();
-    let mut staged_fields = Vec::new();
     let mut uploads = Vec::new();
     let mut paginators = None;
     let rename = serde_names(&input.attrs, false, false)?;
@@ -241,11 +240,6 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
             let raw = raw.strip_prefix("r#").unwrap_or(&raw);
             let name =
                 serde_names(&field.attrs, true, false)?.unwrap_or_else(|| apply_case(raw, rename.as_deref()));
-            staged_fields.push(quote_spanned! {field.span()=>
-                if roots.contains(#name) {
-                    ::core::mem::swap(&mut self.#field_name, &mut staged.#field_name);
-                }
-            });
             let kebab = name.to_kebab_case();
             if name == "paginators" {
                 paginators = Some(quote! {
@@ -423,12 +417,6 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
             const TITLE: Option<&'static str> = #title;
             const REACTIVE: &'static [&'static str] = &[#(#reactive),*];
             const MODELABLE: Option<&'static str> = #modelable;
-
-            #[allow(unused_mut)]
-            fn __commit_staged(&mut self, mut staged: Self, roots: &::std::collections::BTreeSet<String>) {
-                let _ = (&staged, roots);
-                #(#staged_fields)*
-            }
 
             fn set_composition_prop(&mut self, name: &str, value: #core::__adapter::Value) -> #core::Result<()> {
                 match name {

@@ -463,6 +463,7 @@ mod adapter {
         for _ in 0..47 {
             deep = json!({"child":deep});
         }
+        mounted.set("form.factor", deep.clone()).await.assert_status(500);
         mounted
             .set("form", json!({"dynamic":deep}))
             .await
@@ -491,11 +492,13 @@ mod adapter {
     #[derive(Serialize, Deserialize)]
     struct KeyedBatch {
         rows: Vec<KeyedRow>,
+        last_updating_id: Option<u32>,
     }
 
     impl Default for KeyedBatch {
         fn default() -> Self {
             Self {
+                last_updating_id: None,
                 rows: vec![
                     KeyedRow {
                         id: 1,
@@ -519,8 +522,11 @@ mod adapter {
             BATCH_HOOKS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Ok(())
         }
-        fn updating(&mut self, _: &Path<'_>, _: &Value, _: &mut Cx) -> oxwire::Result<()> {
+        fn updating(&mut self, path: &Path<'_>, _: &Value, _: &mut Cx) -> oxwire::Result<()> {
             BATCH_HOOKS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if path.segments() == ["rows", "0"] {
+                self.last_updating_id = Some(self.rows[0].id);
+            }
             Ok(())
         }
     }
@@ -554,6 +560,95 @@ mod adapter {
             .assert_status(200);
         assert_eq!(mounted.get("rows.0.title"), Some(json!("accepted")));
         assert_eq!(mounted.get("rows.0.owner"), Some(json!("second")));
+        assert_eq!(mounted.get("last_updating_id"), Some(json!(2)));
+    }
+
+    #[derive(Serialize, Deserialize, Wire)]
+    #[wire(key = "id")]
+    struct LongRow {
+        id: String,
+        #[locked]
+        weight: u32,
+        fields: PhpArray<u32>,
+    }
+
+    #[oxwire::component(template = "<div>long row</div>")]
+    #[derive(Serialize, Deserialize)]
+    struct LongRowBatch {
+        rows: Vec<LongRow>,
+    }
+
+    impl Default for LongRowBatch {
+        fn default() -> Self {
+            Self {
+                rows: vec![LongRow {
+                    id: "x".repeat(16_384),
+                    weight: 1,
+                    fields: PhpArray::default(),
+                }],
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn repeated_descendants_resolve_the_same_long_key() {
+        let app = application();
+        let mut mounted = oxwire::test::<LongRowBatch>(&app).mount(()).await;
+        let batch = (0..64_u32)
+            .map(|i| (format!("rows.0.fields.field{i}"), json!(i)))
+            .collect::<serde_json::Map<_, _>>();
+        mounted.set_batch(batch).await.assert_status(200);
+        assert_eq!(mounted.get("rows.0.fields.field0"), Some(json!(0)));
+        assert_eq!(mounted.get("rows.0.fields.field63"), Some(json!(63)));
+        assert_eq!(mounted.instance().rows[0].id.len(), 16_384);
+    }
+
+    #[oxwire::component(template = "<div>refreshed form</div>")]
+    #[derive(Serialize, Deserialize)]
+    struct RefreshedForm {
+        form: NestedLock,
+        observed: Value,
+    }
+
+    impl Default for RefreshedForm {
+        fn default() -> Self {
+            Self {
+                form: NestedLock {
+                    weight: 1.0,
+                    title: "before".into(),
+                },
+                observed: Value::Null,
+            }
+        }
+    }
+
+    impl oxwire::Hooks for RefreshedForm {
+        fn hydrate(&mut self, _: &mut Cx) -> oxwire::Result<()> {
+            self.form.weight = 9.0;
+            Ok(())
+        }
+    }
+
+    #[oxwire::actions]
+    impl RefreshedForm {
+        pub fn observe(&mut self) {
+            self.observed = json!([self.form.weight as u32, self.form.title]);
+        }
+    }
+
+    #[tokio::test]
+    async fn live_form_edit_does_not_restore_locked_snapshot_state_over_hydrate() {
+        let app = application();
+        let mut mounted = oxwire::test::<RefreshedForm>(&app).mount(()).await;
+        mounted
+            .commit_batch(
+                json!({"form":{"weight":1,"title":"after"}}),
+                json!([{"method":"observe","params":[]}]),
+            )
+            .await
+            .assert_status(200);
+        assert_eq!(mounted.get("observed"), Some(json!([9, "after"])));
+        assert_eq!(mounted.instance().form.weight, 9.0);
     }
 
     #[oxwire::component(template = "<div>{{ count }}</div>")]

@@ -138,10 +138,10 @@ numeric echo.
 
 ### Staged property batches
 
-Oxwire validates browser updates in request order on hydrated scratch state
-before running any update lifecycle hooks. A positional path is checked
-against the staged collection and must still address the same keyed row
-when the batch is complete. Updating hooks receive writable input only,
-without protected echoes, and run before the touched wire roots are committed.
-Updated hooks see the committed batch. A rejected batch runs neither hook.
-An unchanged browser numeric echo does not replace the exact stored value.
+Oxwire checks raw and expanded update depth, then validates browser writes
+in request order on typed scratch state before loading models or running
+lifecycle hooks. A positional path must still identify the same keyed row
+when the batch is complete. The scratch instance is discarded. On live state,
+Oxwire resolves the approved identity, runs the updating hook, then applies
+only the writable input. Protected echoes are never delivered to hooks or
+applied. Changes made by trusted hooks to locked or untouched fields survive.
