@@ -1,0 +1,42 @@
+# 12. HTTP and limit differences
+
+Date: 2026-12-05
+
+## Context
+
+The pinned Livewire 4.4.11 source defines the request and action contracts.
+The JavaScript is unchanged. It prompts to reload for 419 and treats other
+non-success statuses as request failures. Interceptors can observe exact status
+codes, so matching the default dialog alone does not establish parity.
+
+## Decision
+
+| Contract | Livewire 4.4.11 | Oxwire decision |
+| --- | --- | --- |
+| Raw update body, 1 MiB by default | Reads the body, then throws (500) above the configured limit | **Keep** bounded reads and 413. Reject before buffering beyond the budget or entering application middleware. **Match** independent null configuration. |
+| Batch component count, default 200 | Request-wide, 500 above the limit, nullable | **Match** scope, disabling and status (currently 413). |
+| Call count, default 50 | Per component, 500 above the limit, nullable | **Match** per-component counting, disabling and status (currently batch-wide and 413). **Keep** preflight before running any action, so a rejectable batch cannot partially execute. |
+| Update path depth, default 10 | Number of dot-separated segments, 500 above the limit, nullable | **Match** scope, disabling and status (currently 413). |
+| Decoded value bounds | No corresponding 256 KiB string or 16,384-entry container cap | **Keep** Oxwire's independent decoding budgets, including the JSON parser recursion cap. They bound allocations and stack use before MAC verification and typed hydration, including when a Livewire limit is disabled. The associated resource rejection stays 413. |
+| Invalid envelope, media type and endpoint | Missing header or non-JSON, missing or empty components and invalid component structure are 404. Laravel recognizes JSON suffix media types. | **Match** 404 and media type recognition. **Match** optional call metadata and the empty PHP array representation of updates. **Keep** rejecting duplicate keys, unsafe decoding, and wrong types rather than performing implicit coercion. |
+| Bad call/snapshot shape and typed input | Call/snapshot shape is 404 in production and 500 with debug. Property type errors are 419 in production and surface in debug. | **Match** production/debug distinction for call shape and typed property values. **Keep** untrusted snapshot authentication and framing failures opaque (419) regardless of debug. Oxwire authenticates all snapshots before performing work. |
+| Unknown property/invalid path | Missing public root property throws (500). PHP may otherwise interpret keys according to the synthesizer. | **Match** missing public root status. **Keep** strict nested path, index and type checks. Typed Rust state is not open to insertion by a browser path. |
+| Locked and reactive writes | Locked rejection is 419. Reactive mutation raises a server exception (500). | **Match**, including protecting locked descendants inside a parent replacement. |
+| Checksum failure and throttling | Bad checksum reports 419. No equivalent per-IP failure quota. | **Keep** opaque 419 and the 429 quota. Do not retry on behalf of the client. |
+| Snapshot binding, signed origin, original route rematch, bundle identity | No Oxwire session/tenant binding or stricter original-route identity check; a missing persistent route can be ignored | **Keep** 419 for binding/release/identity failure and 404 for changed origin or route. Do not fall through to a weaker policy or run an original handler on replay. |
+| CSRF | Laravel web middleware returns 419 on token mismatch | **Match** the expiry behavior and require the web stack even on a custom route. **Keep** Rust's framework-generated error response rather than advertising byte-for-byte Laravel exception pages. |
+| Direct lifecycle call or unknown action | Protected lifecycle names or unknown methods throw (500) | **Match** 500 without dispatching them. Never expose a method that was not registered as an action. |
+| Ordinary authorization and explicit HTTP errors | Policy denial rejects the request; explicit HTTP exceptions keep their status | **Match** denial and explicit status (not a success envelope). Preserve custom policy denial statuses when supplied by the application's gate. |
+| JSON action errors | Call-indexed status or validation bag on a 200 response; null occupies the result slot | **Match** including non-403 HTTP status (GIN-4849 owns that correction). **Keep** Rust's typed dispatch and pre-dispatch authorization. Do not serialize underlying exceptions into the response. |
+| Redirects and flash | Mount redirect is HTTP 302 for a non-Livewire request, update redirects are effects, and non-redirect updates clear new flash | **Match** the observable status/effects and flash behavior. **Keep** typed redirect helpers instead of replacing a shared framework container service per component. |
+| Resource ceilings on mounts, output, streams and files | No corresponding Oxwire mount count/depth/concurrency, aggregate render byte, stream buffer or inline download ceilings | **Keep** ceilings and early rejection to limit server work. Existing resource errors retain their status. |
+| Error bodies | Laravel's negotiated HTML/JSON exception renderer, with expanded debug output | **Keep** the Rust framework's negotiated renderer and generic protocol errors. Do not echo signed state, malformed input, application errors caught by JSON actions or PHP diagnostic details. Match response status and client-visible wire fields independently of the renderer. |
+
+## Consequences
+
+The stock client still sends a single JSON request for an oversized value and
+rejects that request. It does not negotiate limits or split that value into
+multiple requests. Test that rejection and recovery with a later valid update.
+Separate independently configurable Livewire limits from the decoding and
+execution bounds that defend the service. Document the latter as Oxwire
+differences rather than masking them in the parity matrix.
