@@ -50,7 +50,7 @@ The spike showed:
       `Handle::current().block_on`. A child first reached on an update is newly mounted too: it gets the mount
       lifecycle, not `hydrate`, as in Livewire;
    4. prepares the render as Livewire's `render()` does: checks `skipRender` first and, only if the component
-      renders, runs `rendering` and `with()` (through `block_on`). A skipped child runs neither `with()` nor
+      renders, runs `with()` and then `rendering` (through `block_on`), in Livewire's feature order. If `with()` fails, `rendering` doesn't run. A skipped child runs neither `with()` nor
       `rendered`;
    5. renders the child's template synchronously, nested in the same oxblade render, with the request's shared
       `RenderState`, budget and work allowance;
@@ -238,7 +238,7 @@ headers, fragments and view-test metadata.
   Its seeds:
   - WP66's named fixtures;
   - the spike's discarded-section, `@once` gate and skip-render cases, with the skip fixture asserting that
-    the `with()` counter stays 0;
+    the `with()` counter stays 0, and a throwing `with()` that leaves the `rendering` counter at 0;
   - a reused child followed by a newly rendered one;
   - a new child whose own `wire:key` shifts a later sibling;
   - a first-child mount failure that stops later siblings;
