@@ -121,6 +121,8 @@ pub type Edit<T> = Box<dyn FnOnce(&mut T)>;
 pub enum Leaf {
     /// Use the application type’s serde decoder without coercion.
     Opaque,
+    /// An ordinary String.
+    String,
     /// Accept a boolean or supported boolean text.
     Bool,
     /// Accept a signed integer or integer text.
@@ -298,7 +300,7 @@ pub(crate) fn coerce(leaf: Leaf, value: Value) -> Value {
     }
     let Value::String(s) = &value else { return value };
     let number = match leaf {
-        Leaf::Opaque => return value,
+        Leaf::Opaque | Leaf::String => return value,
         Leaf::Bool => {
             return match s.as_str() {
                 "true" | "1" | "on" | "yes" => Value::Bool(true),
@@ -553,7 +555,8 @@ macro_rules! float {
     )*};
 }
 float!(f32 => Float32, f64 => Float);
-leaves!(Opaque; String, char, (), Value);
+leaves!(Opaque; char, (), Value);
+leaves!(String; String);
 leaves!(Bool; bool);
 
 /// A model's key, not the model itself. Browser writes are always refused.

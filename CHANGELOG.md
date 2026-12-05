@@ -13,6 +13,11 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 - Replace local upload throttling with app middleware and opt into provider preview
   signing behind the authorized Oxwire preview route.
 - Adapt a Laravel file or streamed response explicitly with `Download::from_response`.
+
+- Typed authenticated computed and session persistence, legacy computed
+  accessors and runtime query-string bindings. URL attributes and session
+  restores run in declaration order.
+
 - Typed Livewire codecs for backed enums, dates, Stringable, PHP arrays,
   collections and stdClass. Ordered PHP arrays preserve sparse keys.
 
@@ -51,6 +56,10 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   sweeps expired files and their metadata. The console cleanup command remains available.
 - End failed, already-committed streams cleanly without a final update, preserving
   earlier frames and allowing the stock client to handle the request error.
+
+- **Breaking:** Pre-envelope computed cache and session values are treated
+  as stale. Snapshot release tokens include the persistence format.
+
 - **Breaking:** Snapshot release token advances for the typed value codec
   format. Refresh open components after deployment. Required numeric fields
   reject empty or null edits. Use `Option<T>` to support clearing a field.

@@ -1,6 +1,6 @@
 use heck::ToLowerCamelCase as _;
 use quote::quote;
-use syn::{FnArg, ImplItemFn, LitInt, LitStr, Result, spanned::Spanned as _};
+use syn::{FnArg, ImplItemFn, LitInt, LitStr, Result, ReturnType, Type, spanned::Spanned as _};
 
 use super::Tokens;
 
@@ -9,17 +9,22 @@ pub(super) fn take(method: &mut ImplItemFn, core: &Tokens) -> Result<Option<Toke
         return Ok(None);
     };
     let attr = method.attrs.remove(index);
-    let mut scope = None;
+    let mut cache = false;
+    let mut persist = false;
+    let mut legacy = false;
+    let mut name = None;
     let mut key = None;
     let mut seconds = None;
     if !matches!(attr.meta, syn::Meta::Path(_)) {
         attr.parse_nested_meta(|meta| {
-            if (meta.path.is_ident("cache") || meta.path.is_ident("persist")) && scope.is_none() {
-                scope = Some(if meta.path.is_ident("cache") {
-                    quote!(Component)
-                } else {
-                    quote!(Instance)
-                });
+            if meta.path.is_ident("cache") && !cache {
+                cache = true;
+            } else if meta.path.is_ident("persist") && !persist {
+                persist = true;
+            } else if meta.path.is_ident("legacy") && !legacy {
+                legacy = true;
+            } else if meta.path.is_ident("name") && name.is_none() {
+                name = Some(meta.value()?.parse::<LitStr>()?);
             } else if meta.path.is_ident("key") && key.is_none() {
                 key = Some(meta.value()?.parse::<LitStr>()?);
             } else if meta.path.is_ident("seconds") && seconds.is_none() {
@@ -32,10 +37,16 @@ pub(super) fn take(method: &mut ImplItemFn, core: &Tokens) -> Result<Option<Toke
             Ok(())
         })?;
     }
-    if scope.is_none() && (key.is_some() || seconds.is_some()) {
+    if !cache && !persist && (key.is_some() || seconds.is_some()) {
         return Err(syn::Error::new(
             attr.span(),
             "computed cache options need either persist or cache",
+        ));
+    }
+    if legacy && (cache || persist) || !legacy && name.is_some() {
+        return Err(syn::Error::new(
+            attr.span(),
+            "legacy computed names are request-only",
         ));
     }
     let sig = &method.sig;
@@ -71,20 +82,74 @@ pub(super) fn take(method: &mut ImplItemFn, core: &Tokens) -> Result<Option<Toke
         ));
     }
     let method_name = &sig.ident;
-    let name = method_name
-        .to_string()
-        .trim_start_matches("r#")
-        .to_lower_camel_case();
-    let scope = scope.unwrap_or_else(|| quote!(Request));
+    let method_slug = method_name.to_string();
+    let mut inferred = method_slug.trim_start_matches("r#");
+    if legacy
+        && let Some(base) = inferred
+            .strip_prefix("get_")
+            .and_then(|s| s.strip_suffix("_property"))
+    {
+        inferred = base;
+    }
+    let name = name.map_or_else(
+        || inferred.to_lower_camel_case(),
+        |label| label.value().to_lower_camel_case(),
+    );
+    if name.is_empty() {
+        return Err(syn::Error::new(attr.span(), "computed name cannot be empty"));
+    }
+    let scope = if persist {
+        quote!(Instance)
+    } else if cache {
+        quote!(Component)
+    } else {
+        quote!(Request)
+    };
     let key = key.map_or_else(|| quote!(None), |key| quote!(Some(#key)));
     let seconds = seconds.unwrap_or(3600);
-    let fallible = super::component::returns_result(&sig.output).then(|| quote!(?));
+    let returned_result = super::component::returns_result(&sig.output);
+    let fallible = returned_result.then(|| quote!(?));
+    let decode = if cache || persist {
+        let ReturnType::Type(_, ty) = &sig.output else {
+            return Err(syn::Error::new(
+                attr.span(),
+                "persisted computed methods need a concrete result type",
+            ));
+        };
+        let ty = if returned_result {
+            let Type::Path(path) = ty.as_ref() else {
+                return Err(syn::Error::new(ty.span(), "expected Result<T>"));
+            };
+            let Some(syn::PathSegment {
+                arguments: syn::PathArguments::AngleBracketed(args),
+                ..
+            }) = path.path.segments.last()
+            else {
+                return Err(syn::Error::new(ty.span(), "expected Result<T>"));
+            };
+            let Some(syn::GenericArgument::Type(inner)) = args.args.first() else {
+                return Err(syn::Error::new(ty.span(), "expected Result<T>"));
+            };
+            inner
+        } else {
+            ty.as_ref()
+        };
+        if matches!(ty, Type::ImplTrait(_)) {
+            return Err(syn::Error::new(
+                ty.span(),
+                "persisted computed methods need a concrete serde result type",
+            ));
+        }
+        quote!(Some(#core::__adapter::PersistedComputed::of::<#ty>()))
+    } else {
+        quote!(None)
+    };
     let cfg = method.attrs.iter().filter(|a| a.path().is_ident("cfg"));
     Ok(Some(quote! {
         #(#cfg)*
         (
             #core::__adapter::ComputedSpec {
-                name: #name, key: #key, seconds: #seconds,
+                name: #name, key: #key, seconds: #seconds, legacy: #legacy, decode: #decode,
                 scope: #core::__adapter::ComputedScope::#scope,
             },
             |state| #core::__adapter::action_value(state.#method_name() #fallible),

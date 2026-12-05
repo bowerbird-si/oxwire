@@ -68,6 +68,7 @@ mod stream;
 pub use stream::{Stream, StreamTarget};
 mod upload;
 mod url;
+pub use url::{QueryBinding, QueryString, Url};
 
 pub use upload::{PreviewFile, TemporaryUpload, UploadConfig, UploadRule, UploadStore, temporary_url};
 mod validation;
@@ -104,13 +105,13 @@ pub mod __adapter {
         Action, ActionFuture, Arguments, Defaults, HookFuture, MethodSpec, Props, Registration, action_value,
         authorize_decision, capture_reactive, mount_arg, prop, protocol, unknown_action,
     };
-    pub use crate::computed::{Compute, ComputedScope, ComputedSpec};
+    pub use crate::computed::{Compute, ComputedScope, ComputedSpec, PersistedComputed};
     pub use crate::effects::{Return, SerializeReturn};
     pub use crate::lifecycle::{HookTarget, NoHooks, recover};
     pub use crate::pagination::{NoPagination, PaginationTarget};
     pub use crate::session::{restore as restore_session, session_key, store as store_session};
     pub use crate::upload::UploadField;
-    pub use crate::url::Url;
+    pub use crate::url::{NoQueryString, QueryTarget, Url};
     pub use crate::validation::{NoRules, RulesTarget};
     pub use inventory;
     pub use laravel::Error as ApplicationError;

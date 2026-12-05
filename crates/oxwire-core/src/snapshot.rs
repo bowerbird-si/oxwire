@@ -28,10 +28,12 @@ pub enum KeyPurpose {
     Child,
     /// Per-session binding secret initialization.
     BindSeed,
+    /// Type-scoped server persistence envelopes.
+    Persisted,
 }
 
 /// Per-purpose keys derived from one application key. Not printable.
-pub struct DerivedKeys([[u8; 32]; 6]);
+pub struct DerivedKeys([[u8; 32]; 7]);
 
 impl DerivedKeys {
     /// Derive the Oxwire keys from the already-decoded application key bytes.
@@ -43,7 +45,7 @@ impl DerivedKeys {
     /// ```
     pub fn new(app_key: &[u8]) -> Result<Self, Error> {
         let hkdf = Hkdf::<Sha256>::new(Some(b"oxwire"), app_key);
-        let mut keys = [[0; 32]; 6];
+        let mut keys = [[0; 32]; 7];
         for (key, label) in keys.iter_mut().zip([
             b"oxwire/snapshot/v1".as_slice(),
             b"oxwire/bind/v1",
@@ -51,6 +53,7 @@ impl DerivedKeys {
             b"oxwire/lazy/v1",
             b"oxwire/child/v1",
             b"oxwire/bind-seed/v1",
+            b"oxwire/persisted/v1",
         ]) {
             hkdf.expand(label, key).map_err(|_| Error::Dehydrate)?;
         }
@@ -66,6 +69,7 @@ impl DerivedKeys {
             KeyPurpose::Lazy => 3,
             KeyPurpose::Child => 4,
             KeyPurpose::BindSeed => 5,
+            KeyPurpose::Persisted => 6,
         }]
     }
 }
@@ -86,6 +90,18 @@ impl SnapshotKeys {
                 .map(|key| DerivedKeys::new(key))
                 .collect::<Result<_, _>>()?,
         })
+    }
+
+    /// Extract only the independent server-persistence key material.
+    pub fn persisted(&self) -> crate::PersistedKeys {
+        crate::PersistedKeys {
+            current: *self.current.get(KeyPurpose::Persisted),
+            previous: self
+                .previous
+                .iter()
+                .map(|keys| *keys.get(KeyPurpose::Persisted))
+                .collect(),
+        }
     }
 
     /// Sign a memo and dehydrated state. The browser may replace only the first children object.
@@ -309,7 +325,7 @@ fn lazy_mac(key: &DerivedKeys) -> Result<Mac, Error> {
 
 // Only the lowercase hex Oxwire writes, as Livewire's `hash_equals` on the hex string. Accepting
 // uppercase too would give every signed value a second spelling.
-fn decode_tag(input: &str) -> Option<[u8; 32]> {
+pub(crate) fn decode_tag(input: &str) -> Option<[u8; 32]> {
     fn digit(b: u8) -> Option<u8> {
         match b {
             b'0'..=b'9' => Some(b - b'0'),
@@ -327,7 +343,7 @@ fn decode_tag(input: &str) -> Option<[u8; 32]> {
     Some(tag)
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     let mut result = String::with_capacity(bytes.len() * 2);
     for b in bytes {
         let _ = write!(result, "{b:02x}");

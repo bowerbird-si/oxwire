@@ -5,6 +5,7 @@ use syn::{Attribute, Expr, LitBool, LitStr, Result, Token, spanned::Spanned as _
 #[derive(Default)]
 pub(super) struct PropertyAttrs {
     pub session: Option<Option<LitStr>>,
+    pub session_first: bool,
     pub url: Option<Url>,
     pub reactive: bool,
     pub modelable: bool,
@@ -50,6 +51,7 @@ pub(super) fn take(attrs: &mut Vec<Attribute>) -> Result<PropertyAttrs> {
                     Ok(())
                 })?;
             }
+            result.session_first = result.url.is_none();
             result.session = Some(custom);
         } else if attr.path().is_ident("url") {
             if result.url.is_some() {

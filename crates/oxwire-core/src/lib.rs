@@ -4,6 +4,7 @@ mod date;
 mod error;
 mod html;
 mod json;
+mod persisted;
 mod php_json;
 mod protocol;
 mod snapshot;
@@ -17,6 +18,7 @@ pub use date::{
 };
 pub use error::{Error, PathError};
 pub use html::{escape_attribute, mount_html, root_tag, splice_root, update_html};
+pub use persisted::{PERSISTED_FORMAT, PersistedKeys};
 pub use protocol::*;
 pub use snapshot::{DerivedKeys, KeyPurpose, SnapshotKeys, VerifiedSnapshot, encode_child_key};
 pub use transport::{MAX_SAFE_INTEGER, dehydrate};

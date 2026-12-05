@@ -1,6 +1,7 @@
 use std::{collections::BTreeMap, time::Duration};
 
 use laravel::cache;
+use serde::{Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
 use crate::{Component, Cx, Result, component::Instance};
@@ -16,6 +17,32 @@ pub struct ComputedSpec {
     pub scope: ComputedScope,
     /// Storage lifetime, in seconds.
     pub seconds: u64,
+    /// Legacy accessor fallback. A declared computed property takes priority.
+    pub legacy: bool,
+    /// Expected persisted result type and decoder, absent for request-only values.
+    pub decode: Option<PersistedComputed>,
+}
+
+/// Type-bound result decoding for a persisted accessor.
+#[derive(Clone, Copy)]
+pub struct PersistedComputed {
+    /// Resolve the concrete result type name.
+    pub kind: fn() -> &'static str,
+    /// Deserialize and re-project with the declaration's result type.
+    pub decode: fn(Value) -> Option<Value>,
+}
+
+impl PersistedComputed {
+    /// Bind cache persist/restore to the actual return type.
+    pub const fn of<T: Serialize + DeserializeOwned>() -> Self {
+        Self {
+            kind: std::any::type_name::<T>,
+            decode: |value| {
+                let restored: T = serde_json::from_value(value).ok()?;
+                serde_json::to_value(restored).ok()
+            },
+        }
+    }
 }
 
 /// How a computed value is shared between requests.
@@ -37,6 +64,7 @@ pub(crate) struct ComputedState {
     pub(crate) id: String,
     pub(crate) component: String,
     specs: Vec<ComputedSpec>,
+    storage: Option<crate::PersistedKeys>,
     values: BTreeMap<&'static str, Value>,
     // A cached miss is remembered separately from a computed null value.
     prefetched: BTreeMap<&'static str, Result<Option<Value>>>,
@@ -44,11 +72,17 @@ pub(crate) struct ComputedState {
 }
 
 impl ComputedState {
-    pub(crate) fn new(id: String, component: String, specs: Vec<ComputedSpec>) -> Self {
+    pub(crate) fn new(
+        id: String,
+        component: String,
+        specs: Vec<ComputedSpec>,
+        storage: Option<crate::PersistedKeys>,
+    ) -> Self {
         Self {
             id,
             component,
-            specs,
+            specs: effective(specs),
+            storage,
             ..Self::default()
         }
     }
@@ -58,6 +92,7 @@ impl ComputedState {
             id: self.id.clone(),
             component: self.component.clone(),
             specs: self.specs.clone(),
+            storage: self.storage.clone(),
             values: self.values.clone(),
             prefetched: self.prefetched.clone(),
             writes: BTreeMap::new(),
@@ -65,19 +100,19 @@ impl ComputedState {
     }
 
     pub(crate) fn contains(&self, name: &str) -> bool {
-        self.specs.iter().any(|spec| spec.name == name)
+        self.spec(name).is_ok()
     }
 
     fn spec(&self, name: &str) -> Result<ComputedSpec> {
         self.specs
             .iter()
-            .find(|spec| spec.name == name)
+            .find(|spec| spec.name == name || camel_alias(name, spec.name))
             .copied()
             .ok_or_else(|| laravel::abort_with(500, "Unknown Oxwire computed property"))
     }
 
     // Livewire 4.4.11, SupportComputed/BaseComputed.php (MIT).
-    fn key(&self, spec: ComputedSpec) -> Option<String> {
+    pub(crate) fn key(&self, spec: ComputedSpec) -> Option<String> {
         let scope = match spec.scope {
             ComputedScope::Request => return None,
             ComputedScope::Instance => &self.id,
@@ -91,17 +126,32 @@ impl ComputedState {
     }
 
     async fn prefetch_one(&mut self, spec: ComputedSpec) {
-        if self.values.contains_key(spec.name) || self.prefetched.contains_key(spec.name) {
+        if self.values.get(spec.name).is_some_and(|value| !value.is_null())
+            || self.prefetched.contains_key(spec.name)
+        {
             return;
         }
         if let Some(key) = self.key(spec) {
-            let value = self.writes.get(&key).map(|(value, _)| value.clone());
-            let value = match value {
-                Some(value) => Ok(Some(value)),
-                None => cache::get(&key).await,
-            };
+            let value = self.read_storage(spec, &key).await;
             self.prefetched.insert(spec.name, value);
         }
+    }
+
+    async fn read_storage(&self, spec: ComputedSpec, key: &str) -> Result<Option<Value>> {
+        let Some(sealed) = cache::get::<Value>(key).await? else {
+            return Ok(None);
+        };
+        let storage = self.storage.as_ref().ok_or_else(|| laravel::abort(500))?;
+        let decode = spec.decode.ok_or_else(|| laravel::abort(500))?;
+        let kind = format!("{}:{}:{}", self.component, spec.name, (decode.kind)());
+        let Some(value) = storage
+            .open("computed", key, &kind, &sealed)
+            .and_then(decode.decode)
+        else {
+            cache::forget(key).await?;
+            return Ok(None);
+        };
+        Ok(Some(value))
     }
 
     pub(crate) async fn prefetch(&mut self) {
@@ -112,7 +162,11 @@ impl ComputedState {
 
     pub(crate) async fn flush(&mut self) -> Result<()> {
         for (key, (value, seconds)) in std::mem::take(&mut self.writes) {
-            cache::put(&key, value, Duration::from_secs(seconds)).await?;
+            if seconds == 0 {
+                cache::forget(&key).await?;
+            } else {
+                cache::put(&key, value, Duration::from_secs(seconds)).await?;
+            }
         }
         Ok(())
     }
@@ -122,22 +176,24 @@ impl ComputedState {
         spec: ComputedSpec,
         compute: impl FnOnce() -> Result<Value>,
     ) -> Result<Value> {
-        if let Some(value) = self.values.get(spec.name) {
+        if let Some(value) = self.values.get(spec.name).filter(|value| !value.is_null()) {
             return Ok(value.clone());
         }
-        let cached = self
-            .key(spec)
-            .and_then(|key| self.writes.get(&key).map(|(value, _)| value.clone()));
-        let cached = match cached {
-            Some(value) => Some(value),
-            None => self.prefetched.remove(spec.name).transpose()?.flatten(),
-        };
+        let cached = self.prefetched.remove(spec.name).transpose()?.flatten();
         let value = match cached.filter(|value| !value.is_null()) {
             Some(value) => value,
             None => {
                 let value = compute()?;
-                if let Some(key) = self.key(spec) {
-                    self.writes.insert(key, (value.clone(), spec.seconds));
+                if !value.is_null()
+                    && let Some(key) = self.key(spec)
+                {
+                    let storage = self.storage.as_ref().ok_or_else(|| laravel::abort(500))?;
+                    let decode = spec.decode.ok_or_else(|| laravel::abort(500))?;
+                    let kind = format!("{}:{}:{}", self.component, spec.name, (decode.kind)());
+                    let sealed = storage
+                        .seal("computed", &key, &kind, &value)
+                        .map_err(crate::component::protocol)?;
+                    self.writes.insert(key, (sealed, spec.seconds));
                 }
                 value
             }
@@ -200,11 +256,50 @@ fn computed_method<T: Component>(name: &str, state: &ComputedState) -> Result<(C
             "Computed values belong to the current component",
         ));
     }
+    let selected = state.spec(name)?;
     T::__computed()
         .iter()
-        .find(|(spec, _)| spec.name == name)
+        .find(|(spec, _)| spec.name == selected.name && spec.legacy == selected.legacy)
         .copied()
         .ok_or_else(|| laravel::abort_with(500, "Unknown Oxwire computed property"))
+}
+
+fn camel_alias(input: &str, key: &str) -> bool {
+    let canonical = input
+        .split(['_', '-', ' '])
+        .filter(|part| !part.is_empty())
+        .enumerate()
+        .fold(String::new(), |mut output, (i, part)| {
+            if i == 0 {
+                output.push_str(part);
+            } else {
+                let mut chars = part.chars();
+                if let Some(ch) = chars.next() {
+                    output.extend(ch.to_uppercase());
+                }
+                output.push_str(chars.as_str());
+            }
+            output
+        });
+    canonical == key
+}
+
+pub(crate) fn effective(specs: Vec<ComputedSpec>) -> Vec<ComputedSpec> {
+    let mut result = Vec::new();
+    for spec in specs {
+        if spec.legacy
+            && result
+                .iter()
+                .any(|old: &ComputedSpec| old.name == spec.name && !old.legacy)
+        {
+            continue;
+        }
+        if !spec.legacy {
+            result.retain(|old| !old.legacy || old.name != spec.name);
+        }
+        result.push(spec);
+    }
+    result
 }
 
 pub(crate) struct RenderValues {

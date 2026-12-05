@@ -40,6 +40,9 @@ pub struct Cx {
     pub(crate) testing: bool,
     errors: crate::ValidationErrors,
     pub(crate) computed_state: crate::computed::ComputedState,
+    pub(crate) persisted: Option<crate::PersistedKeys>,
+    pub(crate) date_timezone: jiff::tz::TimeZone,
+    pub(crate) session_owners: std::collections::BTreeMap<String, String>,
     pub(crate) reactive_values: Props,
     pub(crate) view_attributes: Props,
     pub(crate) without_url_pagination: bool,
@@ -67,6 +70,9 @@ impl Cx {
             page_mount: false,
             errors: Default::default(),
             computed_state: Default::default(),
+            persisted: None,
+            date_timezone: jiff::tz::TimeZone::UTC,
+            session_owners: Default::default(),
             reactive_values: Props::new(),
             view_attributes: Props::new(),
             without_url_pagination: false,
@@ -80,9 +86,12 @@ impl Cx {
                     .request
                     .header(laravel::http::header::REFERER)
                     .and_then(|value| value.parse::<axum::http::Uri>().ok());
-                referer.as_ref().map(crate::url::query).unwrap_or_default()
+                referer
+                    .as_ref()
+                    .map(|uri| crate::url::component_query(uri, false))
+                    .unwrap_or_default()
             } else {
-                crate::url::query(self.request.uri())
+                crate::url::component_query(self.request.uri(), true)
             }
         })
     }
@@ -549,6 +558,11 @@ pub trait Component: Wire + Default + Send + 'static {
     }
 
     #[doc(hidden)]
+    fn __session_declarations() -> &'static [(&'static str, Option<&'static str>)] {
+        &[]
+    }
+
+    #[doc(hidden)]
     fn __computed() -> &'static [(crate::__adapter::ComputedSpec, crate::__adapter::Compute<Self>)] {
         &[]
     }
@@ -914,7 +928,8 @@ impl<T: Component> Instance for T {
     fn compute(&self, name: &str) -> Result<Value> {
         T::__computed()
             .iter()
-            .find(|(spec, _)| spec.name == name)
+            .filter(|(spec, _)| spec.name == name)
+            .min_by_key(|(spec, _)| spec.legacy)
             .ok_or_else(|| laravel::abort_with(500, "Unknown Oxwire computed property"))
             .and_then(|(_, compute)| compute(self))
     }
@@ -985,6 +1000,8 @@ pub struct Registration {
     pub(crate) modules: [Option<&'static str>; 3],
     pub(crate) methods: fn() -> &'static [MethodSpec],
     pub(crate) computed: fn() -> Vec<crate::__adapter::ComputedSpec>,
+    pub(crate) sessions: fn() -> &'static [(&'static str, Option<&'static str>)],
+
     pub(crate) new: fn() -> Box<dyn Instance>,
     pub(crate) hydrate: fn(&crate::VerifiedSnapshot) -> Result<Box<dyn Instance>>,
 }
@@ -1010,6 +1027,7 @@ impl Registration {
             modules: [None; 3],
             methods: T::__methods,
             computed: || T::__computed().iter().map(|(spec, _)| *spec).collect(),
+            sessions: T::__session_declarations,
             new: || Box::new(T::default()),
             hydrate: |snapshot| Ok(Box::new(snapshot.hydrate::<T>().map_err(protocol)?)),
         }

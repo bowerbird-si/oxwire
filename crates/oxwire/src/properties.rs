@@ -107,7 +107,11 @@ pub trait Properties: Wire + Default {
 
     /// Read a single value and reset its path.
     fn pull_one(&mut self, path: &str) -> Result<Value, PathError> {
-        let value = self.get(&Path::parse(path)?)?;
+        let value = match self.get(&Path::parse(path)?) {
+            Ok(value) => value,
+            Err(PathError::Unknown | PathError::Index) => Value::Null,
+            Err(error) => return Err(error),
+        };
         self.reset(&[path])?;
         Ok(value)
     }

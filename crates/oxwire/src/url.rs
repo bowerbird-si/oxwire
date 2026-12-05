@@ -1,9 +1,9 @@
-use oxwire_core::__private::Shape;
+use oxwire_core::__private::{Leaf, ScalarCodec, Shape};
 use serde_json::{Map, Value};
 
-use crate::{Cx, Wire};
+use crate::{Cx, Path, Result, Wire};
 
-/// Options for one generated URL-bound property.
+/// Options for one generated or runtime URL-bound property.
 pub struct Url {
     /// Alternate query key.
     pub alias: Option<&'static str>,
@@ -18,83 +18,209 @@ pub struct Url {
 }
 
 impl Url {
-    // Livewire 4.4.11, SupportQueryString/BaseUrl.php (MIT).
-    /// Read one URL-bound field at mount and register its browser effect.
-    pub fn mount(self, cx: &mut Cx, name: &str, state: &mut impl Wire) {
-        let key = self.alias.unwrap_or(name);
+    /// Read one URL-bound path at mount and register its browser effect.
+    pub fn mount(self, cx: &mut Cx, name: &str, state: &mut impl Wire) -> Result<()> {
+        let path = Path::parse(name).map_err(|error| crate::component::protocol(error.into()))?;
+        let alias = self.alias.or_else(|| name.rsplit_once('.').map(|(_, leaf)| leaf));
+        let key = alias.unwrap_or(name);
         cx.url(
             name,
             serde_json::json!({
-                "as": self.alias,
+                "as": alias,
                 "use": if self.history { "push" } else { "replace" },
                 "alwaysShow": self.keep,
                 "except": self.except
             }),
         );
-        Self::apply(cx.mount_query().get(key), name, state, self.nullable);
-    }
 
-    fn apply<T: Wire>(raw: Option<&Value>, name: &str, state: &mut T, nullable: Option<bool>) {
+        let raw = get_query(cx.mount_query(), key);
         let Some(raw) = raw else {
-            return;
+            return Ok(());
         };
-        let shape = T::shape();
-        let Some(field) = shape.fields().iter().find(|field| field.name == name) else {
-            return;
+        let Some(shape) = path_shape(state, path.segments()) else {
+            return Ok(());
         };
-        let nullable = nullable.unwrap_or_else(|| matches!((field.shape)(), Shape::Option(_)));
-        if raw.as_str() == Some("") && nullable {
-            if let Ok(edit) = state.edit(&[name], Some(Value::Null)) {
-                edit(state);
-            }
-            return;
+        let nullable = self.nullable.unwrap_or(matches!(shape, Shape::Option(_)));
+        let inner = match shape {
+            Shape::Option(inner) => inner(),
+            _ => shape,
+        };
+        let enum_shape = matches!(
+            inner,
+            Shape::Scalar(ScalarCodec::EnumString(_) | ScalarCodec::EnumInteger(_))
+        );
+        let mut next = decode(raw.clone());
+        let original = state.get(&path).unwrap_or_default();
+        if raw.is_null() {
+            next = if nullable {
+                Value::Null
+            } else {
+                Value::String(String::new())
+            };
+        } else if let Value::String(raw) = raw
+            && matches!(next, Value::Array(_) | Value::Object(_))
+            && original.is_string()
+        {
+            next = Value::String(raw.clone());
+        }
+        if matches!(inner, Shape::Leaf(Leaf::String)) && !next.is_null() {
+            next = match next {
+                Value::Bool(false) => Value::String(String::new()),
+                Value::Bool(true) => Value::String("1".into()),
+                Value::Number(number) => Value::String(number.to_string()),
+                next => next,
+            };
+        }
+        if (next.is_array() || next.is_object()) && (original.is_array() || original.is_object()) {
+            next = merge(original, next);
+        }
+        // This is an attribute assignment, not hydrateFromType. In the
+        // Referer case PHP sees an empty string, not a null numeric.
+        if next.as_str() == Some("")
+            && matches!(inner, Shape::Leaf(Leaf::Signed | Leaf::Unsigned | Leaf::Float))
+        {
+            return Ok(());
         }
 
-        let decoded = raw
-            .as_str()
-            .and_then(|value| serde_json::from_str::<Value>(value).ok())
-            .filter(|value| !value.is_null())
-            .unwrap_or_else(|| raw.clone());
-        let next = if decoded.is_array() || decoded.is_object() {
-            let mut original = state.read(&[name]).unwrap_or_default();
-            merge(&mut original, decoded);
-            original
-        } else {
-            decoded
-        };
+        // Aliases can't bypass a locked root or a descendant lock. The
+        // setter still checks the entire value against the typed policy.
+        if state_shape(state).check_path(path.segments()).is_err() {
+            return Ok(());
+        }
+        if enum_shape && (next.is_string() || next.as_i64().is_some()) {
+            if next.as_str() == Some("") && !nullable {
+                return Err(laravel::abort_with(500, "Invalid backing for URL-bound enum"));
+            }
+            match oxwire_core::with_date_timezone(cx.date_timezone.clone(), || {
+                state.edit(path.segments(), Some(next))
+            }) {
+                Ok(edit) => edit(state),
+                Err(crate::PathError::Value) if nullable => {
+                    if let Ok(edit) = state.edit(path.segments(), Some(Value::Null)) {
+                        edit(state);
+                    }
+                }
+                Err(crate::PathError::Value) => {
+                    return Err(laravel::abort_with(500, "Invalid backing for URL-bound enum"));
+                }
+                Err(_) => {}
+            }
+            return Ok(());
+        }
 
-        // This is browser input, not a trusted mount prop. Use the same
-        // typed policy as wire:model, including protected descendants.
-        if let Ok(edit) = state
-            .edit(&[name], Some(next))
-            .or_else(|_| state.edit(&[name], Some(raw.clone())))
-        {
+        if let Ok(edit) = oxwire_core::with_date_timezone(cx.date_timezone.clone(), || {
+            state.edit(path.segments(), Some(next))
+        }) {
             edit(state);
         }
+        Ok(())
     }
 }
 
-fn merge(target: &mut Value, value: Value) {
-    match (target, value) {
-        (Value::Object(target), Value::Object(value)) => {
-            for (key, value) in value {
-                merge(target.entry(key).or_insert(Value::Null), value);
-            }
+fn state_shape<T: Wire>(_: &T) -> Shape {
+    T::shape()
+}
+
+fn path_shape<T: Wire>(_: &T, path: &[&str]) -> Option<Shape> {
+    let mut shape = T::shape();
+    for segment in path {
+        while let Shape::Option(inner) = shape {
+            shape = inner();
         }
-        (Value::Array(target), Value::Array(value)) => {
-            for (index, value) in value.into_iter().enumerate() {
-                if let Some(target) = target.get_mut(index) {
-                    merge(target, value);
-                } else {
-                    target.push(value);
-                }
+        shape = match shape {
+            Shape::Map(inner) | Shape::List(inner) | Shape::Ordered(_, inner) => inner(),
+            _ => (shape.fields().iter().find(|field| field.name == *segment)?.shape)(),
+        };
+    }
+    Some(shape)
+}
+
+fn get_query<'a>(query: &'a Map<String, Value>, key: &str) -> Option<&'a Value> {
+    let mut path = key.split('.');
+    let mut current = query.get(path.next()?)?;
+    for part in path {
+        current = match current {
+            Value::Array(values) => values.as_slice().get(part.parse::<usize>().ok()?)?,
+            Value::Object(fields) => fields.get(part)?,
+            _ => return None,
+        };
+    }
+    Some(current)
+}
+
+fn decode(raw: Value) -> Value {
+    // Match JSON_BIGINT_AS_STRING and preserve a literal when PHP JSON
+    // returns null or a nonfinite float.
+    fn normalize(value: Value) -> Value {
+        match value {
+            Value::Number(n) if !n.as_str().contains(['e', 'E', '.']) && n.as_i64().is_none() => {
+                Value::String(n.to_string())
             }
+            Value::Array(values) => Value::Array(values.into_iter().map(normalize).collect()),
+            Value::Object(values) => shape(
+                values
+                    .into_iter()
+                    .map(|(key, value)| (key, normalize(value)))
+                    .collect(),
+            ),
+            value => value,
         }
-        (target, value) => *target = value,
+    }
+    if let Some(raw) = raw.as_str()
+        && let Ok(value) = serde_json::from_str::<Value>(raw)
+        && !value.is_null()
+        && !matches!(&value, Value::Number(n) if n.as_str().contains(['.', 'e', 'E']) && n.as_f64().is_none_or(|f| !f.is_finite()))
+    {
+        return normalize(value);
+    }
+    raw
+}
+
+fn entries(value: Value) -> Option<Map<String, Value>> {
+    match value {
+        Value::Array(values) => Some(
+            values
+                .into_iter()
+                .enumerate()
+                .map(|(i, value)| (i.to_string(), value))
+                .collect(),
+        ),
+        Value::Object(values) => Some(values),
+        _ => None,
+    }
+}
+
+fn merge(target: Value, value: Value) -> Value {
+    let Some(mut target) = entries(target) else {
+        return value;
+    };
+    let Some(value) = entries(value.clone()) else {
+        return value;
+    };
+    for (key, value) in value {
+        let slot = target.entry(key).or_insert(Value::Null);
+        *slot = merge(std::mem::take(slot), value);
+    }
+    shape(target)
+}
+
+fn shape(value: Map<String, Value>) -> Value {
+    if value
+        .keys()
+        .enumerate()
+        .all(|(index, key)| *key == index.to_string())
+    {
+        Value::Array(value.into_values().collect())
+    } else {
+        Value::Object(value)
     }
 }
 
 pub(crate) fn query(uri: &axum::http::Uri) -> Map<String, Value> {
+    component_query(uri, false)
+}
+
+pub(crate) fn component_query(uri: &axum::http::Uri, normal_request: bool) -> Map<String, Value> {
     let Ok(axum::extract::Query(pairs)) = axum::extract::Query::<Vec<(String, String)>>::try_from_uri(uri)
     else {
         return Map::new();
@@ -106,21 +232,41 @@ pub(crate) fn query(uri: &axum::http::Uri) -> Map<String, Value> {
         if first.is_empty() {
             continue;
         }
-        // PHP normalizes these characters in top-level parse_str keys.
-        let first = first.replace([' ', '.'], "_");
+        let first = first.trim_start_matches(' ').replace([' ', '.'], "_");
         let nested = segments
-            .map(|part| part.strip_suffix(']'))
+            .map(|part| part.split_once(']').map(|(key, _)| key))
             .collect::<Option<Vec<_>>>();
         let Some(nested) = nested.filter(|segments| segments.len() <= 10) else {
             continue;
         };
-        insert(
-            params.entry(first).or_insert(Value::Null),
-            &nested,
-            Value::String(value),
-        );
+        let value = if normal_request {
+            let value = value.trim();
+            if value.is_empty() {
+                Value::Null
+            } else {
+                Value::String(value.to_owned())
+            }
+        } else {
+            Value::String(value)
+        };
+        insert(params.entry(first).or_insert(Value::Null), &nested, value);
     }
     params
+        .into_iter()
+        .map(|(key, value)| (key, finish(value)))
+        .collect()
+}
+
+fn finish(value: Value) -> Value {
+    if let Value::Object(fields) = value {
+        return shape(
+            fields
+                .into_iter()
+                .map(|(key, value)| (key, finish(value)))
+                .collect(),
+        );
+    }
+    value
 }
 
 fn insert(slot: &mut Value, remaining: &[&str], value: Value) {
@@ -128,47 +274,118 @@ fn insert(slot: &mut Value, remaining: &[&str], value: Value) {
         *slot = value;
         return;
     };
-    if head.is_empty()
-        || head
-            .parse::<usize>()
-            .is_ok_and(|idx| idx < 1_000 && idx.to_string() == *head)
-    {
-        if let Value::Null = slot {
-            *slot = Value::Array(Vec::new());
-        }
-        if let Value::Array(array) = slot {
-            let index = head.parse::<usize>().unwrap_or(array.len());
-            if index < 1_000 && index <= array.len() {
-                if index == array.len() {
-                    array.push(Value::Null);
-                }
-                insert(&mut array[index], tail, value);
-                return;
-            }
-        }
-    }
-    if let Value::Array(array) = slot {
-        *slot = Value::Object(
-            std::mem::take(array)
-                .into_iter()
-                .enumerate()
-                .map(|(index, item)| (index.to_string(), item))
-                .collect(),
-        );
-    }
     if !slot.is_object() {
         *slot = Value::Object(Map::new());
     }
-    if let Value::Object(fields) = slot {
-        let key = if head.is_empty() {
-            fields
-                .keys()
-                .filter_map(|key| key.parse::<usize>().ok())
-                .max()
-                .map_or_else(|| "0".into(), |index| index.saturating_add(1).to_string())
-        } else {
-            (*head).into()
-        };
-        insert(fields.entry(key).or_insert(Value::Null), tail, value);
+    let Value::Object(fields) = slot else {
+        return;
+    };
+    let key = if head.is_empty() {
+        let largest = fields
+            .keys()
+            .filter_map(|key| {
+                let number: i64 = key.parse().ok()?;
+                (number.to_string() == *key).then_some(number)
+            })
+            .max();
+        match largest {
+            Some(number) => {
+                let Some(next) = number.checked_add(1) else {
+                    return;
+                };
+                next.to_string()
+            }
+            None => "0".into(),
+        }
+    } else {
+        (*head).to_owned()
+    };
+    insert(fields.entry(key).or_insert(Value::Null), tail, value);
+}
+
+/// An explicitly registered legacy query-string binding.
+pub struct QueryBinding {
+    /// Declared component or nested form path.
+    pub path: &'static str,
+    /// Mount effect and decoding options.
+    pub options: Url,
+}
+
+impl QueryBinding {
+    /// Bind a nested form field with the field name as its default alias.
+    pub fn form(path: &'static str) -> Self {
+        Self {
+            path,
+            options: Url {
+                alias: None,
+                history: false,
+                keep: false,
+                except: Value::Null,
+                nullable: None,
+            },
+        }
+    }
+
+    /// Laravel's legacy defaults use push history and the full path as alias.
+    pub fn legacy(path: &'static str) -> Self {
+        Self {
+            path,
+            options: Url {
+                alias: Some(path),
+                history: true,
+                keep: false,
+                except: Value::Null,
+                nullable: None,
+            },
+        }
+    }
+}
+
+/// Opt into runtime query contributions. Feature registrations merge in
+/// order, then component registrations override options for the same path.
+pub trait QueryString: Wire {
+    /// Trait-equivalent contributions in registration order.
+    fn query_features(&self) -> Vec<QueryBinding> {
+        Vec::new()
+    }
+
+    /// Final component overrides.
+    fn query_string(&self) -> Vec<QueryBinding> {
+        Vec::new()
+    }
+}
+
+/// Generated bound for optional query-string registration.
+#[doc(hidden)]
+pub struct QueryTarget<'a, T>(pub &'a mut T);
+
+impl<T: QueryString> QueryTarget<'_, T> {
+    /// Apply runtime registrations after the declared property attributes.
+    pub fn mount(self, cx: &mut Cx) -> Result<()> {
+        let mut bindings = Vec::<QueryBinding>::new();
+        for binding in self.0.query_features().into_iter().chain(self.0.query_string()) {
+            if let Some(slot) = bindings.iter_mut().find(|old| old.path == binding.path) {
+                *slot = binding;
+            } else {
+                bindings.push(binding);
+            }
+        }
+        for binding in bindings {
+            binding.options.mount(cx, binding.path, self.0)?;
+        }
+        Ok(())
+    }
+}
+
+/// Generated fallback for components without runtime query registration.
+#[doc(hidden)]
+pub trait NoQueryString {
+    /// Leave undeclared query state alone.
+    fn mount(self, cx: &mut Cx) -> Result<()>;
+}
+
+impl<T> NoQueryString for QueryTarget<'_, T> {
+    fn mount(self, _: &mut Cx) -> Result<()> {
+        Ok(())
     }
 }

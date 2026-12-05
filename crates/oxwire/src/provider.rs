@@ -320,7 +320,7 @@ impl Runtime {
     }
 
     pub(crate) fn release(&self, name: &str, component: &Registration) -> String {
-        let release = format!("o2-{}-{}", self.config.release, component.release);
+        let release = format!("o2-{}-{}-p{}", self.config.release, component.release, crate::PERSISTED_FORMAT);
         if name == component.name {
             release
         } else {
@@ -467,6 +467,8 @@ impl ServiceProvider for OxwireServiceProvider {
                 "Oxwire strict binding requires binding_user::<User>()",
             ));
         }
+        jiff::tz::TimeZone::get(&runtime.config.timezone).map_err(|error| laravel::Error::new(500, error))?;
+        validate_storage_keys(&runtime.components)?;
         let encrypter =
             Encrypter::from_config(&app.config().app).map_err(|error| laravel::Error::new(500, error))?;
         let mut keys = encrypter.keys();
@@ -477,4 +479,41 @@ impl ServiceProvider for OxwireServiceProvider {
             .set(SnapshotKeys::new(current, &previous).map_err(protocol)?);
         Ok(())
     }
+}
+
+fn validate_storage_keys(components: &HashMap<&str, &Registration>) -> Result<()> {
+    use crate::__adapter::ComputedScope;
+    let mut cache_keys = std::collections::BTreeSet::new();
+    let mut session_keys = std::collections::BTreeSet::new();
+    for entry in components.values() {
+        let mut names = std::collections::BTreeSet::new();
+        for spec in crate::computed::effective((entry.computed)()) {
+            if !names.insert(spec.name) {
+                return Err(laravel::abort_with(500, "Duplicate Oxwire computed property"));
+            }
+            if matches!(spec.scope, ComputedScope::Request) {
+                continue;
+            }
+            let explicit = spec.key.filter(|key| !matches!(*key, "" | "0"));
+            let key = explicit.map(str::to_owned).or_else(|| {
+                matches!(spec.scope, ComputedScope::Component)
+                    .then(|| format!("lw_computed.{}.{}", entry.name, spec.name))
+            });
+            if let Some(key) = key
+                && !cache_keys.insert(key)
+            {
+                return Err(laravel::abort_with(500, "Colliding Oxwire computed storage key"));
+            }
+        }
+        for (path, key) in (entry.sessions)() {
+            let key = key
+                .filter(|key| !matches!(*key, "" | "0"))
+                .map(str::to_owned)
+                .unwrap_or_else(|| crate::session::default_key(entry.name, path));
+            if !session_keys.insert(key) {
+                return Err(laravel::abort_with(500, "Colliding Oxwire session property key"));
+            }
+        }
+    }
+    Ok(())
 }

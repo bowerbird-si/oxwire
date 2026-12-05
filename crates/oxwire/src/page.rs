@@ -1168,7 +1168,16 @@ impl Render<'_> {
         cx.without_url_pagination = registration.without_url_pagination;
         cx.max_download_bytes = self.runtime.config.max_download_bytes;
         cx.render_on_redirect = self.runtime.config.render_on_redirect;
-        cx.computed_state = ComputedState::new(memo.id.clone(), memo.name.clone(), (registration.computed)());
+        cx.persisted = self.runtime.keys().ok().map(crate::SnapshotKeys::persisted);
+        if let Ok(zone) = jiff::tz::TimeZone::get(&self.runtime.config.timezone) {
+            cx.date_timezone = zone;
+        }
+        cx.computed_state = ComputedState::new(
+            memo.id.clone(),
+            memo.name.clone(),
+            (registration.computed)(),
+            cx.persisted.clone(),
+        );
         cx
     }
 

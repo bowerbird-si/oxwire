@@ -1,0 +1,118 @@
+{
+    "provenance": {
+        "php": "8.4.27",
+        "framework": "v13.39.0",
+        "livewire": "v4.4.11",
+        "livewireCommit": "53f6c77b796cd7eb310300875afa877cfdf86bf5",
+        "clock": "2026-07-12T10:20:30+00:00"
+    },
+    "computed": {
+        "persist": 1,
+        "persistRepeat": 1,
+        "persistSameId": 1,
+        "persistOtherId": 2,
+        "cache": 3,
+        "cacheOtherId": 3,
+        "cacheForgotten": 4,
+        "cacheExpired": 5,
+        "nullCalls": 2,
+        "legacy": 1,
+        "legacyRepeat": 1,
+        "legacyForgotten": 2
+    },
+    "binding": {
+        "oracle-first": {
+            "value": "query",
+            "effect": {
+                "as": "q",
+                "use": "replace",
+                "alwaysShow": false,
+                "except": null
+            }
+        },
+        "oracle-second": {
+            "value": "session",
+            "effect": {
+                "as": "q",
+                "use": "replace",
+                "alwaysShow": false,
+                "except": null
+            }
+        },
+        "oracle-third": {
+            "value": "query",
+            "effect": {
+                "as": "q",
+                "use": "push",
+                "alwaysShow": true,
+                "except": "all"
+            }
+        }
+    },
+    "query": {
+        "?q": "",
+        "?q[2]=rust&q[]=go&q[tag]=php": {
+            "2": "rust",
+            "3": "go",
+            "tag": "php"
+        },
+        "?q=first&q=last": "last"
+    },
+    "sessionKeys": {
+        "default": "lw1223922748",
+        "dynamic": "sort.12"
+    },
+    "properties": {
+        "all": {
+            "keep": "new",
+            "nested": {
+                "fixed": "original",
+                "extra": "added"
+            },
+            "account": {
+                "id": 12
+            }
+        },
+        "only": {
+            "nested.extra": "added",
+            "missing": null
+        },
+        "except": {
+            "keep": "new",
+            "account": {
+                "id": 12
+            }
+        },
+        "pullOne": "added",
+        "afterPull": {
+            "keep": "new",
+            "nested": {
+                "fixed": "original"
+            },
+            "account": {
+                "id": 12
+            }
+        },
+        "pull": {
+            "nested.fixed": "changed"
+        },
+        "afterResetExcept": {
+            "keep": "new",
+            "nested": {
+                "fixed": "original"
+            },
+            "account": {
+                "id": 12
+            }
+        },
+        "afterReset": {
+            "keep": "base",
+            "nested": {
+                "fixed": "original"
+            },
+            "account": {
+                "id": 12
+            }
+        }
+    }
+}

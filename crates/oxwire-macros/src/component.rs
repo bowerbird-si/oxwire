@@ -190,6 +190,8 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
     let mut live_fields = Vec::new();
     let mut remove_props = Vec::new();
     let mut mount_attributes = Vec::new();
+    let mut session_keys = std::collections::BTreeSet::new();
+    let mut session_declarations = Vec::new();
     let mut dehydrate_attributes = Vec::new();
     let mut reactive = Vec::new();
     let mut modelable = None;
@@ -304,19 +306,29 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                 props.shift_remove(#name);
                 props.shift_remove(#kebab);
             });
+            let attribute_start = mount_attributes.len();
             if let Some(custom) = attrs.session {
+                if let Some(literal) = &custom
+                    && !matches!(literal.value().as_str(), "" | "0")
+                    && !session_keys.insert(literal.value())
+                {
+                    return Err(syn::Error::new(literal.span(), "colliding Oxwire session key"));
+                }
+                let owner = quote!(&format!("{}.{}", Self::NAME, #name));
+
                 let key = custom.map_or_else(|| quote!(None), |key| quote!(Some(#key)));
+                session_declarations.push(quote!((#name, #key)));
                 let key = quote!(#core::__adapter::session_key(self, Self::NAME, #name, #key)?);
                 mount_attributes.push(quote_spanned! {field.span()=>
                     if let Some(session) = cx.session() {
                         let key = #key;
-                        #core::__adapter::restore_session(&session, &key, &mut self.#field_name);
+                        #core::__adapter::restore_session(cx, &session, &key, #owner, &mut self.#field_name).await?;
                     }
                 });
                 dehydrate_attributes.push(quote_spanned! {field.span()=>
                     if let Some(session) = cx.session() {
                         let key = #key;
-                        #core::__adapter::store_session(&session, &key, &self.#field_name)?;
+                        #core::__adapter::store_session(cx, &session, &key, #owner, &self.#field_name)?;
                     }
                 });
             }
@@ -329,8 +341,11 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                 }
                 let options = url.tokens(&core);
                 mount_attributes.push(quote_spanned! {field.span()=>
-                    (#options).mount(cx, #name, self);
+                    (#options).mount(cx, #name, self)?;
                 });
+            }
+            if mount_attributes.len() == attribute_start + 2 && !attrs.session_first {
+                mount_attributes.swap(attribute_start, attribute_start + 1);
             }
         }
     }
@@ -414,6 +429,9 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                 Box::pin(async move {
                     <Self as #core::Component>::apply_mount_props(self, cx, props)?;
                     #(#mount_attributes)*
+                    #[allow(unused_imports)]
+                    use #core::__adapter::NoQueryString as _;
+                    #core::__adapter::QueryTarget(self).mount(cx)?;
                     #capture_reactive
                     <Self as #core::Component>::__hook(self, #core::Lifecycle::Boot, cx).await?;
                     <Self as #core::Component>::__hook(self, #core::Lifecycle::Initialize, cx).await?;
@@ -492,6 +510,10 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                 #[allow(unused_imports)]
                 use #core::__adapter::Defaults as _;
                 self.__oxwire_with(cx)
+            }
+
+            fn __session_declarations() -> &'static [(&'static str, Option<&'static str>)] {
+                &[#(#session_declarations),*]
             }
 
             fn __computed() -> &'static [(#core::__adapter::ComputedSpec, #core::__adapter::Compute<Self>)] {

@@ -63,26 +63,45 @@ It never controls which Rust type is loaded.
 ## Computed values
 
 Add `#[computed]` to a method and read it with `{{ this.total }}` for a
-method named `total`. Oxwire evaluates it on first use and reuses the result
-for the request. Use `persist` for a cache tied to this component instance
-or `cache` for a shared value. Do not share user-specific values through
-a shared cache key. Call `cx.forget_computed("total").await` to invalidate
-the entry. The cart fixture shows all three cache scopes. The framework cache
-does not support tags. Leave `tags` out of `#[computed(...)]`.
+method named `total`. Non-null values are memoized until the end of the
+request. Null is recomputed on the next read, as in Livewire. For ported
+legacy accessors, mark a `get_total_property`-style method
+`#[computed(legacy)]` or specify `name = "total"`. A normal computed
+declaration takes priority over a legacy accessor of the same name.
+
+Use `#[computed(persist, seconds = 3600)]` for cache entries scoped to
+the mounted component ID, and `#[computed(cache)]` for a value shared
+between all instances of the component. Expiry is counted from the
+write, and zero seconds does not retain an entry. Use `key = "…"` to
+override the logical key. Different declarations cannot use the same
+key. Persisted methods need concrete serde-serializable and deserializable
+return types. Don't share user-specific values through a shared cache
+key. Cache tags are not supported by the framework cache. Call `cx.forget_computed("total").await` to clear both the cached
+entry and the request-local value.
 
 ## URL and session
 
 Use `#[url(as = "q", history)]` to initialize a field from `q` and push
 changes into browser history. Without `history`, the client replaces the
 current history entry. `keep` retains the parameter for its initial value,
-`except = "all"` omits that value, and `nullable` supports an empty query
-value for an optional field. The demo uses this for its search box.
+`except = "all"` omits that value, and `nullable` controls how a present
+empty query value is assigned. A missing parameter does not overwrite the
+field. Sparse bracket keys merge without renumbering. A child mounted
+during an update reads the originating Referer rather than the update URL.
 
-Use `#[session]` for a field that should carry across visits in the Laravel
+For legacy query-string configuration, implement `QueryString` to
+supply `QueryBinding` entries at mount. Component entries override feature
+entries for the same path. A legacy binding defaults to push history.
+
+Use `#[session]` to carry a typed property across visits in the Laravel
 session. `#[session(key = "direction.{group}")]` builds a key from the
-`group` property. A session-backed property is still component state
-and can be visible or writable in the browser. Session-backed properties
-are distinct from snapshot binding.
+`group` property on restore and again on dehydrate. When a field has both
+`#[session]` and `#[url]`, they run in declaration order. The last present
+value wins. A legacy query binding runs after declared attributes.
+Authenticated storage preserves the declared type. Stale values are
+discarded, not decoded as untyped state. A session-backed property is
+still component state and can be visible or writable in the browser.
+Session-backed properties are distinct from snapshot binding.
 
 ## Models
 
