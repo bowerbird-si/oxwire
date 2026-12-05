@@ -36,19 +36,24 @@ The spike showed:
 
 ### The model
 
-1. **Admission.** A full-page or update render first takes one permit from the Oxwire render semaphore. It
-   awaits the permit asynchronously, before any synchronous work starts.
+1. **Admission.** A full-page render or an update bundle first takes one permit from the Oxwire render
+   semaphore. It awaits the permit asynchronously, before any component code runs: before the first mount on a
+   page, and before the first hydrate hook, update or action of an update bundle. So an admission failure means
+   nothing ran, and a client retry repeats nothing.
 2. **Blocking on the request task.** The render then runs inside `tokio::task::block_in_place` on the request's
    own task. The worker thread stays on that task, so Laravel's task-local context and transaction ownership
    stay valid, and nothing is recaptured or transferred.
 3. **Mounting a child inline.** When the template reaches `<oxwire:…>`, the handler:
    1. computes the key from the live frame;
    2. decides reuse against the previous memo, as Livewire's `pre-mount` does;
-   3. for a new child, runs the async stages (`mount`, `with()`, hydration on updates) through
-      `Handle::current().block_on`;
+   3. for a new child, runs the mount lifecycle (`boot`, `mount`, `booted`, `with()`) through
+      `Handle::current().block_on`. A child first reached on an update is newly mounted too: it gets the mount
+      lifecycle, not `hydrate`, as in Livewire;
    4. renders the child's template synchronously, nested in the same oxblade render, with the request's shared
       `RenderState`, budget and work allowance;
    5. runs `rendered`, the dehydrate hooks and snapshot signing through `block_on`;
+
+   Every `block_on` stage runs under the render's deadline (see below).
    6. writes the finished markup;
    7. resumes the parent.
 
@@ -78,18 +83,23 @@ at 8 stalled on 50 concurrent pages, even with timer-only mounts. The admission 
   - If any mount took its own permit, every permit could end up held by a parent waiting for a child's permit,
     and the pool would deadlock.
   - A render that reaches the inline dispatcher without a permit is an internal error, failing closed.
-- **Sizing.**
-  - Oxwire reads `oxwire.render_concurrency` and `oxwire.blocking_threads` once, at boot.
-  - `blocking_threads` must equal the runtime's `max_blocking_threads`, because Tokio doesn't expose that
-    value at runtime. Its default is 512: Tokio's default, which Laravel for Rust's standard launcher
-    (`Runtime::new()`) uses. Apps that build their own runtime must set it.
-  - `render_concurrency` defaults to half of `blocking_threads`, so at least half the pool stays free for
-    replacement workers and the mounts' own blocking work.
+- **Sizing comes from the runtime Oxwire knows, never from a declared number.** Tokio doesn't expose
+  `max_blocking_threads` at runtime, so admission only trusts a value that was actually set:
+  - **Standard launcher.** Laravel for Rust's `Application::run` and serve command build the runtime with
+    `Runtime::new()`, so the pool has Tokio's default of 512.
+  - **Custom runtimes** must be built with Oxwire's runtime-builder helper. It **sets** `max_blocking_threads`
+    on the Tokio builder and records the same value for admission, so the two can't disagree. A runtime built
+    any other way is unsupported.
+  - `oxwire.render_concurrency` defaults to half of the pool, so at least half stays free for replacement
+    workers and the mounts' own blocking work.
   - Boot fails with a configuration error if `render_concurrency` is 0, or if it leaves fewer than
     `worker_threads + 1` slots free.
+- **Hosts that can't reserve capacity are unsupported.** Admission can only reserve capacity Oxwire owns. A
+  host that runs requests from inside `spawn_blocking`, or shares the blocking pool with unrelated long-running
+  jobs, can exhaust the pool outside admission's view, so the docs list it as unsupported, with that reason.
 - **Queueing.** A request waiting for a permit is an ordinary pending future: it holds no thread, and it can be
   cancelled. The permit wait is bounded by `oxwire.admission_timeout`. When the timeout passes, the request
-  fails with a 503 before any component code runs.
+  fails with a 503, and no component code has run.
 
 ### Runtime requirements
 
@@ -101,8 +111,10 @@ at 8 stalled on 50 concurrent pages, even with timer-only mounts. The admission 
   - Laravel for Rust's standard launcher (`Application::run` and the serve command) builds a multi-thread
     runtime;
   - Axum spawns each connection as an ordinary `Send` task.
-- **Unsupported hosts:** a host that serves requests from a `LocalSet` or another `!Send` executor. Tokio
-  forbids blocking there, and the runtime flavour can't detect it. The docs say so.
+- **Unsupported: `LocalSet` hosts.** A host that serves requests from a `LocalSet` or another `!Send`
+  executor is unsupported. Tokio forbids `block_in_place` there, and Tokio offers no reliable public check
+  for it, so Oxwire can't detect it. On a multi-thread runtime, a render under a `LocalSet` passes the flavour
+  check and **may panic** inside Tokio. The docs and the parity table say exactly this.
 - **Tests:**
   - `#[tokio::test]` and `#[laravel::test]` default to current-thread runtimes. Laravel's test macro currently
     has no option to change that.
@@ -112,23 +124,24 @@ at 8 stalled on 50 concurrent pages, even with timer-only mounts. The admission 
 
 ### Cancellation, panics and deadlines
 
+- **Deadline.** Every admitted render has a deadline, `oxwire.render_timeout` from admission.
+  - Every async wait inside the render is wrapped in a timeout derived from that deadline. That covers each
+    inline `block_on` stage, and so everything a mount or hook awaits, including DB pool acquisition.
+  - The dispatcher checks the deadline between stages and again when the synchronous render returns.
+  - On expiry the render fails with a 504 and its permit is released. A render never returns success after
+    its deadline.
+  - Synchronous Blade work can't be interrupted, but it's bounded by the render budget and work allowance
+    (oxblade) and Oxwire's request caps (`max_mounts`, depth, aggregate output).
+  - The deadline also breaks wait cycles. A mount awaiting a DB connection held by a request still queued for
+    admission fails at the deadline and frees the permit, and the queued request proceeds.
 - **Client disconnect.** A request future can only be dropped between polls. A render that has entered
-  `block_in_place` is inside one poll, so it runs to completion:
-  - its inline mounts and hooks, including their own `block_on` stages;
-  - then the request future yields and the server drops it.
-
-  No mount future is abandoned half-polled. The response is discarded. The permit is an RAII guard owned by
-  the request future, so it's released on drop.
+  `block_in_place` is inside one poll, so it keeps running until it finishes or its deadline expires. Then the
+  request future yields and the server drops it. No mount future is abandoned half-polled, and the response is
+  discarded. The permit is an RAII guard owned by the request future, so it's released on drop. A dependency
+  that never resolves can't hold the permit past the deadline.
 - **Disconnect before admission.** A request dropped while waiting for a permit never acquires one.
 - **Panics.** A panic in a mount, hook or template unwinds through `block_in_place`. The permit guard drops
   during the unwind. The server's existing panic handling turns it into a 500, and the next request is served.
-- **Bounding the time.** Wall-clock deadlines can't interrupt a synchronous render. The time spent is
-  bounded by:
-  - the render budget and work allowance (oxblade);
-  - Oxwire's request caps (`max_mounts`, depth, aggregate output);
-  - the mounts' own timeouts on what they await.
-
-  A server-level request timeout takes effect when the render returns.
 
 ### Native-observable work
 
@@ -145,8 +158,10 @@ at 8 stalled on 50 concurrent pages, even with timer-only mounts. The admission 
 
 ### The `rendered` argument
 
-`rendered($view, $html)` receives exactly what Livewire 4.4.11 passes. That's the component's rendered view
-markup after the render-finish callbacks registered before the lifecycle-hooks feature have run. Its root element:
+`rendered($view, $html)` receives exactly what Livewire 4.4.11 passes: the **original** rendered view markup,
+taken after `wire:id` and `wire:name` are inserted and before any render finisher changes it. A finisher
+that decorates the HTML through `$replaceHtml` (for example `wire:ref`) changes what the render returns, not
+what `rendered` receives. Oxwire reproduces both values. Its root element:
 - **has** `wire:id` and `wire:name`;
 - **doesn't have** `wire:snapshot`, `wire:effects` or the mount-added `wire:key`. Livewire adds those after
   dehydration and in the mount finisher.
@@ -157,6 +172,8 @@ parent's render returned. Reused children appear as their empty stubs, carrying 
 
 The differential harness records the `rendered` argument for each component on the initial render and on
 updates. It compares it byte for byte with the native app, with generated IDs and snapshot encoding normalised.
+A `wire:ref` fixture asserts both values: the undecorated argument to `rendered` and the decorated render
+output.
 
 ### Sections across components
 
@@ -205,10 +222,13 @@ headers, fragments and view-test metadata.
 - **Admission tests:**
   - N concurrent pages, each with three nested levels: the permits in use never exceed the cap, and every page
     completes with no stall.
-  - The spike's cap-8 stall (`max_blocking_threads = 8`, 50 concurrent pages, timer mounts), as a regression
-    test run under an external watchdog. It now passes.
+  - **Acceptance criterion, not yet run:** the spike's cap-8 stall (`max_blocking_threads = 8` set through
+    the runtime-builder helper, 50 concurrent pages, timer mounts) completes under admission, run as a
+    regression test under an external watchdog. The spike reproduced the stall without admission. Nothing has
+    run it with admission yet.
   - A mount awaiting `spawn_blocking` at the minimum allowed headroom completes.
   - A boot with too little headroom fails with the configuration error.
+  - An update rejected by admission (503) leaves an action counter untouched, and nothing ran.
 - **Runtime tests:**
   - a current-thread runtime gets the configuration error, not a panic;
   - the real-server test through `Application::serve` and Axum still passes;
@@ -216,6 +236,11 @@ headers, fragments and view-test metadata.
 - **Cancellation tests:**
   - a client disconnects while a render is blocked: the render completes, the permit count returns to its
     starting value, and the next request is served;
+  - a client disconnects while a mount awaits a dependency with no timeout of its own: the permit is released
+    at the deadline;
+  - a mount awaits a DB connection held by a request queued for admission: it fails with a 504 at the
+    deadline, the queued request completes, and nothing stalls;
+  - a render whose synchronous part runs past the deadline returns a 504, not success;
   - a request is dropped while waiting for admission: no permit is consumed;
   - a mount panics: the response is a 500, the permit is released, and the next request is served.
 
