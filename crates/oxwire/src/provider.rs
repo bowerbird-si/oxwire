@@ -454,7 +454,7 @@ impl ServiceProvider for OxwireServiceProvider {
                 "Oxwire update URI must be a literal root-relative path",
             ));
         }
-        runtime
+        let catalogue = runtime
             .catalogue
             .as_ref()
             .map_err(|error| laravel::abort_with(500, error.clone()))?;
@@ -473,7 +473,7 @@ impl ServiceProvider for OxwireServiceProvider {
             ));
         }
         jiff::tz::TimeZone::get(&runtime.config.timezone).map_err(|error| laravel::Error::new(500, error))?;
-        validate_storage_keys(&runtime.components)?;
+        validate_storage_keys(catalogue.registrations())?;
         let encrypter =
             Encrypter::from_config(&app.config().app).map_err(|error| laravel::Error::new(500, error))?;
         let mut keys = encrypter.keys();
@@ -486,11 +486,11 @@ impl ServiceProvider for OxwireServiceProvider {
     }
 }
 
-fn validate_storage_keys(components: &HashMap<&str, &Registration>) -> Result<()> {
+fn validate_storage_keys(components: impl Iterator<Item = &'static Registration>) -> Result<()> {
     use crate::__adapter::ComputedScope;
     let mut cache_keys = std::collections::BTreeSet::new();
     let mut session_keys = std::collections::BTreeSet::new();
-    for entry in components.values() {
+    for entry in components {
         let mut names = std::collections::BTreeSet::new();
         for spec in crate::computed::effective((entry.computed)()) {
             if !names.insert(spec.name) {

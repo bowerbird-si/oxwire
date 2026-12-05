@@ -98,6 +98,10 @@ impl Catalogue {
         Ok(catalogue)
     }
 
+    pub(crate) fn registrations(&self) -> impl Iterator<Item = &'static Registration> + '_ {
+        self.classes.values().copied()
+    }
+
     pub(crate) fn find(&self, name: &str) -> Option<Found<'_>> {
         debug_assert!(valid_name(name));
         let target = self.aliases.get(name).map_or(name, String::as_str);
