@@ -86,7 +86,10 @@ impl Url {
         // This is an attribute assignment, not hydrateFromType. In the
         // Referer case PHP sees an empty string, not a null numeric.
         if next.as_str() == Some("")
-            && matches!(inner, Shape::Leaf(Leaf::Signed | Leaf::Unsigned | Leaf::Float))
+            && matches!(
+                inner,
+                Shape::Leaf(Leaf::Signed | Leaf::Unsigned | Leaf::Float | Leaf::Float32)
+            )
         {
             return Ok(());
         }
@@ -95,14 +98,10 @@ impl Url {
             if next.as_str() == Some("") && !nullable {
                 return Err(laravel::abort_with(500, "Invalid backing for URL-bound enum"));
             }
-            match oxwire_core::with_date_timezone(cx.date_timezone.clone(), || {
-                state.edit(path.segments(), Some(next))
-            }) {
-                Ok(edit) => edit(state),
+            match oxwire_core::with_date_timezone(cx.date_timezone.clone(), || state.assign(&path, next)) {
+                Ok(()) => {}
                 Err(crate::PathError::Value) if nullable => {
-                    if let Ok(edit) = state.edit(path.segments(), Some(Value::Null)) {
-                        edit(state);
-                    }
+                    let _ = state.assign(&path, Value::Null);
                 }
                 Err(crate::PathError::Value) => {
                     return Err(laravel::abort_with(500, "Invalid backing for URL-bound enum"));
@@ -112,11 +111,7 @@ impl Url {
             return Ok(());
         }
 
-        if let Ok(edit) = oxwire_core::with_date_timezone(cx.date_timezone.clone(), || {
-            state.edit(path.segments(), Some(next))
-        }) {
-            edit(state);
-        }
+        let _ = oxwire_core::with_date_timezone(cx.date_timezone.clone(), || state.assign(&path, next));
         Ok(())
     }
 }
@@ -415,6 +410,26 @@ impl<T> NoQueryString for QueryTarget<'_, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_referer_query_does_not_clear_an_optional_f32() {
+        #[derive(serde::Serialize, serde::Deserialize, crate::Wire)]
+        struct State {
+            value: Option<f32>,
+        }
+        let request = axum::http::Request::builder()
+            .header(axum::http::header::REFERER, "http://app.test/?value")
+            .body(axum::body::Body::empty())
+            .unwrap();
+        let request = laravel::http::Request::from_http(request);
+        let mut cx = Cx::new(request, "http://app.test/".into(), true);
+        let mut state = State { value: Some(2.0) };
+        QueryBinding::legacy("value")
+            .options
+            .mount(&mut cx, "value", &mut state)
+            .unwrap();
+        assert_eq!(state.value, Some(2.0));
+    }
 
     #[test]
     fn brackets_and_json_obey_the_same_entry_limit() {

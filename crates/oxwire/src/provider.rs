@@ -320,7 +320,12 @@ impl Runtime {
     }
 
     pub(crate) fn release(&self, name: &str, component: &Registration) -> String {
-        let release = format!("o3-{}-{}-p{}", self.config.release, component.release, crate::PERSISTED_FORMAT);
+        let release = format!(
+            "o3-{}-{}-p{}",
+            self.config.release,
+            component.release,
+            crate::PERSISTED_FORMAT
+        );
         if name == component.name {
             release
         } else {
