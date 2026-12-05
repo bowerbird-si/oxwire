@@ -50,3 +50,13 @@ Laravel's `assert_redirect_to(destination)`.
 | Behaviour | Upstream | Oxwire |
 | --- | --- | --- |
 | A child tag with both `wire:ref` and `wire:model` renders its root without the generated `wire:model` and `x-modelable` attributes, although the snapshot still records the binding | [livewire/livewire#10937](https://github.com/livewire/livewire/issues/10937) | Matched for parity. A re-pin to a Livewire release that fixes it changes this row. |
+
+## Accepted differences
+
+Each difference here is deliberate, and none changes what a normal page does. Rows are reviewed again at every re-pin.
+
+| Area | Livewire 4.4.11 | Oxwire | Why |
+| --- | --- | --- | --- |
+| Oversized update body and lifecycle-hook calls | HTTP 500 | 413 for an oversized body, 404 for a hook call | The client shows the same error dialog for every non-419 failure, so the page behaves the same. The negative conformance cases compare by client reaction class. |
+| S3 upload previews | A bucket temporary URL | A signed Oxwire preview route that streams the object | Laravel for Rust 0.2 can't set per-URL response headers on a temporary URL. Oxwire needs `nosniff`, a sandbox CSP and attachment disposition for active types, so it serves the preview itself. The preview still works the same way in a page. |
+| Session writes during a streamed update on the cookie session driver | Lost: the session cookie can't be sent after the stream starts | Lost, for the same reason | Not a difference: both stacks behave the same. Other session drivers keep the writes. It's listed here so nobody mistakes it for a bug. |
