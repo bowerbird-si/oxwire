@@ -139,6 +139,14 @@ even if `with()` supplies a different bare `count`. The receiver also exposes
 `id`, `name`, `page_url`, `attributes`, `slot` and `errors`, unless a property
 of the same name takes precedence.
 
+## Cursor pagination
+
+When a cursor URL must work in both Laravel for Rust and PHP Laravel, use an
+unqualified ordering column if it is unambiguous. For example, use
+`Post::query().order_by("id")` with `cx.cursor_paginate(...)`. The typed
+`Post::id` column encodes `posts.id` in Laravel for Rust, while Eloquent encodes
+`id`.
+
 ## Testing components
 
 Enable Oxwire's `testing` feature only in your dev-dependencies. Do not enable

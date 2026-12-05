@@ -1461,7 +1461,12 @@ fn nested_listeners(props: &mut Props) -> Props {
 }
 
 fn generated_attributes(html: String, memo: &Memo) -> Result<String> {
-    let html = if let Some((outer, inner)) = memo.bindings.iter().next()
+    // Livewire v4.4.11, ComponentHookRegistry::proxyCallToHooks and
+    // LivewireServiceProvider::bootFeatures (MIT). Every render callback sees
+    // the same HTML, so the last callback that replaces it wins. Modeling
+    // runs before nested listeners, then WireRef. The memo is unchanged.
+    let mut replacement = None;
+    if let Some((outer, inner)) = memo.bindings.iter().next()
         && let Some(inner) = inner.as_str()
         && let Some(directive) = memo
             .extra
@@ -1469,30 +1474,33 @@ fn generated_attributes(html: String, memo: &Memo) -> Result<String> {
             .and_then(|map| map.get(outer))
             .and_then(Value::as_str)
     {
-        splice_root(
-            &html,
-            &[
-                (directive, &format!("$parent.{outer}")),
-                ("x-modelable", &format!("$wire.{inner}")),
-            ],
-        )
-        .map_err(protocol)?
-    } else {
-        html
-    };
-    let html = if let Some(reference) = memo.extra.get("ref").and_then(Value::as_str) {
-        splice_root(&html, &[("wire:ref", reference)]).map_err(protocol)?
-    } else {
-        html
-    };
-    let Some(attributes) = memo.extra.get("generatedAttributes").and_then(Value::as_object) else {
-        return Ok(html);
-    };
-    let attributes: Vec<_> = attributes
-        .iter()
-        .filter_map(|(name, value)| Some((name.as_str(), value.as_str()?)))
-        .collect();
-    splice_root(&html, &attributes).map_err(protocol)
+        replacement = Some(
+            splice_root(
+                &html,
+                &[
+                    (directive, &format!("$parent.{outer}")),
+                    ("x-modelable", &format!("$wire.{inner}")),
+                ],
+            )
+            .map_err(protocol)?,
+        );
+    }
+    if let Some(attributes) = memo.extra.get("generatedAttributes").and_then(Value::as_object) {
+        let attributes: Vec<_> = attributes
+            .iter()
+            .filter_map(|(name, value)| Some((name.as_str(), value.as_str()?)))
+            .collect();
+        if !attributes.is_empty() {
+            replacement = Some(splice_root(&html, &attributes).map_err(protocol)?);
+        }
+    }
+    if let Some(reference) = memo.extra.get("ref").and_then(Value::as_str)
+        && !reference.is_empty()
+        && reference != "0"
+    {
+        replacement = Some(splice_root(&html, &[("wire:ref", reference)]).map_err(protocol)?);
+    }
+    Ok(replacement.unwrap_or(html))
 }
 
 // Livewire v4.4.11, SupportWireModelingNestedComponents (MIT).
@@ -1697,4 +1705,35 @@ fn lazy_mode(props: &mut Props, page: Option<PageLoad>, default_lazy: bool) -> O
         || bundled
         || default_lazy && lazy != Some(Value::Bool(false)))
     .then_some((load_now, !bundled))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generated_root_attributes_follow_livewire_render_hook_order() -> Result<()> {
+        let render =
+            |memo: &Memo| generated_attributes("<section data-origin=\"view\"></section>".into(), memo);
+        let mut memo = Memo::default();
+        memo.bindings.insert("draft".into(), json!("value"));
+        memo.extra
+            .insert("bindingsDirectives".into(), json!({"draft": "wire:model"}));
+
+        let model = render(&memo)?;
+        assert!(model.contains("wire:model=\"$parent.draft\" x-modelable=\"$wire.value\""));
+        memo.extra
+            .insert("generatedAttributes".into(), json!({"x-on:saved": "save"}));
+        let listener = "<section x-on:saved=\"save\" data-origin=\"view\"></section>";
+        assert_eq!(render(&memo)?, listener);
+
+        memo.extra.insert("ref".into(), json!("editor"));
+        assert_eq!(
+            render(&memo)?,
+            "<section wire:ref=\"editor\" data-origin=\"view\"></section>"
+        );
+        memo.extra.insert("ref".into(), json!("0"));
+        assert_eq!(render(&memo)?, listener);
+        Ok(())
+    }
 }

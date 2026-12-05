@@ -2,11 +2,13 @@
   "id": "modelable",
   "path": "/modelable",
   "steps": [
-    { "text": "#child-value", "equals": "start" },
-    { "type": "#child-input", "value": "edited" },
+    { "text": "section:not([wire\\:ref]) output", "equals": "start" },
+    { "text": "section[wire\\:ref='draft-input'] output", "equals": "start" },
+    { "type": "section:not([wire\\:ref]) input", "value": "edited" },
     { "click": "#reset-draft" },
     { "idle": true, "updates": 1 },
     { "text": "#parent-draft", "equals": "reset" },
-    { "text": "#child-value", "equals": "reset" }
+    { "text": "section:not([wire\\:ref]) output", "equals": "reset" },
+    { "text": "section[wire\\:ref='draft-input'] output", "equals": "reset" }
   ]
 }

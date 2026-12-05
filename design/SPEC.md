@@ -924,6 +924,8 @@ pub fn routes(r: &mut Router) {
 - **`#[reactive]`** (a child field the parent keeps in sync, with `memo.props`, bundling with the parent and
   `{"skip": true}` responses when nothing changed) and **`#[modelable]`** (a child bound with `wire:model`, with
   `memo.bindings` and `x-modelable` on the root) behave as in Livewire 4, mutation errors included.
+  A child tag with both `wire:ref` and `wire:model` retains its binding memo, but the ref render hook
+  replaces the generated root markup from the model render hook, as in Livewire 4.4.11.
 - **Slots** (`<oxwire:comment :comment="comment">…<oxwire:slot name="actions">…</oxwire:slot></oxwire:comment>`,
   rendered in the parent's scope and sent as `slotFragments` when the child is stubbed), **attribute
   forwarding** (unmatched props as `attributes`, `memo.attributes`), **`@event` listeners on child tags**

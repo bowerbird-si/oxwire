@@ -1,1 +1,1 @@
-<section><input id="child-input" wire:model="value"><output id="child-value">{{ $value }}</output></section>
+<section><input wire:model="value"><output>{{ $value }}</output></section>
