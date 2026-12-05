@@ -44,10 +44,13 @@ consume the remaining asset anchors in order, independently of the order
 in which async mounts complete. Slot anchors travel at the caller's mount
 tag instead of becoming part of a signed slot payload.
 
-Until oxblade exposes the opener's source site, Oxwire uses a digest of the
-rendered block or its explicit key. An explicit key is the stable choice
-for dynamic blocks. Default keys will switch to `DirectiveContext::site()`,
-a stable key per template revision and opener position, once available.
+Default keys come from `DirectiveContext::site().key()` and identify the
+opener by template revision and position, not rendered content. As in
+[Livewire 4.4.11](https://github.com/livewire/livewire/blob/v4.4.11/src/Features/SupportScriptsAndAssets/SupportScriptsAndAssets.php),
+the template key is the same across component instances. The signed
+component memo tracks which scripts that instance has seen. Asset keys
+remain shared for page-level deduplication. Explicit keys still use their
+own prefixed digest.
 
 A child's native `@push` or `@prepend` into a layout's `@stack` is pending
 oxblade shared render state. Oxblade will share stacks, prepends and

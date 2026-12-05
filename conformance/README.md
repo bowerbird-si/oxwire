@@ -92,12 +92,14 @@ snapshots and effects. The only transformations are:
   fields. Requests are not tuple-decoded.
 
 The `blade-effects` case checks initial CSS, CSS delivered on an update,
-and that script and asset effects are not sent again on the next update.
-It also checks script execution with the standard bundle. The pinned CSP
-bundle delivers the same effects but does not execute these expressions.
+and that interpolated script and asset blocks are not sent again when their
+rendered content changes on the next update.
+It also checks that the standard bundle runs byte-identical scripts from
+different template positions. The pinned CSP bundle delivers the same
+effects but does not execute these expressions.
 The comparator maps opaque block keys consistently across signed memos
-and effects. It compares effect order and ignores whitespace outside the
-captured markup, including whitespace introduced by PHP's directives.
+and effects. It compares effect order and trims leading and trailing
+whitespace from the captured script and asset bodies.
 
 The uploads case checks real multipart requests through the pinned browser bundles,
 single and multiple files, append, preview, removal, invalid content, and client-side

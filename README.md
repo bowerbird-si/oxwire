@@ -59,7 +59,7 @@ See [getting started](docs/getting-started.md) for the application setup,
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-78 tests · 10 fuzz targets (counted by `kit readme`)
+79 tests · 10 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 ## Contributing
@@ -79,6 +79,6 @@ Oxwire is not affiliated with Livewire.
 ## Status and licence
 
 Pre-release and actively maintained. Islands are not implemented.
-`@script`, `@assets` and component stack finalization are pending oxblade 0.3.x.
+Sharing layout stacks across component renders is pending oxblade shared render state.
 
 Community package, not affiliated with Laravel. Licensed under the [MIT licence](LICENSE).

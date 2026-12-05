@@ -1425,6 +1425,9 @@ async fn effects_router_with_render_on_redirect(render_on_redirect: bool) -> Tes
                 routes.get("/actions", || async {
                     laravel::view::view("oxwire-test::json-panel", ())
                 });
+                routes.get("/effect-sites", || async {
+                    laravel::view::view("oxwire-test::effect-sites", ())
+                });
                 routes
                     .get(
                         "/page/{entry}/{amount}",
@@ -1677,6 +1680,92 @@ async fn redirect_can_keep_rendering_enabled() -> TestResult {
     let effects = &response["components"][0]["effects"];
     assert_eq!(effects["redirect"], "/flash-status");
     assert!(effects["html"].is_string());
+    Ok(())
+}
+
+#[oxwire::component(template = r#"<div><span>{{ count }}</span>
+@script<script>first({{ count }})</script>@endscript
+@script<script>same()</script>@endscript
+@script<script>same()</script>@endscript
+@script('first')<script>explicit({{ count }})</script>@endscript
+@script('first')<script>duplicate()</script>@endscript
+@assets<meta name="effect-site" content="{{ count }}">@endassets
+</div>"#)]
+#[derive(Serialize, Deserialize, Default)]
+struct EffectSites {
+    count: u32,
+}
+
+#[tokio::test]
+async fn blade_effect_keys_follow_template_sites_not_rendered_bodies() -> TestResult {
+    let router = effects_router().await?;
+    let response = router
+        .clone()
+        .oneshot(HttpRequest::get(format!("{ORIGIN}/effect-sites")).body(Body::empty())?)
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    let cookies = response_cookies(&response);
+    let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
+    assert_eq!(html.matches(r#"name="effect-site""#).count(), 1);
+    let token = attribute(&html, "data-csrf")?;
+    let mut pages = Vec::new();
+    let mut snapshots = Vec::new();
+    for (count, root) in html.split("<div ").skip(1).enumerate() {
+        let snapshot = attribute(root, "wire:snapshot")?;
+        let effects: Value = serde_json::from_str(&attribute(root, "wire:effects")?)?;
+        let scripts = effects["scripts"].as_object().ok_or("missing scripts")?;
+        assert_eq!(
+            scripts.values().filter_map(Value::as_str).collect::<Vec<_>>(),
+            [
+                format!("<script>first({count})</script>"),
+                "<script>same()</script>".into(),
+                "<script>same()</script>".into(),
+                format!("<script>explicit({count})</script>"),
+            ]
+        );
+        let explicit = "key-a7937b64b8caa58f03721bb6bacf5c78cb235febe0e70b1b84cd99541461a08e";
+        assert!(scripts.contains_key(explicit));
+        let state: Value = serde_json::from_str(&snapshot)?;
+        assert_eq!(
+            state["memo"]["scripts"],
+            json!(scripts.keys().collect::<Vec<_>>())
+        );
+        snapshots.push(state);
+        pages.push(Page {
+            snapshot,
+            token: token.clone(),
+            cookies: cookies.clone(),
+        });
+    }
+    assert_eq!(pages.len(), 2);
+    assert_ne!(snapshots[0]["memo"]["id"], snapshots[1]["memo"]["id"]);
+    assert_eq!(snapshots[0]["memo"]["scripts"], snapshots[1]["memo"]["scripts"]);
+
+    let result = update(
+        &router,
+        &pages[0],
+        pages
+            .iter()
+            .map(|page| component(page, json!({"count": 2}), json!([])))
+            .collect(),
+    )
+    .await?;
+    assert_eq!(result["assets"], json!([]));
+    let components = result["components"].as_array().ok_or("missing components")?;
+    assert_eq!(components.len(), snapshots.len());
+    for (component, before) in components.iter().zip(snapshots) {
+        let effects = &component["effects"];
+        assert!(effects["scripts"].is_null());
+        assert!(
+            effects["html"]
+                .as_str()
+                .ok_or("missing HTML")?
+                .contains(">2</span>")
+        );
+        let after: Value = serde_json::from_str(component["snapshot"].as_str().ok_or("missing snapshot")?)?;
+        assert_eq!(after["memo"]["scripts"], before["memo"]["scripts"]);
+        assert_eq!(after["memo"]["assets"], before["memo"]["assets"]);
+    }
     Ok(())
 }
 

@@ -23,7 +23,7 @@ use laravel::{
 use oxblade::{
     attributes::AttributeValue,
     error::{Error as BladeError, ErrorKind},
-    extend::PrefixComponentRender,
+    extend::{DirectiveArgs, DirectiveContext, PrefixComponentRender},
     value::Value as BladeValue,
 };
 use oxblade_laravel::BladeExtensions;
@@ -866,18 +866,19 @@ fn try_extensions(
         .directive_fn("oxwireScriptConfig", move |_, output, _| {
             output.raw(&script_directive(&script_config_options, Scripts::Config)?)
         })?
-        .block_directive_fn("script", "endscript", |args, body, out, _| {
-            out.raw(&capture(Kind::Script, args, body.as_str())?)
+        .block_directive_fn("script", "endscript", |args, body, out, context| {
+            out.raw(&capture(Kind::Script, args, body.as_str(), context)?)
         })?
-        .block_directive_fn("assets", "endassets", |args, body, out, _| {
-            out.raw(&capture(Kind::Asset, args, body.as_str())?)
+        .block_directive_fn("assets", "endassets", |args, body, out, context| {
+            out.raw(&capture(Kind::Asset, args, body.as_str(), context)?)
         })
 }
 
 fn capture(
     kind: Kind,
-    args: oxblade::extend::DirectiveArgs<'_, '_>,
+    args: DirectiveArgs<'_, '_>,
     html: &str,
+    context: &DirectiveContext<'_, '_>,
 ) -> oxblade::error::Result<String> {
     let key = match args.values() {
         [] => None,
@@ -911,6 +912,9 @@ fn capture(
                 ));
             }
             let (id, marker) = frame.budget.effects.marker(&frame.budget.nonce);
+            // The component memo scopes scripts to an instance. A site key
+            // stays the same across instances so assets can be shared.
+            let key = key.map_or_else(|| context.site().key().to_owned(), Capture::explicit_key);
             frame.captures.insert(id, Capture::new(kind, key, html));
             Ok(marker)
         })

@@ -18,7 +18,7 @@
   "bundles": {
     "normal": {
       "assetSha384": "58df645dcf594e87a5c41c4e9351c87a6b29be42d09f9cd3aa24af008b03d7b3aa53da252c614e1f92edd48a8aaafda1",
-      "initial": "<div wire:key=\"blade-effects-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;count&quot;:0},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;blade-effects&quot;,&quot;path&quot;:&quot;blade-effects&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;blade-effects&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[&quot;1650374854-0&quot;],&quot;assets&quot;:[&quot;1650374854-1&quot;],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;c63c90253ea55b35fadbc02831f738d58e83470f55d08d91bec5e47c5178909a&quot;}\" wire:effects=\"{&quot;scripts&quot;:{&quot;1650374854-0&quot;:&quot;&lt;script&gt;document.querySelector(&#039;#script-runs&#039;).append(&#039;A&#039;)&lt;\\/script&gt;\\n    &quot;}}\" wire:id=\"273fdd106845612e7594\" wire:name=\"blade-effects\"><button id=\"advance\" wire:click=\"advance\">0</button><span id=\"color-test\">Color</span></div>\n        <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->",
+      "initial": "<div wire:key=\"blade-effects-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;count&quot;:0},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;blade-effects&quot;,&quot;path&quot;:&quot;blade-effects&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;blade-effects&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[&quot;2506044498-0&quot;,&quot;2506044498-1&quot;],&quot;assets&quot;:[&quot;2506044498-2&quot;],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;6e0abf851c2b201228e5966fb4086d9e68e03d85b719245a5439ba94bd5c1c89&quot;}\" wire:effects=\"{&quot;scripts&quot;:{&quot;2506044498-0&quot;:&quot;&lt;script&gt;document.querySelector(&#039;#script-runs&#039;).append(&#039;A&#039;)&lt;\\/script&gt;\\n    &quot;,&quot;2506044498-1&quot;:&quot;&lt;script&gt;document.querySelector(&#039;#script-runs&#039;).append(&#039;A&#039;)&lt;\\/script&gt;\\n    &quot;}}\" wire:id=\"273fdd106845612e7594\" wire:name=\"blade-effects\"><button id=\"advance\" wire:click=\"advance\">0</button><span id=\"color-test\">Color</span></div>\n            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->",
       "updates": [
         {
           "request": {
@@ -31,7 +31,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":0},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"blade-effects\",\"path\":\"blade-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"blade-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[\"1650374854-0\"],\"assets\":[\"1650374854-1\"],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"c63c90253ea55b35fadbc02831f738d58e83470f55d08d91bec5e47c5178909a\"}",
+                  "snapshot": "{\"data\":{\"count\":0},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"blade-effects\",\"path\":\"blade-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"blade-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[\"2506044498-0\",\"2506044498-1\"],\"assets\":[\"2506044498-2\"],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"6e0abf851c2b201228e5966fb4086d9e68e03d85b719245a5439ba94bd5c1c89\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -49,20 +49,20 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":1},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"blade-effects\",\"path\":\"blade-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"blade-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[\"1650374854-0\",\"1650374854-2\"],\"assets\":[\"1650374854-1\",\"1650374854-3\"],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"60d40e42d9e20cdccfc71ae0a78d6d446dd791f8dbd8d25ad8ef2d064109c0f0\"}",
+                  "snapshot": "{\"data\":{\"count\":1},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"blade-effects\",\"path\":\"blade-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"blade-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[\"2506044498-0\",\"2506044498-1\",\"2506044498-3\"],\"assets\":[\"2506044498-2\",\"2506044498-4\"],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"984ed7c3aacd25364967342e44b3be79b7eb158b1aed6819d549a944e9cb8c51\"}",
                   "effects": {
                     "returns": [
                       null
                     ],
-                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"blade-effects\"><button id=\"advance\" wire:click=\"advance\">1</button><span id=\"color-test\">Color</span></div>\n        <!--[if BLOCK]><![endif]-->        <!--[if ENDBLOCK]><![endif]-->",
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"blade-effects\"><button id=\"advance\" wire:click=\"advance\">1</button><span id=\"color-test\">Color</span></div>\n            <!--[if BLOCK]><![endif]-->        <!--[if ENDBLOCK]><![endif]-->",
                     "scripts": {
-                      "1650374854-2": "<script>document.querySelector('#script-runs').append('B')</script>\n    "
+                      "2506044498-3": "<script>document.querySelector('#script-runs').append('B1')</script>\n    "
                     }
                   }
                 }
               ],
               "assets": {
-                "1650374854-3": "<style id=\"fixture-late-css\">#color-test { color: rgb(4, 5, 6) }</style>\n    "
+                "2506044498-4": "<style id=\"fixture-late-css\">#color-test { color: rgb(4, 5, 6) }</style>\n    "
               }
             }
           }
@@ -78,7 +78,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":1},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"blade-effects\",\"path\":\"blade-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"blade-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[\"1650374854-0\",\"1650374854-2\"],\"assets\":[\"1650374854-1\",\"1650374854-3\"],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"60d40e42d9e20cdccfc71ae0a78d6d446dd791f8dbd8d25ad8ef2d064109c0f0\"}",
+                  "snapshot": "{\"data\":{\"count\":1},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"blade-effects\",\"path\":\"blade-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"blade-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[\"2506044498-0\",\"2506044498-1\",\"2506044498-3\"],\"assets\":[\"2506044498-2\",\"2506044498-4\"],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"984ed7c3aacd25364967342e44b3be79b7eb158b1aed6819d549a944e9cb8c51\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -96,12 +96,12 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":2},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"blade-effects\",\"path\":\"blade-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"blade-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[\"1650374854-0\",\"1650374854-2\"],\"assets\":[\"1650374854-1\",\"1650374854-3\"],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"4e79cf3b28b8ae785b63c0a9c80da34850f769362587d18cc8cb88c213eab8f8\"}",
+                  "snapshot": "{\"data\":{\"count\":2},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"blade-effects\",\"path\":\"blade-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"blade-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[\"2506044498-0\",\"2506044498-1\",\"2506044498-3\"],\"assets\":[\"2506044498-2\",\"2506044498-4\"],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"1dfb76d98d16549ff66adbc8efb2f3d43725ef79b57b389edf31c349b7d9cae5\"}",
                   "effects": {
                     "returns": [
                       null
                     ],
-                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"blade-effects\"><button id=\"advance\" wire:click=\"advance\">2</button><span id=\"color-test\">Color</span></div>\n        <!--[if BLOCK]><![endif]-->        <!--[if ENDBLOCK]><![endif]-->"
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"blade-effects\"><button id=\"advance\" wire:click=\"advance\">2</button><span id=\"color-test\">Color</span></div>\n            <!--[if BLOCK]><![endif]-->        <!--[if ENDBLOCK]><![endif]-->"
                   }
                 }
               ],
@@ -114,7 +114,7 @@
     },
     "csp": {
       "assetSha384": "0e1f20b7010c0e642526db47fb6c56c1e59acc8c337580596423d283f30468414fd168820a47ee0fb2eedeff4793965e",
-      "initial": "<div wire:key=\"blade-effects-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;count&quot;:0},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;blade-effects&quot;,&quot;path&quot;:&quot;blade-effects&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;blade-effects&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[&quot;1650374854-0&quot;],&quot;assets&quot;:[&quot;1650374854-1&quot;],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;c63c90253ea55b35fadbc02831f738d58e83470f55d08d91bec5e47c5178909a&quot;}\" wire:effects=\"{&quot;scripts&quot;:{&quot;1650374854-0&quot;:&quot;&lt;script&gt;document.querySelector(&#039;#script-runs&#039;).append(&#039;A&#039;)&lt;\\/script&gt;\\n    &quot;}}\" wire:id=\"273fdd106845612e7594\" wire:name=\"blade-effects\"><button id=\"advance\" wire:click=\"advance\">0</button><span id=\"color-test\">Color</span></div>\n        <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->",
+      "initial": "<div wire:key=\"blade-effects-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;count&quot;:0},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;blade-effects&quot;,&quot;path&quot;:&quot;blade-effects&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;blade-effects&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[&quot;2506044498-0&quot;,&quot;2506044498-1&quot;],&quot;assets&quot;:[&quot;2506044498-2&quot;],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;6e0abf851c2b201228e5966fb4086d9e68e03d85b719245a5439ba94bd5c1c89&quot;}\" wire:effects=\"{&quot;scripts&quot;:{&quot;2506044498-0&quot;:&quot;&lt;script&gt;document.querySelector(&#039;#script-runs&#039;).append(&#039;A&#039;)&lt;\\/script&gt;\\n    &quot;,&quot;2506044498-1&quot;:&quot;&lt;script&gt;document.querySelector(&#039;#script-runs&#039;).append(&#039;A&#039;)&lt;\\/script&gt;\\n    &quot;}}\" wire:id=\"273fdd106845612e7594\" wire:name=\"blade-effects\"><button id=\"advance\" wire:click=\"advance\">0</button><span id=\"color-test\">Color</span></div>\n            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->",
       "updates": [
         {
           "request": {
@@ -127,7 +127,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":0},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"blade-effects\",\"path\":\"blade-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"blade-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[\"1650374854-0\"],\"assets\":[\"1650374854-1\"],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"c63c90253ea55b35fadbc02831f738d58e83470f55d08d91bec5e47c5178909a\"}",
+                  "snapshot": "{\"data\":{\"count\":0},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"blade-effects\",\"path\":\"blade-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"blade-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[\"2506044498-0\",\"2506044498-1\"],\"assets\":[\"2506044498-2\"],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"6e0abf851c2b201228e5966fb4086d9e68e03d85b719245a5439ba94bd5c1c89\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -145,20 +145,20 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":1},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"blade-effects\",\"path\":\"blade-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"blade-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[\"1650374854-0\",\"1650374854-2\"],\"assets\":[\"1650374854-1\",\"1650374854-3\"],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"60d40e42d9e20cdccfc71ae0a78d6d446dd791f8dbd8d25ad8ef2d064109c0f0\"}",
+                  "snapshot": "{\"data\":{\"count\":1},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"blade-effects\",\"path\":\"blade-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"blade-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[\"2506044498-0\",\"2506044498-1\",\"2506044498-3\"],\"assets\":[\"2506044498-2\",\"2506044498-4\"],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"984ed7c3aacd25364967342e44b3be79b7eb158b1aed6819d549a944e9cb8c51\"}",
                   "effects": {
                     "returns": [
                       null
                     ],
-                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"blade-effects\"><button id=\"advance\" wire:click=\"advance\">1</button><span id=\"color-test\">Color</span></div>\n        <!--[if BLOCK]><![endif]-->        <!--[if ENDBLOCK]><![endif]-->",
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"blade-effects\"><button id=\"advance\" wire:click=\"advance\">1</button><span id=\"color-test\">Color</span></div>\n            <!--[if BLOCK]><![endif]-->        <!--[if ENDBLOCK]><![endif]-->",
                     "scripts": {
-                      "1650374854-2": "<script>document.querySelector('#script-runs').append('B')</script>\n    "
+                      "2506044498-3": "<script>document.querySelector('#script-runs').append('B1')</script>\n    "
                     }
                   }
                 }
               ],
               "assets": {
-                "1650374854-3": "<style id=\"fixture-late-css\">#color-test { color: rgb(4, 5, 6) }</style>\n    "
+                "2506044498-4": "<style id=\"fixture-late-css\">#color-test { color: rgb(4, 5, 6) }</style>\n    "
               }
             }
           }
@@ -174,7 +174,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":1},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"blade-effects\",\"path\":\"blade-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"blade-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[\"1650374854-0\",\"1650374854-2\"],\"assets\":[\"1650374854-1\",\"1650374854-3\"],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"60d40e42d9e20cdccfc71ae0a78d6d446dd791f8dbd8d25ad8ef2d064109c0f0\"}",
+                  "snapshot": "{\"data\":{\"count\":1},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"blade-effects\",\"path\":\"blade-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"blade-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[\"2506044498-0\",\"2506044498-1\",\"2506044498-3\"],\"assets\":[\"2506044498-2\",\"2506044498-4\"],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"984ed7c3aacd25364967342e44b3be79b7eb158b1aed6819d549a944e9cb8c51\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -192,12 +192,12 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":2},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"blade-effects\",\"path\":\"blade-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"blade-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[\"1650374854-0\",\"1650374854-2\"],\"assets\":[\"1650374854-1\",\"1650374854-3\"],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"4e79cf3b28b8ae785b63c0a9c80da34850f769362587d18cc8cb88c213eab8f8\"}",
+                  "snapshot": "{\"data\":{\"count\":2},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"blade-effects\",\"path\":\"blade-effects\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"blade-effects\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[\"2506044498-0\",\"2506044498-1\",\"2506044498-3\"],\"assets\":[\"2506044498-2\",\"2506044498-4\"],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"1dfb76d98d16549ff66adbc8efb2f3d43725ef79b57b389edf31c349b7d9cae5\"}",
                   "effects": {
                     "returns": [
                       null
                     ],
-                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"blade-effects\"><button id=\"advance\" wire:click=\"advance\">2</button><span id=\"color-test\">Color</span></div>\n        <!--[if BLOCK]><![endif]-->        <!--[if ENDBLOCK]><![endif]-->"
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"blade-effects\"><button id=\"advance\" wire:click=\"advance\">2</button><span id=\"color-test\">Color</span></div>\n            <!--[if BLOCK]><![endif]-->        <!--[if ENDBLOCK]><![endif]-->"
                   }
                 }
               ],

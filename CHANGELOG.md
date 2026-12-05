@@ -45,3 +45,10 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 - Update values, call parameters and signed state refuse serde_json's reserved
   `$serde_json::private::RawValue` key, as they already refused its number
   key, so client data is never read as embedded JSON text.
+
+### Fixed
+
+- Key `@script` and `@assets` by template position by default, as Livewire
+  does. Interpolated blocks no longer rerun when their content changes, and
+  identical blocks at different positions have distinct keys. Explicit
+  keys are unchanged.

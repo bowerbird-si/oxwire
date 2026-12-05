@@ -58,11 +58,10 @@ modules or external scripts that your policy allows.
 @endassets
 ```
 
-Oxwire currently uses a digest of the rendered block as the default script
-or asset key. Once oxblade provides `DirectiveContext::site()`, the default
-will identify the block by template revision and opener position. Until
-then, use an explicit key for interpolated blocks or byte-identical blocks
-that should run independently. Reuse an asset key only for the same asset.
+Without an explicit key, Oxwire identifies each block by its opener's
+position in the template. Interpolation does not change the key, and
+identical blocks at different positions have different keys. An explicit
+key overrides the default. Reuse an asset key only for the same asset.
 
 A child's native `@push` into a layout's `@stack` is pending oxblade shared
 render state. Native stacks currently belong to one render. Use `@assets`

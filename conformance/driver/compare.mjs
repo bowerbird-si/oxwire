@@ -66,12 +66,12 @@ function normalizeRun(run, { backend, origin, s3Origin }) {
     return '<signed-' + kind + '-url>';
   }
 
-  // Livewire hashes the absolute Blade path into a key. Oxwire uses its
-  // own stable keys. Preserve the correspondence across snapshots and effects
-  // and compare ordered payloads byte for byte.
+  // Livewire uses the Blade path and a compile-time counter. Oxwire uses
+  // the oxblade site key (or a digest of the explicit key). Map keys
+  // consistently across snapshots and effects, preserving payload order.
   const blockKeys = { scripts: new Map(), assets: new Map() };
   function blockKey(kind, key) {
-    assert.match(key, backend === 'php' ? /^\d+-\d+$/ : /^(body|key)-[a-f0-9]{64}$/);
+    assert.match(key, backend === 'php' ? /^\d+-\d+$/ : /^(?:key-)?[a-f0-9]{64}$/);
     const keys = blockKeys[kind];
     if (!keys.has(key)) keys.set(key, '@' + kind + '-' + (keys.size + 1));
     return keys.get(key);

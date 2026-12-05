@@ -26,12 +26,12 @@ pub(super) struct Capture {
 }
 
 impl Capture {
-    pub(super) fn new(kind: Kind, key: Option<&str>, html: &str) -> Self {
-        // Oxblade 0.3 does not expose a block's source location to its callback.
-        // Use DirectiveContext::site() for default keys when it is available.
-        // An explicit key keeps an interpolated block stable between renders.
-        let digest = Sha256::digest(key.unwrap_or(html).as_bytes());
-        let key = format!("{}-{digest:x}", if key.is_some() { "key" } else { "body" });
+    pub(super) fn explicit_key(key: &str) -> String {
+        let digest = Sha256::digest(key.as_bytes());
+        format!("key-{digest:x}")
+    }
+
+    pub(super) fn new(kind: Kind, key: String, html: &str) -> Self {
         Self {
             kind,
             key,
@@ -205,7 +205,11 @@ mod tests {
             &mut child_html,
             Captures::from([(
                 child_id,
-                Capture::new(Kind::Asset, Some("child"), "<style>child</style>"),
+                Capture::new(
+                    Kind::Asset,
+                    Capture::explicit_key("child"),
+                    "<style>child</style>",
+                ),
             )]),
             None,
         )?;
@@ -215,15 +219,27 @@ mod tests {
             Captures::from([
                 (
                     after_id,
-                    Capture::new(Kind::Asset, Some("after"), "<style>after</style>"),
+                    Capture::new(
+                        Kind::Asset,
+                        Capture::explicit_key("after"),
+                        "<style>after</style>",
+                    ),
                 ),
                 (
                     before_id,
-                    Capture::new(Kind::Asset, Some("before"), "<style>before</style>"),
+                    Capture::new(
+                        Kind::Asset,
+                        Capture::explicit_key("before"),
+                        "<style>before</style>",
+                    ),
                 ),
                 (
                     script_id,
-                    Capture::new(Kind::Script, Some("first"), "<script>first</script>"),
+                    Capture::new(
+                        Kind::Script,
+                        Capture::explicit_key("first"),
+                        "<script>first</script>",
+                    ),
                 ),
             ]),
             &mut memo,
@@ -251,7 +267,11 @@ mod tests {
             &mut marker,
             Captures::from([(
                 id,
-                Capture::new(Kind::Script, Some("first"), "<script>changed</script>"),
+                Capture::new(
+                    Kind::Script,
+                    Capture::explicit_key("first"),
+                    "<script>changed</script>",
+                ),
             )]),
             &mut memo,
             &mut effects,

@@ -139,9 +139,9 @@ cookie session driver. Use a server-side driver for those actions.
 
 Islands and automatic morph markers are not implemented.
 See [scripts, assets and layout stacks](components.md#scripts-assets-and-layout-stacks)
-for `@script` and `@assets`. Their default keys use a digest of rendered
-content until oxblade adds `DirectiveContext::site()`. Use explicit keys
-when a block needs stable identity across renders.
+for `@script` and `@assets`. Their default keys identify the directive's
+position in the template, so interpolation does not rerun an already
+loaded block.
 A child's native `@push` into a layout's `@stack` is pending oxblade shared
 render state. Use `@assets` to add markup to the head on updates.
 Add explicit markers around conditional

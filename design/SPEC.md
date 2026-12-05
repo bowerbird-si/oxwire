@@ -1308,7 +1308,7 @@ What Oxwire needs from oxblade, against what oxblade 0.3.0 has:
 | `<oxwire:name …/>` tags | `tag_namespace("oxwire", "oxwire")` maps both tag spellings to the same prefix handler | none | — |
 | The handler records a mount and writes a placeholder | `component_prefix` with `PrefixComponentRender::Direct` and `Output::raw` does this; its callback gets the evaluated props, the attribute bag and the rendered slots | nothing | — |
 | Component views rendered with the component's own data | Oxwire renders them itself through the engine after the async phase | `PrefixComponentRender::ViewWith(name, data)` would allow a synchronous fast path for children without `mount` (additive; the enum is `non_exhaustive`) | later |
-| Block directives whose body Oxwire wraps | `block_directive_fn` captures the rendered body for `@script` and `@assets` | expose stable source-site identity to the callback for automatic lexical keys | v0.1 |
+| Block directives whose body Oxwire wraps | `block_directive_fn` captures the rendered body for `@script` and `@assets` and `DirectiveContext::site()` gives them stable default keys | none | v0.1 |
 | Request facts in the handler (session, errors, user, locale) | `DirectiveContext::request()` and `ComponentContext::request()` | none | — |
 | Per-render state for the handler (the child collector) | none | a `RequestContext` extensions slot, or a Tokio task-local set by Oxwire's middleware and visible during the render | v0.1 |
 | Root attributes and a single-root check | none | a static single-root lint for `blade:check`. The definitive check runs on the rendered HTML in Oxwire, which also splices the attributes into the first tag | lint later |
