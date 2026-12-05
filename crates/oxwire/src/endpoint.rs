@@ -143,6 +143,10 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
         let mut instance = (entry.hydrate)(snapshot)?;
         let mut cx = render.cx(snapshot.memo(), entry);
         cx.restore_errors(&snapshot.memo().errors);
+        #[cfg(feature = "testing")]
+        if let Some(probe) = parts.extensions.get::<crate::test::Probe>() {
+            probe.restore_rules(snapshot.memo(), &mut cx);
+        }
         let updates = component
             .updates
             .iter()
@@ -216,10 +220,16 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
                 // Livewire v4.4.11, SupportJson (MIT). Oxwire intentionally
                 // suppresses every non-validation error other than a policy denial.
                 cx.skip_render();
+                #[cfg(feature = "testing")]
+                let previous_rules = std::mem::take(&mut cx.failed_rules);
                 let previous = cx.take_errors();
                 let result = instance.call(&mut cx, call).await;
                 let errors = cx.take_errors();
                 cx.put_errors(previous);
+                #[cfg(feature = "testing")]
+                {
+                    cx.failed_rules = previous_rules;
+                }
                 match result {
                     Ok(value) => value,
                     Err(error) => {
@@ -267,6 +277,10 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
             .keys()?
             .sign(&memo, &hints, &instance.dehydrate()?)
             .map_err(protocol)?;
+        #[cfg(feature = "testing")]
+        if let Some(probe) = parts.extensions.get::<crate::test::Probe>() {
+            probe.finish(&memo, instance, &cx);
+        }
         responses.push(ComponentResponse::Updated {
             snapshot: signed,
             effects: Box::new(cx.effects),

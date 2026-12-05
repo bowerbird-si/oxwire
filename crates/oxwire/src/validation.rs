@@ -36,6 +36,11 @@ pub trait Rules: Serialize {
 
     #[doc(hidden)]
     fn __rules(only: Option<&str>, live_only: bool) -> (FrameworkRules, Vec<&'static str>);
+
+    #[doc(hidden)]
+    fn __tagged_rules(_: Option<&str>, _: bool) -> Option<FrameworkRules> {
+        None
+    }
 }
 
 /// A component validation operation. Await it to run the rules.
@@ -96,6 +101,10 @@ impl<'a> IntoFuture for Validate<'a> {
 pub struct ValidationPlan {
     rules: FrameworkRules,
     fields: Vec<&'static str>,
+    #[cfg(feature = "testing")]
+    tagged: fn(Option<&str>, bool) -> Option<FrameworkRules>,
+    #[cfg(feature = "testing")]
+    selection: (Option<String>, bool),
     input: Map<String, Value>,
 }
 
@@ -105,7 +114,15 @@ impl ValidationPlan {
         let Value::Object(input) = crate::component::action_value(state)? else {
             return Err(laravel::abort_with(500, "Oxwire validation requires an object"));
         };
-        Ok(Self { rules, fields, input })
+        Ok(Self {
+            rules,
+            fields,
+            input,
+            #[cfg(feature = "testing")]
+            tagged: T::__tagged_rules,
+            #[cfg(feature = "testing")]
+            selection: (field.map(str::to_owned), live_only),
+        })
     }
 
     /// Check only the selected rules, but resolve comparisons against the entire object.
@@ -121,6 +138,18 @@ impl ValidationPlan {
             Ok(()) => Ok(true),
             Err(ValidationError::Failed(error)) => Err(error),
             Err(ValidationError::Invalid(errors)) => {
+                // Laravel 0.2 exposes messages, not failed identifiers. For
+                // derived built-in rules only, run the same rule plan with
+                // rule names as its messages, and only on a test request.
+                #[cfg(feature = "testing")]
+                if cx.testing
+                    && let Some(tagged) = (self.tagged)(self.selection.0.as_deref(), self.selection.1)
+                    && let Err(ValidationError::Invalid(tags)) = tagged.validate(&self.input).await
+                {
+                    for (field, names) in tags.errors() {
+                        cx.failed_rules.insert(qualified(prefix, field), names.clone());
+                    }
+                }
                 for (field, messages) in errors.errors() {
                     let field = qualified(prefix, field);
                     for message in messages {

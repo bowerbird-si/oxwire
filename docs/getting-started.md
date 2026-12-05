@@ -22,9 +22,11 @@ let router = OxwireServiceProvider::router(app).await?;
 // Serve `router` with Axum.
 ```
 
-Oxwire needs the finished application's route list. Use
-`OxwireServiceProvider::router(app)` in place of `app.into_router()` for HTTP
-serving. It also boots the application.
+Serve `OxwireServiceProvider::router(app)` instead of `app.into_router()`. Oxwire
+needs the finished route table to replay authorization for each update, and
+Laravel for Rust 0.2 does not expose it to handlers. The wrapper boots the app
+and passes along the route table. It will no longer be needed once the
+framework exposes the table. [laravel/rust-framework#421](https://github.com/laravel/rust-framework/issues/421)
 
 Declare the component and the actions the client may call:
 
@@ -127,3 +129,34 @@ Lists append at the next index only. The exact string `"__rm__"` requests a
 removal, and `null` clears an unprotected `Option`. Numeric fields coerce
 numeric text without rounding integer values. Option-wrapped numbers treat an
 empty string as `None`.
+
+## Computed values in views
+
+Read a `#[computed]` method named `total` with `{{ this.total }}`. Oxwire runs it
+on first use and reuses the result for that request. Bare property access such
+as `{{ count }}` still works. `{{ this.count }}` reads the component property
+even if `with()` supplies a different bare `count`. The receiver also exposes
+`id`, `name`, `page_url`, `attributes`, `slot` and `errors`, unless a property
+of the same name takes precedence.
+
+## Testing components
+
+Enable Oxwire's `testing` feature in your dev-dependencies. Start a test with
+the application, configure the simulated browser, then mount with props or
+`()`. Each subsequent step goes through your app's real web middleware and
+uses the previous signed snapshot, cookies and CSRF token.
+
+```rust
+use oxwire::test;
+
+let mut counter = test::<Counter>(&app).mount(()).await;
+counter.call("increment", ()).await
+    .assert_set("count", 1)
+    .assert_see_text("1");
+
+counter.cross_site_commit().await.assert_csrf_rejected();
+```
+
+Use `set_many` or `fill` to set several paths in order, one update per path. Use
+`response()` to inspect the last HTTP status, headers or body. The helper does
+not follow redirects, so you can assert their destinations directly.

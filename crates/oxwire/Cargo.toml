@@ -14,6 +14,9 @@ repository.workspace = true
 homepage.workspace = true
 authors.workspace = true
 
+[features]
+testing = ["dep:cookie", "dep:form_urlencoded", "dep:scraper", "dep:laravel-http"]
+
 [dependencies]
 oxwire-core.workspace = true
 oxwire-macros.workspace = true
@@ -35,6 +38,10 @@ mime = "0.3"
 matchit = "0.8.4"
 percent-encoding = "2"
 tracing = "0.1"
+cookie = { version = "0.18", features = ["percent-encode"], optional = true }
+form_urlencoded = { version = "1", optional = true }
+laravel-http = { package = "laravel-rust-http", version = "=0.2.0", default-features = false, optional = true }
+scraper = { version = "0.25", default-features = false, optional = true }
 
 [dev-dependencies]
 laravel = { package = "laravel-rust", version = "0.2", default-features = false, features = ["database-sqlite"] }

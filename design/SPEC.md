@@ -742,7 +742,8 @@ impl Shop {
 
 - **Computed values** are synchronous and lazy, as in Livewire: evaluated on first use in the request (from an
   action or the view) and memoized. Read them with `cx.computed(self, "total").await?` in Rust or
-  `{{ oxwire().total() }}` through oxblade's render-local component object. Use
+  `{{ this.total }}` through oxblade's render-local component object. Bare public properties
+  remain available as `{{ count }}`, and `this.count` reads the component value. Use
   `cx.forget_computed("total").await?` for Livewire's `unset($this->total)`.
   `#[computed(persist, seconds = 3600)]` and `#[computed(cache, key = "…", tags = [..])]` use the framework
   cache with Livewire's key scheme. Cache reads are prepared before synchronous Blade rendering, but an
@@ -1014,7 +1015,7 @@ Livewire::test(Counter::class, ['start' => 5])
 #[laravel::test(app = create)]
 async fn counter_increments(app: Application) {
     oxwire::test::<Counter>(&app)
-        .mount(props! { start: 5 }).await
+        .mount(serde_json::json!({ "start": 5 })).await
         .call("increment", ()).await
         .assert_set("count", 6)
         .assert_see("6")
@@ -1023,26 +1024,30 @@ async fn counter_increments(app: Application) {
 }
 
 #[laravel::test(app = create)]
-async fn save_validates(app: Application) {
+async fn save_validates(app: Application) -> laravel::Result<()> {
     let user = User::factory().create().await?;
     oxwire::test::<CreatePost>(&app)
         .acting_as(&user)
+        .mount(()).await
         .set("form.title", "").await
         .call("save", ()).await
         .assert_has_errors(["form.title"])
         .assert_not_dispatched("post-created")
         .assert_no_redirect();
+    Ok(())
 }
 ```
 
-As with Livewire's `Testable`, each step is a real in-process request through the framework's test client:
-the mount goes through a test page route (registered by the provider when the `testing` feature is on, since
-routes are fixed when the app is created), then real POSTs go to the update route with the real snapshot,
-carrying the cookie jar and the CSRF token between steps. So the test helper exercises CSRF, signing, session
-binding and middleware, not a shortcut. The framework's test client sends `Sec-Fetch-Site: same-origin`, which
-passes CSRF by itself; Oxwire's own suite also tests the cross-site rejection.
+As with Livewire's `Testable`, each step is a real in-process request. The provider
+registers a test page when the `testing` feature is on, and only requests carrying
+a private in-process extension can use it. The helper drives the prepared router
+from `OxwireServiceProvider::router(app)` with `tower::ServiceExt::oneshot`.
+Laravel for Rust 0.2's own test client uses the unwrapped router, which cannot
+replay the originating route. Updates carry the signed snapshot, cookies and
+CSRF token. `cross_site_commit().await.assert_csrf_rejected()` submits a request
+without a token and checks the stock middleware's 419 response.
 
-The assertions are every `Livewire::test` assertion, in snake case:
+The component assertions use snake case:
 
 - Properties: `assert_set` (a value or a predicate, with a strict variant), `assert_not_set`, `assert_count`,
   `assert_snapshot_set` and `assert_snapshot_not_set` (with strict variants).
@@ -1056,9 +1061,11 @@ The assertions are every `Livewire::test` assertion, in snake case:
 - Redirects: `assert_redirect`, `assert_redirect_contains`, `assert_redirect_to_route`, `assert_no_redirect`.
 - JavaScript: `assert_js`, `assert_no_js`.
 - Downloads: `assert_file_downloaded`, `assert_no_file_downloaded`.
-- Responses: the framework's `TestResponse` assertions (`assert_status`, `assert_forbidden`, …).
+- Responses: HTTP status helpers (`assert_status`, `assert_forbidden`, …) and `response()`
+  for the raw headers and body. The framework cannot construct a `TestResponse` from
+  this router, so its specialized assertions are not forwarded.
 
-The helpers mirror Livewire's: `set` (a path or a map), `toggle`, `call`, `refresh`, `commit`, `fill`, `upload`,
+The helpers mirror Livewire's: `set` (one path), `set_many` (a map), `toggle`, `call`, `refresh`, `commit`, `fill`, `upload`,
 `dispatch`, `get`, `html`, `instance`, `view_data`, `id`, `acting_as`, `with_query_params`, `with_url_params`,
 `with_cookies`, `with_headers`, `without_lazy_loading`. Page responses get `assert_see_oxwire::<T>()` and
 `assert_dont_see_oxwire::<T>()`.
@@ -1073,12 +1080,14 @@ The helpers mirror Livewire's: `set` (a path or a map), `toggle`, `call`, `refre
 | `@persist('player')` | `@persist('player')` |
 | `@teleport('body')` | `@teleport('body')` |
 | `@script`, `@assets` | `@script`, `@assets` |
+| `{{ $this->total }}` | `{{ this.total }}` |
 | `@this`, `@entangle('x')` | `@this`, `@entangle('x')` |
 | `@island … @endisland`, `@placeholder` | `@island … @endisland`, `@placeholder` |
 | `wire:*`, `x-*`, `$wire` | unchanged: plain attributes, read by the client |
 
 All of these are in v0.1. oxblade's migration tool learns to rewrite `<livewire:…>` and `@livewire…` to the
-Oxwire forms. Oxwire doesn't accept the `livewire:` tag itself: the name belongs to Livewire.
+Oxwire forms and component property reads from `$this->name` to `this.name`.
+Oxwire doesn't accept the `livewire:` tag itself: the name belongs to Livewire.
 
 **The escaping trap**, documented prominently (it exists in Livewire too). `{{ }}` HTML-escapes, but a
 `wire:click` value is JavaScript. `wire:click="select('{{ name }}')"` is an injection when `name` holds

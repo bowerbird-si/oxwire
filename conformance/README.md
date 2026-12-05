@@ -6,6 +6,10 @@ Chromium runs the same user interactions for each backend and bundle. It
 gets all snapshots, checksums and session tokens from the backend under test.
 A PHP recording is never replayed against Oxwire.
 
+The cart case compares public properties read through the component receiver
+(`$this->quantity` and `this.quantity`) and computed properties read repeatedly in
+one render. It also checks request-local and shared cache invalidation.
+
 ## Install and record
 
 Use PHP 8.4 with the extensions required by Composer, Composer 2 and Node 22

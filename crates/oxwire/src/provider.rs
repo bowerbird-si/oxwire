@@ -151,6 +151,10 @@ impl ServiceProvider for OxwireServiceProvider {
                 .post(&update_path, update)
                 .middleware(LimitBody::bytes(max_body));
         });
+        #[cfg(feature = "testing")]
+        app.routing().web(|route| {
+            route.get(crate::test::PAGE, crate::test::mount_page);
+        });
         app.routing().assets("oxwire", laravel::embed!("assets/livewire"));
     }
 

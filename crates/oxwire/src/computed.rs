@@ -53,6 +53,10 @@ impl ComputedState {
         }
     }
 
+    pub(crate) fn contains(&self, name: &str) -> bool {
+        self.specs.iter().any(|spec| spec.name == name)
+    }
+
     fn spec(&self, name: &str) -> Result<ComputedSpec> {
         self.specs
             .iter()
@@ -195,6 +199,9 @@ fn computed_method<T: Component>(name: &str, state: &ComputedState) -> Result<(C
 pub(crate) struct RenderValues {
     pub instance: Box<dyn Instance>,
     pub state: ComputedState,
+    pub fields: crate::component::Props,
+    pub context: crate::component::Props,
+    pub error: Option<laravel::Error>,
 }
 
 impl RenderValues {

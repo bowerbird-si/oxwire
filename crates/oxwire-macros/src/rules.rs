@@ -17,12 +17,14 @@ pub(super) fn expand(input: DeriveInput) -> Result<Tokens> {
     let core = core();
     let serde_rename = serde_names(&input.attrs, false, false)?;
     let mut clauses = Vec::new();
+    let mut tagged_clauses = Vec::new();
     for field in &fields.named {
         let Some(ident) = &field.ident else {
             continue;
         };
         let attrs = field.attrs.iter().filter(|attr| attr.path().is_ident("rules"));
         let mut rules = Vec::new();
+        let mut tagged = Vec::new();
         let mut label = None;
         let mut live = false;
         let mut nullable = false;
@@ -50,7 +52,10 @@ pub(super) fn expand(input: DeriveInput) -> Result<Tokens> {
                         "message" => {
                             let args;
                             syn::parenthesized!(args in stream);
-                            let rule = constructor(&args, syn::Ident::parse_any(&args)?, &core)?;
+                            let name = syn::Ident::parse_any(&args)?;
+                            let rule = constructor(&args, name.clone(), &core)?;
+                            let tag = name.to_string();
+                            tagged.push(quote!(#rule.message(#tag)));
                             args.parse::<Token![,]>()?;
                             let message = args.parse::<LitStr>()?;
                             if !args.is_empty() {
@@ -58,7 +63,12 @@ pub(super) fn expand(input: DeriveInput) -> Result<Tokens> {
                             }
                             rules.push(quote!(#rule.message(#message)));
                         }
-                        _ => rules.push(constructor(stream, ident, &core)?),
+                        _ => {
+                            let tag = ident.to_string();
+                            let rule = constructor(stream, ident, &core)?;
+                            tagged.push(quote!(#rule.message(#tag)));
+                            rules.push(rule);
+                        }
                     }
                     if stream.is_empty() {
                         break;
@@ -82,6 +92,12 @@ pub(super) fn expand(input: DeriveInput) -> Result<Tokens> {
             .unwrap_or_else(|| apply_case(raw.trim_start_matches("r#"), serde_rename.as_deref()));
         let label = label.map(|label| quote!(rules = rules.label(#field_name, #label);));
         let nullable = nullable.then(|| quote!(rules = rules.nullable(#field_name);));
+        tagged_clauses.push(quote! {
+            if (!live_only || #live) && only.is_none_or(|only| only == #field_name) {
+                rules = rules.field(#field_name, [#(#tagged),*]);
+                #nullable
+            }
+        });
         clauses.push(quote! {
             if (!live_only || #live) && only.is_none_or(|only| only == #field_name) {
                 rules = rules.field(#field_name, [#(#rules),*]);
@@ -101,6 +117,12 @@ pub(super) fn expand(input: DeriveInput) -> Result<Tokens> {
                 let mut fields = Vec::new();
                 #(#clauses)*
                 (rules, fields)
+            }
+
+            fn __tagged_rules(only: Option<&str>, live_only: bool) -> Option<#core::__adapter::FrameworkRules> {
+                let mut rules = #core::__adapter::FrameworkRules::new();
+                #(#tagged_clauses)*
+                Some(rules)
             }
         }
     })

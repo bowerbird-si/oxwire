@@ -123,7 +123,7 @@ impl ConfirmPanel {
     }
 }
 
-#[oxwire::component(template = "<div>{{ oxwire().personal() }}|{{ oxwire().shared() }}</div>")]
+#[oxwire::component(template = "<div>{{ this.personal }}|{{ this.shared }}</div>")]
 #[derive(Serialize, Deserialize, Default)]
 struct CachedPanel {
     #[url]

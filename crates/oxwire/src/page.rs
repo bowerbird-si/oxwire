@@ -446,7 +446,7 @@ fn blade_error(message: &'static str) -> BladeError {
     BladeError::new(ErrorKind::Render, message, None)
 }
 
-fn record(name: &str, mut props: Props, slot: String) -> oxblade::error::Result<String> {
+pub(crate) fn record(name: &str, mut props: Props, slot: String) -> oxblade::error::Result<String> {
     FRAME
         .try_with(|frame| {
             let mut frame = frame.borrow_mut();
@@ -507,29 +507,32 @@ impl<'a> oxblade::value::Object<'a> for CurrentComponent {
         "OxwireComponent"
     }
 
-    fn method(
-        &self,
-        name: &str,
-        args: Vec<oxblade::value::Arg<'a, '_>>,
-    ) -> Option<oxblade::error::Result<BladeValue<'a>>> {
-        if !args.is_empty() {
-            return Some(Err(blade_error("computed properties do not take arguments")));
-        }
-        Some(
-            FRAME
-                .try_with(|frame| {
-                    let mut frame = frame.borrow_mut();
-                    let values = frame
-                        .computed
-                        .as_mut()
-                        .ok_or_else(|| blade_error("computed property outside a component view"))?;
-                    values
-                        .read(name)
-                        .map(owned_blade_value)
-                        .map_err(|_| blade_error("could not read Oxwire computed property"))
-                })
-                .unwrap_or_else(|_| Err(blade_error("computed property outside a component view"))),
-        )
+    fn field(&self, name: &str) -> Option<BladeValue<'a>> {
+        FRAME
+            .try_with(|frame| {
+                let mut frame = frame.borrow_mut();
+                let values = frame.computed.as_mut()?;
+                if let Some(value) = values.fields.get(name) {
+                    return Some(owned_blade_value(value.clone()));
+                }
+                if let Some(value) = values.context.get(name) {
+                    return Some(owned_blade_value(value.clone()));
+                }
+                if !values.state.contains(name) {
+                    return None;
+                }
+                match values.read(name) {
+                    Ok(value) => Some(owned_blade_value(value)),
+                    Err(error) => {
+                        // Object::field is infallible. Preserve the original error
+                        // and fail the whole render once control comes back to us.
+                        values.error.get_or_insert(error);
+                        Some(BladeValue::Null)
+                    }
+                }
+            })
+            .ok()
+            .flatten()
     }
 }
 
@@ -575,39 +578,39 @@ fn attribute(value: &AttributeValue) -> Value {
 }
 
 pub(crate) fn extensions(mut builder: BladeExtensions, config: &laravel::config::Config) -> BladeExtensions {
-    if inventory::iter::<Registration>
-        .into_iter()
-        .any(|entry| !entry.files.is_empty())
-    {
-        // The finder sees a real embedded view. Supply the selected component's
-        // static Rust literal before Blade parses it, using the same engine,
-        // render data and extensions as any other Blade view.
-        builder = builder.prepare_source(|source| {
-            if source == include_str!("../assets/views/component.blade.html")
-                && let Ok(Some(template)) = FRAME.try_with(|frame| frame.borrow().inline)
-            {
-                return template.to_owned();
-            }
-            source.to_owned()
-        });
-    }
+    // The Laravel adapter passes JSON and HTML layers only. Introduce a
+    // real object binding inside Oxblade while this render's frame is active.
+    builder = builder.prepare_source(|source| {
+        FRAME
+            .try_with(|frame| {
+                let frame = frame.borrow();
+                if frame.computed.is_none() {
+                    return source.to_owned();
+                }
+                let source = if source == include_str!("../assets/views/component.blade.html") {
+                    frame.inline.unwrap_or(source)
+                } else {
+                    source
+                };
+                format!("@inject(this: OxwireComponent){source}")
+            })
+            .unwrap_or_else(|_| source.to_owned())
+    });
     let style_options = config.section::<OxwireConfig>().clone();
     let script_options = style_options.clone();
     let script_config_options = style_options.clone();
     builder
-        .helper(
-            "oxwire",
-            Arc::new(|args| {
-                if !args.is_empty()
-                    || !FRAME
-                        .try_with(|frame| frame.borrow().computed.is_some())
-                        .unwrap_or_default()
+        .service(
+            "OxwireComponent",
+            Arc::new(|_| {
+                if FRAME
+                    .try_with(|frame| frame.borrow().computed.is_some())
+                    .unwrap_or_default()
                 {
-                    return Err(blade_error(
-                        "oxwire() requires an active component view and no arguments",
-                    ));
+                    Ok(BladeValue::object(CurrentComponent))
+                } else {
+                    Err(blade_error("no active Oxwire component view"))
                 }
-                Ok(BladeValue::object(CurrentComponent))
             }),
         )
         .component_prefix("oxwire", |_, name, context, output| {
@@ -917,6 +920,14 @@ impl Render<'_> {
             None => rendered,
         };
         self.budget.charge(markup.len())?;
+        #[cfg(feature = "testing")]
+        if memo.parent.is_none()
+            && let Some(probe) = self.request.extensions.get::<crate::test::Probe>()
+        {
+            probe.finish(&memo, instance, &cx);
+        }
+
+
         Ok((
             markup,
             ChildDescriptor {
@@ -967,12 +978,34 @@ impl Render<'_> {
         cx: &mut Cx,
         memo: &Memo,
     ) -> Result<(String, Vec<Pending>, Box<dyn Instance>, LayoutSlots)> {
-        let data = instance.view_data(cx).await?;
+        let fields = instance.view_fields()?;
+        let data = instance.view_data(cx, fields.clone()).await?;
         instance.hook(Lifecycle::Rendering, cx).await?;
         cx.computed_state.prefetch().await;
         let values = RenderValues {
             instance,
             state: std::mem::take(&mut cx.computed_state),
+            fields,
+            context: Props::from_iter([
+                ("id".into(), json!(memo.id)),
+                ("name".into(), json!(memo.name)),
+                ("page_url".into(), json!(cx.page_url())),
+                (
+                    "attributes".into(),
+                    memo.extra.get("attributes").cloned().unwrap_or_else(|| json!({})),
+                ),
+                (
+                    "slot".into(),
+                    json!(
+                        memo.extra
+                            .get("oxwireSlot")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                    ),
+                ),
+                ("errors".into(), crate::component::action_value(cx.errors())?),
+            ]),
+            error: None,
         };
         let (html, pending, values, slots) = self.view(registration, data, cx, memo, values)?;
         cx.computed_state = values.state;
@@ -1011,6 +1044,12 @@ impl Render<'_> {
             // The Blade adapter reads this view-local value into RequestContext.errors.
             data.insert("errors".into(), crate::component::action_value(cx.errors())?);
         }
+        #[cfg(feature = "testing")]
+        if memo.parent.is_none()
+            && let Some(probe) = self.request.extensions.get::<crate::test::Probe>()
+        {
+            probe.view(memo, &data);
+        }
         let mut view: View = laravel::view::view(name, data);
         if let Some(slot) = memo.extra.get("oxwireSlot").and_then(Value::as_str) {
             view = view.with_html("slot", Html::raw(slot));
@@ -1034,7 +1073,10 @@ impl Render<'_> {
         if self.budget.exceeded.load(Ordering::Relaxed) {
             return Err(protocol(Error::Limit));
         }
-        let values = frame.computed.ok_or_else(|| protocol(Error::Dehydrate))?;
+        let mut values = frame.computed.ok_or_else(|| protocol(Error::Dehydrate))?;
+        if let Some(error) = values.error.take() {
+            return Err(error);
+        }
         Ok((
             rendered?.into_string(),
             frame.pending,

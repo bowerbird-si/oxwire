@@ -112,3 +112,8 @@ pub use config::OxwireConfig;
 pub use page::{Page, page};
 pub use provider::OxwireServiceProvider;
 pub use routes::{BindingScope, PersistentMiddleware, PersistentPolicy};
+
+#[cfg(feature = "testing")]
+pub mod test;
+#[cfg(feature = "testing")]
+pub use test::test;

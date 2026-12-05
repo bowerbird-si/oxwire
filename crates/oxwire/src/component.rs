@@ -31,6 +31,11 @@ pub struct Cx {
     pub(crate) render_on_redirect: bool,
     pub(crate) page_mount: bool,
     is_update: bool,
+    #[cfg(feature = "testing")]
+    pub(crate) failed_rules: crate::ValidationErrors,
+    #[cfg(feature = "testing")]
+    pub(crate) testing: bool,
+
     errors: crate::ValidationErrors,
     pub(crate) computed_state: crate::computed::ComputedState,
 }
@@ -38,6 +43,10 @@ pub struct Cx {
 impl Cx {
     pub(crate) fn new(request: Request, page_url: String, is_update: bool) -> Self {
         Self {
+            #[cfg(feature = "testing")]
+            testing: request.extension::<crate::test::Probe>().is_some(),
+            #[cfg(feature = "testing")]
+            failed_rules: Default::default(),
             request,
             page_url,
             is_update,
@@ -265,6 +274,8 @@ impl Cx {
     /// ```
     pub fn reset_validation(&mut self) {
         self.errors.clear();
+        #[cfg(feature = "testing")]
+        self.failed_rules.clear();
     }
 
     /// Read the component's current validation errors.
@@ -282,12 +293,15 @@ impl Cx {
         if path.is_empty() {
             self.reset_validation();
         } else {
-            self.errors.retain(|name, _| {
+            let keep = |name: &String, _: &mut Vec<String>| {
                 name != path
                     && !name
                         .strip_prefix(path)
                         .is_some_and(|suffix| suffix.starts_with('.'))
-            });
+            };
+            self.errors.retain(keep);
+            #[cfg(feature = "testing")]
+            self.failed_rules.retain(keep);
         }
     }
 
@@ -369,7 +383,7 @@ impl Cx {
 /// struct Counter { count: i64 }
 /// assert_eq!(<Counter as oxwire::Component>::NAME, "counter");
 /// ```
-pub trait Component: Wire + Default + Send {
+pub trait Component: Wire + Default + Send + 'static {
     /// The registry name that appears on the wire, e.g. `counter`.
     const NAME: &'static str;
     /// Optional explicit Blade view name, e.g. `widgets.counter`.
@@ -590,6 +604,8 @@ pub fn protocol(error: Error) -> laravel::Error {
 }
 
 pub(crate) trait Instance: Send {
+    #[cfg(feature = "testing")]
+    fn into_any(self: Box<Self>) -> Box<dyn std::any::Any + Send>;
     fn mount<'a>(&'a mut self, cx: &'a mut Cx, props: &'a mut Props) -> ActionFuture<'a>;
     fn call<'a>(&'a mut self, cx: &'a mut Cx, call: Call) -> ActionFuture<'a>;
     fn set(&mut self, path: &crate::Path<'_>, value: Value) -> std::result::Result<(), crate::PathError>;
@@ -598,12 +614,19 @@ pub(crate) trait Instance: Send {
     fn permits_path(&self, path: &crate::Path<'_>) -> bool;
     fn hook<'a>(&'a mut self, phase: Lifecycle<'a>, cx: &'a mut Cx) -> HookFuture<'a>;
     fn wire_properties(&self) -> &'static [oxwire_core::__private::Field];
-    fn view_data<'a>(&'a mut self, cx: &'a mut Cx) -> ActionFuture<'a>;
+    fn view_data<'a>(&'a mut self, cx: &'a mut Cx, data: Props) -> ActionFuture<'a>;
+    fn view_fields(&self) -> Result<Props>;
     fn compute(&self, name: &str) -> Result<Value>;
     fn dehydrate(&self) -> Result<Props>;
 }
 
 impl<T: Component> Instance for T {
+    #[cfg(feature = "testing")]
+    fn into_any(self: Box<Self>) -> Box<dyn std::any::Any + Send> {
+        self
+    }
+
+
     fn mount<'a>(&'a mut self, cx: &'a mut Cx, props: &'a mut Props) -> ActionFuture<'a> {
         self.__mount(cx, props)
     }
@@ -667,11 +690,15 @@ impl<T: Component> Instance for T {
         }
     }
 
-    fn view_data<'a>(&'a mut self, cx: &'a mut Cx) -> ActionFuture<'a> {
+    fn view_fields(&self) -> Result<Props> {
+        match action_value(self)? {
+            Value::Object(data) => Ok(data),
+            _ => Err(protocol(Error::Dehydrate)),
+        }
+    }
+
+    fn view_data<'a>(&'a mut self, cx: &'a mut Cx, mut data: Props) -> ActionFuture<'a> {
         Box::pin(async move {
-            let Value::Object(mut data) = action_value(&*self)? else {
-                return Err(protocol(Error::Dehydrate));
-            };
             match self.__with(cx).await? {
                 Value::Null => {}
                 Value::Object(additional) => data.extend(additional),
