@@ -46,16 +46,19 @@ The spike showed:
 3. **Mounting a child inline.** When the template reaches `<oxwire:…>`, the handler:
    1. computes the key from the live frame;
    2. decides reuse against the previous memo, as Livewire's `pre-mount` does;
-   3. for a new child, runs the mount lifecycle (`boot`, `mount`, `booted`, `with()`) through
+   3. for a new child, runs the mount lifecycle (`boot`, `mount`, `booted`) through
       `Handle::current().block_on`. A child first reached on an update is newly mounted too: it gets the mount
       lifecycle, not `hydrate`, as in Livewire;
-   4. renders the child's template synchronously, nested in the same oxblade render, with the request's shared
+   4. prepares the render as Livewire's `render()` does: checks `skipRender` first and, only if the component
+      renders, runs `rendering` and `with()` (through `block_on`). A skipped child runs neither `with()` nor
+      `rendered`;
+   5. renders the child's template synchronously, nested in the same oxblade render, with the request's shared
       `RenderState`, budget and work allowance;
-   5. runs `rendered`, the dehydrate hooks and snapshot signing through `block_on`;
+   6. runs `rendered`, the dehydrate hooks and snapshot signing through `block_on`;
+   7. writes the finished markup;
+   8. resumes the parent.
 
    Every `block_on` stage runs under the render's deadline (see below).
-   6. writes the finished markup;
-   7. resumes the parent.
 
    A `block_on` call never contains a Blade render, and a Blade render never sits inside a `block_on` poll. The
    stages alternate, so nesting works at any depth without a second blocking slot.
@@ -94,6 +97,15 @@ at 8 stalled on 50 concurrent pages, even with timer-only mounts. The admission 
     workers and the mounts' own blocking work.
   - Boot fails with a configuration error if `render_concurrency` is 0, or if it leaves fewer than
     `worker_threads + 1` slots free.
+- **Blocking jobs count until they exit.** A timed-out render can leave a blocking job running: Tokio can't
+  abort a `spawn_blocking` closure. So admission counts outstanding blocking work as reserved capacity until
+  the closure returns, not until the render ends:
+  - Oxwire's own `spawn_blocking` wrapper, which Oxwire's code and documented hooks use, takes a capacity
+    token from the same headroom accounting. The token is released when the closure exits.
+  - Admission admits a render only while render permits plus outstanding tokens leave the required headroom.
+    While timed-out jobs still occupy headroom, new requests get a 503 at admission.
+  - Blocking calls Oxwire can't see (driver-internal `spawn_blocking`) must be bounded: the supported-host
+    contract requires statement and connect timeouts on database and other drivers.
 - **Hosts that can't reserve capacity are unsupported.** Admission can only reserve capacity Oxwire owns. A
   host that runs requests from inside `spawn_blocking`, or shares the blocking pool with unrelated long-running
   jobs, can exhaust the pool outside admission's view, so the docs list it as unsupported, with that reason.
@@ -116,11 +128,14 @@ at 8 stalled on 50 concurrent pages, even with timer-only mounts. The admission 
   for it, so Oxwire can't detect it. On a multi-thread runtime, a render under a `LocalSet` passes the flavour
   check and **may panic** inside Tokio. The docs and the parity table say exactly this.
 - **Tests:**
-  - `#[tokio::test]` and `#[laravel::test]` default to current-thread runtimes. Laravel's test macro currently
-    has no option to change that.
-  - Oxwire's test helper (`oxwire::test`) documents the pattern next to its signature:
-    `#[tokio::test(flavor = "multi_thread", worker_threads = 2)]`.
-  - A test on a current-thread runtime gets the configuration error, not a silent different model.
+  - `#[tokio::test]` and `#[laravel::test]` build runtimes Oxwire doesn't support: current-thread by default,
+    and even with `flavor = "multi_thread"`, a runtime admission didn't size. Laravel's test macro has no
+    option to change that.
+  - Tests use a plain `#[test]` with Oxwire's test helper (`oxwire::test`). The helper builds the runtime
+    through the runtime-builder helper and runs each render on a spawned request task, as the server does.
+    Its docs show that pattern.
+  - A test that renders on a current-thread runtime gets the configuration error, not a silent different
+    model.
 
 ### Cancellation, panics and deadlines
 
@@ -130,8 +145,16 @@ at 8 stalled on 50 concurrent pages, even with timer-only mounts. The admission 
   - The dispatcher checks the deadline between stages and again when the synchronous render returns.
   - On expiry the render fails with a 504 and its permit is released. A render never returns success after
     its deadline.
+  - **Streamed updates:** the 504 applies only before the response is committed. Once a streamed update has
+    committed its 200 and sent frames, deadline expiry ends the stream with a clean EOF and no final update,
+    per the existing stream contract.
   - Synchronous Blade work can't be interrupted, but it's bounded by the render budget and work allowance
     (oxblade) and Oxwire's request caps (`max_mounts`, depth, aggregate output).
+  - **Hooks must yield.** The deadline acts only at await points and between stages. A hook that blocks
+    synchronously inside its poll (a sync driver call, `std::thread::sleep`, a busy loop) holds the thread and
+    the permit until it returns. The 504 comes at the next deadline check. Synchronous blocking inside hooks is
+    documented as unsupported, next to the other unsupported patterns. Blocking work goes through Oxwire's
+    `spawn_blocking` wrapper.
   - The deadline also breaks wait cycles. A mount awaiting a DB connection held by a request still queued for
     admission fails at the deadline and frees the permit, and the queued request proceeds.
 - **Client disconnect.** A request future can only be dropped between polls. A render that has entered
@@ -146,7 +169,7 @@ at 8 stalled on 50 concurrent pages, even with timer-only mounts. The admission 
 ### Native-observable work
 
 - **Runs once per component:**
-  - `mount`, `with()` and the view data;
+  - `mount`, and `with()` with the view data (only when the component renders);
   - computed properties, memoised per instance;
   - `rendered` and the dehydrate hooks;
   - snapshot signing.
@@ -214,7 +237,8 @@ headers, fragments and view-test metadata.
 
   Its seeds:
   - WP66's named fixtures;
-  - the spike's discarded-section, `@once` gate and skip-render cases;
+  - the spike's discarded-section, `@once` gate and skip-render cases, with the skip fixture asserting that
+    the `with()` counter stays 0;
   - a reused child followed by a newly rendered one;
   - a new child whose own `wire:key` shifts a later sibling;
   - a first-child mount failure that stops later siblings;
@@ -227,6 +251,8 @@ headers, fragments and view-test metadata.
     regression test under an external watchdog. The spike reproduced the stall without admission. Nothing has
     run it with admission yet.
   - A mount awaiting `spawn_blocking` at the minimum allowed headroom completes.
+  - Repeated render timeouts while long blocking calls (through Oxwire's wrapper) keep running never exhaust
+    the headroom. New requests get a 503 until the jobs exit and capacity returns, then succeed.
   - A boot with too little headroom fails with the configuration error.
   - An update rejected by admission (503) leaves an action counter untouched, and nothing ran.
 - **Runtime tests:**
@@ -241,6 +267,8 @@ headers, fragments and view-test metadata.
   - a mount awaits a DB connection held by a request queued for admission: it fails with a 504 at the
     deadline, the queued request completes, and nothing stalls;
   - a render whose synchronous part runs past the deadline returns a 504, not success;
+  - a streamed update whose deadline expires before it commits returns a 504; one that expires after
+    committing 200 ends with a clean EOF and no final update;
   - a request is dropped while waiting for admission: no permit is consumed;
   - a mount panics: the response is a 500, the permit is released, and the next request is served.
 
