@@ -12,6 +12,13 @@ final class OracleServiceProvider extends ServiceProvider
 {
     public const CLOCK = '2026-12-04T10:00:00+00:00';
 
+    public function register(): void
+    {
+        if (getenv('OXWIRE_ORACLE_CASE') === 'legacy') {
+            config(['livewire.legacy_model_binding' => true]);
+        }
+    }
+
     public function boot(): void
     {
         Date::setTestNow(self::CLOCK);
@@ -38,6 +45,11 @@ final class OracleServiceProvider extends ServiceProvider
         Livewire::component('nesting', Nesting::class);
         Livewire::component('nesting-child', NestingChild::class);
         Livewire::component('lazy-value', LazyValue::class);
+        Livewire::component('model-panel', ModelPanel::class);
+        Livewire::component('legacy-panel', LegacyPanel::class);
+        if (in_array(getenv('OXWIRE_ORACLE_CASE'), ['model', 'legacy'], true)) {
+            ModelRow::seed();
+        }
         Livewire::component('reactivity', Reactivity::class);
         Livewire::component('reactivity-child', ReactivityChild::class);
         Livewire::component('slots', Slots::class);

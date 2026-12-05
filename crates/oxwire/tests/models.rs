@@ -1,0 +1,258 @@
+//! Model keys are authenticated, locked, and resolved as one identity map.
+
+#![cfg(feature = "testing")]
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use laravel::{
+    Application,
+    config::{Env, database::ConnectionConfig},
+    db,
+    model::model,
+};
+use oxblade_laravel::{BladeEngine, BladeServiceProvider};
+use oxwire::{Model, Models, OxwireServiceProvider, WireModel, prelude::*};
+
+#[model(route_key = "slug")]
+#[derive(WireModel)]
+struct FrameworkNote {
+    id: i64,
+    slug: String,
+}
+
+struct Row {
+    key: u64,
+    caption: &'static str,
+}
+
+static BATCHES: AtomicUsize = AtomicUsize::new(0);
+
+impl WireModel for Row {
+    type Key = u64;
+
+    fn wire_key(&self) -> u64 {
+        self.key
+    }
+
+    async fn load(key: u64) -> Result<Option<Self>> {
+        Ok((key == 1).then_some(Self {
+            key,
+            caption: "from database",
+        }))
+    }
+
+    async fn load_many(keys: Vec<u64>) -> Result<Vec<Self>> {
+        BATCHES.fetch_add(1, Ordering::Relaxed);
+        assert!(keys.len() <= 2);
+        let mut rows = Vec::new();
+        for key in keys {
+            if let Some(row) = Self::load(key).await? {
+                rows.push(row);
+            }
+        }
+        Ok(rows)
+    }
+}
+
+#[oxwire::component(template = "<section>{{ caption }}</section>")]
+#[derive(Serialize, Deserialize, Default)]
+struct ModelPanel {
+    row: Option<Model<Row>>,
+    rows: Models<Row>,
+}
+
+#[oxwire::actions]
+impl ModelPanel {
+    pub fn mount(&mut self, missing: Option<bool>) {
+        let key = if missing.unwrap_or(false) { 2 } else { 1 };
+        self.row = Some(Model::new(Row {
+            key,
+            caption: "from mount",
+        }));
+        self.rows = Models::from_rows([Row {
+            key,
+            caption: "from mount",
+        }]);
+    }
+
+    fn with(&self) -> Result<Value> {
+        let row = self.row.as_ref().ok_or_else(|| laravel::abort(500))?.get()?;
+        let first = self
+            .rows
+            .entries()
+            .first()
+            .ok_or_else(|| laravel::abort(500))?
+            .get()?;
+        if row.caption == "from database" {
+            assert!(std::ptr::eq(row, first));
+        }
+        Ok(json!({"caption": row.caption}))
+    }
+}
+
+#[tokio::test]
+async fn model_fields_share_one_batch_and_missing_rows_are_404()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let application = Application::configure()
+        .replace_env(Env::default())
+        .with_env("APP_URL", "http://app.test")
+        .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+        .with_providers(|providers| {
+            providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+            providers.add(OxwireServiceProvider::default());
+        })
+        .with_config(|config, _| {
+            let mut connection = ConnectionConfig::new("sqlite::memory:");
+            connection.max_connections = 1;
+            config.database.default = "test".into();
+            config.database.add_connection("test", connection);
+        })
+        .try_create()?;
+    application
+        .scope(async || -> Result<()> {
+            db::query!("CREATE TABLE framework_notes (id INTEGER PRIMARY KEY, slug TEXT NOT NULL)")
+                .statement()
+                .await?;
+            db::query!("INSERT INTO framework_notes VALUES (8, 'note')")
+                .statement()
+                .await?;
+            let notes = FrameworkNote::load_many(vec![8]).await?;
+            assert_eq!(notes.first().map(WireModel::wire_key), Some(8));
+            Ok(())
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+    let mut component = oxwire::test::<ModelPanel>(&application).mount(()).await;
+    component.assert_see("from mount");
+    let data = oxwire::dehydrate(component.instance())?;
+    assert_eq!(data["row"], json!([null, {"s": "mdl", "key": 1}]));
+    assert_eq!(data["rows"], json!([null, {"s": "elcln", "keys": [1]}]));
+    assert_eq!(component.get("row"), Some(Value::Null));
+    component
+        .refresh()
+        .await
+        .assert_status(200)
+        .assert_see("from database");
+    assert_eq!(BATCHES.load(Ordering::Relaxed), 1);
+    component.set("row", 2).await.assert_status(419);
+    component.set("rows.0", 2).await.assert_status(419);
+    assert_eq!(BATCHES.load(Ordering::Relaxed), 1);
+
+    let mut missing = oxwire::test::<ModelPanel>(&application)
+        .mount(json!({"missing":true}))
+        .await;
+    missing.refresh().await.assert_status(404);
+    assert_eq!(BATCHES.load(Ordering::Relaxed), 2);
+    Ok(())
+}
+
+#[derive(Serialize)]
+struct Draft {
+    id: u64,
+    title: &'static str,
+    secret: &'static str,
+    comments: Vec<Comment>,
+}
+
+#[derive(Serialize)]
+struct Comment {
+    body: &'static str,
+    private_note: &'static str,
+}
+
+impl WireModel for Draft {
+    type Key = u64;
+
+    fn wire_key(&self) -> u64 {
+        self.id
+    }
+
+    async fn load(key: u64) -> Result<Option<Self>> {
+        Ok(Some(Self {
+            id: key,
+            title: "title",
+            secret: "hidden attribute",
+            comments: vec![Comment {
+                body: "comment",
+                private_note: "hidden relation field",
+            }],
+        }))
+    }
+}
+
+struct Editable;
+
+impl oxwire::LegacyPolicy for Editable {
+    fn rules() -> oxwire::LegacyRules {
+        use laravel::validation::Rule;
+        oxwire::LegacyRules::default()
+            .field("title", [Rule::required()])
+            .field("comments.*.body", [Rule::required()])
+    }
+}
+
+#[oxwire::component(template = "<div>{{ title }}</div>")]
+#[derive(Serialize, Deserialize, Default)]
+struct LegacyPanel {
+    draft: Option<oxwire::LegacyModel<Draft, Editable>>,
+}
+
+#[oxwire::actions]
+impl LegacyPanel {
+    async fn mount(&mut self) -> Result<()> {
+        let draft = Draft::load(4).await?.ok_or_else(|| laravel::abort(404))?;
+        self.draft = Some(oxwire::LegacyModel::new(draft)?);
+        Ok(())
+    }
+
+    fn with(&self) -> Result<Value> {
+        let draft = self.draft.as_ref().ok_or_else(|| laravel::abort(404))?;
+        Ok(json!({"title":draft.attributes()["title"]}))
+    }
+}
+
+#[tokio::test]
+async fn legacy_rules_filter_and_protect_adjacent_fields_in_whole_writes_and_relations()
+-> std::result::Result<(), Box<dyn std::error::Error>> {
+    let application = Application::configure()
+        .replace_env(Env::default())
+        .with_env("APP_URL", "http://app.test")
+        .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+        .with_providers(|providers| {
+            providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+            providers.add(OxwireServiceProvider::default());
+        })
+        .try_create()?;
+    let mut component = oxwire::test::<LegacyPanel>(&application).mount(()).await;
+    assert!(!component.html().contains("hidden attribute"));
+    assert!(!component.html().contains("hidden relation field"));
+    component
+        .set("draft.title", "changed")
+        .await
+        .assert_status(200)
+        .assert_see("changed");
+    component
+        .set("draft.comments.0.body", "changed")
+        .await
+        .assert_status(200);
+    component
+        .set("draft.secret", "not writable")
+        .await
+        .assert_status(500);
+    component
+        .set("draft", json!({"title": "next", "secret": "not writable"}))
+        .await
+        .assert_status(500);
+    component
+        .set(
+            "draft.comments",
+            json!([{"body": "next", "private_note": "not writable"}]),
+        )
+        .await
+        .assert_status(500);
+    component
+        .set("draft.comments.0.private_note", "__rm__")
+        .await
+        .assert_status(500);
+    Ok(())
+}

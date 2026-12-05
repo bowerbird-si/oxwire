@@ -130,6 +130,10 @@ pub enum Shape {
     Leaf(Leaf),
     /// A protected model key.
     Model,
+    /// A locked list of signed model keys.
+    Models,
+    /// Rule-filtered legacy model attributes with an authenticated key.
+    LegacyModel,
     /// A protected upload handle.
     Upload,
     /// A field that never travels across the wire.
@@ -165,7 +169,7 @@ impl Shape {
     pub fn protected(&self) -> bool {
         fn walk(shape: Shape, visited: &mut HashSet<&'static str>) -> bool {
             match shape {
-                Shape::Skip | Shape::Model | Shape::Upload => true,
+                Shape::Skip | Shape::Model | Shape::Models | Shape::LegacyModel | Shape::Upload => true,
                 Shape::Struct { name, fields, .. } => {
                     visited.insert(name) && fields.iter().any(|f| f.locked || walk((f.shape)(), visited))
                 }
@@ -201,6 +205,7 @@ impl Shape {
                 inner().check_path(tail)
             }
             Self::Map(inner) => inner().check_path(tail),
+            Self::LegacyModel => Ok(()),
             _ => Err(PathError::Unknown),
         }
     }
@@ -343,7 +348,9 @@ pub fn decode_new<T: DeserializeOwned>(shape: Shape, value: Value) -> Result<T, 
 fn normalize_new(shape: Shape, value: Value) -> Result<Value, PathError> {
     Ok(match shape {
         Shape::Leaf(leaf) => coerce(leaf, value),
-        Shape::Model | Shape::Upload | Shape::Skip => return Err(PathError::Protected),
+        Shape::Model | Shape::Models | Shape::LegacyModel | Shape::Upload | Shape::Skip => {
+            return Err(PathError::Protected);
+        }
         Shape::Option(inner) => {
             if inner().protected() && value.is_null() {
                 return Err(PathError::Protected);
@@ -473,7 +480,7 @@ impl<T: Wire> Wire for Option<T> {
     fn edit(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
         // Option<ModelKey<_>> and Option<UploadHandle> do not have a writable outer shell.
         let shape = T::shape();
-        if matches!(shape, Shape::Model | Shape::Upload | Shape::Skip) {
+        if matches!(shape, Shape::Model | Shape::Models | Shape::Upload | Shape::Skip) {
             return Err(PathError::Protected);
         }
         if path.is_empty() && value.as_ref().is_none_or(Value::is_null) {
@@ -681,7 +688,7 @@ map!(IndexMap, H; shift_remove);
 /// Whether the shape is a protected model or upload, including optional forms.
 pub fn protected_echo(shape: Shape) -> bool {
     match shape {
-        Shape::Model | Shape::Upload => true,
+        Shape::Model | Shape::Models | Shape::Upload => true,
         Shape::Option(inner) => protected_echo(inner()),
         _ => false,
     }

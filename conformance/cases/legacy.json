@@ -1,0 +1,15 @@
+{
+  "id": "legacy",
+  "path": "/legacy",
+  "steps": [
+    { "text": "#saved-title", "equals": "First" },
+    { "type": "#legacy-title", "value": "Changed" },
+    { "click": "#save-legacy" },
+    { "idle": true, "updates": 1 },
+    { "text": "#saved-title", "equals": "Changed" }
+  ],
+  "negative": {
+    "trigger": "#save-legacy",
+    "checks": ["unlisted-model-attribute"]
+  }
+}

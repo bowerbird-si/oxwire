@@ -771,12 +771,17 @@ impl Shop {
   ```
 
   `#[derive(oxwire::WireModel)]` implements it on a framework `#[model]` type with `find` and `find_many`.
+  The derive reads `id` by default. For another primary-key field, declare
+  `#[wire_model(key = account_number)]`. The route key does not participate.
   Hydration runs in two phases: first decode the keys, then resolve every model field in one async pass through
   a per-request identity map. A missing row is a 404, as Livewire's `firstOrFail` is. `Models<T>` keeps keys in
   order and calls `load_many`. As in Livewire, a model can't be a `wire:model` target; editable model data goes
   in a form struct.
 - **Legacy model binding** (Livewire's `legacy_model_binding`) is opt-in and a separate policy from the model
-  lock ([threat model](threat-model.md#trust-rules-for-the-composition-features)).
+  lock ([threat model](threat-model.md#trust-rules-for-the-composition-features)). Use
+  `LegacyModel<Post, PostEdits>` with a `LegacyPolicy` whose `LegacyRules` declare validation and exactly
+  which attribute and relation paths may be shared. Read unsaved changes with `attributes()` and the
+  original record with `record()`. Persisting changes is an explicit application action.
 - **URL binding** emits `effects.url` on mount and reads the query on mount (from `Referer` when the component
   mounts inside an update, as Livewire does for lazy children).
 - **Session properties** (`#[session]`) use Livewire's logical default key, `lw` plus the CRC32 of the component

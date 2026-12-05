@@ -210,27 +210,32 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
         request: &parts,
     };
     // Validate all signed identities and browser write paths before application code.
-    let mut prepared = Vec::with_capacity(verified.len());
-    for ((snapshot, entry), component) in verified.iter().zip(&registry).zip(input.components) {
-        let instance = (entry.hydrate)(snapshot)?;
-        for path in component.updates.keys() {
-            let path = checked_path(path, &runtime)?;
-            if path
-                .segments()
-                .first()
-                .is_some_and(|field| snapshot.memo().props.iter().any(|prop| prop == field))
-            {
-                return Err(laravel::abort_with(
-                    500,
-                    "Cannot mutate a reactive Oxwire property",
-                ));
+    let mut prepared = crate::model::hydrate(|| {
+        let mut prepared = Vec::with_capacity(verified.len());
+        for ((snapshot, entry), component) in verified.iter().zip(&registry).zip(input.components) {
+            let instance = (entry.hydrate)(snapshot)?;
+            for (path, value) in &component.updates {
+                let path = checked_path(path, &runtime)?;
+                if path
+                    .segments()
+                    .first()
+                    .is_some_and(|field| snapshot.memo().props.iter().any(|prop| prop == field))
+                {
+                    return Err(laravel::abort_with(
+                        500,
+                        "Cannot mutate a reactive Oxwire property",
+                    ));
+                }
+                if !instance.permits_path(&path) {
+                    return Err(protocol(Error::Snapshot));
+                }
+                instance.check_legacy_write(&path, value)?;
             }
-            if !instance.permits_path(&path) {
-                return Err(protocol(Error::Snapshot));
-            }
+            prepared.push(Some((instance, component)));
         }
-        prepared.push(Some((instance, component)));
-    }
+        Ok(prepared)
+    })
+    .await?;
 
     let mut responses: Vec<_> = (0..verified.len()).map(|_| None).collect();
     let mut removed = BTreeSet::new();

@@ -12,6 +12,8 @@ pub enum PathError {
     Unknown,
     /// A protected value would be written, moved unsafely or removed.
     Protected,
+    /// A legacy model path has no explicit validation rule.
+    LegacyRule,
     /// An index is malformed or out of bounds.
     Index,
     /// The JSON value cannot be decoded into the declared type.
@@ -25,6 +27,7 @@ impl fmt::Display for PathError {
             Self::Depth => "update path is too deep",
             Self::Unknown => "unknown update path",
             Self::Protected => "update would write or remove protected state",
+            Self::LegacyRule => "legacy model update has no matching validation rule",
             Self::Index => "invalid update index",
             Self::Value => "value does not match the declared field type",
         })
@@ -73,9 +76,10 @@ impl Error {
         match self {
             Self::Malformed | Self::Path(PathError::Syntax) => 404,
             Self::Limit | Self::Path(PathError::Depth) => 413,
-            Self::Checksum | Self::Snapshot | Self::Child | Self::Path(_) => 419,
             Self::RateLimited => 429,
             Self::Forbidden => 403,
+            Self::Path(PathError::LegacyRule) => 500,
+            Self::Checksum | Self::Snapshot | Self::Child | Self::Path(_) => 419,
             Self::Dehydrate | Self::UnsafeInteger(_) | Self::RootElement | Self::Attribute => 500,
         }
     }
@@ -99,7 +103,9 @@ impl fmt::Display for Error {
             Self::RateLimited => f.write_str("snapshot failure quota exceeded"),
             Self::Forbidden => f.write_str("component access denied"),
             Self::Dehydrate => f.write_str("cannot serialize component state"),
-            Self::UnsafeInteger(path) => write!(f, "integer is outside the safe JavaScript range at {path}"),
+            Self::UnsafeInteger(path) => {
+                write!(f, "integer is outside the safe JavaScript range at {path}")
+            }
             Self::RootElement => f.write_str("rendered component must have exactly one root element"),
             Self::Attribute => f.write_str("invalid or duplicate root attribute"),
         }

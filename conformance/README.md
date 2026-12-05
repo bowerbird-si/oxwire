@@ -12,7 +12,7 @@ one render. It also checks request-local and shared cache invalidation.
 
 ## Install and record
 
-Use PHP 8.4 with the extensions required by Composer, Composer 2 and Node 22
+Use PHP 8.4 with PDO SQLite and the extensions required by Composer, Composer 2 and Node 22
 or newer. From the repository root:
 
 ```sh
@@ -41,6 +41,8 @@ to keep the recorded origin and its signatures stable.
 To run the oracle separately, start `php artisan serve --host=127.0.0.1 --port=19813`
 in `conformance/php/`. This app uses a public fixture key, a frozen Laravel clock
 and deterministic component IDs. It is for local tests only.
+For the data fixtures, set `OXWIRE_ORACLE_CASE` to `model` or `legacy`
+when starting the standalone PHP server so it seeds the appropriate in-memory database.
 
 The Rust recorder starts two loopback-only instances, one per bundle, and stops
 them after the recording. It checks the served bytes, script integrity, versioned

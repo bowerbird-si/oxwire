@@ -140,6 +140,74 @@ fn transform(
             }
         };
     }
+    if let Shape::Models = shape {
+        // Livewire v4.4.11, SupportModels/EloquentCollectionSynth.php (MIT).
+        let keys = match direction {
+            Direction::Encode => value,
+            Direction::Decode => {
+                let (payload, mut meta) = unwrap(value)?;
+                if !payload.is_null() || meta.remove("s").as_ref().and_then(Value::as_str) != Some("elcln") {
+                    return Err(Error::Snapshot);
+                }
+                let keys = meta.remove("keys").ok_or(Error::Snapshot)?;
+                if !meta.is_empty() {
+                    return Err(Error::Snapshot);
+                }
+                keys
+            }
+        };
+        let Value::Array(values) = &keys else {
+            return Err(direction.error());
+        };
+        for value in values {
+            if value.is_null() {
+                return Err(direction.error());
+            }
+            validate_key(value, path, direction)?;
+        }
+        return Ok(match direction {
+            Direction::Encode => json!([null, {"s": "elcln", "keys": keys}]),
+            Direction::Decode => keys,
+        });
+    }
+    if let Shape::LegacyModel = shape {
+        // Livewire v4.4.11, SupportLegacyModels/EloquentModelSynth.php (MIT).
+        // The discriminator is known from the application state type.
+        return match direction {
+            Direction::Encode => {
+                let Value::Object(mut data) = value else {
+                    return Err(Error::Dehydrate);
+                };
+                let key = data.shift_remove("key").ok_or(Error::Dehydrate)?;
+                if key.is_null() {
+                    return Err(Error::Dehydrate);
+                }
+                validate_key(&key, path, direction)?;
+                let attrs = data
+                    .shift_remove("attributes")
+                    .and_then(|v| v.as_object().cloned())
+                    .ok_or(Error::Dehydrate)?;
+                let attrs = transform_object(Shape::Leaf(crate::wire::Leaf::Opaque), attrs, path, direction)?;
+                Ok(json!([attrs, {"s": "elmdl", "key": key}]))
+            }
+            Direction::Decode => {
+                let (payload, mut meta) = unwrap(value)?;
+                if meta.shift_remove("s").as_ref().and_then(Value::as_str) != Some("elmdl") {
+                    return Err(Error::Snapshot);
+                }
+                let key = meta.shift_remove("key").ok_or(Error::Snapshot)?;
+                validate_key(&key, path, direction)?;
+                let Value::Object(attrs) = payload else {
+                    return Err(Error::Snapshot);
+                };
+                if !meta.is_empty() || key.is_null() {
+                    return Err(Error::Snapshot);
+                }
+                let attrs = transform_object(Shape::Leaf(crate::wire::Leaf::Opaque), attrs, path, direction)?;
+                Ok(json!({"key": key, "attributes": attrs}))
+            }
+        };
+    }
     if let Shape::Upload = shape {
         return if value.is_string() {
             Ok(value)

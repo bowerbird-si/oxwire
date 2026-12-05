@@ -665,6 +665,7 @@ pub(crate) trait Instance: Send {
     fn state(&self) -> Result<Value>;
     fn listener_names(&self) -> Result<Vec<String>>;
     fn client_js(&mut self) -> Props;
+    fn check_legacy_write(&self, path: &crate::Path<'_>, value: &Value) -> Result<()>;
     fn permits_path(&self, path: &crate::Path<'_>) -> bool;
     fn hook<'a>(&'a mut self, phase: Lifecycle<'a>, cx: &'a mut Cx) -> HookFuture<'a>;
     fn wire_properties(&self) -> &'static [oxwire_core::__private::Field];
@@ -742,6 +743,16 @@ impl<T: Component> Instance for T {
 
     fn state(&self) -> Result<Value> {
         action_value(self)
+    }
+
+    fn check_legacy_write(&self, path: &crate::Path<'_>, value: &Value) -> Result<()> {
+        if crate::legacy::contains_legacy(T::shape(), path.segments()) {
+            let removed = value.as_str() == Some("__rm__");
+            let _ = self
+                .edit(path.segments(), (!removed).then(|| value.clone()))
+                .map_err(|error| protocol(error.into()))?;
+        }
+        Ok(())
     }
 
     fn permits_path(&self, path: &crate::Path<'_>) -> bool {

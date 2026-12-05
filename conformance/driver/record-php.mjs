@@ -14,7 +14,7 @@ const oracle = spawn(process.env.PHP_BIN || 'php', [
   '-S', `127.0.0.1:${port}`, '-t', 'public', 'public/index.php',
 ], {
   cwd: new URL('../php/', import.meta.url),
-  env: { ...process.env, OXWIRE_ORACLE_SESSION_DIR: sessionDir },
+  env: { ...process.env, OXWIRE_ORACLE_SESSION_DIR: sessionDir, OXWIRE_ORACLE_CASE: caseId },
   stdio: ['ignore', 'ignore', 'pipe'],
 });
 let log = '';

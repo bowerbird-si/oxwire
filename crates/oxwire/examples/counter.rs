@@ -12,6 +12,8 @@ mod events;
 mod lazy_fixture;
 #[path = "counter-fixtures/lifecycle.rs"]
 mod lifecycle;
+#[path = "counter-fixtures/model-fixture.rs"]
+mod model_fixture;
 #[path = "counter-fixtures/modelable.rs"]
 mod modelable;
 #[path = "counter-fixtures/nesting.rs"]
@@ -94,6 +96,8 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
                     ("/events", "counter-fixture::events-page"),
                     ("/nesting", "counter-fixture::nesting-page"),
                     ("/lazy", "counter-fixture::lazy-page"),
+                    ("/model", "counter-fixture::model-page"),
+                    ("/legacy", "counter-fixture::legacy-page"),
                     ("/lazy-bundle", "counter-fixture::lazy-bundle-page"),
                     ("/reactivity", "counter-fixture::reactivity-page"),
                     ("/slots", "counter-fixture::slots-page"),

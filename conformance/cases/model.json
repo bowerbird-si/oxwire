@@ -1,0 +1,11 @@
+{
+  "id": "model",
+  "path": "/model",
+  "steps": [
+    { "text": "#swap-model", "equals": "First" },
+    { "text": "#collection", "equals": "Second, First" },
+    { "click": "#swap-model" },
+    { "idle": true, "updates": 1 },
+    { "text": "#swap-model", "equals": "Second" }
+  ]
+}

@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 
 // These are invalid-input checks for the fixture app, not inputs for real apps.
 const invalidCases = {
+  'unlisted-model-attribute'(component) {
+    component.updates['draft.secret'] = 'not writable';
+  },
   'flipped-checksum'(component) {
     // Change the checksum's first byte without re-encoding the signed payload.
     const snapshot = JSON.parse(component.snapshot);

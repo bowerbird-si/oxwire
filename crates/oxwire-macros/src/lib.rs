@@ -9,6 +9,17 @@ use syn::{
     spanned::Spanned as _,
 };
 
+mod model;
+
+/// Restore framework models by their database key. The default field is
+/// `id`; use `#[wire_model(key = field)]` for another primary key.
+#[proc_macro_derive(WireModel, attributes(wire_model))]
+pub fn derive_wire_model(input: TokenStream) -> TokenStream {
+    model::expand(parse_macro_input!(input as DeriveInput))
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
 /// Generate a typed `Wire` policy for a named struct or an opaque enum.
 ///
 /// A field can use `#[locked]`, `#[wire(skip)]`, `#[wire(leaf)]`, or
