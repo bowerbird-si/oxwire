@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { compare, extractData } from './compare.mjs';
+import { compare, extractData, statusClass } from './compare.mjs';
 import { protocolMarkup } from './html.mjs';
 
 const fixture = JSON.parse(readFileSync(new URL('../fixtures/counter.json', import.meta.url)));
@@ -89,4 +89,13 @@ test('report request, HTML, snapshot, effect and status regressions', () => {
     assert.equal(failures.length, 1);
     assert.match(failures[0], expected);
   }
+});
+
+test('negative statuses compare by the client reaction, not the exact code', () => {
+  assert.equal(statusClass(200), 'ok');
+  assert.equal(statusClass(419), 'expired');
+  for (const code of [403, 404, 413, 429, 500]) assert.equal(statusClass(code), 'error-dialog');
+  assert.deepEqual(compare(fixture, edits(run => { run.negative['oversized-body'] = 413; })), []);
+  assert.deepEqual(compare(fixture, edits(run => { run.negative['lifecycle-hook'] = 404; })), []);
+  assert.equal(compare(fixture, edits(run => { run.negative['locked-path'] = 500; })).length, 1);
 });

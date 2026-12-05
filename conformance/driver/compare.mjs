@@ -96,7 +96,23 @@ function normalizeRun(run, { backend, origin }) {
       },
     };
   });
-  return { assetSha384: run.assetSha384, initial, updates, negative: run.negative };
+  return { assetSha384: run.assetSha384, initial, updates, negative: statusClasses(run.negative) };
+}
+
+// The pinned client reacts to a failed update in only three ways
+// (js/request/index.js in Livewire 4.4.11): success, the "page expired" prompt
+// for 419, and the error dialog for every other non-2xx status. Negative cases
+// are compared by that observable class, so a backend may answer an oversized
+// body with 413 where Livewire answers 500. The raw codes stay in the fixtures.
+export function statusClass(status) {
+  if (status >= 200 && status < 300) return 'ok';
+  if (status === 419) return 'expired';
+  return 'error-dialog';
+}
+
+function statusClasses(negative) {
+  if (!negative) return negative;
+  return Object.fromEntries(Object.entries(negative).map(([name, status]) => [name, statusClass(status)]));
 }
 
 function escapeRegExp(value) {

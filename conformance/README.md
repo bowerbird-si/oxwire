@@ -71,9 +71,12 @@ takes its fresh snapshot within that same browser session, and checks only
 the next response status. It never writes the invalid requests or error
 bodies into the fixtures. Livewire currently returns 419 for the checksum,
 locked property and invalid typed value checks, and 500 for the lifecycle
-hook and body limit checks. Those are observations, not the desired design
-of Oxwire's error handling. Any intentional difference must be decided
-explicitly before it is added to comparison.
+hook and body limit checks. Statuses are compared by the client's
+reaction, which is all a page can observe: `ok` (2xx), `expired` (419, the
+"page expired" prompt) and `error-dialog` (every other non-2xx status, shown in
+Livewire's error dialog). So Oxwire may answer an oversized body with 413 where
+Livewire answers 500, but a case that Livewire answers with 419 must also be 419.
+The fixtures keep the raw codes.
 
 ## Add a case
 
