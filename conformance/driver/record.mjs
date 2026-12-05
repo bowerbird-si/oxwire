@@ -170,7 +170,16 @@ async function capture(request, headers) {
   const response = await request.response();
   assert.ok(response, 'update has no HTTP response');
   if (scenario.cacheHeaders) assertCacheHeaders(await response.allHeaders());
-  const data = await response.text();
+  let data = await response.text();
+  let stream;
+  if (response.headers()['x-livewire-stream']) {
+    assert.equal(response.headers()['content-type'].split(';')[0], 'text/event-stream');
+    assert.equal(response.headers()['x-accel-buffering'], 'no');
+    if (!options.php) assert.match(data, /^[\x00-\x7f]+$/);
+    stream = [...data.matchAll(/({"stream":true.*?"endStream":true})/g)].map(([frame]) => JSON.parse(frame).body);
+    assert.ok(stream.length > 0, 'Livewire stream did not send any frames');
+    data = data.replace(/({"stream":true.*?"endStream":true})/g, '');
+  }
   let body;
   try {
     body = JSON.parse(data);
@@ -185,7 +194,7 @@ async function capture(request, headers) {
       headers: { 'content-type': headers['content-type'], 'x-livewire': headers['x-livewire'] },
       body: request.postDataJSON(),
     },
-    response: { status: response.status(), body },
+    response: { status: response.status(), body, ...(stream === undefined ? {} : { stream }) },
   };
 }
 

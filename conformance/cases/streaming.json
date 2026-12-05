@@ -1,0 +1,16 @@
+{
+  "id": "streaming",
+  "path": "/streaming",
+  "steps": [
+    { "click": "#stream" },
+    { "idle": true, "updates": 1 },
+    { "text": "#primary", "equals": "first Olá 🌱 <text>" },
+    { "text": "#secondary em", "equals": "two" },
+    { "text": "#summary", "equals": "three" },
+    { "click": "#session" },
+    { "idle": true, "updates": 2 },
+    { "text": "#result", "equals": "persisted" },
+    { "click": "#download" },
+    { "idle": true, "updates": 3 }
+  ]
+}

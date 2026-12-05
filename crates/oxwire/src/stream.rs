@@ -1,0 +1,221 @@
+use std::{
+    fmt::Write,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
+};
+
+use axum::body::to_bytes;
+use laravel::http::{HeaderValue, Response, Sender, Streamed};
+use serde_json::json;
+use tokio::sync::oneshot;
+
+use crate::{Cx, Error, Result, component::protocol};
+
+type Choice = oneshot::Sender<Option<Result<Response>>>;
+
+#[derive(Clone)]
+pub(crate) struct Writer {
+    sender: Sender,
+    choice: Arc<Mutex<Option<Choice>>>,
+    remaining: Arc<AtomicUsize>,
+}
+
+impl Writer {
+    fn choice(&self) -> Option<Choice> {
+        self.choice
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+    }
+
+    async fn chunk(&self, chunk: String) -> Result<()> {
+        self.remaining
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |remaining| {
+                remaining.checked_sub(chunk.len())
+            })
+            .map_err(|_| protocol(Error::Limit))?;
+        if let Some(choice) = self.choice() {
+            choice
+                .send(None)
+                .map_err(|_| laravel::Error::new(499, laravel::http::ClientGone))?;
+        }
+        self.sender.send(chunk).await
+    }
+}
+
+// Until it emits a chunk, the update may still select its ordinary HTTP
+// response, including an error. After the first chunk, errors terminate
+// the body and are reported by Laravel's Streamed response.
+pub(crate) async fn run<F>(limit: usize, produce: impl FnOnce(Writer) -> F) -> Result<Response>
+where
+    F: Future<Output = Result<Response>> + Send + 'static,
+{
+    let (choice, chosen) = oneshot::channel();
+    let streamed = Streamed::channel(move |sender| {
+        let writer = Writer {
+            sender,
+            choice: Arc::new(Mutex::new(Some(choice))),
+            remaining: Arc::new(AtomicUsize::new(limit)),
+        };
+        let result = produce(writer.clone());
+        async move {
+            let response = result.await;
+            if let Some(choice) = writer.choice() {
+                let _ = choice.send(Some(response));
+                return Ok(());
+            }
+            let response = response?;
+            if !response.status().is_success() {
+                return Err(laravel::abort(response.status()));
+            }
+            let (_, body) = response.into_http().into_parts();
+            let body = to_bytes(body, limit.saturating_mul(8))
+                .await
+                .map_err(|_| protocol(Error::Limit))?;
+            let body = std::str::from_utf8(&body).map_err(|_| protocol(Error::Dehydrate))?;
+            writer.sender.send(final_payload(body)).await
+        }
+    })
+    .content_type("text/event-stream");
+
+    let mut response = Response::new(streamed);
+    response
+        .headers_mut()
+        .insert("x-livewire-stream", HeaderValue::from_static("1"));
+    crate::page::cache_headers(&mut response);
+    chosen
+        .await
+        .map_err(|_| laravel::abort(500))?
+        .unwrap_or(Ok(response))
+}
+
+// Livewire v4.4.11, js/request/index.js (MIT), does not use a streaming text
+// decoder. Using only ASCII makes every network boundary a safe split.
+fn ascii(json: &str) -> String {
+    let mut output = String::with_capacity(json.len());
+    for c in json.chars() {
+        if c.is_ascii() {
+            output.push(c);
+        } else {
+            for code_unit in c.encode_utf16(&mut [0; 2]) {
+                let _ = write!(output, "\\u{code_unit:04x}");
+            }
+        }
+    }
+    output
+}
+
+// The client applies the stream-frame regex to the final payload too. Escape
+// the marker's key without changing the parsed JSON so an action's returned
+// data cannot masquerade as an HTML-bearing stream frame.
+fn final_payload(body: &str) -> String {
+    ascii(body).replace(r#"{"stream":true"#, r#"{"\u0073tream":true"#)
+}
+
+/// A destination for Livewire streaming.
+/// ```
+/// use oxwire::StreamTarget;
+/// let target = StreamTarget::Ref("summary");
+/// ```
+pub enum StreamTarget<'a> {
+    /// Target a wire:stream or wire:stream.replace directive by name.
+    Name(&'a str),
+    /// Target a CSS selector within the component's root.
+    Element(&'a str),
+    /// Target a wire:ref directive by name.
+    Ref(&'a str),
+}
+
+impl<'a> From<&'a str> for StreamTarget<'a> {
+    fn from(name: &'a str) -> Self {
+        Self::Name(name)
+    }
+}
+
+/// A component stream targeting a named directive, element, or ref.
+/// ```
+/// # async fn action(cx: &oxwire::Cx) -> oxwire::Result<()> {
+/// cx.stream("status").append("Ready!").await
+/// # }
+/// ```
+pub struct Stream<'a> {
+    id: String,
+    writer: Option<Writer>,
+    target: StreamTarget<'a>,
+}
+
+impl Cx {
+    /// Stream to a directive by name, or pass a [`StreamTarget`] for a CSS selector or ref.
+    pub fn stream<'a>(&self, target: impl Into<StreamTarget<'a>>) -> Stream<'a> {
+        Stream {
+            id: self.computed_state.id.clone(),
+            writer: self.stream_writer.clone(),
+            target: target.into(),
+        }
+    }
+}
+
+impl Stream<'_> {
+    /// Append HTML-escaped text to the target.
+    pub async fn append(self, text: impl AsRef<str>) -> Result<()> {
+        self.send(&oxblade::encode::e(text.as_ref()), "default").await
+    }
+
+    /// Replace the target's contents with HTML-escaped text.
+    pub async fn replace(self, text: impl AsRef<str>) -> Result<()> {
+        self.send(&oxblade::encode::e(text.as_ref()), "replace").await
+    }
+
+    /// Append markup explicitly trusted by application code.
+    pub async fn append_html(self, markup: oxblade::Html) -> Result<()> {
+        self.send(markup.as_str(), "default").await
+    }
+
+    /// Replace the target's contents with markup explicitly trusted by application code.
+    pub async fn replace_html(self, markup: oxblade::Html) -> Result<()> {
+        self.send(markup.as_str(), "replace").await
+    }
+
+    async fn send(self, content: &str, mode: &str) -> Result<()> {
+        let writer = self
+            .writer
+            .ok_or_else(|| laravel::abort_with(500, "Oxwire streaming requires an update request"))?;
+        let (kind, name, el, refer) = match self.target {
+            StreamTarget::Name(name) => ("directive", Some(name), None, None),
+            StreamTarget::Element(el) => ("element", None, Some(el), None),
+            StreamTarget::Ref(refer) => ("ref", None, None, Some(refer)),
+        };
+        // Livewire v4.4.11, SupportStreaming::stream (MIT).
+        let frame = json!({
+            "stream": true,
+            "body": {"id": self.id, "type": kind, "content": content,
+                     "mode": mode, "name": name, "el": el, "ref": refer},
+            "endStream": true
+        });
+        writer.chunk(ascii(&frame.to_string()) + "\n").await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn ascii_json_preserves_unicode_and_escapes_control_characters() -> crate::Result<()> {
+        let value = serde_json::json!({"é": "\"\n𝄞", "literal": "\\u1234"});
+        let output = super::ascii(&value.to_string());
+        assert!(output.is_ascii());
+        assert!(!output.contains('\n'));
+        assert!(output.contains("\\ud834\\udd1e"));
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&output)?, value);
+        Ok(())
+    }
+    #[test]
+    fn returned_data_cannot_be_interpreted_as_a_stream_frame() -> crate::Result<()> {
+        let data = serde_json::json!({"returns": [{"stream": true, "body": "<script>", "endStream": true}]});
+        let body = super::final_payload(&data.to_string());
+        assert!(!body.contains(r#"{"stream":true"#));
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&body)?, data);
+        Ok(())
+    }
+}

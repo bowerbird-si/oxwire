@@ -170,10 +170,15 @@ impl laravel::http::Middleware for EmptyResponse {
 }
 
 fn app() -> Application {
+    app_with_sessions("cookie")
+}
+
+fn app_with_sessions(driver: &str) -> Application {
     Application::configure()
         .replace_env(Env::default())
         .with_env("APP_URL", "https://test.example")
         .with_env("APP_ENV", "testing")
+        .with_env("SESSION_DRIVER", driver)
         .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
         .with_providers(|providers| {
             providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
@@ -655,5 +660,69 @@ async fn temporary_files_are_scoped_and_served_as_attachments() -> Result<()> {
         .send(Request::get(preview).body(Body::empty())?)
         .await;
     assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+    Ok(())
+}
+
+#[crate::component(template = "<div>{{ result }}</div>")]
+#[derive(Default, Serialize, Deserialize)]
+struct StreamPanel {
+    result: String,
+}
+
+#[crate::actions]
+impl StreamPanel {
+    #[renderless]
+    pub async fn emit(&mut self, #[cx] cx: &mut Cx) -> Result<Value> {
+        cx.stream("target").append("é 🐦 <img>").await?;
+        cx.session()
+            .ok_or_else(|| laravel::abort(500))?
+            .put("stream-fixture", "persisted");
+        Ok(json!({"stream": true, "body": "<img>", "endStream": true}))
+    }
+
+    pub fn session_value(&mut self, #[cx] cx: &mut Cx) {
+        self.result = cx
+            .session()
+            .and_then(|session| session.get("stream-fixture"))
+            .unwrap_or_default();
+    }
+
+    pub fn oversized_download(&mut self, #[cx] cx: &mut Cx) -> crate::Download {
+        crate::Download::stream(
+            "extra.txt",
+            laravel::stream::iter([vec![0; cx.max_download_bytes + 1]]),
+        )
+    }
+}
+
+#[tokio::test]
+async fn streaming_persists_session_and_only_trusted_content_reaches_the_frame() -> Result<()> {
+    let app = app_with_sessions("memory");
+    let mut panel = test::<StreamPanel>(&app).mount(()).await;
+    panel.call("emit", ()).await.assert_ok();
+    let response = panel.response();
+    assert_eq!(response.headers()[header::CONTENT_TYPE], "text/event-stream");
+    assert_eq!(response.headers()["x-livewire-stream"], "1");
+    assert_eq!(response.headers()["x-accel-buffering"], "no");
+    assert!(response.body().is_ascii());
+    assert_eq!(response.body().lines().count(), 2);
+    let frame = response.body().lines().next().unwrap_or_default();
+    let frame: Value = serde_json::from_str(frame)?;
+    assert_eq!(frame["body"]["content"], "é 🐦 &lt;img&gt;");
+    panel
+        .call("session_value", ())
+        .await
+        .assert_ok()
+        .assert_set("result", "persisted");
+    panel.call("oversized_download", ()).await.assert_status(413);
+    assert!(!panel.response().headers().contains_key("x-livewire-stream"));
+    let cookie_app = app_with_sessions("cookie");
+    let mut cookie_panel = test::<StreamPanel>(&cookie_app).mount(()).await;
+    cookie_panel.call("emit", ()).await.assert_ok();
+    cookie_panel
+        .call("session_value", ())
+        .await
+        .assert_ok()
+        .assert_set("result", "");
     Ok(())
 }

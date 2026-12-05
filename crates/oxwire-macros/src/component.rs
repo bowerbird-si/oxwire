@@ -953,7 +953,7 @@ fn shim(method: &mut ImplItemFn, core: &Tokens, mount: bool, options: &MethodOpt
                     Err(error) => Err(error),
                 }};
                 match result {
-                    Ok(value) => value?.effect(cx),
+                    Ok(value) => value?.effect(cx).await,
                     Err(error) => {
                         #core::__adapter::recover(state, cx, Err::<(), _>(error))?;
                         Ok(#core::__adapter::Value::Null)
@@ -969,7 +969,7 @@ fn shim(method: &mut ImplItemFn, core: &Tokens, mount: bool, options: &MethodOpt
                     let value = (#expression) #q;
                     #prepare
                 }?;
-                result.effect(cx)
+                result.effect(cx).await
             }
         }
     };

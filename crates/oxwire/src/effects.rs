@@ -1,4 +1,8 @@
+use std::pin::Pin;
+
+use axum::body::Bytes;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use futures_util::{Stream, StreamExt as _};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -78,7 +82,12 @@ impl Redirect<'_> {
 pub struct Download {
     name: String,
     content_type: String,
-    bytes: Vec<u8>,
+    contents: DownloadContents,
+}
+
+enum DownloadContents {
+    Bytes(Vec<u8>),
+    Stream(Pin<Box<dyn Stream<Item = Result<Bytes>> + Send>>),
 }
 
 impl Download {
@@ -87,7 +96,34 @@ impl Download {
         Self {
             name: name.into(),
             content_type: "application/octet-stream".into(),
-            bytes: bytes.into(),
+            contents: DownloadContents::Bytes(bytes.into()),
+        }
+    }
+
+    /// Collect bytes from a producer without allocating the whole file up front.
+    /// The unchanged client still receives one capped base64 effect, as with Livewire's
+    /// streamed downloads. For example, wrap a file reader or a database cursor stream.
+    /// ```
+    /// let report = oxwire::Download::stream("report.txt", laravel::stream::iter([b"line\n".as_slice()]));
+    /// ```
+    pub fn stream<S, B>(name: impl Into<String>, chunks: S) -> Self
+    where
+        S: Stream<Item = B> + Send + 'static,
+        B: Into<Bytes>,
+    {
+        Self::try_stream(name, chunks.map(|chunk| Ok(chunk.into())))
+    }
+
+    /// Like the streaming constructor, but stop the download if its producer fails.
+    pub fn try_stream<S, B>(name: impl Into<String>, chunks: S) -> Self
+    where
+        S: Stream<Item = Result<B>> + Send + 'static,
+        B: Into<Bytes>,
+    {
+        Self {
+            name: name.into(),
+            content_type: "application/octet-stream".into(),
+            contents: DownloadContents::Stream(Box::pin(chunks.map(|chunk| chunk.map(Into::into)))),
         }
     }
 
@@ -127,21 +163,33 @@ pub enum ActionReturn {
 }
 
 impl ActionReturn {
-    pub fn effect(self, cx: &mut Cx) -> Result<Value> {
+    pub async fn effect(self, cx: &mut Cx) -> Result<Value> {
         let download = match self {
             Self::Json(value) => return Ok(value),
             Self::File(download) => download,
         };
         // Livewire v4.4.11, SupportFileDownloads (MIT).
-        if download.bytes.len() > cx.max_download_bytes {
-            return Err(protocol(Error::Limit));
-        }
+        let bytes = match download.contents {
+            DownloadContents::Bytes(bytes) if bytes.len() <= cx.max_download_bytes => bytes,
+            DownloadContents::Bytes(_) => return Err(protocol(Error::Limit)),
+            DownloadContents::Stream(mut chunks) => {
+                let mut bytes = Vec::new();
+                while let Some(chunk) = chunks.next().await {
+                    let chunk = chunk?;
+                    if chunk.len() > cx.max_download_bytes - bytes.len() {
+                        return Err(protocol(Error::Limit));
+                    }
+                    bytes.extend_from_slice(&chunk);
+                }
+                bytes
+            }
+        };
         cx.effects.extra.insert(
             "download".into(),
             json!({
                 "name": download.name,
                 "contentType": download.content_type,
-                "content": STANDARD.encode(download.bytes),
+                "content": STANDARD.encode(bytes),
             }),
         );
         Ok(Value::Null)

@@ -1,0 +1,352 @@
+{
+  "schema": 1,
+  "case": "streaming",
+  "provenance": {
+    "generator": "conformance/driver/record.mjs",
+    "backend": "php",
+    "origin": "http://127.0.0.1:19813",
+    "node": "v22.23.5",
+    "chromium": "159.0.8154.6",
+    "php": "8.4.27",
+    "framework": "v13.39.0",
+    "livewire": "v4.4.11",
+    "livewireCommit": "53f6c77b796cd7eb310300875afa877cfdf86bf5",
+    "composerLockSha256": "dbc0b427444f261c1d4ad61030ecef88c44ebe2cbe87614ad39de353378238bc",
+    "clock": "2026-12-04T10:00:00+00:00",
+    "debug": false
+  },
+  "bundles": {
+    "normal": {
+      "assetSha384": "58df645dcf594e87a5c41c4e9351c87a6b29be42d09f9cd3aa24af008b03d7b3aa53da252c614e1f92edd48a8aaafda1",
+      "initial": "<div wire:key=\"streaming-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;result&quot;:&quot;&quot;},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;streaming&quot;,&quot;path&quot;:&quot;streaming&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;streaming&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;149398f22cbee0a850ece97250b08b502458e5eef4bc645346da665bb38fb76b&quot;}\" wire:effects=\"[]\" wire:id=\"273fdd106845612e7594\" wire:name=\"streaming\">\n    <button id=\"stream\" wire:click=\"stream_answer\">Stream</button>\n    <button id=\"session\" wire:click=\"session_check\">Session</button>\n    <button id=\"download\" wire:click=\"stream_download\">Download</button>\n    <output id=\"result\"></output>\n    <span id=\"primary\" wire:stream=\"answer\">first </span>\n    <span id=\"secondary\">second </span>\n    <span id=\"summary\" wire:ref=\"summary\">replace</span>\n</div>\n",
+      "updates": [
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"result\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"streaming\",\"path\":\"streaming\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"streaming\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"149398f22cbee0a850ece97250b08b502458e5eef4bc645346da665bb38fb76b\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "stream_answer",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"result\":\"r\\u00e9sultat\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"streaming\",\"path\":\"streaming\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"streaming\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"3604c9ad29160fc0637cbaad9135a2fdfc23b8bfc11ee7a0c01cdea18f3eff72\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ]
+                  }
+                }
+              ],
+              "assets": []
+            },
+            "stream": [
+              {
+                "id": "273fdd106845612e7594",
+                "type": "directive",
+                "content": "Olá 🌱 &lt;text&gt;",
+                "mode": "default",
+                "name": "answer",
+                "el": null,
+                "ref": null
+              },
+              {
+                "id": "273fdd106845612e7594",
+                "type": "element",
+                "content": "<em>two</em>",
+                "mode": "replace",
+                "name": null,
+                "el": "#secondary",
+                "ref": null
+              },
+              {
+                "id": "273fdd106845612e7594",
+                "type": "ref",
+                "content": "three",
+                "mode": "replace",
+                "name": null,
+                "el": null,
+                "ref": "summary"
+              }
+            ]
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"result\":\"r\\u00e9sultat\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"streaming\",\"path\":\"streaming\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"streaming\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"3604c9ad29160fc0637cbaad9135a2fdfc23b8bfc11ee7a0c01cdea18f3eff72\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "session_check",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"result\":\"persisted\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"streaming\",\"path\":\"streaming\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"streaming\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"dc10955e89410ffc615e4d8b3c3e155d492667ac59bb8e17033b92c6177b4c77\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"streaming\">\n    <button id=\"stream\" wire:click=\"stream_answer\">Stream</button>\n    <button id=\"session\" wire:click=\"session_check\">Session</button>\n    <button id=\"download\" wire:click=\"stream_download\">Download</button>\n    <output id=\"result\">persisted</output>\n    <span id=\"primary\" wire:stream=\"answer\">first </span>\n    <span id=\"secondary\">second </span>\n    <span id=\"summary\" wire:ref=\"summary\">replace</span>\n</div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"result\":\"persisted\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"streaming\",\"path\":\"streaming\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"streaming\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"dc10955e89410ffc615e4d8b3c3e155d492667ac59bb8e17033b92c6177b4c77\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "stream_download",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"result\":\"persisted\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"streaming\",\"path\":\"streaming\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"streaming\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"dc10955e89410ffc615e4d8b3c3e155d492667ac59bb8e17033b92c6177b4c77\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"streaming\">\n    <button id=\"stream\" wire:click=\"stream_answer\">Stream</button>\n    <button id=\"session\" wire:click=\"session_check\">Session</button>\n    <button id=\"download\" wire:click=\"stream_download\">Download</button>\n    <output id=\"result\">persisted</output>\n    <span id=\"primary\" wire:stream=\"answer\">first </span>\n    <span id=\"secondary\">second </span>\n    <span id=\"summary\" wire:ref=\"summary\">replace</span>\n</div>\n",
+                    "download": {
+                      "name": "stream.txt",
+                      "content": "b25ldHdv",
+                      "contentType": "text/plain"
+                    }
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        }
+      ],
+      "negative": {}
+    },
+    "csp": {
+      "assetSha384": "0e1f20b7010c0e642526db47fb6c56c1e59acc8c337580596423d283f30468414fd168820a47ee0fb2eedeff4793965e",
+      "initial": "<div wire:key=\"streaming-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;result&quot;:&quot;&quot;},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;streaming&quot;,&quot;path&quot;:&quot;streaming&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;streaming&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;149398f22cbee0a850ece97250b08b502458e5eef4bc645346da665bb38fb76b&quot;}\" wire:effects=\"[]\" wire:id=\"273fdd106845612e7594\" wire:name=\"streaming\">\n    <button id=\"stream\" wire:click=\"stream_answer\">Stream</button>\n    <button id=\"session\" wire:click=\"session_check\">Session</button>\n    <button id=\"download\" wire:click=\"stream_download\">Download</button>\n    <output id=\"result\"></output>\n    <span id=\"primary\" wire:stream=\"answer\">first </span>\n    <span id=\"secondary\">second </span>\n    <span id=\"summary\" wire:ref=\"summary\">replace</span>\n</div>\n",
+      "updates": [
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"result\":\"\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"streaming\",\"path\":\"streaming\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"streaming\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"149398f22cbee0a850ece97250b08b502458e5eef4bc645346da665bb38fb76b\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "stream_answer",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"result\":\"r\\u00e9sultat\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"streaming\",\"path\":\"streaming\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"streaming\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"3604c9ad29160fc0637cbaad9135a2fdfc23b8bfc11ee7a0c01cdea18f3eff72\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ]
+                  }
+                }
+              ],
+              "assets": []
+            },
+            "stream": [
+              {
+                "id": "273fdd106845612e7594",
+                "type": "directive",
+                "content": "Olá 🌱 &lt;text&gt;",
+                "mode": "default",
+                "name": "answer",
+                "el": null,
+                "ref": null
+              },
+              {
+                "id": "273fdd106845612e7594",
+                "type": "element",
+                "content": "<em>two</em>",
+                "mode": "replace",
+                "name": null,
+                "el": "#secondary",
+                "ref": null
+              },
+              {
+                "id": "273fdd106845612e7594",
+                "type": "ref",
+                "content": "three",
+                "mode": "replace",
+                "name": null,
+                "el": null,
+                "ref": "summary"
+              }
+            ]
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"result\":\"r\\u00e9sultat\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"streaming\",\"path\":\"streaming\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"streaming\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"3604c9ad29160fc0637cbaad9135a2fdfc23b8bfc11ee7a0c01cdea18f3eff72\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "session_check",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"result\":\"persisted\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"streaming\",\"path\":\"streaming\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"streaming\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"dc10955e89410ffc615e4d8b3c3e155d492667ac59bb8e17033b92c6177b4c77\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"streaming\">\n    <button id=\"stream\" wire:click=\"stream_answer\">Stream</button>\n    <button id=\"session\" wire:click=\"session_check\">Session</button>\n    <button id=\"download\" wire:click=\"stream_download\">Download</button>\n    <output id=\"result\">persisted</output>\n    <span id=\"primary\" wire:stream=\"answer\">first </span>\n    <span id=\"secondary\">second </span>\n    <span id=\"summary\" wire:ref=\"summary\">replace</span>\n</div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"result\":\"persisted\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"streaming\",\"path\":\"streaming\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"streaming\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"dc10955e89410ffc615e4d8b3c3e155d492667ac59bb8e17033b92c6177b4c77\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "stream_download",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"result\":\"persisted\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"streaming\",\"path\":\"streaming\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"streaming\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"dc10955e89410ffc615e4d8b3c3e155d492667ac59bb8e17033b92c6177b4c77\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"streaming\">\n    <button id=\"stream\" wire:click=\"stream_answer\">Stream</button>\n    <button id=\"session\" wire:click=\"session_check\">Session</button>\n    <button id=\"download\" wire:click=\"stream_download\">Download</button>\n    <output id=\"result\">persisted</output>\n    <span id=\"primary\" wire:stream=\"answer\">first </span>\n    <span id=\"secondary\">second </span>\n    <span id=\"summary\" wire:ref=\"summary\">replace</span>\n</div>\n",
+                    "download": {
+                      "name": "stream.txt",
+                      "content": "b25ldHdv",
+                      "contentType": "text/plain"
+                    }
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        }
+      ],
+      "negative": {}
+    }
+  }
+}

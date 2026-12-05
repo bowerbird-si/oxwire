@@ -60,6 +60,8 @@ mod lifecycle;
 mod model;
 mod properties;
 mod session;
+mod stream;
+pub use stream::{Stream, StreamTarget};
 mod upload;
 mod url;
 

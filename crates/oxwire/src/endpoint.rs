@@ -83,16 +83,24 @@ impl Middleware for Ingress {
             .await
             .map_err(|_| protocol(Error::Limit))?;
         parts.extensions.insert(RawUpdate(bytes.clone()));
-        let mut response = next
-            .run(Request::from_http(axum::http::Request::from_parts(
-                parts,
-                Body::from(bytes.clone()),
-            )))
-            .await;
+        // Dispatch the stream outside the web group. StartSession can then
+        // persist the session once, after the update and before the final
+        // frame, while earlier frames are already being sent.
+        let check_json = bytes.clone();
+        let mut response = crate::stream::run(self.0.config.max_output_bytes, move |writer| async move {
+            parts.extensions.insert(writer);
+            Ok(next
+                .run(Request::from_http(axum::http::Request::from_parts(
+                    parts,
+                    Body::from(bytes),
+                )))
+                .await)
+        })
+        .await?;
         // The framework's stock CSRF middleware can reject invalid JSON with
         // 400 before the handler sees it. Only translate invalid JSON here.
         // Leave application or middleware errors at their own status.
-        if response.status() == 400 && serde_json::from_slice::<serde::de::IgnoredAny>(&bytes).is_err() {
+        if response.status() == 400 && serde_json::from_slice::<serde::de::IgnoredAny>(&check_json).is_err() {
             // This branch is finalized after CSRF so 419 never becomes 404.
             *response.status_mut() = laravel::http::StatusCode::NOT_FOUND;
         }
@@ -264,6 +272,7 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
         }
         restore_locale(&memo.locale)?;
         let mut cx = render.cx(&memo, entry);
+        cx.stream_writer = parts.extensions.get::<crate::stream::Writer>().cloned();
         cx.restore_errors(&memo.errors);
         #[cfg(feature = "testing")]
         if let Some(probe) = parts.extensions.get::<crate::test::Probe>() {

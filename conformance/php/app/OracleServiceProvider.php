@@ -42,6 +42,7 @@ final class OracleServiceProvider extends ServiceProvider
         \Illuminate\Support\Facades\Gate::define('fixture-denied-action', static fn ($user = null) => false);
         Livewire::component('action-effects', ActionEffects::class);
         Livewire::component('uploads', Uploads::class);
+        Livewire::component('streaming', Streaming::class);
         if (getenv('OXWIRE_ORACLE_CASE') === 'uploads') {
             config(['livewire.temporary_file_upload.rules' => ['required', 'file', 'image', 'max:1']]);
             if ($root = getenv('OXWIRE_ORACLE_SESSION_DIR')) {

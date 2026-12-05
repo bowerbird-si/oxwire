@@ -1009,14 +1009,16 @@ impl Users {
   When accepting cursor URLs created by Eloquent, order by an unqualified column (for example
   `.order_by("id")`). A typed Laravel for Rust column produces a qualified key in the encoded cursor.
 - **Downloads.** Returning `oxwire::Download::new(name, bytes)` from an action sets `effects.download`, capped
-  by `oxwire.download.max_bytes`, because the file travels base64-encoded inside JSON.
+  by `oxwire.download.max_bytes`, because the file travels base64-encoded inside JSON. `Download::stream`
+  and `Download::try_stream` read a producer incrementally under the same cap. The unchanged client
+  still receives the resulting bytes in the download effect.
 - **Streaming.** `cx.stream("answer").append(chunk).await?` switches the response to Livewire's streamed format
   through the framework's `Streamed::channel`. That producer must be owned (`Send + 'static`), so a request with
   a streaming action moves the whole update run (state, `Cx`, the remaining calls, the render) into the
-  producer. Laravel for Rust saves the session before a streamed body starts, as PHP's `StreamedResponse` does,
-  so after a streaming run Oxwire saves the session store itself when the producer ends. That matches Livewire,
-  whose `stream()` flushes inside the action and saves the session afterwards. With the cookie session driver,
-  neither stack can persist those writes: the headers are already sent. The docs say so.
+  producer. Oxwire runs the web middleware inside the producer, so the framework writes the session once
+  after the update, before the final JSON payload. Streaming starts sending bytes before that save. With the
+  cookie driver the new session payload cannot reach the client, because the headers are already sent.
+  Streamed actions also cannot send a regenerated session cookie or other late response headers.
 
 ### Testing
 

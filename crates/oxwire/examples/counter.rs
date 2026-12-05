@@ -29,6 +29,8 @@ mod preferences;
 mod reactivity;
 #[path = "counter-fixtures/slots.rs"]
 mod slots;
+#[path = "counter-fixtures/streaming.rs"]
+mod streaming;
 #[path = "counter-fixtures/uploads.rs"]
 mod uploads;
 
@@ -76,6 +78,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .replace_env(Env::default())
         .with_env("APP_ENV", "production")
         .with_env("APP_DEBUG", "false")
+        .with_env("SESSION_DRIVER", "memory")
         .with_env("APP_URL", &origin)
         // Public key for this loopback-only browser fixture. Never use it in an app.
         .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
@@ -123,6 +126,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
                     ("/modelable", "counter-fixture::modelable-page"),
                     ("/action-effects", "counter-fixture::action-effects-page"),
                     ("/uploads", "counter-fixture::uploads-page"),
+                    ("/streaming", "counter-fixture::streaming-page"),
                     ("/counter", "counter-fixture::page"),
                     ("/cart", "counter-fixture::cart-page"),
                     ("/checkout", "counter-fixture::checkout-page"),

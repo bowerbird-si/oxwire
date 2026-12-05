@@ -623,7 +623,12 @@ impl<T: Component> Testable<T> {
         self.effects = Value::Null;
         self.rendered = None;
         if response.status == StatusCode::OK {
-            let result = decode(&response.body);
+            let payload = if response.headers.contains_key("x-livewire-stream") {
+                response.body.lines().last().unwrap_or_default()
+            } else {
+                &response.body
+            };
+            let result = decode(payload);
             let component = &result["components"][0];
             self.raw_snapshot = component["snapshot"]
                 .as_str()

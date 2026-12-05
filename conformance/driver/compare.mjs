@@ -202,6 +202,7 @@ function normalizeRun(run, { backend, origin }) {
       },
       response: {
         ...response,
+        ...(response.stream ? { stream: response.stream.map(frame => ({ ...frame, id: id(frame.id) })) } : {}),
         body: {
           ...response.body,
           components: response.body.components.map(component => component.skip === true
