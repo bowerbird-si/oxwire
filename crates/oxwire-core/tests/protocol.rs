@@ -305,7 +305,7 @@ fn request_shape_and_budgets_are_validated_across_the_whole_envelope() {
         );
     }
     let too_deep = format!(
-        r#"{{"components":[{{"snapshot":"s","updates":{{}},"calls":[{{"method":"x","params":[],"metadata":{0}null{1}}}]}}]}}"#,
+        r#"{{"components":[{{"snapshot":"s","updates":{{}},"calls":[{{"method":"x","params":[],"metadata":{{"deep":{0}null{1}}}}}]}}]}}"#,
         "[".repeat(130),
         "]".repeat(130)
     );
@@ -537,4 +537,27 @@ fn update_framing_has_a_hard_budget_without_the_raw_cap() {
         UpdateRequest::parse(unknown, &limits),
         Err(Error::Malformed)
     ));
+}
+
+#[test]
+fn rejects_bad_payload_roots_before_reading_children() {
+    let limits = Limits {
+        max_body_bytes: None,
+        max_container_entries: 0,
+        ..Limits::default()
+    };
+    let invalid = [
+        br#"{"components":[{"snapshot":"s","updates":"ignored","calls":[]}]}"#.as_slice(),
+        br#"{"components":[{"snapshot":"s","updates":[null],"calls":[]}]}"#,
+        br#"{"components":[{"snapshot":"s","updates":{},"calls":[{"method":"x","params":false}]}]}"#,
+        br#"{"components":[{"snapshot":"s","updates":{},"calls":[{"method":"x","params":[],"metadata":[null]}]}]}"#,
+    ];
+    for bytes in invalid {
+        assert!(matches!(
+            UpdateRequest::parse(bytes, &limits),
+            Err(Error::Malformed)
+        ));
+    }
+    let valid = br#"{"components":[{"snapshot":"s","updates":[],"calls":[{"method":"x","params":[],"metadata":[]}]}]}"#;
+    assert!(UpdateRequest::parse(valid, &limits).is_ok());
 }

@@ -184,6 +184,8 @@ pub enum Shape {
     List(fn() -> Shape),
     /// A string-keyed map.
     Map(fn() -> Shape),
+    /// A string-keyed map whose iteration order is observable.
+    OrderedMap(fn() -> Shape),
 }
 
 impl Shape {
@@ -204,9 +206,11 @@ impl Shape {
                 Shape::Struct { name, fields, .. } => {
                     visited.insert(name) && fields.iter().any(|f| f.locked || walk((f.shape)(), visited))
                 }
-                Shape::Option(inner) | Shape::List(inner) | Shape::Map(inner) | Shape::Ordered(_, inner) => {
-                    walk(inner(), visited)
-                }
+                Shape::Option(inner)
+                | Shape::List(inner)
+                | Shape::Map(inner)
+                | Shape::OrderedMap(inner)
+                | Shape::Ordered(_, inner) => walk(inner(), visited),
                 Shape::Leaf(_) | Shape::Scalar(_) | Shape::Dynamic => false,
             }
         }
@@ -221,9 +225,11 @@ impl Shape {
                 Shape::Struct { name, fields, .. } => {
                     visited.insert(name) && fields.iter().any(|f| walk((f.shape)(), visited))
                 }
-                Shape::Option(inner) | Shape::List(inner) | Shape::Map(inner) | Shape::Ordered(_, inner) => {
-                    walk(inner(), visited)
-                }
+                Shape::Option(inner)
+                | Shape::List(inner)
+                | Shape::Map(inner)
+                | Shape::OrderedMap(inner)
+                | Shape::Ordered(_, inner) => walk(inner(), visited),
                 Shape::Upload | Shape::Skip | Shape::Leaf(_) | Shape::Scalar(_) | Shape::Dynamic => false,
             }
         }
@@ -254,7 +260,7 @@ impl Shape {
                 index(head)?;
                 inner().check_path(tail)
             }
-            Self::Map(inner) | Self::Ordered(_, inner) => inner().check_path(tail),
+            Self::Map(inner) | Self::OrderedMap(inner) | Self::Ordered(_, inner) => inner().check_path(tail),
             Self::LegacyModel | Self::Dynamic => Ok(()),
             _ => Err(PathError::Unknown),
         }
@@ -519,7 +525,7 @@ fn normalize_new(shape: Shape, value: Value) -> Result<Value, PathError> {
                     .collect::<Result<_, _>>()?,
             )
         }
-        Shape::Map(inner) => {
+        Shape::Map(inner) | Shape::OrderedMap(inner) => {
             let Value::Object(values) = value else {
                 return Err(PathError::Value);
             };
@@ -809,7 +815,7 @@ pub(crate) fn identity(value: &Value) -> Result<String, PathError> {
 }
 
 macro_rules! map {
-    ($map:ident $(, $hasher:ident)?; $remove:ident) => {
+    ($map:ident $(, $hasher:ident)?; $remove:ident, $shape:ident) => {
         impl<T: Wire $(, $hasher: BuildHasher + Default + 'static)?> Wire
             for $map<String, T $(, $hasher)?> {
             fn snapshot_value(&self) -> Result<Value, crate::Error> {
@@ -818,7 +824,7 @@ macro_rules! map {
                     .collect::<Result<_, _>>()
                     .map(Value::Object)
             }
-            fn shape() -> Shape { Shape::Map(T::shape) }
+            fn shape() -> Shape { Shape::$shape(T::shape) }
             fn read(&self, path: &[&str]) -> Result<Value, PathError> {
                 if let Some((head, tail)) = path.split_first() {
                     self.get(*head).ok_or(PathError::Unknown)?.read(tail)
@@ -852,9 +858,9 @@ macro_rules! map {
     };
 }
 
-map!(BTreeMap; remove);
-map!(HashMap, H; remove);
-map!(IndexMap, H; shift_remove);
+map!(BTreeMap; remove, Map);
+map!(HashMap, H; remove, Map);
+map!(IndexMap, H; shift_remove, OrderedMap);
 
 /// Whether the shape is a protected model or upload, including optional forms.
 pub fn protected_echo(shape: Shape) -> bool {
@@ -894,6 +900,11 @@ mod tests {
 
     #[test]
     fn index_map_keeps_its_order_across_hydration() {
+        assert!(matches!(
+            IndexMap::<String, ModelKey<u32>>::shape(),
+            Shape::OrderedMap(_)
+        ));
+
         let mut map = IndexMap::from([("last".to_owned(), 1), ("first".to_owned(), 2)]);
         map.set(&Path::parse("second").unwrap(), json!("3e0")).unwrap();
         map.unset(&Path::parse("first").unwrap()).unwrap();

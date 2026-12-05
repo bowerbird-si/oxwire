@@ -25,12 +25,15 @@ pub(crate) fn reserved_key(key: &str) -> bool {
 #[derive(Clone, Copy)]
 enum Scope<'a> {
     Payload(usize),
+    Updates(usize),
+    Params(usize),
     Envelope(&'a crate::Limits),
     Components(&'a crate::Limits),
     Component(&'a crate::Limits),
     Calls(&'a crate::Limits),
     Call(&'a crate::Limits),
     Text,
+    MetadataRoot,
     Metadata,
     Unbounded,
 }
@@ -40,13 +43,14 @@ impl<'a> Scope<'a> {
         Ok(match (self, key) {
             (Self::Envelope(limits), "components") => Self::Components(limits),
             (Self::Component(limits), "calls") => Self::Calls(limits),
-            (Self::Component(limits), "updates") | (Self::Call(limits), "params") => {
-                Self::Payload(limits.max_container_entries)
-            }
+            (Self::Component(limits), "updates") => Self::Updates(limits.max_container_entries),
+            (Self::Call(limits), "params") => Self::Params(limits.max_container_entries),
             (Self::Envelope(_), "_token") | (Self::Component(_), "snapshot") | (Self::Call(_), "method") => {
                 Self::Text
             }
-            (Self::Call(_), "metadata") | (Self::Metadata, _) => Self::Metadata,
+            (Self::Call(_), "metadata") => Self::MetadataRoot,
+            (Self::MetadataRoot | Self::Metadata, _) => Self::Metadata,
+            (Self::Updates(max) | Self::Params(max), _) => Self::Payload(max),
             (Self::Payload(_), _) => self,
             (Self::Unbounded, _) => Self::Unbounded,
             _ => return Err(Invalid::Syntax),
@@ -54,7 +58,10 @@ impl<'a> Scope<'a> {
     }
 
     fn framing(self) -> bool {
-        !matches!(self, Self::Payload(_) | Self::Unbounded)
+        !matches!(
+            self,
+            Self::Payload(_) | Self::Updates(_) | Self::Params(_) | Self::Unbounded
+        )
     }
 
     fn accepts(self, first: Option<u8>) -> bool {
@@ -62,6 +69,8 @@ impl<'a> Scope<'a> {
             Self::Envelope(_) | Self::Component(_) | Self::Call(_) => first == Some(b'{'),
             Self::Components(_) | Self::Calls(_) => first == Some(b'['),
             Self::Text => first == Some(b'"'),
+            Self::Updates(_) | Self::Params(_) => matches!(first, Some(b'{' | b'[')),
+            Self::MetadataRoot => matches!(first, Some(b'{' | b'[' | b'n')),
             _ => true,
         }
     }
@@ -70,6 +79,8 @@ impl<'a> Scope<'a> {
         match self {
             Self::Components(limits) => Self::Component(limits),
             Self::Calls(limits) => Self::Call(limits),
+            Self::Params(max) => Self::Payload(max),
+            Self::MetadataRoot => Self::Metadata,
             Self::Payload(_) | Self::Metadata => self,
             _ => Self::Unbounded,
         }
@@ -77,7 +88,7 @@ impl<'a> Scope<'a> {
 
     fn check(self, len: usize, array: bool) -> Result<(), Invalid> {
         match self {
-            Self::Payload(max) if len >= max => Err(Invalid::Depth),
+            Self::Payload(max) | Self::Updates(max) | Self::Params(max) if len >= max => Err(Invalid::Depth),
             Self::Components(limits) if array && limits.max_components.is_some_and(|max| len >= max) => {
                 Err(Invalid::Components)
             }
@@ -206,6 +217,9 @@ impl<'a> Reader<'a> {
                 self.remaining = &self.remaining[1..];
                 let mut list = Vec::new();
                 if !self.eat(b']') {
+                    if matches!(scope, Scope::Updates(_) | Scope::MetadataRoot) {
+                        return Err(Invalid::Syntax);
+                    }
                     loop {
                         scope.check(list.len(), true)?;
                         list.push(self.value(depth + 1, scope.element())?);

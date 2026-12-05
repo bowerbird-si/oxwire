@@ -127,7 +127,9 @@ fn path_shape<T: Wire>(_: &T, path: &[&str]) -> Option<Shape> {
             shape = inner();
         }
         shape = match shape {
-            Shape::Map(inner) | Shape::List(inner) | Shape::Ordered(_, inner) => inner(),
+            Shape::Map(inner) | Shape::OrderedMap(inner) | Shape::List(inner) | Shape::Ordered(_, inner) => {
+                inner()
+            }
             _ => (shape.fields().iter().find(|field| field.name == *segment)?.shape)(),
         };
     }

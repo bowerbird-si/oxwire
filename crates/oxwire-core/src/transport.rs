@@ -75,7 +75,7 @@ fn transform_object(
                 }
                 (inner, f.as_string)
             }
-            Shape::Map(inner) | Shape::Ordered(_, inner) => (inner(), false),
+            Shape::Map(inner) | Shape::OrderedMap(inner) | Shape::Ordered(_, inner) => (inner(), false),
             Shape::Leaf(_) => (shape, false),
             _ => return Err(direction.error()),
         };
@@ -322,10 +322,13 @@ fn transform(
     }
 
     let result = match (&shape, value) {
-        (Shape::Struct { .. } | Shape::Map(_) | Shape::Leaf(_), Value::Object(object)) => {
-            Value::Object(transform_object(shape, object, path, direction)?)
+        (
+            Shape::Struct { .. } | Shape::Map(_) | Shape::OrderedMap(_) | Shape::Leaf(_),
+            Value::Object(object),
+        ) => Value::Object(transform_object(shape, object, path, direction)?),
+        (Shape::Map(_) | Shape::OrderedMap(_), Value::Array(values)) if values.is_empty() => {
+            Value::Array(Vec::new())
         }
-        (Shape::Map(_), Value::Array(values)) if values.is_empty() => Value::Array(Vec::new()),
         (Shape::List(_) | Shape::Leaf(_), Value::Array(values)) => {
             let item = if let Shape::List(inner) = shape {
                 inner()

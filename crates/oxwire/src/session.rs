@@ -107,7 +107,7 @@ fn scope_for(id: &str, key: &str, instance: &str) -> serde_json::Result<String> 
 fn same_mount_value(shape: Shape, a: &Value, b: &Value) -> bool {
     match (shape, a, b) {
         (Shape::Option(inner), a, b) => same_mount_value(inner(), a, b),
-        (Shape::Ordered(_, inner), Value::Object(a), Value::Object(b)) => {
+        (Shape::Ordered(_, inner) | Shape::OrderedMap(inner), Value::Object(a), Value::Object(b)) => {
             a.len() == b.len()
                 && a.iter()
                     .zip(b)
@@ -229,6 +229,9 @@ mod tests {
         assert!(!same_mount_value(map, &first, &different));
         let ordered = crate::PhpArray::<Key>::shape();
         assert!(!same_mount_value(ordered, &first, &reordered));
+        let insertion_map = Shape::OrderedMap(Key::shape);
+        assert!(same_mount_value(insertion_map, &first, &first));
+        assert!(!same_mount_value(insertion_map, &first, &reordered));
     }
 
     #[test]
