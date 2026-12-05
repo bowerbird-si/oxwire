@@ -371,6 +371,7 @@ mod adapter {
         #[locked]
         factor: f64,
         nested: NestedLock,
+        dynamic: Value,
     }
 
     #[oxwire::component(template = "<div>optional form</div>")]
@@ -389,6 +390,7 @@ mod adapter {
                     title: "title".into(),
                     sibling: "sibling".into(),
                     factor: 1.0,
+                    dynamic: Value::Null,
                     nested: NestedLock {
                         weight: 1e18,
                         title: "nested".into(),
@@ -440,6 +442,15 @@ mod adapter {
             .set("form", json!({"title":"ignored","nested":{"weight":2}}))
             .await
             .assert_status(419);
+        assert_eq!(FORM_HOOKS.load(std::sync::atomic::Ordering::SeqCst), hooks);
+        let mut deep = Value::Null;
+        for _ in 0..47 {
+            deep = json!({"child":deep});
+        }
+        mounted
+            .set("form", json!({"dynamic":deep}))
+            .await
+            .assert_status(500);
         assert_eq!(FORM_HOOKS.load(std::sync::atomic::Ordering::SeqCst), hooks);
         mounted
             .set("form", json!({"factor":"1"}))

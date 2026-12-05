@@ -477,7 +477,8 @@ fn integer_text(input: &str) -> Option<String> {
     Some(output)
 }
 
-pub(crate) fn check_edit_depth(depth: usize, value: &Value) -> Result<(), PathError> {
+/// Check the combined path and value depth before staging an edit.
+pub fn check_edit_depth(depth: usize, value: &Value) -> Result<(), PathError> {
     if depth > MAX_EDIT_DEPTH {
         return Err(PathError::Depth);
     }

@@ -989,9 +989,7 @@ impl<T: Component> Instance for T {
         literal: bool,
     ) -> std::result::Result<(), crate::PathError> {
         if literal {
-            Self::shape().check_path(path.segments())?;
-            self.edit(path.segments(), Some(value))?(self);
-            Ok(())
+            Wire::assign(self, path, value)
         } else {
             Wire::set(self, path, value)
         }
@@ -1010,6 +1008,8 @@ impl<T: Component> Instance for T {
     }
 
     fn preflight_write(&self, path: &crate::Path<'_>, value: &Value, literal: bool) -> Result<()> {
+        oxwire_core::__private::check_edit_depth(path.segments().len(), value)
+            .map_err(|error| protocol(error.into()))?;
         if T::shape().edit_needs_preflight(path.segments()) {
             let removed = !literal && path.segments().len() > 1 && value.as_str() == Some("__rm__");
             let _ = self
