@@ -1,6 +1,6 @@
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use laravel::session::Session;
-use serde::{Serialize, de::DeserializeOwned};
+use serde::Serialize;
 use serde_json::Value;
 
 use crate::{Path, Result, Wire};
@@ -101,20 +101,8 @@ fn scope_for(id: &str, key: &str, instance: &str) -> serde_json::Result<String> 
     serde_json::to_string(&(id, key, instance))
 }
 
-fn decode_mount_value<T: DeserializeOwned>(current: Value, value: Value) -> Result<Option<T>> {
-    let (_, current_models) = crate::model::decode_session::<T>(current);
-    let (decoded, restored_models) = crate::model::decode_session::<T>(value);
-    if current_models || restored_models {
-        return Err(laravel::abort_with(
-            403,
-            "Session restore cannot substitute a mount model",
-        ));
-    }
-    Ok(decoded)
-}
-
 /// Read and discard incompatible persisted values without touching the field default.
-pub async fn restore<T: DeserializeOwned + Serialize + Send>(
+pub async fn restore<T: Wire + Send>(
     cx: &mut crate::Cx,
     session: &Session,
     key: &str,
@@ -130,14 +118,25 @@ pub async fn restore<T: DeserializeOwned + Serialize + Send>(
         let value = raw
             .get("value")
             .and_then(|sealed| keys.open("session", &scoped, &kind::<T>(owner), sealed));
-        let decoded = if let Some(value) = value {
-            let current = crate::component::action_value(&*field)?;
-            if current == value {
-                return Ok(());
+        let decoded = match value {
+            Some(value) if T::shape().contains_model_identity() => {
+                let (current, unresolved) = crate::model::mount_value(&*field)?;
+                // Check the whole representation, including ordered collection membership.
+                // This comparison decides authority, not whether ordinary values are restored.
+                if current.to_string() != value.to_string() {
+                    return Err(laravel::abort_with(
+                        403,
+                        "Session restore cannot substitute a mount model",
+                    ));
+                }
+                if !unresolved {
+                    return Ok(());
+                }
+                // Load the approved value from current state, not the session payload.
+                crate::model::hydrate(|| Ok(serde_json::from_value(current).ok())).await?
             }
-            decode_mount_value(current, value)?
-        } else {
-            None
+            Some(value) => serde_json::from_value(value).ok(),
+            None => None,
         };
         if let Some(value) = decoded {
             *field = value;
@@ -200,22 +199,6 @@ mod tests {
         assert!(keys.open("session", &copied, &kind, &sealed).is_none());
         assert!(keys.open("session", &other_instance, &kind, &sealed).is_none());
         Ok(())
-    }
-
-    #[test]
-    fn changed_guard_approved_model_is_rejected_without_loading_previous_row() {
-        struct Row;
-        impl crate::WireModel for Row {
-            type Key = u64;
-            fn wire_key(&self) -> u64 {
-                2
-            }
-            async fn load(_: u64) -> Result<Option<Self>> {
-                panic!("mount session must not load this row");
-            }
-        }
-        let result = decode_mount_value::<Option<crate::Model<Row>>>(Value::from(2), Value::from(1));
-        assert!(matches!(result, Err(error) if error.status().as_u16() == 403));
     }
 
     #[test]

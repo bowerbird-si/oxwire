@@ -213,6 +213,23 @@ impl Shape {
         walk(*self, &mut HashSet::new())
     }
 
+    /// Whether a declared field can carry a model identity at any depth.
+    pub fn contains_model_identity(self) -> bool {
+        fn walk(shape: Shape, visited: &mut HashSet<&'static str>) -> bool {
+            match shape {
+                Shape::Model | Shape::Models | Shape::LegacyModel => true,
+                Shape::Struct { name, fields, .. } => {
+                    visited.insert(name) && fields.iter().any(|f| walk((f.shape)(), visited))
+                }
+                Shape::Option(inner) | Shape::List(inner) | Shape::Map(inner) | Shape::Ordered(_, inner) => {
+                    walk(inner(), visited)
+                }
+                Shape::Upload | Shape::Skip | Shape::Leaf(_) | Shape::Scalar(_) | Shape::Dynamic => false,
+            }
+        }
+        walk(self, &mut HashSet::new())
+    }
+
     /// Validate a path against this shape before any value is decoded.
     pub fn check_path(&self, path: &[&str]) -> Result<(), PathError> {
         if protected_echo(*self) || matches!(self, Self::Skip) {

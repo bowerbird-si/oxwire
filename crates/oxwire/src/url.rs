@@ -233,6 +233,7 @@ pub(crate) fn component_query(
         return Map::new();
     };
     let mut params = Map::new();
+    let mut exceeded = std::collections::BTreeSet::new();
     for (name, value) in form_urlencoded::parse(raw.as_bytes()).take(1_000) {
         let mut segments = name.split('[');
         let first = segments.next().unwrap_or_default();
@@ -257,7 +258,17 @@ pub(crate) fn component_query(
         } else {
             Value::String(value.into_owned())
         };
-        insert(params.entry(first).or_insert(Value::Null), &nested, value);
+        if !exceeded.contains(&first)
+            && !insert(
+                params.entry(first.clone()).or_insert(Value::Null),
+                &nested,
+                value,
+                limits.max_container_entries,
+            )
+        {
+            params.shift_remove(&first);
+            exceeded.insert(first);
+        }
     }
     params
         .into_iter()
@@ -277,16 +288,16 @@ fn finish(value: Value) -> Value {
     value
 }
 
-fn insert(slot: &mut Value, remaining: &[&str], value: Value) {
+fn insert(slot: &mut Value, remaining: &[&str], value: Value, max_entries: usize) -> bool {
     let Some((head, tail)) = remaining.split_first() else {
         *slot = value;
-        return;
+        return true;
     };
     if !slot.is_object() {
         *slot = Value::Object(Map::new());
     }
     let Value::Object(fields) = slot else {
-        return;
+        return false;
     };
     let key = if head.is_empty() {
         let largest = fields
@@ -299,7 +310,7 @@ fn insert(slot: &mut Value, remaining: &[&str], value: Value) {
         match largest {
             Some(number) => {
                 let Some(next) = number.checked_add(1) else {
-                    return;
+                    return false;
                 };
                 next.to_string()
             }
@@ -308,7 +319,10 @@ fn insert(slot: &mut Value, remaining: &[&str], value: Value) {
     } else {
         (*head).to_owned()
     };
-    insert(fields.entry(key).or_insert(Value::Null), tail, value);
+    if fields.len() >= max_entries && !fields.contains_key(&key) {
+        return false;
+    }
+    insert(fields.entry(key).or_insert(Value::Null), tail, value, max_entries)
 }
 
 /// An explicitly registered legacy query-string binding.
@@ -401,6 +415,23 @@ impl<T> NoQueryString for QueryTarget<'_, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn brackets_and_json_obey_the_same_entry_limit() {
+        let limits = crate::Limits {
+            max_container_entries: 1,
+            ..Default::default()
+        };
+        let over = "/?q%5Ba%5D=first&q%5Bb%5D=second".parse().unwrap();
+        assert!(!component_query(&over, false, &limits).contains_key("q"));
+        let within = "/?q%5Ba%5D=first&q%5Ba%5D=last".parse().unwrap();
+        assert_eq!(
+            component_query(&within, false, &limits)["q"],
+            serde_json::json!({"a":"last"})
+        );
+        let raw = Value::String(r#"{"a":"first","b":"second"}"#.into());
+        assert_eq!(decode(raw.clone(), &limits), raw);
+    }
 
     #[test]
     fn strict_url_json_preserves_malformed_text() {

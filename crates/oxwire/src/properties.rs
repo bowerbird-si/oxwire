@@ -144,6 +144,15 @@ fn reset_top<T: Properties>(state: &mut T, defaults: &T, except: &[&str]) -> Res
         while let Shape::Option(inner) = shape {
             shape = inner();
         }
+        if let Shape::List(element) = shape
+            && matches!(element(), Shape::Struct { key: Some(_), .. })
+        {
+            if current.as_array().map(Vec::len) != default.as_array().map(Vec::len) {
+                return Err(PathError::Protected);
+            }
+            edits.push(state.edit(path, Some(default))?);
+            return Ok(());
+        }
         let fields = shape.fields();
         if fields.is_empty() {
             return Err(PathError::Protected);

@@ -528,3 +528,10 @@ is subject to the same strict grammar and limits as edit input. Invalid JSON
 remains literal, even if PHP would accept the duplicate key. Reset-all keeps
 protected values and resets writable named descendants, or fails explicitly
 if it cannot do so without replacing a protected container.
+
+
+Identity-bearing session fields are identified by their declared wire shape,
+including key-only and legacy models. A remount may resolve an unloaded row
+using the approved current representation, never a conflicting session
+representation. Unprotected persisted values are restored even when only
+iteration order changed.

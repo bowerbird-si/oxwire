@@ -44,12 +44,18 @@ pub fn parse_input_json(bytes: &[u8], limits: &Limits) -> Result<Value, Error> {
     if limits.max_body_bytes.is_some_and(|max| bytes.len() > max) {
         return Err(Error::Limit);
     }
-    let value = json::parse_bounded(bytes, limits.max_container_entries).map_err(|error| match error {
-        json::Invalid::Syntax => Error::Malformed,
-        json::Invalid::Depth => Error::Limit,
-    })?;
+    let value = json::parse_bounded(bytes, limits.max_container_entries).map_err(input_error)?;
     check_value(&value, limits)?;
     Ok(value)
+}
+
+fn input_error(error: json::Invalid) -> Error {
+    match error {
+        json::Invalid::Syntax => Error::Malformed,
+        json::Invalid::Depth => Error::Limit,
+        json::Invalid::Components => Error::ComponentLimit,
+        json::Invalid::Calls => Error::CallLimit,
+    }
 }
 
 /// Incoming update envelope. Use [`UpdateRequest::parse`] at the request boundary.
@@ -75,12 +81,7 @@ impl UpdateRequest {
         if limits.max_body_bytes.is_some_and(|max| bytes.len() > max) {
             return Err(Error::Limit);
         }
-        let mut envelope = object(json::parse_bounded(bytes, limits.max_container_entries).map_err(
-            |error| match error {
-                json::Invalid::Syntax => Error::Malformed,
-                json::Invalid::Depth => Error::Limit,
-            },
-        )?)?;
+        let mut envelope = object(json::parse_update(bytes, limits).map_err(input_error)?)?;
         let token = envelope
             .remove("_token")
             .map(string)

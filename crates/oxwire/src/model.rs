@@ -95,6 +95,13 @@ impl<T: WireModel> Clone for Model<T> {
 
 impl<T: WireModel> Serialize for Model<T> {
     fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        if self.cell.get().is_none() {
+            MOUNT_UNRESOLVED.with(|probe| {
+                if probe.get().is_some() {
+                    probe.set(Some(true));
+                }
+            });
+        }
         self.key.serialize(serializer)
     }
 }
@@ -248,20 +255,24 @@ impl Drop for Collect {
     }
 }
 
-// Inspect a trusted serialized session value without resolving any model
-// until its identity has been compared with the guard-approved mount state.
-pub(crate) fn decode_session<T: DeserializeOwned>(value: Value) -> (Option<T>, bool) {
-    COLLECT.with(|collector| collector.replace(Some(Batches::default())));
-    let guard = Collect;
-    let decoded = serde_json::from_value(value).ok();
-    let has_models = COLLECT.with(|collector| {
-        collector
-            .borrow()
-            .as_ref()
-            .is_some_and(|batches| !batches.0.is_empty())
-    });
+thread_local! {
+    static MOUNT_UNRESOLVED: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// Observe whether serializing the current field encounters an unresolved row.
+/// This only decides whether to reload an already approved identity.
+pub(crate) fn mount_value(field: &impl Serialize) -> Result<(Value, bool)> {
+    struct RestoreProbe(Option<bool>);
+    impl Drop for RestoreProbe {
+        fn drop(&mut self) {
+            MOUNT_UNRESOLVED.with(|probe| probe.set(self.0));
+        }
+    }
+    let guard = RestoreProbe(MOUNT_UNRESOLVED.with(|probe| probe.replace(Some(false))));
+    let value = crate::component::action_value(field)?;
+    let unresolved = MOUNT_UNRESOLVED.with(|probe| probe.get().unwrap_or_default());
     drop(guard);
-    (decoded, has_models)
+    Ok((value, unresolved))
 }
 
 /// Decode authenticated keys synchronously without holding a borrow across

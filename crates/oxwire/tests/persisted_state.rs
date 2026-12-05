@@ -441,6 +441,113 @@ mod adapter {
         assert_eq!(ROW_LOADS.load(Ordering::SeqCst), 0);
     }
 
+    #[oxwire::component(guard = allow_key, template = "<div>session key</div>")]
+    #[derive(Serialize, Deserialize, Default)]
+    struct GuardedKey {
+        #[session]
+        row: Option<oxwire::ModelKey<u32>>,
+    }
+
+    async fn allow_key(cx: &mut oxwire::GuardCx) -> Result<()> {
+        cx.key_of("row").map(|_| ())
+    }
+
+    #[tokio::test]
+    async fn persisted_model_key_cannot_replace_the_guard_approved_key() {
+        let app = app();
+        let mut first = oxwire::test::<GuardedKey>(&app).mount(json!({"row":1})).await;
+        first.assert_status(200);
+        let cookie = cookies(&first);
+        oxwire::test::<GuardedKey>(&app)
+            .with_headers([("cookie", &cookie)])
+            .mount(json!({"row":2}))
+            .await
+            .assert_status(403);
+    }
+
+    struct ReadableRow(u32);
+
+    impl oxwire::WireModel for ReadableRow {
+        type Key = u32;
+        fn wire_key(&self) -> u32 {
+            self.0
+        }
+        async fn load(key: u32) -> Result<Option<Self>> {
+            Ok(Some(Self(key)))
+        }
+    }
+
+    #[oxwire::component(guard = allow_key, template = "<div>{{ loaded }}</div>")]
+    #[derive(Serialize, Deserialize, Default)]
+    struct ReadableSession {
+        #[session]
+        row: Option<oxwire::Model<ReadableRow>>,
+        require_loaded: bool,
+        loaded: u32,
+    }
+
+    impl oxwire::Hooks for ReadableSession {
+        fn boot(&mut self, _: &mut Cx) -> Result<()> {
+            if self.require_loaded
+                && let Some(row) = &self.row
+            {
+                self.loaded = row.get()?.0;
+            }
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn matching_session_model_is_loaded_before_remount_hooks() {
+        let app = app();
+        let mut first = oxwire::test::<ReadableSession>(&app)
+            .mount(json!({"row":7}))
+            .await;
+        first.assert_status(200);
+        let cookie = cookies(&first);
+        let mut second = oxwire::test::<ReadableSession>(&app)
+            .with_headers([("cookie", &cookie)])
+            .mount(json!({"row":7,"require_loaded":true}))
+            .await;
+        second.assert_status(200);
+        assert_eq!(second.get("loaded"), Some(json!(7)));
+    }
+
+    #[oxwire::component(template = "<div>ordered session</div>")]
+    #[derive(Serialize, Deserialize)]
+    struct OrderedSession {
+        #[session]
+        values: PhpArray<String>,
+    }
+
+    impl Default for OrderedSession {
+        fn default() -> Self {
+            Self {
+                values: serde_json::from_value(json!({"left":"L","right":"R"})).unwrap(),
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn session_remount_restores_order_only_changes() {
+        let app = app();
+        let mut first = oxwire::test::<OrderedSession>(&app).mount(()).await;
+        first
+            .set("values", json!({"right":"R","left":"L"}))
+            .await
+            .assert_status(200);
+        let cookie = cookies(&first);
+        let second = oxwire::test::<OrderedSession>(&app)
+            .with_headers([("cookie", &cookie)])
+            .mount(())
+            .await;
+        let ordered = second.get("values").unwrap();
+        assert_eq!(
+            ordered.as_object().unwrap().keys().collect::<Vec<_>>(),
+            ["right", "left"]
+        );
+    }
+
     #[oxwire::component(template = "<div>reactive query</div>")]
     #[derive(Serialize, Deserialize, Default)]
     struct OwnedQuery {
@@ -526,4 +633,43 @@ fn reset_preserves_locked_state_and_resets_its_writable_sibling() {
     state.reset(&[]).unwrap();
     assert_eq!(state.form.owner, "owner");
     assert_eq!(state.form.title, "");
+}
+
+#[test]
+fn reset_uses_the_keyed_policy_and_rejects_incompatible_membership() {
+    #[derive(Deserialize, Serialize, Wire)]
+    #[wire(key = "id")]
+    struct Row {
+        id: u32,
+        #[locked]
+        owner: String,
+        title: String,
+    }
+
+    #[derive(Deserialize, Serialize, Wire)]
+    struct State {
+        rows: Vec<Row>,
+    }
+
+    impl Default for State {
+        fn default() -> Self {
+            Self {
+                rows: vec![Row {
+                    id: 1,
+                    owner: "owner".into(),
+                    title: "default".into(),
+                }],
+            }
+        }
+    }
+
+    let mut state = State::default();
+    state.rows[0].title = "edited".into();
+    state.reset(&[]).unwrap();
+    assert_eq!(state.rows[0].title, "default");
+    assert_eq!(state.rows[0].owner, "owner");
+    state.rows[0].id = 2;
+    state.rows[0].title = "untouched".into();
+    assert_eq!(state.reset(&[]), Err(oxwire::PathError::Protected));
+    assert_eq!(state.rows[0].title, "untouched");
 }

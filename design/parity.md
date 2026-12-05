@@ -96,8 +96,17 @@ framework does not expose a trusted old-to-new session-ID migration hook.
 Parent-owned reactive fields ignore runtime URL contributions. A declared
 URL or session binding on a reactive root is a configuration error.
 URL JSON uses the bounded strict reader and falls back to literal text
-when decoding fails. The update envelope also enforces the container-entry
-ceiling during parsing, even if the request byte cap is disabled.
+when decoding fails. Bracket query containers that exceed the configured entry budget
+are discarded. The update reader applies the entry ceiling only to updates
+and call parameters, and uses the separate component and call limits for
+protocol framing.
 Reset-all restores writable named descendants while
 retaining protected values, and rejects protected containers it cannot reset
 safely rather than silently skipping their writable state.
+
+
+Session restore determines model identity from the declared Wire shape,
+including key-only model fields. Only an approved matching identity may
+load on a remount. Plain persisted values restore even when only their
+key order changed. Reset-all can restore keyed collections whose default
+projection has compatible membership and protected values.

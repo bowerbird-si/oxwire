@@ -7,6 +7,8 @@ use serde_json::{Map, Number, Value};
 pub(crate) enum Invalid {
     Syntax,
     Depth,
+    Components,
+    Calls,
 }
 
 // serde_json uses this key to represent arbitrary-precision numbers to its own
@@ -20,16 +22,68 @@ pub(crate) fn reserved_key(key: &str) -> bool {
     key == NUMBER_MARKER || key == RAW_VALUE_MARKER
 }
 
+#[derive(Clone, Copy)]
+enum Scope<'a> {
+    Payload(usize),
+    Envelope(&'a crate::Limits),
+    Components(&'a crate::Limits),
+    Component(&'a crate::Limits),
+    Calls(&'a crate::Limits),
+    Call(&'a crate::Limits),
+    Unbounded,
+}
+
+impl<'a> Scope<'a> {
+    fn member(self, key: &str) -> Self {
+        match (self, key) {
+            (Self::Envelope(limits), "components") => Self::Components(limits),
+            (Self::Component(limits), "calls") => Self::Calls(limits),
+            (Self::Component(limits), "updates") | (Self::Call(limits), "params") => {
+                Self::Payload(limits.max_container_entries)
+            }
+            (Self::Payload(_), _) => self,
+            _ => Self::Unbounded,
+        }
+    }
+
+    fn element(self) -> Self {
+        match self {
+            Self::Components(limits) => Self::Component(limits),
+            Self::Calls(limits) => Self::Call(limits),
+            Self::Payload(_) => self,
+            _ => Self::Unbounded,
+        }
+    }
+
+    fn check(self, len: usize, array: bool) -> Result<(), Invalid> {
+        match self {
+            Self::Payload(max) if len >= max => Err(Invalid::Depth),
+            Self::Components(limits) if array && limits.max_components.is_some_and(|max| len >= max) => {
+                Err(Invalid::Components)
+            }
+            Self::Calls(limits) if array && limits.max_calls.is_some_and(|max| len >= max) => {
+                Err(Invalid::Calls)
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
 pub(crate) fn parse(bytes: &[u8]) -> Result<Value, Invalid> {
-    parse_bounded(bytes, usize::MAX)
+    parse_scoped(bytes, Scope::Unbounded)
 }
 
 pub(crate) fn parse_bounded(bytes: &[u8], max_entries: usize) -> Result<Value, Invalid> {
-    let mut reader = Reader {
-        remaining: bytes,
-        max_entries,
-    };
-    let value = reader.value(0)?;
+    parse_scoped(bytes, Scope::Payload(max_entries))
+}
+
+pub(crate) fn parse_update(bytes: &[u8], limits: &crate::Limits) -> Result<Value, Invalid> {
+    parse_scoped(bytes, Scope::Envelope(limits))
+}
+
+fn parse_scoped(bytes: &[u8], scope: Scope<'_>) -> Result<Value, Invalid> {
+    let mut reader = Reader { remaining: bytes };
+    let value = reader.value(0, scope)?;
     reader.ws();
     if reader.remaining.is_empty() {
         Ok(value)
@@ -40,7 +94,6 @@ pub(crate) fn parse_bounded(bytes: &[u8], max_entries: usize) -> Result<Value, I
 
 struct Reader<'a> {
     remaining: &'a [u8],
-    max_entries: usize,
 }
 
 impl<'a> Reader<'a> {
@@ -77,7 +130,7 @@ impl<'a> Reader<'a> {
         Err(Invalid::Syntax)
     }
 
-    fn value(&mut self, depth: u8) -> Result<Value, Invalid> {
+    fn value(&mut self, depth: u8, scope: Scope<'_>) -> Result<Value, Invalid> {
         if depth >= 128 {
             return Err(Invalid::Depth);
         }
@@ -88,14 +141,13 @@ impl<'a> Reader<'a> {
                 let mut object = Map::new();
                 if !self.eat(b'}') {
                     loop {
-                        if object.len() == self.max_entries {
-                            return Err(Invalid::Depth);
-                        }
+                        scope.check(object.len(), false)?;
                         let key = self.string()?;
                         if reserved_key(&key) || object.contains_key(&key) || !self.eat(b':') {
                             return Err(Invalid::Syntax);
                         }
-                        object.insert(key, self.value(depth + 1)?);
+                        let child = self.value(depth + 1, scope.member(&key))?;
+                        object.insert(key, child);
                         if self.eat(b'}') {
                             break;
                         }
@@ -111,10 +163,8 @@ impl<'a> Reader<'a> {
                 let mut list = Vec::new();
                 if !self.eat(b']') {
                     loop {
-                        if list.len() == self.max_entries {
-                            return Err(Invalid::Depth);
-                        }
-                        list.push(self.value(depth + 1)?);
+                        scope.check(list.len(), true)?;
+                        list.push(self.value(depth + 1, scope.element())?);
                         if self.eat(b']') {
                             break;
                         }

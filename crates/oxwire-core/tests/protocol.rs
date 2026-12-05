@@ -489,3 +489,24 @@ fn action_argument_keys_must_be_named_or_a_contiguous_list() {
     assert!(matches!(parse(json!({"0": "a", "name": "b"})), Err(Error::Call)));
     assert!(matches!(parse(json!({"1": "a"})), Err(Error::Call)));
 }
+
+#[test]
+fn small_payload_budget_does_not_count_update_protocol_framing() {
+    let limits = oxwire_core::Limits {
+        max_body_bytes: None,
+        max_container_entries: 2,
+        ..Default::default()
+    };
+    let empty = br#"{"_token":"csrf","components":[{"snapshot":"opaque","updates":{},"calls":[]}]}"#;
+    assert!(oxwire_core::UpdateRequest::parse(empty, &limits).is_ok());
+    let payload = br#"{"components":[{"snapshot":"opaque","updates":{"x":[1,2,3]},"calls":[]}]}"#;
+    assert!(matches!(
+        oxwire_core::UpdateRequest::parse(payload, &limits),
+        Err(oxwire_core::Error::Limit)
+    ));
+    let params = br#"{"components":[{"snapshot":"opaque","updates":{},"calls":[{"method":"x","params":[1,2,3],"metadata":{}}]}]}"#;
+    assert!(matches!(
+        oxwire_core::UpdateRequest::parse(params, &limits),
+        Err(oxwire_core::Error::Limit)
+    ));
+}
