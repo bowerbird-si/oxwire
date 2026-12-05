@@ -70,6 +70,16 @@ jobs:
           assert.deepEqual(current, recorded);
           JS
           done
+      - name: Record and compare native PHP view modules
+        run: |
+          php conformance/php/view-preparation-oracle.php > "$RUNNER_TEMP/oxwire-wp4-view-modules.json"
+          node --input-type=module - "$RUNNER_TEMP/oxwire-wp4-view-modules.json" <<'JS'
+          import assert from 'node:assert/strict';
+          import { readFileSync } from 'node:fs';
+          const recorded = JSON.parse(readFileSync('conformance/native/view-preparation/wp4-view-modules.json'));
+          const current = JSON.parse(readFileSync(process.argv[2]));
+          assert.deepEqual(current, recorded);
+          JS
       - run: npm exec --prefix conformance/driver -- playwright install --with-deps --only-shell chromium
       - name: Record and compare the PHP oracle
         run: |
@@ -85,6 +95,7 @@ jobs:
       - name: Record and compare the Rust app
         run: |
           cargo build --locked -p oxwire --features database-sqlite --example counter --example console
+          cargo test --locked -p oxwire --features database-sqlite --test view_sources module_bodies_and_mount_delivery_match_php_and_generation_reloads_sidecars
           node conformance/driver/console.mjs target/debug/examples/console
           for fixture in conformance/fixtures/*.json; do
             case_id="$(basename "$fixture" .json)"

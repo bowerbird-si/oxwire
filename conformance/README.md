@@ -10,6 +10,18 @@ The cart case compares public properties read through the component receiver
 (`$this->quantity` and `this.quantity`) and computed properties read repeatedly in
 one render. It also checks request-local and shared cache invalidation.
 
+## Native view module oracle
+
+The WP4 module recording is in `native/view-preparation/`, not `fixtures/`. It records the
+exact PHP asset bodies and effect names without a browser scenario. To check
+the recording and then compare the Rust router against it:
+
+```sh
+php conformance/php/view-preparation-oracle.php > /tmp/oxwire-wp4-view-modules.json
+node --input-type=module -e 'import assert from "node:assert/strict"; import {readFileSync as read} from "node:fs"; assert.deepEqual(JSON.parse(read(process.argv[1])), JSON.parse(read(process.argv[2])));' conformance/native/view-preparation/wp4-view-modules.json /tmp/oxwire-wp4-view-modules.json
+cargo test --locked -p oxwire --test view_sources module_bodies_and_mount_delivery_match_php_and_generation_reloads_sidecars
+```
+
 ## Install and record
 
 Use PHP 8.4 with PDO SQLite and the extensions required by Composer, Composer 2 and Node 22

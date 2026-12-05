@@ -250,7 +250,7 @@ async fn module_bodies_and_mount_delivery_match_php_and_generation_reloads_sidec
     let loaded = router(&tree, false).await?;
     // Native Livewire v4.4.11, conformance/php/view-preparation-oracle.php.
     let oracle: Value = serde_json::from_str(include_str!(
-        "../../../conformance/fixtures/wp4-view-modules.json"
+        "../../../conformance/native/view-preparation/wp4-view-modules.json"
     ))?;
     for name in ["panel", "single"] {
         let (status, html) = get(&loaded, &format!("/{name}")).await?;
