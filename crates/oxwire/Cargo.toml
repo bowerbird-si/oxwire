@@ -1,0 +1,20 @@
+[package]
+name = "oxwire"
+description = "Server-driven, reactive components for Laravel for Rust, rendered with oxblade and driven by Livewire's own JavaScript. Community package, not affiliated with Laravel or Livewire."
+documentation = "https://docs.rs/oxwire"
+readme = "README.md"
+keywords = ["oxwire"]
+categories = ["web-programming"]
+include = ["src/**", "examples/**", "README.md", "LICENSE", "Cargo.toml"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true
