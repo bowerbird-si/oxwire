@@ -2137,3 +2137,125 @@ async fn discovery_and_final_render_have_separate_iteration_allowances() -> Test
     assert_eq!(BUDGET_HOOKS.load(Ordering::Relaxed) - after_discovery_failure, 2);
     Ok(())
 }
+
+#[oxwire::component(template = r#"<aside>{{ count }}</aside>
+<script>console.log("finder");</script>
+<style>aside { color: red; }</style>"#)]
+#[derive(Serialize, Deserialize, Default)]
+struct FinderTarget {
+    count: i32,
+}
+
+#[oxwire::component(
+    template = r#"<main><oxwire:dynamic-component :is="'pages::old/⚡inbox'" /><oxwire:dynamic-component :is="'finder-fallback'" /></main>"#
+)]
+#[derive(Serialize, Deserialize, Default)]
+struct FinderHost {}
+
+#[tokio::test]
+async fn finder_names_are_consistent_in_dynamic_tags_named_pages_and_updates() -> TestResult {
+    let provider = OxwireServiceProvider::default()
+        .resolve_missing_component(|_| None)
+        .resolve_missing_component(|name| (name == "finder-fallback").then_some("finder-target"));
+    let app = application(provider)
+        .with_config(|config, _| {
+            config
+                .section_mut::<oxwire::OxwireConfig>()
+                .component_aliases
+                .insert("pages::old.inbox".into(), "finder-target".into());
+        })
+        .with_routing(|routing, _| {
+            routing.web(|routes| {
+                routes.get(
+                    "/finder-host",
+                    oxwire::page::<FinderHost>()
+                        .layout("oxwire-test::lazy-layout")
+                        .handler(),
+                );
+                routes.get(
+                    "/finder-alias",
+                    oxwire::page_named("pages::old/⚡inbox")
+                        .layout("oxwire-test::lazy-layout")
+                        .handler(),
+                );
+                routes.get(
+                    "/finder-fallback",
+                    oxwire::page_named("finder-fallback")
+                        .layout("oxwire-test::lazy-layout")
+                        .handler(),
+                );
+            });
+        })
+        .try_create()?;
+    let router = OxwireServiceProvider::router(app)
+        .await
+        .map_err(|error| error.to_string())?;
+    let stylesheet = router
+        .clone()
+        .oneshot(HttpRequest::get(format!("{ORIGIN}/oxwire/css/pages---old--inbox.css")).body(Body::empty())?)
+        .await?;
+    assert_eq!(stylesheet.status(), StatusCode::OK);
+    let css = String::from_utf8(to_bytes(stylesheet.into_body(), 2_000_000).await?.to_vec())?;
+    assert!(css.contains(r#"[wire\:name="pages::old.inbox"]"#), "{css}");
+
+    let response = router
+        .clone()
+        .oneshot(HttpRequest::get(format!("{ORIGIN}/finder-host")).body(Body::empty())?)
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
+    for (path, name) in [
+        ("/finder-alias", "pages::old.inbox"),
+        ("/finder-fallback", "finder-fallback"),
+    ] {
+        assert!(html.contains(&format!(r#"wire:name="{name}""#)), "{html}");
+        let page = page(&router, path, None).await?;
+        let initial: Value = serde_json::from_str(&page.snapshot)?;
+        assert_eq!(initial["memo"]["name"], name);
+        let result = update(
+            &router,
+            &page,
+            vec![component(&page, json!({"count": 4}), json!([]))],
+        )
+        .await?;
+        let snapshot: Value = serde_json::from_str(
+            result["components"][0]["snapshot"]
+                .as_str()
+                .ok_or("missing snapshot")?,
+        )?;
+        assert_eq!(snapshot["memo"]["name"], name);
+        assert_eq!(snapshot["data"]["count"], 4);
+    }
+    let old_page = page(&router, "/finder-alias", None).await?;
+    let retargeted = application(OxwireServiceProvider::default())
+        .with_config(|config, _| {
+            config
+                .section_mut::<oxwire::OxwireConfig>()
+                .component_aliases
+                .insert("pages::old.inbox".into(), "bundle-child".into());
+        })
+        .with_routing(|routing, _| {
+            routing.web(|routes| {
+                routes.get(
+                    "/finder-alias",
+                    oxwire::page_named("pages::old.inbox")
+                        .layout("oxwire-test::lazy-layout")
+                        .handler(),
+                );
+            });
+        })
+        .try_create()?;
+    let retargeted = OxwireServiceProvider::router(retargeted)
+        .await
+        .map_err(|error| error.to_string())?;
+    // Same component release and state shape, but a different registered component.
+    let result = send(
+        &retargeted,
+        &old_page,
+        &old_page.token,
+        vec![component(&old_page, json!({"count": 7}), json!([]))],
+    )
+    .await?;
+    assert_eq!(result.status(), 419);
+    Ok(())
+}

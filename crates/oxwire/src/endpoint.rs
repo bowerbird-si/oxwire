@@ -151,16 +151,15 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
         };
         let memo = snapshot.memo();
         let entry = runtime
-            .components
-            .get(memo.name.as_str())
+            .component(&memo.name)
             .ok_or_else(|| protocol(Error::Snapshot))?;
-        if memo.release != runtime.release(entry)
+        if memo.release != runtime.release(&memo.name, entry)
             || (runtime.config.bind == BindMode::Off) != memo.bind.is_none()
         {
             return Err(protocol(Error::Snapshot));
         }
         verified.push(snapshot);
-        registry.push(*entry);
+        registry.push(entry);
     }
 
     let replay = request.extension::<Arc<Replay>>().cloned().ok_or_else(|| {

@@ -17,6 +17,7 @@ use crate::{
     binding,
     component::{Registration, protocol},
     endpoint::{Ingress, update},
+    finder::{Catalogue, Found, MissingResolver},
     guard,
     page::{PageRender, extensions},
     routes,
@@ -49,6 +50,7 @@ pub struct OxwireServiceProvider {
     default_guard: Option<guard::DefaultGuard>,
     binding_user: Option<binding::User>,
     binding_tenant: Option<binding::Tenant>,
+    missing_components: Vec<MissingResolver>,
 }
 
 impl Default for OxwireServiceProvider {
@@ -62,11 +64,30 @@ impl Default for OxwireServiceProvider {
             default_guard: None,
             binding_user: None,
             binding_tenant: None,
+            missing_components: Vec::new(),
         }
     }
 }
 
 impl OxwireServiceProvider {
+    /// Try a resolver after registered names, aliases and discoverable views miss.
+    ///
+    /// Return the name of an already registered Rust component, or `None` to let
+    /// the next resolver try. Lookups also occur during updates and asset requests,
+    /// so resolvers must be deterministic and should not perform I/O.
+    ///
+    /// ```
+    /// let provider = oxwire::OxwireServiceProvider::default()
+    ///     .resolve_missing_component(|name| (name == "legacy-inbox").then_some("inbox"));
+    /// ```
+    pub fn resolve_missing_component(
+        mut self,
+        resolve: impl Fn(&str) -> Option<&'static str> + Send + Sync + 'static,
+    ) -> Self {
+        self.missing_components.push(Arc::new(resolve));
+        self
+    }
+
     /// Run an optional app-wide guard before each component's own guard.
     ///
     /// ```
@@ -226,7 +247,7 @@ impl OxwireServiceProvider {
 pub(crate) struct Runtime {
     pub config: OxwireConfig,
     pub update_path: String,
-    pub components: HashMap<&'static str, &'static Registration>,
+    catalogue: std::result::Result<Catalogue, String>,
     scopes: routes::Scopes,
     persistent: HashMap<&'static str, MiddlewareGroup>,
     keys: OnceLock<SnapshotKeys>,
@@ -239,12 +260,30 @@ pub(crate) struct Runtime {
 }
 
 impl Runtime {
+    pub(crate) fn find_component(&self, name: &str) -> Option<Found<'_>> {
+        self.catalogue.as_ref().ok()?.find(name)
+    }
+
+    pub(crate) fn component(&self, name: &str) -> Option<&'static Registration> {
+        let name = crate::finder::normalize(name)?;
+        match self.find_component(&name)? {
+            Found::Class(entry) => Some(entry),
+            Found::View(_) => None,
+        }
+    }
+
     pub(crate) fn keys(&self) -> Result<&SnapshotKeys> {
         self.keys.get().ok_or_else(|| laravel::abort(500))
     }
 
-    pub(crate) fn release(&self, component: &Registration) -> String {
-        format!("o1-{}-{}", self.config.release, component.release)
+    pub(crate) fn release(&self, name: &str, component: &Registration) -> String {
+        let release = format!("o1-{}-{}", self.config.release, component.release);
+        if name == component.name {
+            release
+        } else {
+            // Alias rebinding must not hydrate an old snapshot into another type.
+            format!("alias:{}:{}:{release}", component.name.len(), component.name)
+        }
     }
 }
 
@@ -274,11 +313,24 @@ impl ServiceProvider for OxwireServiceProvider {
         let css_path = format!("{}/css/{{filename}}", config.path);
         let update_path = config.update_path();
         let max_body = config.payload.max_body_bytes;
-        let mut components = HashMap::new();
-        for entry in inventory::iter::<Registration> {
-            components.insert(entry.name, entry);
+        let base = app.config().app.base_path.clone();
+        let catalogue = Catalogue::build(
+            &config,
+            &base,
+            inventory::iter::<Registration>,
+            self.missing_components.clone(),
+        );
+        if catalogue.is_ok() {
+            for (name, root) in &config.component_namespaces {
+                if base.join(root).is_dir() {
+                    app.views().namespace(name, root.clone());
+                }
+            }
         }
-        if components.values().any(|entry| !entry.files.is_empty()) {
+        if inventory::iter::<Registration>
+            .into_iter()
+            .any(|entry| !entry.files.is_empty())
+        {
             app.views()
                 .namespace("oxwire-inline", laravel::embed!("assets/views"));
         }
@@ -286,11 +338,13 @@ impl ServiceProvider for OxwireServiceProvider {
             .namespace("oxwire-pagination", laravel::embed!("assets/pagination"));
         let capture_security = config.bind == BindMode::Strict
             || self.default_guard.is_some()
-            || components.values().any(|entry| entry.guard.is_some());
+            || inventory::iter::<Registration>
+                .into_iter()
+                .any(|entry| entry.guard.is_some());
         let runtime = Arc::new(Runtime {
             config,
             update_path: update_path.clone(),
-            components,
+            catalogue,
             persistent: self.persistent.clone(),
             keys: OnceLock::new(),
             scopes: self.scopes.clone(),
@@ -347,9 +401,10 @@ impl ServiceProvider for OxwireServiceProvider {
                 "Oxwire update URI must be a literal root-relative path",
             ));
         }
-        if runtime.components.len() != inventory::iter::<Registration>.into_iter().count() {
-            return Err(laravel::abort_with(500, "duplicate Oxwire component name"));
-        }
+        runtime
+            .catalogue
+            .as_ref()
+            .map_err(|error| laravel::abort_with(500, error.clone()))?;
         if runtime.config.concurrent_mounts == 0
             || runtime.config.concurrent_mounts > tokio::sync::Semaphore::MAX_PERMITS
         {

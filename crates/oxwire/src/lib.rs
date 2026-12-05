@@ -122,6 +122,7 @@ mod assets;
 mod blade_effects;
 mod config;
 mod endpoint;
+mod finder;
 mod page;
 mod pagination;
 mod provider;
@@ -140,7 +141,7 @@ pub fn has_livewire_header(request: &laravel::http::Request) -> bool {
 }
 
 pub use config::{BindMode, DiscoveryBudget, OxwireConfig};
-pub use page::{Page, page, recorded_view, view};
+pub use page::{Page, page, page_named, recorded_view, view};
 pub use pagination::Paginators;
 pub use provider::OxwireServiceProvider;
 pub use routes::{BindingScope, PersistentMiddleware, PersistentPolicy};

@@ -327,7 +327,7 @@ pub(super) fn full_page(
         session,
         frame.budget.clone(),
         &Address::full_page(),
-        options.name,
+        &options.name,
         None,
         LayoutSlots::new(),
         &request,

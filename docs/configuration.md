@@ -13,6 +13,9 @@ The dotted names below describe fields, not environment variable names.
 | `oxwire.path` | `"/oxwire"` | Default update, upload, preview and component module endpoint prefix. |
 | `oxwire.update_uri` | `None` | Optional literal update path, such as `Some("/account/actions".into())`. |
 | `oxwire.view_path` | `"oxwire"` | Default component view prefix. |
+| `oxwire.component_locations` | `resources/views/components`, `resources/views/livewire` | Ordered roots for the view-first component catalogue. |
+| `oxwire.component_namespaces` | `layouts`, `pages` under `resources/views` | Roots for named catalogues, such as `pages::inbox`. |
+| `oxwire.component_aliases` | Empty | Public alias to registered Rust component name. |
 | `oxwire.component_layout` | `"layouts::app"` | Default full-page layout. |
 | `oxwire.release` | `"a"` | Deployment identifier. Change it to expire old snapshots. |
 | `oxwire.bind` | `BindMode::Off` | Snapshot binding mode (`off`, `session`, or `strict`). |
@@ -38,6 +41,27 @@ the web group and requires the Livewire header and a JSON media type.
 Use `OxwireConfig::update_path()` to read the resolved path and
 `is_update_route(request)` to check the method and path. The
 `oxwire::has_livewire_header(request)` helper checks header presence separately.
+
+## Component lookup
+
+Use `component_aliases` to preserve an old component name after a rename. Targets must
+be inventory-registered Rust components. Tags, `oxwire::page_named(name)` and signed
+component updates retain the alias as the public name. Pointing an alias at a different
+component invalidates its old snapshots. Slash-separated names normalize to
+dots. The optional lightning prefix is ignored in names and recognized in discovered files.
+
+Oxwire indexes view-first files at boot in configured roots without following symlinked
+descendants. Relative roots must resolve under the app base path. Use an explicit absolute
+path for trusted external roots. Within a namespace it never falls back to an unnamespaced root. The catalogue
+recognizes `.blade.html` files and multi-file directories with a same-stem Blade view.
+Rendering those entries is separate from catalogue discovery. Existing Rust components and
+their aliases still resolve first.
+
+A provider can add ordered, deterministic resolvers with `resolve_missing_component`.
+Resolvers run only after lookup misses and can return an existing Rust component name,
+not a file path. Keep their mapping consistent across workers and releases.
+For ordinary Blade includes, configure additional unnamespaced directories explicitly
+with `BladeEngine::location`.
 
 ## Guards and snapshot binding
 

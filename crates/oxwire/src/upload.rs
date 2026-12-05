@@ -579,10 +579,7 @@ impl laravel::http::Middleware for Guard {
             return Err(forbidden());
         }
         let scope = Field::from_query(&request)?;
-        let entry = runtime
-            .components
-            .get(scope.component.as_str())
-            .ok_or_else(forbidden)?;
+        let entry = runtime.component(&scope.component).ok_or_else(forbidden)?;
         let field = upload_field(entry, &scope.field)?;
         let query = crate::url::query(request.uri());
         let token = query
@@ -921,7 +918,7 @@ pub(crate) async fn validate_metadata(
         return Ok(true);
     }
     let runtime = laravel::resolve::<std::sync::Arc<Runtime>>().await?;
-    let Some(entry) = runtime.components.get(cx.computed_state.component.as_str()) else {
+    let Some(entry) = runtime.component(&cx.computed_state.component) else {
         return Ok(true);
     };
     let mut valid = true;

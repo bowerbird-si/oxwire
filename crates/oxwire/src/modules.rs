@@ -40,7 +40,7 @@ pub(crate) async fn javascript(runtime: Inject<Arc<Runtime>>, request: Request) 
         .strip_suffix(".js")
         .and_then(decode_name)
         .ok_or_else(not_found)?;
-    let entry = runtime.components.get(name.as_str()).ok_or_else(not_found)?;
+    let entry = runtime.component(&name).ok_or_else(not_found)?;
     let source = entry.modules[0].ok_or_else(not_found)?;
     Ok(asset(
         &request,
@@ -57,12 +57,12 @@ pub(crate) async fn stylesheet(runtime: Inject<Arc<Runtime>>, request: Request) 
         None => (filename.strip_suffix(".css").ok_or_else(not_found)?, 1),
     };
     let name = decode_name(name).ok_or_else(not_found)?;
-    let entry = runtime.components.get(name.as_str()).ok_or_else(not_found)?;
+    let entry = runtime.component(&name).ok_or_else(not_found)?;
     let source = entry.modules[kind].ok_or_else(not_found)?;
     // Livewire 4.4.11, SupportCssModules (MIT), wraps scoped styles in a CSS
-    // nesting selector. The component name used here comes from the manifest.
+    // nesting selector. Scope styles to the public name written to the component root.
     let content = if kind == 1 {
-        format!("[wire\\:name=\"{}\"] {{\n{source}\n}}", entry.name)
+        format!("[wire\\:name=\"{name}\"] {{\n{source}\n}}")
     } else {
         source.to_owned()
     };

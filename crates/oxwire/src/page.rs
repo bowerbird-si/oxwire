@@ -95,8 +95,27 @@ pub fn recorded_view(view: View) -> RecordedView {
 /// ```
 pub fn page<T: Component>() -> Page<T> {
     Page {
+        name: T::NAME.to_owned(),
         layout: T::LAYOUT.map(str::to_owned),
         title: T::TITLE.map(str::to_owned),
+        slot: "slot".into(),
+        load: PageLoad::Inherit,
+        component: std::marker::PhantomData,
+    }
+}
+
+/// Build a full-page route for a component name or alias registered with Oxwire.
+///
+/// ```
+/// # fn routes(r: &mut laravel::routing::Router) {
+/// r.get("/inbox", oxwire::page_named("pages::inbox").layout("layouts.app").handler());
+/// # }
+/// ```
+pub fn page_named(name: impl Into<String>) -> Page<()> {
+    Page {
+        name: name.into(),
+        layout: None,
+        title: None,
         slot: "slot".into(),
         load: PageLoad::Inherit,
         component: std::marker::PhantomData,
@@ -112,6 +131,7 @@ enum PageLoad {
 
 /// Options for a full-page component. Create them with [`page`].
 pub struct Page<T> {
+    name: String,
     layout: Option<String>,
     title: Option<String>,
     slot: String,
@@ -119,7 +139,7 @@ pub struct Page<T> {
     component: std::marker::PhantomData<fn() -> T>,
 }
 
-impl<T: Component + 'static> Page<T> {
+impl<T: 'static> Page<T> {
     /// Override the component's layout with a Blade view, e.g. `layouts.dashboard`.
     #[must_use]
     pub fn layout(mut self, layout: impl Into<String>) -> Self {
@@ -166,6 +186,7 @@ impl<T: Component + 'static> Page<T> {
         Request: axum::extract::FromRequest<(), M>,
     {
         let Self {
+            name,
             layout,
             title,
             slot,
@@ -173,11 +194,13 @@ impl<T: Component + 'static> Page<T> {
             ..
         } = self;
         move |request: Request| async move {
+            let name = crate::finder::normalize(&name)
+                .ok_or_else(|| laravel::abort_with(500, "invalid Oxwire page component name"))?;
             capture_security(&request.into_http());
             FRAME
                 .try_with(|frame| {
                     frame.borrow_mut().full_page = Some(FullPage {
-                        name: T::NAME,
+                        name,
                         layout,
                         title,
                         slot,
@@ -191,7 +214,7 @@ impl<T: Component + 'static> Page<T> {
 }
 
 struct FullPage {
-    name: &'static str,
+    name: String,
     layout: Option<String>,
     title: Option<String>,
     slot: String,
@@ -317,7 +340,7 @@ impl Middleware for PageRender {
             let links = budget
                 .take_modules()?
                 .into_iter()
-                .map(|(name, hash)| crate::modules::preload(&runtime.config.path, &memo.origin, name, hash))
+                .map(|(name, hash)| crate::modules::preload(&runtime.config.path, &memo.origin, &name, hash))
                 .collect::<String>();
             html.insert_str(head, &links);
         }
@@ -441,7 +464,7 @@ impl PageFacts {
 pub(crate) struct Budget {
     nonce: String,
     effects: EffectsBuffer,
-    modules: std::sync::Mutex<BTreeMap<&'static str, u32>>,
+    modules: std::sync::Mutex<BTreeMap<String, u32>>,
     count: AtomicUsize,
     pub(crate) disable_history_cache: AtomicBool,
     output: AtomicUsize,
@@ -485,17 +508,17 @@ impl Budget {
             .fetch_or(cx.disable_history_cache, Ordering::Relaxed);
     }
 
-    fn module(&self, entry: &Registration, include: bool) -> Result<()> {
+    fn module(&self, name: &str, entry: &Registration, include: bool) -> Result<()> {
         if include && let Some(source) = entry.modules[0] {
             self.modules
                 .lock()
                 .map_err(|_| protocol(Error::Dehydrate))?
-                .insert(entry.name, crate::modules::version(source));
+                .insert(name.to_owned(), crate::modules::version(source));
         }
         Ok(())
     }
 
-    fn take_modules(&self) -> Result<BTreeMap<&'static str, u32>> {
+    fn take_modules(&self) -> Result<BTreeMap<String, u32>> {
         let mut modules = self.modules.lock().map_err(|_| protocol(Error::Dehydrate))?;
         Ok(std::mem::take(&mut *modules))
     }
@@ -625,14 +648,15 @@ fn sync_scoped<T>(frame: Frame, render: impl FnOnce() -> T) -> (T, Frame) {
 }
 
 fn tag_name(name: &str, props: &mut Props) -> oxblade::error::Result<String> {
-    if name == "dynamic-component" {
+    let name = if name == "dynamic-component" {
         props
             .shift_remove("is")
             .and_then(|value| value.as_str().map(str::to_owned))
-            .ok_or_else(|| blade_error("Oxwire dynamic components require a registered name"))
+            .ok_or_else(|| blade_error("Oxwire dynamic components require a registered name"))?
     } else {
-        Ok(name.to_owned())
-    }
+        name.to_owned()
+    };
+    crate::finder::normalize(&name).ok_or_else(|| blade_error("invalid Oxwire component name"))
 }
 
 fn tag_slots(frame: &Frame, mut slot: String) -> oxblade::error::Result<LayoutSlots> {
@@ -1155,7 +1179,7 @@ impl Render<'_> {
                     Pending {
                         address: Some(replay::Address::full_page()),
                         original_props: Props::new(),
-                        name: options.name.into(),
+                        name: options.name.clone(),
                         props: Props::new(),
                         key: None,
                         slots: LayoutSlots::new(),
@@ -1357,15 +1381,26 @@ impl Render<'_> {
         parent_state: Option<&Value>,
         depth: usize,
     ) -> Result<(String, ChildDescriptor, LayoutSlots)> {
-        let registration = self
-            .runtime
-            .components
-            .get(item.name.as_str())
-            .ok_or_else(|| laravel::abort_with(500, format!("unknown Oxwire component {}", item.name)))?;
+        let registration = match self.runtime.find_component(&item.name) {
+            Some(crate::finder::Found::Class(entry)) => entry,
+            Some(crate::finder::Found::View(source)) => {
+                tracing::debug!(source = %source.identity, kind = ?source.kind, "Oxwire discovered a view-first component");
+                return Err(laravel::abort_with(
+                    500,
+                    "Oxwire view-first component rendering is not enabled",
+                ));
+            }
+            None => {
+                return Err(laravel::abort_with(
+                    500,
+                    format!("unknown Oxwire component {}", item.name),
+                ));
+            }
+        };
         let mut memo = page.clone();
         memo.id = random_id(20);
         memo.name = item.name;
-        memo.release = self.runtime.release(registration);
+        memo.release = self.runtime.release(&memo.name, registration);
         memo.parent = parent;
         memo.kids.clear();
         memo.extra.clear();
@@ -1542,7 +1577,7 @@ impl Render<'_> {
         }
         crate::modules::effects(&mut cx, registration, lazy.is_none(), true);
         self.budget
-            .module(registration, !cx.is_update() || lazy.is_none())?;
+            .module(&memo.name, registration, !cx.is_update() || lazy.is_none())?;
         let data = instance.dehydrate()?;
         let snapshot = self
             .runtime

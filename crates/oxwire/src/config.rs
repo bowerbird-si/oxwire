@@ -1,3 +1,5 @@
+use std::{collections::BTreeMap, path::PathBuf};
+
 use crate::Limits;
 
 /// The Oxwire configuration section, registered by [`crate::OxwireServiceProvider`].
@@ -16,6 +18,12 @@ pub struct OxwireConfig {
     pub update_uri: Option<String>,
     /// Dot-delimited prefix for component views, e.g. `"oxwire"`.
     pub view_path: String,
+    /// Ordered view-first component roots, relative to the app base path unless absolute.
+    pub component_locations: Vec<PathBuf>,
+    /// View-first component roots looked up as `namespace::component`.
+    pub component_namespaces: BTreeMap<String, PathBuf>,
+    /// Additional public names for inventory-registered components. Targets must be registered names.
+    pub component_aliases: BTreeMap<String, String>,
     /// Default layout for full-page components, e.g. `"layouts::app"`.
     pub component_layout: String,
     /// Deployment release identifier. Change it to expire old snapshots.
@@ -56,6 +64,15 @@ impl Default for OxwireConfig {
             path: "/oxwire".into(),
             update_uri: None,
             view_path: "oxwire".into(),
+            component_locations: ["resources/views/components", "resources/views/livewire"]
+                .into_iter()
+                .map(PathBuf::from)
+                .collect(),
+            component_namespaces: BTreeMap::from([
+                ("layouts".into(), "resources/views/layouts".into()),
+                ("pages".into(), "resources/views/pages".into()),
+            ]),
+            component_aliases: BTreeMap::new(),
             component_layout: "layouts::app".into(),
             release: "a".into(),
             bind: BindMode::Off,
