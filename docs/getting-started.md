@@ -141,10 +141,14 @@ of the same name takes precedence.
 
 ## Testing components
 
-Enable Oxwire's `testing` feature in your dev-dependencies. Start a test with
+Enable Oxwire's `testing` feature only in your dev-dependencies. Do not enable
+it in production builds. Start a test with
 the application, configure the simulated browser, then mount with props or
 `()`. Each subsequent step goes through your app's real web middleware and
-uses the previous signed snapshot, cookies and CSRF token.
+uses the previous signed snapshot, cookies and CSRF token. `acting_as(&user)`
+logs in through the configured Laravel session guard, so the guard's provider
+must be able to reload the supplied user. `with_cookies` sends the initial
+values through Laravel's cookie middleware before mounting.
 
 ```rust
 use oxwire::test;

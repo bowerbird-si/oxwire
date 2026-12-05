@@ -35,7 +35,6 @@ pub struct Cx {
     pub(crate) failed_rules: crate::ValidationErrors,
     #[cfg(feature = "testing")]
     pub(crate) testing: bool,
-
     errors: crate::ValidationErrors,
     pub(crate) computed_state: crate::computed::ComputedState,
 }
@@ -625,7 +624,6 @@ impl<T: Component> Instance for T {
     fn into_any(self: Box<Self>) -> Box<dyn std::any::Any + Send> {
         self
     }
-
 
     fn mount<'a>(&'a mut self, cx: &'a mut Cx, props: &'a mut Props) -> ActionFuture<'a> {
         self.__mount(cx, props)

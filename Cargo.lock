@@ -2766,7 +2766,6 @@ dependencies = [
  "futures-util",
  "inventory",
  "laravel-rust",
- "laravel-rust-http",
  "matchit",
  "mime",
  "oxblade",

@@ -1,7 +1,8 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
+use futures_util::FutureExt as _;
 use laravel::{
-    auth::{Auth, Authenticatable, RememberToken},
+    auth::{Auth, Authenticatable, RememberToken, UserProvider},
     config::Env,
     hash::PasswordHash,
 };
@@ -15,6 +16,34 @@ struct Member {
     id: i64,
     password: Option<PasswordHash>,
     remember_token: Option<RememberToken>,
+}
+
+struct Members;
+
+impl UserProvider for Members {
+    type User = Member;
+
+    async fn find(&self, id: &i64) -> Result<Option<Member>> {
+        Ok((*id == 7).then(member))
+    }
+
+    async fn find_for_login(&self, _: &str) -> Result<Option<Member>> {
+        Ok(None)
+    }
+    async fn update_password(&self, _: &Member, _: &PasswordHash) -> Result<()> {
+        Ok(())
+    }
+    async fn update_remember_token(&self, _: &Member, _: &str) -> Result<()> {
+        Ok(())
+    }
+}
+
+fn member() -> Member {
+    Member {
+        id: 7,
+        password: None,
+        remember_token: None,
+    }
 }
 
 #[crate::component(
@@ -39,12 +68,20 @@ struct Panel {
 
 #[crate::actions]
 impl Panel {
-    async fn mount(&mut self, #[cx] cx: &mut Cx, initial: Option<i32>) -> Result<()> {
+    async fn mount(&mut self, #[cx] cx: &mut Cx, initial: Option<i32>, skip: Option<bool>) -> Result<()> {
         self.count = initial.unwrap_or_default();
         self.items = vec![1, 2];
         self.wide = u64::MAX;
         self.private = 19;
-        cx.session().ok_or_else(|| laravel::abort(500))?.put("seen", 1);
+        let session = cx.session().ok_or_else(|| laravel::abort(500))?;
+        let user = cx.extract::<Auth<Member>>().await?.user().await?;
+        let headers = cx.extract::<HeaderMap>().await?;
+        session.put("seen", 1);
+        session.put("mount_user", user.map(|user| user.id));
+        session.put("mount_cookie", has_theme_cookie(&headers));
+        if skip == Some(true) {
+            cx.skip_render();
+        }
         Ok(())
     }
 
@@ -80,30 +117,35 @@ impl Panel {
             "seen": session.get::<i32>("seen"),
             "user": user.map(|user| user.id),
             "header": headers.get("x-test").and_then(|value| value.to_str().ok()),
-            "cookie": headers.get(header::COOKIE).and_then(|value| value.to_str().ok()).is_some_and(|value| value.contains("theme=dark")),
+            "cookie": has_theme_cookie(&headers),
+            "mount_user": session.get::<i64>("mount_user"),
+            "mount_cookie": session.get::<bool>("mount_cookie"),
         }))
     }
 
     pub fn emit(&mut self, #[cx] cx: &mut Cx) -> i32 {
-        // Fixtures for the wire effects that later milestones will produce.
-        // They still reach the test client through the real update response.
-        cx.effects
-            .dispatches
-            .push(json!({"name": "saved", "params": {"count": self.count}, "component": "panel"}));
-        cx.effects.redirect = Some("https://test.example/done".into());
-        cx.effects
-            .extra
-            .insert("xjs".into(), json!([{"expression": "notify", "params": [5]}]));
-        cx.effects.extra.insert(
-            "download".into(),
-            json!({"name": "note.txt", "contentType": "text/plain", "content": "aGk="}),
-        );
+        cx.dispatch("saved")
+            .with(json!({"count": self.count}))
+            .to::<Self>();
+        cx.redirect("https://test.example/done/5");
+        cx.js_with("notify", json!([5]));
         self.count
+    }
+
+    pub fn download(&mut self) -> crate::Download {
+        crate::Download::new("note.txt", b"hi".to_vec()).content_type("text/plain")
     }
 
     pub fn fail(&mut self, status: u16) -> Result<()> {
         Err(laravel::abort(status))
     }
+}
+
+fn has_theme_cookie(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::COOKIE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.contains("theme=dark"))
 }
 
 async fn done() -> &'static str {
@@ -137,6 +179,12 @@ fn app() -> Application {
             providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
             providers.add(OxwireServiceProvider::default());
         })
+        .with_services(|services| {
+            services.instance(Members);
+        })
+        .with_auth(|auth, _| {
+            auth.discover(env!("CARGO_CRATE_NAME")).session::<Members>();
+        })
         .with_middleware(|middleware, _| {
             middleware.web(|web| {
                 web.append(EmptyResponse);
@@ -144,7 +192,7 @@ fn app() -> Application {
         })
         .with_routing(|routes, _| {
             routes.web(|web| {
-                web.get("/done", done);
+                web.get("/done/{id}", done);
             });
         })
         .create()
@@ -165,11 +213,7 @@ macro_rules! fails {
 
 #[tokio::test]
 async fn real_mount_updates_preserve_the_browser_and_typed_instance() {
-    let user = Member {
-        id: 7,
-        password: None,
-        remember_token: None,
-    };
+    let user = member();
     let mut panel = test::<Panel>(&app())
         .acting_as(&user)
         .with_query_params(json!({"search": "old"}))
@@ -189,7 +233,8 @@ async fn real_mount_updates_preserve_the_browser_and_typed_instance() {
         .assert_see_html("<i>5</i>");
 
     let id = panel.id().to_owned();
-    let expected = json!({"seen": 1, "user": 7, "header": "yes", "cookie": true});
+    let expected =
+        json!({"seen": 1, "user": 7, "header": "yes", "cookie": true, "mount_user": 7, "mount_cookie": true});
     panel
         .call("browser", ())
         .await
@@ -283,6 +328,10 @@ async fn property_and_render_assertions() {
     fails!(panel.response().assert_dont_see_oxwire::<Panel>());
     fails!("<!-- <div wire:name=\"panel\"></div> -->".assert_see_oxwire::<Panel>());
 
+    let mut skipped = test::<Panel>(&app()).mount(json!({"skip": true})).await;
+    skipped.assert_render_skipped();
+    fails!(skipped.assert_render_not_skipped());
+
     panel.assert_render_not_skipped();
     fails!(panel.assert_render_skipped());
     let html = panel.html().to_owned();
@@ -347,14 +396,12 @@ async fn effect_assertions() {
         .assert_dispatched_with("saved", json!({"count": 5}))
         .assert_dispatched_where("saved", |p| p["count"] == 5)
         .assert_dispatched_to("panel", "saved")
-        .assert_redirect("/done")
+        .assert_redirect("/done/5")
         .assert_redirect(None)
         .assert_redirect_contains("done")
-        .assert_redirect_to_route(done, ())
-        .assert_js("notify", [5])
-        .assert_file_downloaded("note.txt")
-        .assert_file_downloaded(None)
-        .assert_file_downloaded_with(Some("note.txt"), Some(b"hi"), Some("text/plain"));
+        .assert_redirect_to_route(done, 5)
+        .await
+        .assert_js("notify", [5]);
     fails!(panel.assert_returned(6));
     fails!(panel.assert_returned_where(|_| false));
     fails!(panel.assert_dispatched("other"));
@@ -364,10 +411,22 @@ async fn effect_assertions() {
     fails!(panel.assert_dispatched_to("other", "saved"));
     fails!(panel.assert_redirect("/other"));
     fails!(panel.assert_redirect_contains("other"));
-    fails!(panel.assert_redirect_to_route(|| async {}, ()));
+    assert!(
+        AssertUnwindSafe(panel.assert_redirect_to_route(done, 6))
+            .catch_unwind()
+            .await
+            .is_err()
+    );
     fails!(panel.assert_no_redirect());
     fails!(panel.assert_js("notify", [6]));
     fails!(panel.assert_no_js());
+    fails!(panel.assert_file_downloaded("note.txt"));
+    panel
+        .call("download", ())
+        .await
+        .assert_file_downloaded("note.txt")
+        .assert_file_downloaded(None)
+        .assert_file_downloaded_with(Some("note.txt"), Some(b"hi"), Some("text/plain"));
     fails!(panel.assert_file_downloaded("wrong.txt"));
     fails!(panel.assert_file_downloaded_with(None, Some(b"wrong"), None));
     fails!(panel.assert_no_file_downloaded());

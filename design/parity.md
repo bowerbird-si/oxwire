@@ -28,3 +28,19 @@ difference in HTTP status but not in the client's reaction.
 | Request context | Persistent middleware and `persistent_middleware([..])`, custom update route and middleware, locale in the memo, back-button cache headers, release tokens, payload limits with Livewire's defaults (1 MB, 200 components, 50 calls, depth 10) | `PersistentMiddleware`, signed locale and release, cache headers, `Limits` | `counter`, `page-context` | Partial |
 | Testing | `oxwire::test` with every `Livewire::test` helper and assertion listed in 2.9 (property, snapshot, render, see/dont-see, dispatched, errors, redirects, JS, downloads, returns, status) and `acting_as`, `with_query_params`, `with_cookies`, `with_headers`, `without_lazy_loading` | Feature-gated in-process test browser, component assertions and HTTP status checks | `test::tests` | Partial (upload stub, all mounts eager, no specialized framework response assertions) |
 | Configuration | Every `config/livewire.php` key with a meaning on the server side, under `oxwire.*`, with the same defaults | TBD | — | Pending |
+
+### Laravel HTTP response assertions
+
+Component assertions and the common HTTP status checks are implemented. The following
+specialized Laravel `TestResponse` assertions are not forwarded by the prepared-router
+test client. Use Oxwire's `assert_redirect(destination)` in place of
+Laravel's `assert_redirect_to(destination)`.
+
+| Area | Laravel assertions | Status |
+| --- | --- | --- |
+| Headers and cookies | `assert_header`, `assert_header_missing`, `assert_header_present`, `assert_header_contains`, `assert_cookie`, `assert_cookie_expired`, `assert_cookie_present`, `assert_cookie_missing` | planned |
+| HTTP redirects and downloads | `assert_redirect_back`, `assert_redirect_back_with_errors`, `assert_redirect_back_without_errors`, `assert_redirect_to_signed_route`, `assert_download` | planned |
+| JSON | `assert_json`, `assert_exact_json`, `assert_similar_json`, `assert_json_count`, `assert_json_count_at`, `assert_json_path`, `assert_json_path_where`, `assert_json_missing_path`, `assert_json_fragment`, `assert_json_missing`, `assert_json_structure`, `assert_exact_json_structure`, `assert_json_matches` | planned |
+| Views and body | `assert_view_is`, `assert_view_has`, `assert_view_present`, `assert_view_where`, `assert_view_missing`, `assert_fragment_is`, `assert_head`, `assert_inertia`, `assert_see_in_order`, `assert_body_failed` | planned |
+| HTTP validation and session | `assert_invalid`, `assert_invalid_in`, `assert_invalid_messages`, `assert_valid`, `assert_session_has`, `assert_session_missing`, `assert_session_present`, `assert_session_where`, `assert_session_has_input`, `assert_session_missing_input` | planned |
+| Auth and error reporting | `assert_authenticated`, `assert_guest`, `assert_authenticated_as`, `assert_error`, `assert_error_where`, `assert_reported`, `assert_not_reported`, `assert_nothing_reported` | planned |

@@ -1045,7 +1045,9 @@ from `OxwireServiceProvider::router(app)` with `tower::ServiceExt::oneshot`.
 Laravel for Rust 0.2's own test client uses the unwrapped router, which cannot
 replay the originating route. Updates carry the signed snapshot, cookies and
 CSRF token. `cross_site_commit().await.assert_csrf_rejected()` submits a request
-without a token and checks the stock middleware's 419 response.
+without a token and checks the stock middleware's 419 response. Test-only
+setup logs in through the configured session guard and seeds cookies through
+the public Laravel response API. Do not enable `testing` in production builds.
 
 The component assertions use snake case:
 

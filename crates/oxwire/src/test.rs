@@ -1,7 +1,8 @@
 //! In-process component tests through the real Oxwire web router.
 //!
-//! Enable the `testing` feature in dev-dependencies. The mount endpoint only
-//! handles requests carrying a private in-process extension.
+//! Enable the `testing` feature only in dev-dependencies. Do not enable it in
+//! production builds. The test route only handles requests carrying a private
+//! in-process extension.
 
 mod assertions;
 
@@ -10,18 +11,26 @@ pub use assertions::{ErrorExpectation, PageAssertions};
 use std::{
     any::Any,
     collections::BTreeMap,
+    future::Future,
     marker::PhantomData,
+    pin::Pin,
     sync::{Arc, Mutex, PoisonError},
 };
 
 use axum::{
     Router,
     body::{Body, to_bytes},
+    extract::FromRequestParts as _,
     http::{Extensions, HeaderMap, HeaderValue, Method, Request, StatusCode, Uri, header},
 };
 use cookie::Cookie;
-use laravel::{Application, auth::Authenticatable, http::Request as LaravelRequest, view::Html};
-use laravel_http::{auth::RequestUser, cookie::PlaintextCookies};
+use laravel::{
+    Application,
+    auth::{Auth, Authenticatable},
+    cookie::Cookie as WebCookie,
+    http::{NoContent, Request as LaravelRequest, Response as LaravelResponse},
+    view::Html,
+};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
@@ -38,11 +47,30 @@ struct Mount {
     props: Props,
 }
 
-pub(crate) async fn mount_page(request: LaravelRequest) -> Result<Html> {
+type Login = Arc<dyn Fn(LaravelRequest) -> Pin<Box<dyn Future<Output = Result<()>> + Send>> + Send + Sync>;
+
+#[derive(Clone)]
+struct Setup {
+    login: Option<Login>,
+    cookies: BTreeMap<String, String>,
+}
+
+pub(crate) async fn mount_page(request: LaravelRequest) -> Result<LaravelResponse> {
+    if let Some(setup) = request.extension::<Setup>().cloned() {
+        if let Some(login) = setup.login {
+            login(request).await?;
+        }
+        let mut response = LaravelResponse::new(NoContent);
+        for (name, value) in setup.cookies {
+            response = response.with_cookie(WebCookie::new(name, value).path("/"));
+        }
+        return Ok(response);
+    }
+
     let mount = request.extension::<Mount>().ok_or_else(|| laravel::abort(404))?;
     let marker = crate::page::record(mount.name, mount.props.clone(), String::new())
         .map_err(|error| laravel::Error::new(500, error))?;
-    Ok(Html::raw(marker))
+    Ok(LaravelResponse::new(Html::raw(marker)))
 }
 
 #[derive(Default)]
@@ -109,7 +137,7 @@ pub fn test<T: Component>(app: &Application) -> TestBuilder<T> {
         query: Props::new(),
         headers: HeaderMap::new(),
         cookies: BTreeMap::new(),
-        extensions: Extensions::new(),
+        login: None,
         component: PhantomData,
     }
 }
@@ -122,15 +150,28 @@ pub struct TestBuilder<T> {
     query: Props,
     headers: HeaderMap,
     cookies: BTreeMap<String, String>,
-    extensions: Extensions,
+    login: Option<Login>,
     component: PhantomData<T>,
 }
 
 impl<T: Component> TestBuilder<T> {
-    /// Authenticate this user on each request, like Laravel's test client.
-    /// For example, `oxwire::test::<Profile>(&app).acting_as(&user)`.
+    /// Log in through the configured Laravel session guard before mounting.
+    ///
+    /// The guard's user provider must be able to reload the supplied user on
+    /// subsequent requests. For example, `oxwire::test::<Profile>(&app).acting_as(&user)`.
     pub fn acting_as<U: Authenticatable>(mut self, user: &U) -> Self {
-        RequestUser::insert(&mut self.extensions, user.clone());
+        let user = user.clone();
+        self.login = Some(Arc::new(move |request| {
+            let user = user.clone();
+            Box::pin(async move {
+                let (mut parts, _) = request.into_http().into_parts();
+                Auth::<U>::from_request_parts(&mut parts, &())
+                    .await?
+                    .login(&user)
+                    .await?;
+                Ok(())
+            })
+        }));
         self
     }
 
@@ -217,9 +258,7 @@ impl<T: Component> TestBuilder<T> {
             browser: Browser {
                 router,
                 headers: self.headers,
-                seeded: self.cookies,
                 jar: BTreeMap::new(),
-                extensions: self.extensions,
                 output_limit: config.max_output_bytes,
             },
             update: format!("{origin}{}", config.update_path()),
@@ -236,6 +275,22 @@ impl<T: Component> TestBuilder<T> {
             rendered: None,
             response: None,
         };
+        if self.login.is_some() || !self.cookies.is_empty() {
+            // Let the real web middleware issue the session and encrypt any
+            // seed cookies before the browser makes its first mount request.
+            let mut extensions = Extensions::new();
+            extensions.insert(Setup {
+                login: self.login,
+                cookies: self.cookies,
+            });
+            let (response, _) = mounted
+                .request(Method::GET, &mounted.page.clone(), None, extensions, false)
+                .await;
+            if response.status != StatusCode::NO_CONTENT {
+                mounted.response = Some(response);
+                return mounted;
+            }
+        }
         let mut extensions = Extensions::new();
         extensions.insert(Mount {
             name: T::NAME,
@@ -245,7 +300,7 @@ impl<T: Component> TestBuilder<T> {
             .request(Method::GET, &mounted.page.clone(), None, extensions, false)
             .await;
         if response.status == StatusCode::OK {
-            mounted.rendered = Some(true);
+            mounted.rendered = Some(observed.view_data.is_some());
             let (snapshot, effects) = mount_attributes::<T>(&response.body);
             mounted.raw_snapshot = snapshot;
             mounted.effects = effects;
@@ -260,9 +315,7 @@ impl<T: Component> TestBuilder<T> {
 struct Browser {
     router: Router,
     headers: HeaderMap,
-    seeded: BTreeMap<String, String>,
     jar: BTreeMap<(String, String, String), Cookie<'static>>,
-    extensions: Extensions,
     output_limit: usize,
 }
 
@@ -294,21 +347,10 @@ impl Browser {
             })
             .collect::<Vec<_>>();
         cookies.sort_by_key(|cookie| std::cmp::Reverse(cookie.path().map_or(0, str::len)));
-        let seeded = self
-            .seeded
-            .iter()
-            .filter(|(name, _)| !cookies.iter().any(|cookie| cookie.name() == *name))
-            .map(|(name, value)| (name.clone(), value.clone()))
-            .collect::<Vec<_>>();
         let mut fields = cookies
             .iter()
             .map(|cookie| cookie.encoded().stripped().to_string())
             .collect::<Vec<_>>();
-        fields.extend(
-            seeded
-                .iter()
-                .map(|(key, value)| Cookie::new(key, value).encoded().to_string()),
-        );
         if !fields.is_empty() {
             if let Some(own) = request
                 .headers()
@@ -323,7 +365,6 @@ impl Browser {
                     .unwrap_or_else(|error| panic!("invalid test cookie: {error}")),
             );
         }
-        request.extensions_mut().insert(PlaintextCookies(seeded));
         let Ok(response) = self.router.clone().oneshot(request).await;
         let (parts, body) = response.into_parts();
         for header in parts.headers.get_all(header::SET_COOKIE) {
@@ -352,7 +393,6 @@ impl Browser {
                 .to_owned();
             let key = (domain, path.clone(), cookie.name().to_owned());
             cookie.set_path(path);
-            self.seeded.remove(cookie.name());
             if let Some(age) = cookie.max_age() {
                 cookie.set_expires(cookie::time::OffsetDateTime::now_utc().saturating_add(age));
             }
@@ -448,7 +488,6 @@ impl<T: Component> Testable<T> {
                     .map_or_else(Body::empty, |value| Body::from(value.to_string())),
             )
             .unwrap_or_else(|error| panic!("invalid Oxwire test request: {error}"));
-        *request.extensions_mut() = self.browser.extensions.clone();
         request.extensions_mut().extend(extensions);
         request.extensions_mut().insert(probe.clone());
         *request.headers_mut() = self.browser.headers.clone();

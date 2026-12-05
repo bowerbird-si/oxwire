@@ -927,7 +927,6 @@ impl Render<'_> {
             probe.finish(&memo, instance, &cx);
         }
 
-
         Ok((
             markup,
             ChildDescriptor {
@@ -1094,6 +1093,10 @@ async fn dehydrate(
     send_listeners: bool,
 ) -> Result<()> {
     dehydrate_hooks(instance, cx).await?;
+    if cx.skip_render {
+        // Actions can compute persisted values even when no view was rendered.
+        cx.computed_state.flush().await?;
+    }
     if send_listeners {
         cx.effects.listeners = instance.listener_names()?;
     }

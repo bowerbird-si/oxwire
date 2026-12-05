@@ -19,7 +19,6 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   redirects, view transitions, and capped file downloads.
 - Full-page component routes with layout slots, route-model binding, and
   request locale and history-cache handling.
-
 - In-process component testing through the prepared web router with the
   opt-in `testing` feature.
 
@@ -27,7 +26,6 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 - **Breaking:** Component views read computed properties with `{{ this.total }}`
   in place of `{{ oxwire().total() }}`. Bare public properties are unchanged.
-
 - **Breaking:** Serve the application with `OxwireServiceProvider::router` to
   prepare replay from the public route list. Register app checks as
   `PersistentMiddleware::new::<OriginalMiddleware>(policy)`.

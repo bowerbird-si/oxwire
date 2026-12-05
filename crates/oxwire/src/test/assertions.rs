@@ -1,6 +1,5 @@
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use laravel::{http::IntoStatusCode, routing::RouteHandler, url::RouteParams};
-use laravel_http::routing::HandlerId;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -639,18 +638,17 @@ impl<T: Component> Testable<T> {
         self
     }
 
-    /// Resolve a Laravel route and compare its destination, e.g. `.assert_redirect_to_route(index, ())`.
-    #[track_caller]
-    pub fn assert_redirect_to_route<H, P>(&mut self, handler: H, params: impl RouteParams) -> &mut Self
+    /// Resolve a Laravel route and compare its destination, e.g.
+    /// `.assert_redirect_to_route(index, ()).await`.
+    pub async fn assert_redirect_to_route<H, P>(&mut self, handler: H, params: impl RouteParams) -> &mut Self
     where
         H: RouteHandler<P>,
     {
         let destination = self
             .app
-            .routes()
-            .destination(HandlerId::of(handler), params.into_params(), &self.origin)
-            .unwrap_or_else(|error| panic!("cannot resolve redirect route: {error}"))
-            .url();
+            .scope(async move || laravel::url::route(handler, params))
+            .await
+            .unwrap_or_else(|error| panic!("cannot resolve redirect route: {error}"));
         self.assert_redirect(destination.as_str())
     }
 
