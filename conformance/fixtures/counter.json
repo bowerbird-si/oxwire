@@ -11,7 +11,7 @@
     "framework": "v13.39.0",
     "livewire": "v4.4.11",
     "livewireCommit": "53f6c77b796cd7eb310300875afa877cfdf86bf5",
-    "composerLockSha256": "dbc0b427444f261c1d4ad61030ecef88c44ebe2cbe87614ad39de353378238bc",
+    "composerLockSha256": "16699587bb8b318bd7d38c7f56a0e4d18786ab5695f8b71eb4b2100468209de7",
     "clock": "2026-12-04T10:00:00+00:00",
     "debug": false
   },
@@ -114,7 +114,15 @@
         "locked-path": 419,
         "lifecycle-hook": 500,
         "tuple-update": 419,
-        "oversized-body": 500
+        "oversized-body": 500,
+        "too-many-components": 500,
+        "too-many-calls": 500,
+        "over-depth": 500,
+        "empty-batch": 404,
+        "malformed-call": 404,
+        "mixed-argument-keys": 404,
+        "unknown-action": 419,
+        "unknown-property": 500
       }
     },
     "csp": {
@@ -215,7 +223,15 @@
         "locked-path": 419,
         "lifecycle-hook": 500,
         "tuple-update": 419,
-        "oversized-body": 500
+        "oversized-body": 500,
+        "too-many-components": 500,
+        "too-many-calls": 500,
+        "over-depth": 500,
+        "empty-batch": 404,
+        "malformed-call": 404,
+        "mixed-argument-keys": 404,
+        "unknown-action": 419,
+        "unknown-property": 500
       }
     }
   }

@@ -8,6 +8,9 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ### Added
 
+- Add request and response hooks, component initialization and action interception,
+  typed action policies, replacement markup for renderless actions and history-cache controls.
+
 - Configure a single custom update URI and its middleware while preserving
   the web and CSRF stack. Replace the persistent middleware allowlist when needed.
 
@@ -33,6 +36,10 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   opt-in `testing` feature.
 
 ### Changed
+
+- **Breaking:** The four Livewire payload limits use `Option<usize>`. Wrap
+  nondefault numeric values in `Some(value)` or use `None` to disable an
+  individual limit. Calls are capped per component, not across the batch.
 
 - **Breaking:** Return `oxwire::view()` on ordinary Blade routes with
   component tags. Debug builds reject an unrecorded view. Release builds

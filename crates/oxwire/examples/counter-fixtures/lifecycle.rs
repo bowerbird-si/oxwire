@@ -31,10 +31,20 @@ struct TracksBoot;
 
 impl oxwire::Feature<LifecycleFixture> for TracksBoot {
     fn hook(&self, state: &mut LifecycleFixture, step: oxwire::Lifecycle<'_>, _: &mut Cx) -> Result<()> {
-        if let oxwire::Lifecycle::Boot = step {
-            state.mark("feature");
+        match step {
+            oxwire::Lifecycle::Boot => state.mark("feature"),
+            oxwire::Lifecycle::Initialize => state.mark("initialize"),
+            _ => {}
         }
         Ok(())
+    }
+
+    fn call(&self, state: &mut LifecycleFixture, method: &str, _: &mut Cx) -> Result<Option<Value>> {
+        if method == "early_result" {
+            state.mark("intercepted");
+            return Ok(Some(json!("early")));
+        }
+        Ok(None)
     }
 }
 
@@ -136,7 +146,37 @@ impl LifecycleFixture {
         Err(laravel::abort_with(500, "handled fixture error"))
     }
 
+    pub fn early_result(&mut self) -> &'static str {
+        self.mark("executed");
+        "late"
+    }
+
+    pub fn replace(&mut self, #[cx] cx: &mut Cx) {
+        cx.enable_back_button_cache();
+        cx.skip_render_with_html("<article id=\"replacement\">Replaced</article>");
+    }
+
+    #[authorize(first_policy, id)]
+    #[authorize(second_policy, id)]
+    pub fn gated(&mut self, id: u32) {
+        self.mark(&format!("gated-{id}"));
+    }
+
     pub async fn with(&self, #[cx] _cx: &mut Cx) -> Result<impl Serialize> {
         Ok(json!({"heading": "Lifecycle"}))
     }
+}
+
+async fn first_policy(cx: &mut Cx, id: &u32) -> Result<bool> {
+    if let Some(session) = cx.session() {
+        session.put("fixture.authorized-id", id);
+    }
+    Ok(*id == 7)
+}
+
+async fn second_policy(cx: &mut Cx, id: &u32) -> Result<bool> {
+    Ok(cx
+        .session()
+        .and_then(|session| session.get::<u32>("fixture.authorized-id"))
+        == Some(*id))
 }

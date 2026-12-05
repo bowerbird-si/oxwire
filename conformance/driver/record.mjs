@@ -118,6 +118,7 @@ async function fixturePage(bundle, inspect) {
       lastNetwork = performance.now();
       const headers = request.headers();
       if (request.method() !== 'POST' || !('x-livewire' in headers)) return;
+      if (scenario.largeAction && request.postDataBuffer()?.length > scenario.negative.maxBodyBytes) return;
       // Keep requests in dispatch order even when their responses finish in a different order.
       updates.push(capture(request, headers).catch(error => ({ error })));
     });
@@ -201,7 +202,9 @@ async function capture(request, headers) {
     // Do not leak an accidental exception page into a committed fixture.
     throw new Error(`update returned non-JSON (HTTP ${response.status()})`);
   }
+  if (scenario.responseHook) assert.equal(body.fixtureHook, true);
   return {
+    cacheControl: response.headers()['cache-control'],
     url: request.url(),
     request: {
       method: request.method(),
@@ -340,6 +343,13 @@ async function record(bundle) {
         }), { name: step.removeUpload, filename: dispatched.params.tmpFilenames[0] });
       } else if ('click' in step) {
         await page.locator(step.click).click();
+      } else if ('invoke' in step) {
+        const value = await page.evaluate(({ invoke, args = [] }) =>
+          window.Livewire.first()[invoke](...args), step);
+        if (Object.hasOwn(step, 'equals')) assert.deepEqual(value, step.equals);
+      } else if (step.historyCacheEnabled) {
+        const exchanges = await idle();
+        assert.ok(!exchanges.at(-1).cacheControl?.includes('no-store'));
       } else if ('callTogether' in step) {
         await page.evaluate(calls => Promise.all(calls.map(({ component, method }) =>
           window.Livewire.getByName(component)[0][method]()
@@ -397,6 +407,35 @@ async function record(bundle) {
     }
     const exchanges = await idle();
     assert.ok(exchanges.length > 0, 'case did not generate any updates');
+    if (scenario.mountRedirect) {
+      const [from, to] = scenario.mountRedirect;
+      const response = await page.request.get(new URL(from, base).href, { maxRedirects: 0 });
+      assert.equal(response.status(), 302);
+      assert.equal(new URL(response.headers().location, base).href, new URL(to, base).href);
+    }
+    if (scenario.largeAction) {
+      // Verify the stock JS can fingerprint and send a 300 KiB argument without
+      // embedding that argument in the committed recording.
+      const bytes = 300 * 1024;
+      const result = await page.evaluate(({ action, bytes }) =>
+        window.Livewire.first()[action]('x'.repeat(bytes)), { action: scenario.largeAction, bytes });
+      assert.equal(result, bytes);
+      await idle(exchanges.length + 1);
+      const rejected = await page.evaluate(({ action, bytes }) => new Promise(resolve => {
+        window.Livewire.interceptRequest(({ onError }) => {
+          onError(({ response, preventDefault }) => {
+            preventDefault();
+            resolve(response.status);
+          });
+        });
+        Promise.resolve(window.Livewire.first()[action]('x'.repeat(bytes))).catch(() => {});
+      }), { action: scenario.largeAction, bytes: scenario.negative.maxBodyBytes + 1 });
+      assert.equal(rejected, options.php ? 500 : 413);
+      await idle(exchanges.length + 1);
+      const recovered = await page.evaluate(action => window.Livewire.first()[action]('ok'), scenario.largeAction);
+      assert.equal(recovered, 2, 'the unchanged client can send a valid update after rejection');
+      await idle(exchanges.length + 2);
+    }
     if (scenario.customUpdate) {
       const [exchange] = exchanges;
       assert.equal(new URL(exchange.url).pathname, scenario.customUpdate);

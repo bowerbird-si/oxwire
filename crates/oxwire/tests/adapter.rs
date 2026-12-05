@@ -1027,7 +1027,7 @@ async fn replayed_request_guard_supplies_the_principal_to_later_policies() -> Te
 async fn lifecycle_callbacks_are_not_actions() -> TestResult {
     let router = router(None, false, false).await?;
     let page = page(&router, "/two", None).await?;
-    for (method, status) in [("mount", 500), ("rendering", 419), ("note_changed", 419)] {
+    for (method, status) in [("mount", 500), ("rendering", 500), ("note_changed", 419)] {
         let request = component(
             &page,
             json!({}),

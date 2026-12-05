@@ -69,6 +69,15 @@ unscoped route model binding, mirror the page setting with
 `OxwireServiceProvider::binding_scope`. Action context extractors see
 the update request, not the rebuilt page request.
 
+The request and response hooks are trusted application code. Do not copy
+untrusted input into HTML effects or weaken a gate from a request hook.
+Request hooks never bypass snapshot authentication or replay.
+
+Action-specific authorization runs before executing the action or its
+interceptor. Use `#[authorize(check, id)]` to pass the already decoded
+`id` to a policy function taking `(&mut Cx, &Id)`. Policies run in declaration
+order. Use `cx.authorize(Policy::ability, args)` for a typed Laravel gate.
+
 Use a component guard to deny access before component models load or any
 component hook or render runs. A guard runs on initial mount, including
 lazy placeholders, and on every update after persistent middleware.

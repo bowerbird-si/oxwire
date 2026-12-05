@@ -3,6 +3,7 @@
 namespace OxwireOracle;
 
 use Livewire\Component;
+use Livewire\Attributes\Authorize;
 use RuntimeException;
 
 trait TracksBoot
@@ -11,6 +12,20 @@ trait TracksBoot
     {
         $this->mark('feature');
     }
+
+    public function initializeTracksBoot(): void
+    {
+        $this->mark('initialize');
+    }
+
+    public function callTracksBoot($methodName, $params, $returnEarly, $metadata): void
+    {
+        if ($methodName === 'early_result') {
+            $this->mark('intercepted');
+            $returnEarly('early');
+        }
+    }
+
 }
 
 final class Lifecycle extends Component
@@ -57,6 +72,26 @@ final class Lifecycle extends Component
         $this->mark('save');
 
         throw new RuntimeException('handled fixture error');
+    }
+
+    public function early_result(): string
+    {
+        $this->mark('executed');
+
+        return 'late';
+    }
+
+    public function replace(): void
+    {
+        $this->enableBackButtonCache();
+        $this->skipRender('<article id="replacement">Replaced</article>');
+    }
+
+    #[Authorize('fixture-first-policy', 'id')]
+    #[Authorize('fixture-second-policy', 'id')]
+    public function gated(int $id): void
+    {
+        $this->mark("gated-$id");
     }
 
     public function render()

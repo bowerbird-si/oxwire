@@ -255,33 +255,54 @@ fn request_shape_and_budgets_are_validated_across_the_whole_envelope() {
         request.components[0].calls[0].params,
         CallParams::Named(_)
     ));
-    for limits in [
-        Limits {
-            max_body_bytes: bytes.len() - 1,
-            ..Limits::default()
-        },
-        Limits {
-            max_calls: 1,
-            ..Limits::default()
-        },
-        Limits {
-            max_components: 1,
-            ..Limits::default()
-        },
-        Limits {
-            max_path_depth: 1,
-            ..Limits::default()
-        },
-        Limits {
-            max_string_bytes: 3,
-            ..Limits::default()
-        },
-        Limits {
-            max_container_entries: 0,
-            ..Limits::default()
-        },
+    for (limits, status) in [
+        (
+            Limits {
+                max_body_bytes: Some(bytes.len() - 1),
+                ..Limits::default()
+            },
+            413,
+        ),
+        (
+            Limits {
+                max_calls: Some(0),
+                ..Limits::default()
+            },
+            500,
+        ),
+        (
+            Limits {
+                max_components: Some(1),
+                ..Limits::default()
+            },
+            500,
+        ),
+        (
+            Limits {
+                max_path_depth: Some(1),
+                ..Limits::default()
+            },
+            500,
+        ),
+        (
+            Limits {
+                max_string_bytes: 3,
+                ..Limits::default()
+            },
+            413,
+        ),
+        (
+            Limits {
+                max_container_entries: 0,
+                ..Limits::default()
+            },
+            413,
+        ),
     ] {
-        assert_eq!(UpdateRequest::parse(&bytes, &limits).unwrap_err().status(), 413);
+        assert_eq!(
+            UpdateRequest::parse(&bytes, &limits).unwrap_err().status(),
+            status
+        );
     }
     let too_deep = format!(
         r#"{{"_token":"csrf","components":[],"extra":{0}null{1}}}"#,
@@ -294,17 +315,17 @@ fn request_shape_and_budgets_are_validated_across_the_whole_envelope() {
             .status(),
         413
     );
-    assert_eq!(Limits::default().max_body_bytes, 1_048_576);
-    assert_eq!(Limits::default().max_components, 200);
-    assert_eq!(Limits::default().max_calls, 50);
-    assert_eq!(Limits::default().max_path_depth, 10);
+    assert_eq!(Limits::default().max_body_bytes, Some(1_048_576));
+    assert_eq!(Limits::default().max_components, Some(200));
+    assert_eq!(Limits::default().max_calls, Some(50));
+    assert_eq!(Limits::default().max_path_depth, Some(10));
 }
 
 #[test]
 fn malformed_envelopes_return_404() {
     let examples = [
         r#"{"_token":"csrf","components":[{"snapshot":{},"updates":{},"calls":[]}]}"#,
-        r#"{"_token":"csrf","components":[{"snapshot":"","updates":[],"calls":[]}]}"#,
+        r#"{"_token":"csrf","components":[]}"#,
         r#"{"_token":"csrf","components":[{"snapshot":"","updates":{},"calls":[{"method":"save","params":0,"metadata":{}}]}]}"#,
         r#"{"_token":"csrf","components":[{"snapshot":"","updates":{"a..b":1},"calls":[]}]}"#,
         r#"{"_token":"csrf","components":[{"snapshot":"","updates":{"a":1,"\u0061":2},"calls":[]}]}"#,
@@ -429,4 +450,42 @@ fn lazy_containers_bind_the_target_id_and_use_a_separate_key() {
         Err(Error::Checksum)
     ));
     assert!(matches!(signer.verify(&signed), Err(Error::Checksum)));
+}
+
+#[test]
+fn livewire_limits_can_be_disabled_independently() {
+    let calls = vec![json!({"method":"submit","params":[]}); 51];
+    let deep = ["field"; 11].join(".");
+    let payload = json!({"snapshot":"unparsed", "updates": {deep: 1}, "calls": calls});
+    let bytes = serde_json::to_vec(&json!({"components": [payload, payload]})).unwrap();
+    let mut limits = Limits {
+        max_body_bytes: None,
+        max_components: None,
+        max_calls: None,
+        max_path_depth: None,
+        ..Limits::default()
+    };
+    assert_eq!(UpdateRequest::parse(&bytes, &limits).unwrap().components.len(), 2);
+    limits.max_calls = Some(51);
+    assert!(UpdateRequest::parse(&bytes, &limits).is_ok());
+    limits.max_components = Some(1);
+    assert!(matches!(
+        UpdateRequest::parse(&bytes, &limits),
+        Err(Error::ComponentLimit)
+    ));
+}
+
+#[test]
+fn action_argument_keys_must_be_named_or_a_contiguous_list() {
+    let parse = |params| {
+        let wire = json!({"components":[{
+            "snapshot":"unparsed", "updates":[], "calls":[{"method":"do_it", "params":params}]
+        }]});
+        UpdateRequest::parse(wire.to_string().as_bytes(), &Limits::default())
+    };
+    let request = parse(json!({"0": "a", "1": "b"})).unwrap();
+    assert!(matches!(&request.components[0].calls[0].params,
+        CallParams::Positional(values) if values == &[json!("a"), json!("b")]));
+    assert!(matches!(parse(json!({"0": "a", "name": "b"})), Err(Error::Call)));
+    assert!(matches!(parse(json!({"1": "a"})), Err(Error::Call)));
 }

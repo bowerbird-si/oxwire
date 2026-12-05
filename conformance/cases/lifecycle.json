@@ -1,13 +1,27 @@
 {
   "id": "lifecycle",
   "path": "/lifecycle",
+  "responseHook": true,
   "steps": [
     { "text": "h1", "equals": "Lifecycle" },
-    { "text": "#trace", "equals": "boot|feature|mount|booted" },
+    { "text": "#trace", "equals": "boot|feature|initialize|mount|booted" },
     { "type": "#first", "value": "x" },
     { "type": "#title", "value": "y" },
     { "click": "button" },
     { "idle": true, "updates": 1 },
-    { "text": "#trace", "equals": "boot|feature|hydrate|hydrate-first|booted|before-first-a|before-form.title-x|before-form|before-title|after-first-y|after-form.title-y|after-form|after-title|save|exception" }
-  ]
+    { "text": "#trace", "equals": "boot|feature|initialize|hydrate|hydrate-first|booted|before-first-a|before-form.title-x|before-form|before-title|after-first-y|after-form.title-y|after-form|after-title|save|exception" },
+    { "invoke": "early_result", "equals": "early" },
+    { "idle": true, "updates": 2 },
+    { "invoke": "gated", "args": [6] },
+    { "idle": true, "updates": 3 },
+    { "text": "#trace", "equals": "boot|feature|initialize|hydrate|hydrate-first|booted|gated-7" },
+    { "invoke": "replace" },
+    { "idle": true, "updates": 4 },
+    { "historyCacheEnabled": true },
+    { "text": "#replacement", "equals": "Replaced" }
+  ],
+  "negative": {
+    "trigger": "button",
+    "checks": ["denied-typed-action"]
+  }
 }

@@ -65,6 +65,10 @@ impl Default for Counter {
 impl Counter {
     pub fn mount(&mut self) {}
 
+    pub fn take_large(&mut self, data: String) -> usize {
+        data.len()
+    }
+
     pub fn increment(&mut self) {
         self.count += 1;
     }
@@ -80,7 +84,9 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .unwrap_or(0);
     let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await?;
     let origin = format!("http://{}", listener.local_addr()?);
-    let page_context = std::env::var("OXWIRE_FIXTURE_CASE").as_deref() == Ok("page-context");
+    let fixture = std::env::var("OXWIRE_FIXTURE_CASE");
+    let page_context = fixture.as_deref() == Ok("page-context");
+    let lifecycle = fixture.as_deref() == Ok("lifecycle");
     let app = Application::configure()
         .replace_env(Env::default())
         .with_env("APP_ENV", "production")
@@ -100,6 +106,31 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
                         PersistentMiddleware::native(page_context::OriginalRoute::<1>),
                         PersistentMiddleware::native(page_context::OriginalRoute::<2>),
                     ])
+            } else {
+                provider
+            };
+            let provider = if lifecycle {
+                provider
+                    .on_request(|raw, request| {
+                        assert!(!raw.is_empty());
+                        for call in request
+                            .components
+                            .iter_mut()
+                            .flat_map(|component| &mut component.calls)
+                        {
+                            if call.method == "gated"
+                                && let oxwire::CallParams::Positional(args) = &mut call.params
+                                && args.as_slice() == [json!(6)]
+                            {
+                                args[0] = json!(7);
+                            }
+                        }
+                        Ok(())
+                    })
+                    .on_response(|payload| {
+                        payload["fixtureHook"] = json!(true);
+                        Ok(())
+                    })
             } else {
                 provider
             };

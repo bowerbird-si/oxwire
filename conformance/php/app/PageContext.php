@@ -16,6 +16,10 @@ final class PageContext extends Component
 
     public function mount(FixtureEntry $entry, int $amount): void
     {
+        if ($amount === 0) {
+            $this->redirect('/page-context/welcome/4');
+        }
+
         $this->message = $entry->message;
         $this->count = $amount;
         $this->locale = app()->getLocale();

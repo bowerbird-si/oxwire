@@ -48,6 +48,30 @@ final class OracleServiceProvider extends ServiceProvider
         \Illuminate\Support\Facades\Gate::define('fixture-permitted', static fn ($user = null) => true);
         \Illuminate\Support\Facades\Gate::define('fixture-denied', static fn ($user = null) => \Illuminate\Auth\Access\Response::deny('JSON fixture denial'));
         \Illuminate\Support\Facades\Gate::define('fixture-denied-action', static fn ($user = null) => false);
+        \Illuminate\Support\Facades\Gate::define('fixture-first-policy', static function ($user = null, int $id = 0) {
+            session()->put('fixture.authorized-id', $id);
+
+            return $id === 7;
+        });
+        \Illuminate\Support\Facades\Gate::define('fixture-second-policy', static fn ($user = null, int $id = 0) =>
+            session()->get('fixture.authorized-id') === $id);
+        if (getenv('OXWIRE_ORACLE_CASE') === 'lifecycle') {
+            \Livewire\on('request', static function ($components) {
+                return static function ($payload) {
+                    foreach ($payload as &$component) {
+                        foreach ($component['calls'] as &$call) {
+                            if ($call['method'] === 'gated' && $call['params'] === [6]) {
+                                $call['params'] = [7];
+                            }
+                        }
+                    }
+
+                    return $payload;
+                };
+            });
+            \Livewire\on('response', static fn () =>
+                static fn ($payload) => [...$payload, 'fixtureHook' => true]);
+        }
         Livewire::component('action-effects', ActionEffects::class);
         Livewire::addNamespace('fixture', resource_path('views/modules'));
         Livewire::component('uploads', Uploads::class);

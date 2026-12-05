@@ -8,18 +8,18 @@ use crate::{Error, Path, VerifiedSnapshot, json};
 /// Resource budgets to check before verification and typed hydration.
 ///
 /// ```
-/// assert_eq!(oxwire_core::Limits::default().max_components, 200);
+/// assert_eq!(oxwire_core::Limits::default().max_components, Some(200));
 /// ```
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
-    /// Maximum raw request size in bytes.
-    pub max_body_bytes: usize,
-    /// Maximum number of components in one request.
-    pub max_components: usize,
-    /// Maximum number of calls across the entire request.
-    pub max_calls: usize,
-    /// Maximum number of dot-separated path segments.
-    pub max_path_depth: usize,
+    /// Maximum raw request size in bytes, or `None` to disable.
+    pub max_body_bytes: Option<usize>,
+    /// Maximum number of components in one request, or `None` to disable.
+    pub max_components: Option<usize>,
+    /// Maximum number of calls per component, or `None` to disable.
+    pub max_calls: Option<usize>,
+    /// Maximum number of dot-separated path segments, or `None` to disable.
+    pub max_path_depth: Option<usize>,
     /// Maximum byte length of a decoded update string or object key.
     pub max_string_bytes: usize,
     /// Maximum entries in an update or call parameter container.
@@ -29,11 +29,11 @@ pub struct Limits {
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            max_body_bytes: 1024 * 1024,
-            max_components: 200,
-            max_calls: 50,
-            max_path_depth: 10,
-            max_string_bytes: 256 * 1024,
+            max_body_bytes: Some(1024 * 1024),
+            max_components: Some(200),
+            max_calls: Some(50),
+            max_path_depth: Some(10),
+            max_string_bytes: 1024 * 1024,
             max_container_entries: 16_384,
         }
     }
@@ -54,31 +54,39 @@ impl UpdateRequest {
     ///
     /// ```
     /// let request = oxwire_core::UpdateRequest::parse(
-    ///     br#"{"_token":"csrf","components":[]}"#, &Default::default())?;
+    ///     br#"{"_token":"csrf","components":[{"snapshot":"opaque","updates":{},"calls":[]}]}"#, &Default::default())?;
     /// assert_eq!(request.token, "csrf");
     /// # Ok::<(), oxwire_core::Error>(())
     /// ```
     pub fn parse(bytes: &[u8], limits: &Limits) -> Result<Self, Error> {
-        if bytes.len() > limits.max_body_bytes {
+        if limits.max_body_bytes.is_some_and(|max| bytes.len() > max) {
             return Err(Error::Limit);
         }
         let mut envelope = object(json::parse(bytes).map_err(|e| match e {
             json::Invalid::Syntax => Error::Malformed,
             json::Invalid::Depth => Error::Limit,
         })?)?;
-        let token = string(take(&mut envelope, "_token")?)?;
+        let token = envelope
+            .remove("_token")
+            .map(string)
+            .transpose()?
+            .unwrap_or_default();
         let components = array(take(&mut envelope, "components")?)?;
-        if components.len() > limits.max_components {
-            return Err(Error::Limit);
+        if components.is_empty() {
+            return Err(Error::Malformed);
         }
-        let mut calls_left = limits.max_calls;
+        if limits.max_components.is_some_and(|max| components.len() > max) {
+            return Err(Error::ComponentLimit);
+        }
         let mut parsed = Vec::with_capacity(components.len());
         for component in components {
             let mut fields = object(component)?;
             let snapshot = string(take(&mut fields, "snapshot")?)?;
-            let updates = object(take(&mut fields, "updates")?)?;
+            let updates = object_or_empty_array(take(&mut fields, "updates")?)?;
             let calls = array(take(&mut fields, "calls")?)?;
-            calls_left = calls_left.checked_sub(calls.len()).ok_or(Error::Limit)?;
+            if limits.max_calls.is_some_and(|max| calls.len() > max) {
+                return Err(Error::CallLimit);
+            }
             if updates.len() > limits.max_container_entries {
                 return Err(Error::Limit);
             }
@@ -86,22 +94,24 @@ impl UpdateRequest {
                 if path.len() > limits.max_string_bytes {
                     return Err(Error::Limit);
                 }
-                Path::parse_with_limit(path, limits.max_path_depth)?;
+                Path::parse_with_limit(path, limits.max_path_depth.unwrap_or(usize::MAX))?;
                 check_value(value, limits)?;
             }
             let calls = calls
                 .into_iter()
                 .map(|call| {
-                    let mut fields = object(call)?;
-                    let method = string(take(&mut fields, "method")?)?;
-                    let params = take(&mut fields, "params")?;
+                    let mut fields = object(call).map_err(|_| Error::Call)?;
+                    let method = fields
+                        .remove("method")
+                        .and_then(|value| string(value).ok())
+                        .ok_or(Error::Call)?;
+                    let params = fields.remove("params").ok_or(Error::Call)?;
                     check_value(&params, limits)?;
-                    let params = match params {
-                        Value::Array(values) => CallParams::Positional(values),
-                        Value::Object(values) => CallParams::Named(values),
-                        _ => return Err(Error::Malformed),
+                    let params = call_params(params)?;
+                    let metadata = match fields.remove("metadata") {
+                        None | Some(Value::Null) => Map::new(),
+                        Some(metadata) => object_or_empty_array(metadata).map_err(|_| Error::Call)?,
                     };
-                    let metadata = object(take(&mut fields, "metadata")?)?;
                     Ok(Call {
                         method,
                         params,
@@ -122,6 +132,37 @@ impl UpdateRequest {
     }
 }
 
+// Livewire v4.4.11, Utils::hasUnambiguousParameterKeys (MIT). PHP
+// decodes canonical integer object keys into integer array keys.
+fn call_params(params: Value) -> Result<CallParams, Error> {
+    match params {
+        Value::Array(values) => Ok(CallParams::Positional(values)),
+        Value::Object(values) => {
+            if values
+                .keys()
+                .enumerate()
+                .all(|(index, key)| key == &index.to_string())
+            {
+                return Ok(CallParams::Positional(values.into_values().collect()));
+            }
+            if values.keys().any(|key| {
+                key.parse::<i64>()
+                    .is_ok_and(|integer| integer.to_string() == *key)
+            }) {
+                return Err(Error::Call);
+            }
+            Ok(CallParams::Named(values))
+        }
+        _ => Err(Error::Call),
+    }
+}
+
+fn object_or_empty_array(value: Value) -> Result<Map<String, Value>, Error> {
+    match value {
+        Value::Array(values) if values.is_empty() => Ok(Map::new()),
+        value => object(value),
+    }
+}
 fn object(value: Value) -> Result<Map<String, Value>, Error> {
     if let Value::Object(value) = value {
         Ok(value)

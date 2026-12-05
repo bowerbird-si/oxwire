@@ -28,6 +28,8 @@ pub struct Cx {
     pub(crate) max_download_bytes: usize,
     pub(crate) stream_writer: Option<crate::stream::Writer>,
     pub(crate) skip_render: bool,
+    pub(crate) replacement_html: Option<String>,
+    pub(crate) disable_history_cache: bool,
     pub(crate) call_renderless: bool,
     pub(crate) render_on_redirect: bool,
     pub(crate) page_mount: bool,
@@ -58,6 +60,8 @@ impl Cx {
             max_download_bytes: 0,
             stream_writer: None,
             skip_render: false,
+            replacement_html: None,
+            disable_history_cache: true,
             call_renderless: false,
             render_on_redirect: false,
             page_mount: false,
@@ -158,6 +162,58 @@ impl Cx {
     /// ```
     pub fn skip_render(&mut self) {
         self.skip_render = true;
+        self.replacement_html = None;
+    }
+
+    /// Skip the view and send a server-authored replacement root instead.
+    ///
+    /// ```
+    /// # fn save(cx: &mut oxwire::Cx) {
+    /// cx.skip_render_with_html("<article>Saved</article>");
+    /// # }
+    /// ```
+    pub fn skip_render_with_html(&mut self, html: impl Into<String>) {
+        self.skip_render = true;
+        self.replacement_html = Some(html.into());
+    }
+
+    /// Suppress Oxwire's history-cache headers on the current response.
+    /// This does not override headers added by the application.
+    ///
+    /// ```
+    /// # fn public_page(cx: &mut oxwire::Cx) {
+    /// cx.enable_back_button_cache();
+    /// # }
+    /// ```
+    pub fn enable_back_button_cache(&mut self) {
+        self.disable_history_cache = false;
+    }
+
+    /// Mark the current response as unsafe to cache for back navigation.
+    ///
+    /// ```
+    /// # fn account_page(cx: &mut oxwire::Cx) {
+    /// cx.disable_back_button_cache();
+    /// # }
+    /// ```
+    pub fn disable_back_button_cache(&mut self) {
+        self.disable_history_cache = true;
+    }
+
+    /// Authorize an ability against the current request with typed arguments.
+    ///
+    /// ```
+    /// async fn check<U: laravel::auth::Authenticatable>(cx: &oxwire::Cx) -> oxwire::Result<()> {
+    ///     fn permitted<U>(_: &U, id: u64) -> bool { id > 0 }
+    ///     cx.authorize(permitted::<U>, 12).await
+    /// }
+    /// ```
+    pub async fn authorize<U: laravel::auth::Authenticatable, Args: Send, M>(
+        &self,
+        ability: impl laravel::auth::Ability<U, Args, M>,
+        args: Args,
+    ) -> Result<()> {
+        self.request.authorize(ability, args).await
     }
 
     /// Evaluate a server-authored JavaScript expression on the client.
@@ -483,6 +539,11 @@ pub trait Component: Wire + Default + Send + 'static {
     }
 
     #[doc(hidden)]
+    fn __before_action(&mut self, _method: &str, _cx: &mut Cx) -> Result<Option<Value>> {
+        Ok(None)
+    }
+
+    #[doc(hidden)]
     fn __with<'a>(&'a mut self, _: &'a mut Cx) -> ActionFuture<'a> {
         Box::pin(async { Ok(Value::Null) })
     }
@@ -528,6 +589,11 @@ impl std::fmt::Display for Denied {
 impl std::error::Error for Denied {}
 
 #[doc(hidden)]
+pub fn unknown_action() -> laravel::Error {
+    laravel::abort(if laravel::config().app.debug { 500 } else { 419 })
+}
+
+#[doc(hidden)]
 pub fn denied() -> laravel::Error {
     laravel::Error::new(403, Denied)
 }
@@ -535,8 +601,13 @@ pub fn denied() -> laravel::Error {
 #[doc(hidden)]
 pub fn authorize_decision(decision: impl laravel::auth::Decision) -> Result<()> {
     match decision.into_access() {
-        Ok(access) if access.allowed() => Ok(()),
-        Ok(_) => Err(denied()),
+        Ok(access) => access.authorize().map_err(|error| {
+            if error.status() == axum::http::StatusCode::FORBIDDEN {
+                denied()
+            } else {
+                error
+            }
+        }),
         Err(error) if error.status() == axum::http::StatusCode::FORBIDDEN => Err(denied()),
         Err(error) => Err(error),
     }
@@ -583,7 +654,7 @@ pub trait Defaults: Sized + 'static {
 
     /// Reject calls when the component has no actions.
     fn __oxwire_dispatch<'a>(&'a mut self, _: &'a mut Cx, _: Call) -> ActionFuture<'a> {
-        Box::pin(async { Err(protocol(Error::Snapshot)) })
+        Box::pin(async { Err(unknown_action()) })
     }
 }
 impl<T: Component> Defaults for T {}

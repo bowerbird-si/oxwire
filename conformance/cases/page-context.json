@@ -3,6 +3,7 @@
   "path": "/page-context/welcome/4",
   "cacheHeaders": true,
   "customUpdate": "/fixture/actions",
+  "mountRedirect": ["/page-context/welcome/0", "/page-context/welcome/4"],
   "steps": [
     { "title": "Page context" },
     { "text": "h1", "equals": "Layout slot" },

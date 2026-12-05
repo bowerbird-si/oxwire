@@ -19,6 +19,11 @@ final class Counter extends Component
         // Used to check lifecycle dispatch rules without side effects.
     }
 
+    public function take_large(string $data): int
+    {
+        return strlen($data);
+    }
+
     public function increment(): void
     {
         $this->count++;

@@ -84,6 +84,8 @@ pub trait Hooks {
 pub enum Lifecycle<'a> {
     /// Before mount or hydrate.
     Boot,
+    /// Initialize a feature after boot and before mount or hydrate.
+    Initialize,
     /// After mount props have been applied and the component's mount method has run.
     Mount,
     /// After the mount or hydrate callbacks.
@@ -129,6 +131,24 @@ pub trait Feature<T> {
     fn hook(&self, _state: &mut T, _step: Lifecycle<'_>, _cx: &mut Cx) -> Result<()> {
         Ok(())
     }
+    /// Intercept an authorized action after decoding its arguments.
+    /// Return `Some(value)` to use that value without executing the action.
+    /// The first feature to return a value wins.
+    ///
+    /// ```
+    /// struct Intercept;
+    /// impl<T> oxwire::Feature<T> for Intercept {
+    ///     fn call(&self, _: &mut T, action: &str, _: &mut oxwire::Cx)
+    ///         -> oxwire::Result<Option<serde_json::Value>>
+    ///     {
+    ///         Ok((action == "ping").then(|| serde_json::json!("pong")))
+    ///     }
+    /// }
+    /// ```
+    fn call(&self, _state: &mut T, _method: &str, _cx: &mut Cx) -> Result<Option<Value>> {
+        Ok(None)
+    }
+
     /// Observe an application error if no previous handler stopped propagation.
     fn exception(&self, _state: &mut T, _error: &laravel::Error, _cx: &mut Cx) -> Handled {
         Handled::No
@@ -144,6 +164,7 @@ impl<T: Hooks> HookTarget<'_, T> {
         let state = self.0;
         match step {
             Lifecycle::Boot => state.boot(cx),
+            Lifecycle::Initialize => Ok(()),
             Lifecycle::Mount => Ok(()), // The inherent mount can consume named props.
             Lifecycle::Booted => state.booted(cx),
             Lifecycle::Hydrate => state.hydrate(cx),

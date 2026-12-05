@@ -22,6 +22,9 @@ use crate::{
     routes,
 };
 
+type RequestHook = Arc<dyn Fn(&[u8], &mut crate::UpdateRequest) -> Result<()> + Send + Sync>;
+type ResponseHook = Arc<dyn Fn(&mut serde_json::Value) -> Result<()> + Send + Sync>;
+
 /// Registers Oxwire's Blade extensions, web middleware, update route and assets.
 ///
 /// ```no_run
@@ -41,6 +44,8 @@ pub struct OxwireServiceProvider {
     persistent: HashMap<&'static str, MiddlewareGroup>,
     scopes: routes::Scopes,
     update_middleware: MiddlewareGroup,
+    request_hooks: Vec<RequestHook>,
+    response_hooks: Vec<ResponseHook>,
     default_guard: Option<guard::DefaultGuard>,
     binding_user: Option<binding::User>,
     binding_tenant: Option<binding::Tenant>,
@@ -52,6 +57,8 @@ impl Default for OxwireServiceProvider {
             persistent: routes::defaults(),
             scopes: routes::Scopes::new(),
             update_middleware: MiddlewareGroup::default(),
+            request_hooks: Vec::new(),
+            response_hooks: Vec::new(),
             default_guard: None,
             binding_user: None,
             binding_tenant: None,
@@ -144,6 +151,43 @@ impl OxwireServiceProvider {
         self
     }
 
+    /// Inspect or transform the parsed update envelope before verification.
+    /// The hook also receives the untouched request bytes. A transformed
+    /// envelope is revalidated and does not bypass authentication or limits.
+    ///
+    /// ```
+    /// let provider = oxwire::OxwireServiceProvider::default()
+    ///     .on_request(|_raw, payload| {
+    ///         tracing::debug!(components = payload.components.len());
+    ///         Ok(())
+    ///     });
+    /// ```
+    pub fn on_request(
+        mut self,
+        hook: impl Fn(&[u8], &mut crate::UpdateRequest) -> Result<()> + Send + Sync + 'static,
+    ) -> Self {
+        self.request_hooks.push(Arc::new(hook));
+        self
+    }
+
+    /// Inspect or transform the successful update payload before it is sent.
+    /// Hooks run in registration order. HTTP failures are handled by Laravel.
+    ///
+    /// ```
+    /// let provider = oxwire::OxwireServiceProvider::default()
+    ///     .on_response(|payload| {
+    ///         payload["appVersion"] = serde_json::json!("2");
+    ///         Ok(())
+    ///     });
+    /// ```
+    pub fn on_response(
+        mut self,
+        hook: impl Fn(&mut serde_json::Value) -> Result<()> + Send + Sync + 'static,
+    ) -> Self {
+        self.response_hooks.push(Arc::new(hook));
+        self
+    }
+
     /// Mirror a route's explicit binding setting. Without an override, only
     /// child parameters with a custom key (such as `{post:slug}`) are scoped.
     /// Use the same HTTP method, URI template and domain as the page route.
@@ -190,6 +234,8 @@ pub(crate) struct Runtime {
     pub binding_user: Option<binding::User>,
     pub binding_tenant: Option<binding::Tenant>,
     pub capture_security: bool,
+    pub request_hooks: Vec<RequestHook>,
+    pub response_hooks: Vec<ResponseHook>,
 }
 
 impl Runtime {
@@ -252,6 +298,8 @@ impl ServiceProvider for OxwireServiceProvider {
             binding_user: self.binding_user,
             binding_tenant: self.binding_tenant,
             capture_security,
+            request_hooks: self.request_hooks.clone(),
+            response_hooks: self.response_hooks.clone(),
         });
         app.commands().add::<crate::upload::CleanUploads>();
         crate::commands::register(app.commands());
@@ -279,7 +327,7 @@ impl ServiceProvider for OxwireServiceProvider {
             if valid_update_uri(&update_path) {
                 route
                     .post(&update_path, update)
-                    .middleware(LimitBody::bytes(max_body))
+                    .middleware(max_body.map_or_else(LimitBody::none, LimitBody::bytes))
                     .middleware(update_middleware);
             }
         });

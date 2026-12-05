@@ -11,14 +11,14 @@
     "framework": "v13.39.0",
     "livewire": "v4.4.11",
     "livewireCommit": "53f6c77b796cd7eb310300875afa877cfdf86bf5",
-    "composerLockSha256": "dbc0b427444f261c1d4ad61030ecef88c44ebe2cbe87614ad39de353378238bc",
+    "composerLockSha256": "16699587bb8b318bd7d38c7f56a0e4d18786ab5695f8b71eb4b2100468209de7",
     "clock": "2026-12-04T10:00:00+00:00",
     "debug": false
   },
   "bundles": {
     "normal": {
       "assetSha384": "58df645dcf594e87a5c41c4e9351c87a6b29be42d09f9cd3aa24af008b03d7b3aa53da252c614e1f92edd48a8aaafda1",
-      "initial": "<div wire:key=\"lifecycle-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;trace&quot;:&quot;boot|feature|mount|booted|rendering|rendered|dehydrate|dehydrate-first&quot;,&quot;first&quot;:&quot;a&quot;,&quot;form&quot;:[{&quot;title&quot;:&quot;b&quot;},{&quot;s&quot;:&quot;arr&quot;}]},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;lifecycle&quot;,&quot;path&quot;:&quot;lifecycle&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;lifecycle&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;ea1b9f874810209ddc610fd050f2f77b86647523f0b472e2e666c0a0b1754d6d&quot;}\" wire:effects=\"[]\" wire:id=\"273fdd106845612e7594\" wire:name=\"lifecycle\">\n    <h1>Lifecycle</h1>\n    <input id=\"first\" wire:model=\"first\">\n    <input id=\"title\" wire:model=\"form.title\">\n    <button type=\"button\" wire:click=\"save\">Save</button>\n    <output id=\"trace\">boot|feature|mount|booted</output>\n</div>\n",
+      "initial": "<div wire:key=\"lifecycle-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;trace&quot;:&quot;boot|feature|initialize|mount|booted|rendering|rendered|dehydrate|dehydrate-first&quot;,&quot;first&quot;:&quot;a&quot;,&quot;form&quot;:[{&quot;title&quot;:&quot;b&quot;},{&quot;s&quot;:&quot;arr&quot;}]},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;lifecycle&quot;,&quot;path&quot;:&quot;lifecycle&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;lifecycle&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;0ea97f8460c68a113637a61f4041df2882c451add2c97322296d95fa29d73fc7&quot;}\" wire:effects=\"[]\" wire:id=\"273fdd106845612e7594\" wire:name=\"lifecycle\">\n    <h1>Lifecycle</h1>\n    <input id=\"first\" wire:model=\"first\">\n    <input id=\"title\" wire:model=\"form.title\">\n    <button type=\"button\" wire:click=\"save\">Save</button>\n    <output id=\"trace\">boot|feature|initialize|mount|booted</output>\n</div>\n",
       "updates": [
         {
           "request": {
@@ -31,7 +31,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"trace\":\"boot|feature|mount|booted|rendering|rendered|dehydrate|dehydrate-first\",\"first\":\"a\",\"form\":[{\"title\":\"b\"},{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"lifecycle\",\"path\":\"lifecycle\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"lifecycle\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"ea1b9f874810209ddc610fd050f2f77b86647523f0b472e2e666c0a0b1754d6d\"}",
+                  "snapshot": "{\"data\":{\"trace\":\"boot|feature|initialize|mount|booted|rendering|rendered|dehydrate|dehydrate-first\",\"first\":\"a\",\"form\":[{\"title\":\"b\"},{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"lifecycle\",\"path\":\"lifecycle\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"lifecycle\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"0ea97f8460c68a113637a61f4041df2882c451add2c97322296d95fa29d73fc7\"}",
                   "updates": {
                     "first": "x",
                     "form.title": "y"
@@ -52,25 +52,159 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"trace\":\"boot|feature|hydrate|hydrate-first|booted|before-first-a|before-form.title-x|before-form|before-title|after-first-y|after-form.title-y|after-form|after-title|save|exception|rendering|rendered|dehydrate|dehydrate-first\",\"first\":\"x\",\"form\":[{\"title\":\"y\"},{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"lifecycle\",\"path\":\"lifecycle\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"lifecycle\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"007c47070500b18966027e61a9f1a713559f064e18d887c1584e127ddbb43abf\"}",
+                  "snapshot": "{\"data\":{\"trace\":\"boot|feature|initialize|hydrate|hydrate-first|booted|before-first-a|before-form.title-x|before-form|before-title|after-first-y|after-form.title-y|after-form|after-title|save|exception|rendering|rendered|dehydrate|dehydrate-first\",\"first\":\"x\",\"form\":[{\"title\":\"y\"},{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"lifecycle\",\"path\":\"lifecycle\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"lifecycle\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"308120904f9214882002f3967504a346d4c5107b137ef479829368d5dc49968d\"}",
                   "effects": {
                     "returns": [
                       null
                     ],
-                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"lifecycle\">\n    <h1>Lifecycle</h1>\n    <input id=\"first\" wire:model=\"first\">\n    <input id=\"title\" wire:model=\"form.title\">\n    <button type=\"button\" wire:click=\"save\">Save</button>\n    <output id=\"trace\">boot|feature|hydrate|hydrate-first|booted|before-first-a|before-form.title-x|before-form|before-title|after-first-y|after-form.title-y|after-form|after-title|save|exception</output>\n</div>\n"
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"lifecycle\">\n    <h1>Lifecycle</h1>\n    <input id=\"first\" wire:model=\"first\">\n    <input id=\"title\" wire:model=\"form.title\">\n    <button type=\"button\" wire:click=\"save\">Save</button>\n    <output id=\"trace\">boot|feature|initialize|hydrate|hydrate-first|booted|before-first-a|before-form.title-x|before-form|before-title|after-first-y|after-form.title-y|after-form|after-title|save|exception</output>\n</div>\n"
                   }
                 }
               ],
-              "assets": []
+              "assets": [],
+              "fixtureHook": true
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"trace\":\"boot|feature|initialize|hydrate|hydrate-first|booted|before-first-a|before-form.title-x|before-form|before-title|after-first-y|after-form.title-y|after-form|after-title|save|exception|rendering|rendered|dehydrate|dehydrate-first\",\"first\":\"x\",\"form\":[{\"title\":\"y\"},{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"lifecycle\",\"path\":\"lifecycle\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"lifecycle\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"308120904f9214882002f3967504a346d4c5107b137ef479829368d5dc49968d\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "early_result",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"trace\":\"boot|feature|initialize|hydrate|hydrate-first|booted|intercepted|rendering|rendered|dehydrate|dehydrate-first\",\"first\":\"x\",\"form\":[{\"title\":\"y\"},{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"lifecycle\",\"path\":\"lifecycle\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"lifecycle\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"8946f6848fa2ab904f4c167dad4771b4b75f24101a33332d0124f936249902c3\"}",
+                  "effects": {
+                    "returns": [
+                      "early"
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"lifecycle\">\n    <h1>Lifecycle</h1>\n    <input id=\"first\" wire:model=\"first\">\n    <input id=\"title\" wire:model=\"form.title\">\n    <button type=\"button\" wire:click=\"save\">Save</button>\n    <output id=\"trace\">boot|feature|initialize|hydrate|hydrate-first|booted|intercepted</output>\n</div>\n"
+                  }
+                }
+              ],
+              "assets": [],
+              "fixtureHook": true
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"trace\":\"boot|feature|initialize|hydrate|hydrate-first|booted|intercepted|rendering|rendered|dehydrate|dehydrate-first\",\"first\":\"x\",\"form\":[{\"title\":\"y\"},{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"lifecycle\",\"path\":\"lifecycle\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"lifecycle\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"8946f6848fa2ab904f4c167dad4771b4b75f24101a33332d0124f936249902c3\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "gated",
+                      "params": [
+                        6
+                      ],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"trace\":\"boot|feature|initialize|hydrate|hydrate-first|booted|gated-7|rendering|rendered|dehydrate|dehydrate-first\",\"first\":\"x\",\"form\":[{\"title\":\"y\"},{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"lifecycle\",\"path\":\"lifecycle\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"lifecycle\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"e6a54ee8e9cc2291d84ab699a59628b8a1fabde98e9207004c3ec106083ea463\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"lifecycle\">\n    <h1>Lifecycle</h1>\n    <input id=\"first\" wire:model=\"first\">\n    <input id=\"title\" wire:model=\"form.title\">\n    <button type=\"button\" wire:click=\"save\">Save</button>\n    <output id=\"trace\">boot|feature|initialize|hydrate|hydrate-first|booted|gated-7</output>\n</div>\n"
+                  }
+                }
+              ],
+              "assets": [],
+              "fixtureHook": true
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"trace\":\"boot|feature|initialize|hydrate|hydrate-first|booted|gated-7|rendering|rendered|dehydrate|dehydrate-first\",\"first\":\"x\",\"form\":[{\"title\":\"y\"},{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"lifecycle\",\"path\":\"lifecycle\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"lifecycle\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"e6a54ee8e9cc2291d84ab699a59628b8a1fabde98e9207004c3ec106083ea463\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "replace",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"trace\":\"boot|feature|initialize|hydrate|hydrate-first|booted|dehydrate|dehydrate-first\",\"first\":\"x\",\"form\":[{\"title\":\"y\"},{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"lifecycle\",\"path\":\"lifecycle\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"lifecycle\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"aa373f1b2930d038645be654f4339b6740f2fd966b28ca727554ed95590d4282\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<article wire:id=\"273fdd106845612e7594\" wire:name=\"lifecycle\" id=\"replacement\">Replaced</article>"
+                  }
+                }
+              ],
+              "assets": [],
+              "fixtureHook": true
             }
           }
         }
       ],
-      "negative": {}
+      "negative": {
+        "denied-typed-action": 403
+      }
     },
     "csp": {
       "assetSha384": "0e1f20b7010c0e642526db47fb6c56c1e59acc8c337580596423d283f30468414fd168820a47ee0fb2eedeff4793965e",
-      "initial": "<div wire:key=\"lifecycle-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;trace&quot;:&quot;boot|feature|mount|booted|rendering|rendered|dehydrate|dehydrate-first&quot;,&quot;first&quot;:&quot;a&quot;,&quot;form&quot;:[{&quot;title&quot;:&quot;b&quot;},{&quot;s&quot;:&quot;arr&quot;}]},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;lifecycle&quot;,&quot;path&quot;:&quot;lifecycle&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;lifecycle&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;ea1b9f874810209ddc610fd050f2f77b86647523f0b472e2e666c0a0b1754d6d&quot;}\" wire:effects=\"[]\" wire:id=\"273fdd106845612e7594\" wire:name=\"lifecycle\">\n    <h1>Lifecycle</h1>\n    <input id=\"first\" wire:model=\"first\">\n    <input id=\"title\" wire:model=\"form.title\">\n    <button type=\"button\" wire:click=\"save\">Save</button>\n    <output id=\"trace\">boot|feature|mount|booted</output>\n</div>\n",
+      "initial": "<div wire:key=\"lifecycle-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;trace&quot;:&quot;boot|feature|initialize|mount|booted|rendering|rendered|dehydrate|dehydrate-first&quot;,&quot;first&quot;:&quot;a&quot;,&quot;form&quot;:[{&quot;title&quot;:&quot;b&quot;},{&quot;s&quot;:&quot;arr&quot;}]},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;lifecycle&quot;,&quot;path&quot;:&quot;lifecycle&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;lifecycle&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;0ea97f8460c68a113637a61f4041df2882c451add2c97322296d95fa29d73fc7&quot;}\" wire:effects=\"[]\" wire:id=\"273fdd106845612e7594\" wire:name=\"lifecycle\">\n    <h1>Lifecycle</h1>\n    <input id=\"first\" wire:model=\"first\">\n    <input id=\"title\" wire:model=\"form.title\">\n    <button type=\"button\" wire:click=\"save\">Save</button>\n    <output id=\"trace\">boot|feature|initialize|mount|booted</output>\n</div>\n",
       "updates": [
         {
           "request": {
@@ -83,7 +217,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"trace\":\"boot|feature|mount|booted|rendering|rendered|dehydrate|dehydrate-first\",\"first\":\"a\",\"form\":[{\"title\":\"b\"},{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"lifecycle\",\"path\":\"lifecycle\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"lifecycle\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"ea1b9f874810209ddc610fd050f2f77b86647523f0b472e2e666c0a0b1754d6d\"}",
+                  "snapshot": "{\"data\":{\"trace\":\"boot|feature|initialize|mount|booted|rendering|rendered|dehydrate|dehydrate-first\",\"first\":\"a\",\"form\":[{\"title\":\"b\"},{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"lifecycle\",\"path\":\"lifecycle\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"lifecycle\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"0ea97f8460c68a113637a61f4041df2882c451add2c97322296d95fa29d73fc7\"}",
                   "updates": {
                     "first": "x",
                     "form.title": "y"
@@ -104,21 +238,155 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"trace\":\"boot|feature|hydrate|hydrate-first|booted|before-first-a|before-form.title-x|before-form|before-title|after-first-y|after-form.title-y|after-form|after-title|save|exception|rendering|rendered|dehydrate|dehydrate-first\",\"first\":\"x\",\"form\":[{\"title\":\"y\"},{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"lifecycle\",\"path\":\"lifecycle\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"lifecycle\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"007c47070500b18966027e61a9f1a713559f064e18d887c1584e127ddbb43abf\"}",
+                  "snapshot": "{\"data\":{\"trace\":\"boot|feature|initialize|hydrate|hydrate-first|booted|before-first-a|before-form.title-x|before-form|before-title|after-first-y|after-form.title-y|after-form|after-title|save|exception|rendering|rendered|dehydrate|dehydrate-first\",\"first\":\"x\",\"form\":[{\"title\":\"y\"},{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"lifecycle\",\"path\":\"lifecycle\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"lifecycle\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"308120904f9214882002f3967504a346d4c5107b137ef479829368d5dc49968d\"}",
                   "effects": {
                     "returns": [
                       null
                     ],
-                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"lifecycle\">\n    <h1>Lifecycle</h1>\n    <input id=\"first\" wire:model=\"first\">\n    <input id=\"title\" wire:model=\"form.title\">\n    <button type=\"button\" wire:click=\"save\">Save</button>\n    <output id=\"trace\">boot|feature|hydrate|hydrate-first|booted|before-first-a|before-form.title-x|before-form|before-title|after-first-y|after-form.title-y|after-form|after-title|save|exception</output>\n</div>\n"
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"lifecycle\">\n    <h1>Lifecycle</h1>\n    <input id=\"first\" wire:model=\"first\">\n    <input id=\"title\" wire:model=\"form.title\">\n    <button type=\"button\" wire:click=\"save\">Save</button>\n    <output id=\"trace\">boot|feature|initialize|hydrate|hydrate-first|booted|before-first-a|before-form.title-x|before-form|before-title|after-first-y|after-form.title-y|after-form|after-title|save|exception</output>\n</div>\n"
                   }
                 }
               ],
-              "assets": []
+              "assets": [],
+              "fixtureHook": true
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"trace\":\"boot|feature|initialize|hydrate|hydrate-first|booted|before-first-a|before-form.title-x|before-form|before-title|after-first-y|after-form.title-y|after-form|after-title|save|exception|rendering|rendered|dehydrate|dehydrate-first\",\"first\":\"x\",\"form\":[{\"title\":\"y\"},{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"lifecycle\",\"path\":\"lifecycle\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"lifecycle\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"308120904f9214882002f3967504a346d4c5107b137ef479829368d5dc49968d\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "early_result",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"trace\":\"boot|feature|initialize|hydrate|hydrate-first|booted|intercepted|rendering|rendered|dehydrate|dehydrate-first\",\"first\":\"x\",\"form\":[{\"title\":\"y\"},{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"lifecycle\",\"path\":\"lifecycle\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"lifecycle\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"8946f6848fa2ab904f4c167dad4771b4b75f24101a33332d0124f936249902c3\"}",
+                  "effects": {
+                    "returns": [
+                      "early"
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"lifecycle\">\n    <h1>Lifecycle</h1>\n    <input id=\"first\" wire:model=\"first\">\n    <input id=\"title\" wire:model=\"form.title\">\n    <button type=\"button\" wire:click=\"save\">Save</button>\n    <output id=\"trace\">boot|feature|initialize|hydrate|hydrate-first|booted|intercepted</output>\n</div>\n"
+                  }
+                }
+              ],
+              "assets": [],
+              "fixtureHook": true
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"trace\":\"boot|feature|initialize|hydrate|hydrate-first|booted|intercepted|rendering|rendered|dehydrate|dehydrate-first\",\"first\":\"x\",\"form\":[{\"title\":\"y\"},{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"lifecycle\",\"path\":\"lifecycle\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"lifecycle\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"8946f6848fa2ab904f4c167dad4771b4b75f24101a33332d0124f936249902c3\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "gated",
+                      "params": [
+                        6
+                      ],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"trace\":\"boot|feature|initialize|hydrate|hydrate-first|booted|gated-7|rendering|rendered|dehydrate|dehydrate-first\",\"first\":\"x\",\"form\":[{\"title\":\"y\"},{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"lifecycle\",\"path\":\"lifecycle\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"lifecycle\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"e6a54ee8e9cc2291d84ab699a59628b8a1fabde98e9207004c3ec106083ea463\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"lifecycle\">\n    <h1>Lifecycle</h1>\n    <input id=\"first\" wire:model=\"first\">\n    <input id=\"title\" wire:model=\"form.title\">\n    <button type=\"button\" wire:click=\"save\">Save</button>\n    <output id=\"trace\">boot|feature|initialize|hydrate|hydrate-first|booted|gated-7</output>\n</div>\n"
+                  }
+                }
+              ],
+              "assets": [],
+              "fixtureHook": true
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"trace\":\"boot|feature|initialize|hydrate|hydrate-first|booted|gated-7|rendering|rendered|dehydrate|dehydrate-first\",\"first\":\"x\",\"form\":[{\"title\":\"y\"},{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"lifecycle\",\"path\":\"lifecycle\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"lifecycle\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"e6a54ee8e9cc2291d84ab699a59628b8a1fabde98e9207004c3ec106083ea463\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "replace",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"trace\":\"boot|feature|initialize|hydrate|hydrate-first|booted|dehydrate|dehydrate-first\",\"first\":\"x\",\"form\":[{\"title\":\"y\"},{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"lifecycle\",\"path\":\"lifecycle\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"lifecycle\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"aa373f1b2930d038645be654f4339b6740f2fd966b28ca727554ed95590d4282\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<article wire:id=\"273fdd106845612e7594\" wire:name=\"lifecycle\" id=\"replacement\">Replaced</article>"
+                  }
+                }
+              ],
+              "assets": [],
+              "fixtureHook": true
             }
           }
         }
       ],
-      "negative": {}
+      "negative": {
+        "denied-typed-action": 403
+      }
     }
   }
 }

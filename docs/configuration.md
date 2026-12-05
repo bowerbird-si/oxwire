@@ -71,10 +71,26 @@ both have to allow the request.
 | --- | --- | --- |
 | `oxwire.payload.max_body_bytes` | `1048576` (1 MiB) | Raw update body size. |
 | `oxwire.payload.max_components` | `200` | Components in one update. |
-| `oxwire.payload.max_calls` | `50` | Action calls across the update. |
+| `oxwire.payload.max_calls` | `50` | Action calls per component in an update. |
 | `oxwire.payload.max_path_depth` | `10` | Segments in an update path. |
-| `oxwire.payload.max_string_bytes` | `262144` (256 KiB) | Bytes in a decoded string or object key. |
+| `oxwire.payload.max_string_bytes` | `1048576` (1 MiB) | Bytes in a decoded string or object key. |
 | `oxwire.payload.max_container_entries` | `16384` | Entries in an update or call parameter container. |
+
+The body, component count, calls and path depth limits are independent
+`Option<usize>` settings. Defaults are wrapped in `Some`. Set an individual
+limit to `None` to disable it, not to zero. Oxwire still checks decoded
+value sizes, JSON recursion and render budgets. Above the byte budget,
+Oxwire stops reading and returns 413. Other Livewire limit violations
+return 500.
+
+`OxwireServiceProvider::on_request` can observe the raw request or transform
+the decoded envelope. Oxwire validates the transformed envelope again
+before verification. `on_response` can transform a successful update payload,
+including its effects. Both run their callbacks in registration order.
+
+Call `cx.enable_back_button_cache()` to omit the history-cache headers on
+the current component response if no sibling needs them, or `cx.disable_back_button_cache()` to request
+them. Oxwire does not remove any header your application has set.
 
 ## Temporary uploads
 

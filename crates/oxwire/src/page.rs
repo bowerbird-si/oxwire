@@ -275,6 +275,7 @@ impl Middleware for PageRender {
         let rendered = render
             .page_document(html, frame, &memo, recipe, runtime.clone())
             .await;
+        let history_cache = &budget.disable_history_cache;
         let (mut html, frame, rendered_component, budget) = match rendered {
             Err(error) if error.downcast_ref::<MountRedirect>().is_some() => {
                 let target = &error
@@ -284,7 +285,9 @@ impl Middleware for PageRender {
                 let location = header::HeaderValue::from_str(target).map_err(|_| laravel::abort(500))?;
                 let mut response = Response::new(StatusCode::FOUND);
                 response.headers_mut().insert(header::LOCATION, location);
-                cache_headers(&mut response);
+                if budget.disable_history_cache.load(Ordering::Relaxed) {
+                    cache_headers(&mut response);
+                }
                 return Ok(response);
             }
             result => result?,
@@ -324,7 +327,7 @@ impl Middleware for PageRender {
         head.headers.remove(header::CONTENT_LENGTH);
         head.headers.remove(header::ETAG);
         let mut response = Response::from_http(axum::http::Response::from_parts(head, Body::from(html)));
-        if rendered_component {
+        if history_cache.load(Ordering::Relaxed) {
             cache_headers(&mut response);
         }
         Ok(response)
@@ -440,6 +443,7 @@ pub(crate) struct Budget {
     effects: EffectsBuffer,
     modules: std::sync::Mutex<BTreeMap<&'static str, u32>>,
     count: AtomicUsize,
+    pub(crate) disable_history_cache: AtomicBool,
     output: AtomicUsize,
     exceeded: AtomicBool,
     limit: usize,
@@ -463,6 +467,7 @@ impl Budget {
             limit: config.max_mounts,
             max_output: config.max_output_bytes,
             count: AtomicUsize::new(0),
+            disable_history_cache: Default::default(),
             output: AtomicUsize::new(0),
             exceeded: AtomicBool::new(false),
             semaphore: Semaphore::new(config.concurrent_mounts),
@@ -471,6 +476,13 @@ impl Budget {
             discover: AtomicBool::new(false),
             prepared: Default::default(),
         }
+    }
+
+    pub(crate) fn record_history_cache(&self, cx: &Cx) {
+        // Mounts can run concurrently. One component allowing history caching
+        // must not make a sibling's private output cacheable.
+        self.disable_history_cache
+            .fetch_or(cx.disable_history_cache, Ordering::Relaxed);
     }
 
     fn module(&self, entry: &Registration, include: bool) -> Result<()> {
@@ -1470,7 +1482,7 @@ impl Render<'_> {
             )
         } else if cx.skip_render {
             (
-                "<div></div>".to_owned(),
+                cx.replacement_html.take().unwrap_or_else(|| "<div></div>".into()),
                 Vec::new(),
                 instance,
                 LayoutSlots::new(),
@@ -1522,6 +1534,7 @@ impl Render<'_> {
             lazy.is_none(),
         )
         .await?;
+        self.budget.record_history_cache(&cx);
         if !cx.is_update()
             && let Some(target) = &cx.effects.redirect
         {
@@ -1607,12 +1620,21 @@ impl Render<'_> {
         send_listeners: bool,
     ) -> Result<(Option<String>, Hints, Box<dyn Instance>)> {
         let (html, hints, mut instance) = if cx.skip_render {
-            let hints = retained
-                .iter()
-                .map(|(key, child)| (key.clone(), ChildHint(child.tag.clone(), child.id.clone())))
-                .collect();
-            // The unsigned hint map cannot delete authenticated child identities.
-            (None, hints, instance)
+            if let Some(html) = cx.replacement_html.take() {
+                let html = update_html(&html, &memo.id, &memo.name).map_err(protocol)?;
+                let html = generated_attributes(html, memo)?;
+                self.budget.charge(html.len())?;
+                memo.kids.clear();
+                (Some(html), Hints::new(), instance)
+            } else {
+                // Skipping HTML does not let the unsigned hint map delete
+                // authenticated child identities.
+                let hints = retained
+                    .iter()
+                    .map(|(key, child)| (key.clone(), ChildHint(child.tag.clone(), child.id.clone())))
+                    .collect();
+                (None, hints, instance)
+            }
         } else {
             let (html, pending, mut instance, _, captures, _) =
                 self.component_view(registration, instance, cx, memo).await?;

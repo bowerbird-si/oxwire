@@ -416,6 +416,7 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                     #(#mount_attributes)*
                     #capture_reactive
                     <Self as #core::Component>::__hook(self, #core::Lifecycle::Boot, cx).await?;
+                    <Self as #core::Component>::__hook(self, #core::Lifecycle::Initialize, cx).await?;
                     let result = self.__oxwire_mount(cx, props).await?;
                     #(#remove_props)*
                     <Self as #core::Component>::__hook(self, #core::Lifecycle::Mount, cx).await?;
@@ -467,6 +468,21 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                     }
                 )*
                 #core::Handled::No
+            }
+
+            fn __before_action(
+                &mut self,
+                method: &str,
+                cx: &mut #core::Cx,
+            ) -> #core::Result<Option<#core::__adapter::Value>> {
+                #(
+                    let result = #core::Feature::call(&(#features), self, method, cx);
+                    if let Some(value) = #core::__adapter::recover(self, cx, result)?.flatten() {
+                        return Ok(Some(value));
+                    }
+                )*
+                let _ = (method, cx);
+                Ok(None)
             }
 
             fn __with<'a>(
@@ -568,7 +584,7 @@ struct MethodOptions {
     js: bool,
     skip_transition: bool,
     transition: Option<LitStr>,
-    policies: Vec<syn::Path>,
+    policies: Vec<(syn::Path, Vec<Ident>)>,
 }
 
 impl MethodOptions {
@@ -610,7 +626,21 @@ impl MethodOptions {
                 }
                 continue;
             } else if path.is_ident("authorize") {
-                options.policies.push(attr.parse_args()?);
+                options
+                    .policies
+                    .push(attr.parse_args_with(|input: syn::parse::ParseStream<'_>| {
+                        let policy = input.parse()?;
+                        let args = if input.is_empty() {
+                            Vec::new()
+                        } else {
+                            input.parse::<Token![,]>()?;
+                            input
+                                .parse_terminated(syn::parse::ParseBuffer::parse, Token![,])?
+                                .into_iter()
+                                .collect()
+                        };
+                        Ok((policy, args))
+                    })?);
                 continue;
             } else {
                 method.attrs.push(attr);
@@ -865,7 +895,7 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
                 {
                     action(self, cx, call.params)
                 } else {
-                    Box::pin(async { Err(#core::__adapter::protocol(#core::Error::Snapshot)) })
+                    Box::pin(async { Err(#core::__adapter::unknown_action()) })
                 }
             }
         }
@@ -896,6 +926,7 @@ fn shim(method: &mut ImplItemFn, core: &Tokens, mount: bool, options: &MethodOpt
     let mut bind = Vec::new();
     let mut pass = Vec::new();
     let mut has_context = false;
+    let mut policy_arguments = std::collections::BTreeMap::new();
     for (i, arg) in sig.inputs.iter_mut().skip(1).enumerate() {
         let FnArg::Typed(arg) = arg else {
             return Err(syn::Error::new(arg.span(), "expected named Oxwire parameter"));
@@ -975,6 +1006,7 @@ fn shim(method: &mut ImplItemFn, core: &Tokens, mount: bool, options: &MethodOpt
                 None => quote!(args.take(#name, #optional)?),
             };
             bind.push(quote_spanned! {ty.span()=> let #variable: #ty = #source; });
+            policy_arguments.insert(pat.ident.to_string(), variable.clone());
             pass.push(quote!(#variable));
         }
     }
@@ -985,10 +1017,32 @@ fn shim(method: &mut ImplItemFn, core: &Tokens, mount: bool, options: &MethodOpt
     let finish = (!mount).then(|| quote!(args.finish()?;));
     let state = if mount { quote!(self) } else { quote!(state) };
     let expression = quote!(#state.#ident(#(#pass),*) #await_);
-    let policies = &options.policies;
-    let authorize = quote! {
-        #(#core::__adapter::authorize_decision((#policies)(cx).await)?;)*
-    };
+    let mut early_policies = Vec::new();
+    let mut typed_policies = Vec::new();
+    for (policy, arguments) in &options.policies {
+        if arguments.is_empty() && typed_policies.is_empty() {
+            early_policies.push(quote!(#core::__adapter::authorize_decision((#policy)(cx).await)?;));
+        } else {
+            let arguments = arguments
+                .iter()
+                .map(|name| {
+                    policy_arguments
+                        .get(&name.to_string())
+                        .ok_or_else(|| syn::Error::new(name.span(), "expected an owned action argument"))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            typed_policies.push(quote!(
+                #core::__adapter::authorize_decision((#policy)(cx, #(&#arguments),*).await)?;
+            ));
+        }
+    }
+    let before_action = (!mount).then(|| {
+        quote!(
+            if let Some(value) = <Self as #core::Component>::__before_action(state, stringify!(#ident), cx)? {
+                return Ok(value);
+            }
+        )
+    });
     let renderless = options.renderless.then(|| quote!(cx.renderless_call();));
     let transition = options
         .transition
@@ -1033,13 +1087,15 @@ fn shim(method: &mut ImplItemFn, core: &Tokens, mount: bool, options: &MethodOpt
         }
     };
     Ok(quote! {
-        #authorize
+        #(#early_policies)*
         #args
         #(#bind)*
         #finish
+        #(#typed_policies)*
         #renderless
         #transition
         #skip_transition
+        #before_action
         #serialize
     })
 }

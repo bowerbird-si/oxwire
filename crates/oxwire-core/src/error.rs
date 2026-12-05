@@ -44,6 +44,12 @@ pub enum Error {
     Malformed,
     /// A configured decoding budget was exceeded.
     Limit,
+    /// The batch has more components than configured.
+    ComponentLimit,
+    /// A component has more calls than configured.
+    CallLimit,
+    /// A method call has an invalid shape.
+    Call,
     /// A snapshot failed the byte framing or MAC check.
     Checksum,
     /// A verified snapshot is malformed or no longer matches the component.
@@ -74,8 +80,9 @@ impl Error {
     /// ```
     pub const fn status(&self) -> u16 {
         match self {
-            Self::Malformed | Self::Path(PathError::Syntax) => 404,
-            Self::Limit | Self::Path(PathError::Depth) => 413,
+            Self::Malformed | Self::Call | Self::Path(PathError::Syntax) => 404,
+            Self::Limit => 413,
+            Self::ComponentLimit | Self::CallLimit | Self::Path(PathError::Depth) => 500,
             Self::RateLimited => 429,
             Self::Forbidden => 403,
             Self::Path(PathError::LegacyRule) => 500,
@@ -96,6 +103,9 @@ impl fmt::Display for Error {
         match self {
             Self::Malformed => f.write_str("malformed update envelope"),
             Self::Limit => f.write_str("wire payload limit exceeded"),
+            Self::ComponentLimit => f.write_str("batch component count exceeded"),
+            Self::CallLimit => f.write_str("component call count exceeded"),
+            Self::Call => f.write_str("malformed call"),
             Self::Checksum => f.write_str("snapshot checksum is invalid"),
             Self::Snapshot => f.write_str("verified snapshot does not match the protocol or state"),
             Self::Child => f.write_str("inconsistent component or child identity"),

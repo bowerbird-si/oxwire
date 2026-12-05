@@ -76,7 +76,7 @@ impl Middleware for Ingress {
             return Err(laravel::abort(404));
         }
         let (mut parts, body) = request.into_http().into_parts();
-        let bytes = to_bytes(body, self.0.config.payload.max_body_bytes)
+        let bytes = to_bytes(body, self.0.config.payload.max_body_bytes.unwrap_or(usize::MAX))
             .await
             .map_err(|_| protocol(Error::Limit))?;
         parts.extensions.insert(RawUpdate(bytes.clone()));
@@ -117,7 +117,23 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
     let quota_key = format!("oxwire:snapshot:{client}");
     let quota = Limit::per(10, Duration::from_secs(600));
     rate_limit::check(&quota_key, quota).await??;
-    let input = UpdateRequest::parse(&raw, &runtime.config.payload).map_err(protocol)?;
+    let parse = |bytes| {
+        UpdateRequest::parse(bytes, &runtime.config.payload).map_err(|error| {
+            if matches!(error, Error::Call) && laravel::config().app.debug {
+                laravel::abort_with(500, "Invalid Oxwire call structure")
+            } else {
+                protocol(error)
+            }
+        })
+    };
+    let mut input = parse(&raw)?;
+    if !runtime.request_hooks.is_empty() {
+        for hook in &runtime.request_hooks {
+            hook(&raw, &mut input)?;
+        }
+        let rewritten = serde_json::to_vec(&input).map_err(|_| protocol(Error::Dehydrate))?;
+        input = parse(&rewritten)?;
+    }
 
     // Authenticate every snapshot before authorizing routes or running any
     // application action. Never inspect a release token from unauthenticated data.
@@ -250,32 +266,38 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
         security_context: None,
     };
     // Validate all signed identities and browser write paths before application code.
-    let mut prepared = crate::model::hydrate(|| {
-        let mut prepared = Vec::with_capacity(verified.len());
-        for ((snapshot, entry), component) in verified.iter().zip(&registry).zip(input.components) {
-            let instance = (entry.hydrate)(snapshot)?;
-            for (path, value) in &component.updates {
-                let path = checked_path(path, &runtime)?;
-                if path
-                    .segments()
-                    .first()
-                    .is_some_and(|field| snapshot.memo().props.iter().any(|prop| prop == field))
-                {
-                    return Err(laravel::abort_with(
-                        500,
-                        "Cannot mutate a reactive Oxwire property",
-                    ));
+    let mut prepared =
+        crate::model::hydrate(|| {
+            let mut prepared = Vec::with_capacity(verified.len());
+            for ((snapshot, entry), component) in verified.iter().zip(&registry).zip(input.components) {
+                let instance = (entry.hydrate)(snapshot)?;
+                for (path, value) in &component.updates {
+                    let path = checked_path(path, &runtime)?;
+                    if path
+                        .segments()
+                        .first()
+                        .is_some_and(|field| snapshot.memo().props.iter().any(|prop| prop == field))
+                    {
+                        return Err(laravel::abort_with(
+                            500,
+                            "Cannot mutate a reactive Oxwire property",
+                        ));
+                    }
+                    if path.segments().first().is_none_or(|name| {
+                        !instance.wire_properties().iter().any(|field| field.name == *name)
+                    }) {
+                        return Err(laravel::abort(500));
+                    }
+                    if !instance.permits_path(&path) {
+                        return Err(protocol(Error::Snapshot));
+                    }
+                    instance.check_legacy_write(&path, value)?;
                 }
-                if !instance.permits_path(&path) {
-                    return Err(protocol(Error::Snapshot));
-                }
-                instance.check_legacy_write(&path, value)?;
+                prepared.push(Some((instance, component)));
             }
-            prepared.push(Some((instance, component)));
-        }
-        Ok(prepared)
-    })
-    .await?;
+            Ok(prepared)
+        })
+        .await?;
 
     let mut responses: Vec<_> = (0..verified.len()).map(|_| None).collect();
     let mut removed = BTreeSet::new();
@@ -372,6 +394,7 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
             true
         } else {
             instance.hook(Lifecycle::Boot, &mut cx).await?;
+            instance.hook(Lifecycle::Initialize, &mut cx).await?;
             instance.hook(Lifecycle::Hydrate, &mut cx).await?;
             for field in instance.wire_properties() {
                 if !matches!((field.shape)(), oxwire_core::__private::Shape::Skip) {
@@ -399,9 +422,13 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
         for (name, value) in &component.updates {
             let path = checked_path(name, &runtime)?;
             instance.hook(Lifecycle::Updating(&path, value), &mut cx).await?;
-            instance
-                .set(&path, value.clone())
-                .map_err(|error| protocol(error.into()))?;
+            instance.set(&path, value.clone()).map_err(|error| {
+                if error == crate::PathError::Value && laravel::config().app.debug {
+                    laravel::abort_with(500, "Invalid Oxwire property value type")
+                } else {
+                    protocol(error.into())
+                }
+            })?;
             paths.push(path);
         }
         for path in &paths {
@@ -483,7 +510,7 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
                     }
                     // Livewire 4.4.11 rejects a direct lifecycle call before
                     // searching its action table.
-                    "mount" => return Err(laravel::abort(500)),
+                    method if lifecycle_method(method) => return Err(laravel::abort(500)),
                     "_startUpload" | "_finishUpload" | "_uploadErrored" | "_removeUpload" => {
                         crate::upload::call(entry, instance.as_mut(), &runtime, &memo, &mut cx, &call).await?
                     }
@@ -510,6 +537,7 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
                 }
             }
         }
+        render.budget.record_history_cache(&cx);
         cx.effects.html = html;
         cx.effects.returns = Some(returns);
         redirected |= cx.effects.redirect.is_some();
@@ -558,11 +586,33 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
         components: Vec<ComponentResponse>,
         assets: Value,
     }
-    let mut response = Response::new(Json(Payload { components, assets }));
-    if !verified.is_empty() {
+    let payload = Payload { components, assets };
+    let mut response = if runtime.response_hooks.is_empty() {
+        Response::new(Json(payload))
+    } else {
+        let mut payload = serde_json::to_value(payload).map_err(|_| protocol(Error::Dehydrate))?;
+        for hook in &runtime.response_hooks {
+            hook(&mut payload)?;
+        }
+        Response::new(Json(payload))
+    };
+    if render
+        .budget
+        .disable_history_cache
+        .load(std::sync::atomic::Ordering::Relaxed)
+    {
         cache_headers(&mut response);
     }
     Ok(response)
+}
+
+fn lifecycle_method(method: &str) -> bool {
+    matches!(
+        method,
+        "mount" | "boot" | "booted" | "exception" | "rendering" | "rendered" | "scriptSrc"
+    ) || ["hydrate", "dehydrate", "updating", "updated"]
+        .iter()
+        .any(|prefix| method.starts_with(prefix))
 }
 
 /// Decode a `__lazyLoad` argument: base64 of a container signed for this instance.
@@ -586,7 +636,7 @@ pub(crate) fn lazy_container(
 }
 
 fn checked_path<'a>(name: &'a str, runtime: &Runtime) -> Result<Path<'a>> {
-    Path::parse_with_limit(name, runtime.config.payload.max_path_depth)
+    Path::parse_with_limit(name, runtime.config.payload.max_path_depth.unwrap_or(usize::MAX))
         .map_err(|error| protocol(error.into()))
 }
 

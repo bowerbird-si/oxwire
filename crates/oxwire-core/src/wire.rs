@@ -24,7 +24,7 @@ pub struct Path<'a>(Vec<&'a str>);
 impl<'a> Path<'a> {
     /// Parse a path using the default maximum depth.
     pub fn parse(path: &'a str) -> Result<Self, PathError> {
-        Self::parse_with_limit(path, Limits::default().max_path_depth)
+        Self::parse_with_limit(path, Limits::default().max_path_depth.unwrap_or(usize::MAX))
     }
 
     /// Parse a path with a caller-provided maximum depth.

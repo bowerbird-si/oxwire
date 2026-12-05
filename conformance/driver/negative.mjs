@@ -23,6 +23,33 @@ const invalidCases = {
     component.updates[scenario.typedPath] = [1, { s: 'fixture-invalid' }];
   },
   'oversized-body'() {},
+  'empty-batch'(_component, _scenario, _original, body) {
+    body.components = [];
+  },
+  'too-many-components'(component, _scenario, _original, body) {
+    body.components = Array(201).fill(component);
+  },
+  'too-many-calls'(component) {
+    component.calls = Array(51).fill(call('$commit', []));
+  },
+  'over-depth'(component) {
+    component.updates[Array(11).fill('nest').join('.')] = 1;
+  },
+  'mixed-argument-keys'(component) {
+    component.calls.push(call('increment', { 0: 1, named: 1 }));
+  },
+  'malformed-call'(component) {
+    component.calls = [{ method: 7, params: [] }];
+  },
+  'unknown-action'(component) {
+    component.calls.push(call('fixture_unknown', []));
+  },
+  'unknown-property'(component) {
+    component.updates.fixture_unknown = 1;
+  },
+  'denied-typed-action'(component) {
+    component.calls.push(call('gated', [0]));
+  },
   'reactive-mutation'(component) {
     component.calls.push(call('mutate', []));
   },
@@ -56,10 +83,14 @@ export function negativeResult(name, { status, json }) {
     assert.deepEqual(effects.returns, [null]);
     assert.deepEqual(effects.returnsMeta[0], { status: 500 });
     assert.ok(!Object.hasOwn(effects, 'html'));
-  } else if (['denied-action', 'invalid-upload-handle'].includes(name)) {
+  } else if (['denied-action', 'denied-typed-action', 'invalid-upload-handle'].includes(name)) {
     assert.equal(status, 403);
-  } else if (name === 'malformed-event-params') {
+  } else if (['malformed-event-params', 'empty-batch', 'malformed-call', 'mixed-argument-keys'].includes(name)) {
     assert.equal(status, 404);
+  } else if (['too-many-components', 'too-many-calls', 'over-depth', 'unknown-property'].includes(name)) {
+    assert.equal(status, 500, name);
+  } else if (name === 'unknown-action') {
+    assert.equal(status, 419, name);
   } else {
     assert.ok(status >= 400, `${name}: expected rejection of the input, got HTTP ${status}`);
   }
@@ -75,7 +106,7 @@ export function invalidBody(name, scenario, exchange) {
   component.snapshot = exchange.response.body.components[0].snapshot;
   component.updates = {};
   component.calls = [];
-  invalidCases[name](component, scenario, original);
+  invalidCases[name](component, scenario, original, body);
   const encoded = JSON.stringify(body);
   if (name !== 'oversized-body') return encoded;
   // Pad valid JSON to just one byte above the configured limit.

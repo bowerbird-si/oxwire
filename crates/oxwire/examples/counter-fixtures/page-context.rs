@@ -28,7 +28,10 @@ pub struct PageContext {
 
 #[oxwire::actions]
 impl PageContext {
-    pub fn mount(&mut self, #[route_model] entry: Entry, amount: i32) {
+    pub fn mount(&mut self, #[route_model] entry: Entry, amount: i32, #[cx] cx: &mut Cx) {
+        if amount == 0 {
+            cx.redirect("/page-context/welcome/4");
+        }
         self.message = entry.0.into();
         self.count = amount;
         self.locale = laravel::context::get_hidden("oxblade.locale").unwrap_or_default();
