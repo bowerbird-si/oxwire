@@ -10,6 +10,8 @@ mod cart;
 mod checkout;
 #[path = "counter-fixtures/events.rs"]
 mod events;
+#[path = "counter-fixtures/layout-stack.rs"]
+mod layout_stack;
 #[path = "counter-fixtures/lazy-fixture.rs"]
 mod lazy_fixture;
 #[path = "counter-fixtures/lifecycle.rs"]
@@ -38,7 +40,7 @@ mod streaming;
 #[path = "counter-fixtures/uploads.rs"]
 mod uploads;
 
-use laravel::{Application, config::Env, http::Response, view::view};
+use laravel::{Application, config::Env, http::Response};
 use oxblade_laravel::{BladeEngine, BladeServiceProvider};
 use oxwire::{OxwireConfig, OxwireServiceProvider, prelude::*};
 
@@ -133,6 +135,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
                 for (path, template) in [
                     ("/events", "counter-fixture::events-page"),
                     ("/blade-effects", "counter-fixture::blade-effects-page"),
+                    ("/layout-stacks", "counter-fixture::layout-stacks-page"),
                     ("/nesting", "counter-fixture::nesting-page"),
                     ("/lazy", "counter-fixture::lazy-page"),
                     ("/model", "counter-fixture::model-page"),
@@ -157,7 +160,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
                     ("/preferences", "counter-fixture::preferences-page"),
                 ] {
                     routes.get(path, move || async move {
-                        let mut response = Response::new(view(template, ()));
+                        let mut response = Response::new(oxwire::view(template, ()));
                         if csp {
                             response.headers_mut().insert(
                                 "content-security-policy",

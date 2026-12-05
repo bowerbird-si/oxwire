@@ -1,0 +1,10 @@
+<!doctype html><html><head></head><body>
+@push('scripts')[before]@endpush
+<oxwire:stack-parent />
+@push('scripts')[after]@endpush
+<output id="stacks">@stack('scripts')</output>
+<oxwire:stack-leaf label="late" />
+<oxwire:stack-lazy lazy />
+<output id="after">@stack('scripts')</output>
+@oxwireScripts
+</body></html>

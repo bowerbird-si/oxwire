@@ -1313,7 +1313,7 @@ What Oxwire needs from oxblade, against what oxblade 0.3.0 has:
 | Per-render state for the handler (the child collector) | none | a `RequestContext` extensions slot, or a Tokio task-local set by Oxwire's middleware and visible during the render | v0.1 |
 | Root attributes and a single-root check | none | a static single-root lint for `blade:check`. The definitive check runs on the rendered HTML in Oxwire, which also splices the attributes into the first tag | lint later |
 | Morph markers | none | `EnvironmentBuilder::block_markers(open, close)`, inserting static text around conditional, loop, `while` and `switch` nodes, and an end marker before `@break` and `@continue` that is emitted only when that exit runs. Never inside a tag's attributes or a `<script>` or `<style>` body, and only while rendering an Oxwire component (Livewire's rules, `SupportMorphAwareBladeCompilation.php:167-246`). Part of the compile cache key | v0.1 |
-| Child `@push` / `@prepend` into layout stacks and shared `@once` keys | Native stack state is local to one render. | oxblade shared render state through `RequestContext` | pending |
+| Child `@push` / `@prepend` into layout stacks and shared `@once` keys | Shared `RenderState` during the final initial page render | See [decision 0009](decisions/0009-laravel-stack-order.md) | v0.1 |
 | `blade:check` knows package registrations | — | [bowerbird-si/oxblade#40](https://github.com/bowerbird-si/oxblade/issues/40) | v0.1 (the `wire:` lint) |
 | Island and slot fragments rendered independently | none | compile `@island` bodies into separately renderable regions that see component state only (not outer template locals), with stable tokens | v0.1 |
 | Lazy computed values and methods from the view | class components have `#[expose]`; no public way for a package to hand the renderer an object with callable methods | a public object bridge for package values, with method calls | v0.1 |
@@ -1343,7 +1343,9 @@ Details:
 - `@script`, `@assets` and response headers are finalized once, after every child has rendered, in
   document order.
 
-For normal pages (a controller returning an oxblade view with `<oxwire:…>` in it), the splice runs in Oxwire's
+For initial pages, the splice is discovery only when the controller returns `oxwire::view()` or uses
+an Oxwire full-page route. The final body uses the prepared tree and shared render state as described in
+[decision 0009](decisions/0009-laravel-stack-order.md). The async phase runs in Oxwire's
 middleware, appended to the `web` group so that it runs inside `StartSession`. Mounts that write the session
 (the binding secret, flash data) finish before the session is saved. The same middleware does asset
 auto-injection.

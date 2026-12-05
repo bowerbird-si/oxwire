@@ -1,0 +1,13 @@
+{
+  "id": "layout-stacks",
+  "path": "/layout-stacks",
+  "steps": [
+    { "text": "#layout-stack", "equals": "pre-two;pre-one;before;after;push-one-0;once-push;push-two-0;" },
+    { "text": "#one + .stack-once", "equals": "once" },
+    { "absent": "#two + .stack-once" },
+    { "click": "#one" },
+    { "idle": true, "updates": 1 },
+    { "text": "#one", "equals": "1" },
+    { "text": "#layout-stack", "equals": "pre-two;pre-one;before;after;push-one-0;once-push;push-two-0;" }
+  ]
+}

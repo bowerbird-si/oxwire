@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en">
+<head><title>Layout stacks conformance</title>@oxwireStyles</head>
+<body>
+<main data-oxwire-case="layout-stacks">@push('fixture')before;@endpush
+<oxwire:layout-stack label="one" wire:key="first-stack" />
+@push('fixture')after;@endpush
+<oxwire:layout-stack label="two" wire:key="second-stack" />
+<output id="layout-stack">@stack('fixture')</output></main>
+@oxwireScripts
+</body>
+</html>

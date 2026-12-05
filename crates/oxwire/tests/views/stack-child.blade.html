@@ -1,0 +1,4 @@
+@prepend('scripts')[prepend-{{ label }}]@endprepend
+@push('scripts')[child-{{ label }}]@endpush
+@pushOnce('scripts', 'shared')[push-once]@endPushOnce
+<article><button wire:click="increment">{{ count }}</button>@once<b>once body</b>@endonce<oxwire:stack-leaf :label="label" /></article>

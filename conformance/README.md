@@ -101,6 +101,11 @@ The comparator maps opaque block keys consistently across signed memos
 and effects. It compares effect order and trims leading and trailing
 whitespace from the captured script and asset bodies.
 
+The `layout-stacks` case checks two component instances contributing pushes
+and prepends to the same layout stack, with shared `@once` and `@pushOnce`
+keys. A component update changes its own HTML without changing the stack
+already shown on the page.
+
 The uploads case checks real multipart requests through the pinned browser bundles,
 single and multiple files, append, preview, removal, invalid content, and client-side
 cancellation. Comparisons validate the shape of signed URLs and handles before

@@ -44,6 +44,8 @@ pub struct OxwireConfig {
     pub render_on_redirect: bool,
     /// Maximum aggregate rendered bytes, including final response HTML.
     pub max_output_bytes: usize,
+    /// Resource policy for the discovery pass of a full page render.
+    pub discovery_budget: DiscoveryBudget,
 }
 
 impl Default for OxwireConfig {
@@ -66,6 +68,7 @@ impl Default for OxwireConfig {
             max_download_bytes: 10 * 1024 * 1024,
             render_on_redirect: false,
             max_output_bytes: 8 * 1024 * 1024,
+            discovery_budget: DiscoveryBudget::PerRender,
         }
     }
 }
@@ -93,4 +96,19 @@ pub enum BindMode {
     Session,
     /// Also bind to the resolved user and configured tenant.
     Strict,
+}
+
+/// Resource policy for the discovery pass.
+///
+/// ```
+/// use oxwire::{DiscoveryBudget, OxwireConfig};
+/// let config = OxwireConfig { discovery_budget: DiscoveryBudget::PerRender, ..Default::default() };
+/// assert_eq!(config.discovery_budget, DiscoveryBudget::PerRender);
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DiscoveryBudget {
+    /// Give each discovery render its own engine budget, subject to Oxwire's request caps.
+    #[default]
+    PerRender,
 }

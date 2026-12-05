@@ -127,8 +127,8 @@ mod pagination;
 mod provider;
 mod routes;
 
-pub use config::{BindMode, OxwireConfig};
-pub use page::{Page, page};
+pub use config::{BindMode, DiscoveryBudget, OxwireConfig};
+pub use page::{Page, page, recorded_view, view};
 pub use pagination::Paginators;
 pub use provider::OxwireServiceProvider;
 pub use routes::{BindingScope, PersistentMiddleware, PersistentPolicy};

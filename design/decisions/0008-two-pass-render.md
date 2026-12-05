@@ -11,6 +11,8 @@ bag and the rendered slots, and write raw output.
 
 ## Decision
 
+[Decision 0009](0009-laravel-stack-order.md) supersedes the final placeholder splice for recorded and full-page initial renders. Discovery, updates, and the unrecorded release fallback still use the splice described here.
+
 Oxwire renders in two passes, with oxblade's current API:
 
 1. The `<oxwire:…>` handler mounts nothing. It records an owned `(name, props, key, slot HTML)` in a per-render
@@ -52,7 +54,4 @@ component memo tracks which scripts that instance has seen. Asset keys
 remain shared for page-level deduplication. Explicit keys still use their
 own prefixed digest.
 
-A child's native `@push` or `@prepend` into a layout's `@stack` is pending
-oxblade shared render state. Oxblade will share stacks, prepends and
-`@once` keys across renders via `RequestContext`, like Laravel's view factory.
-Use `@assets` for head markup on updates.
+See [decision 0009](0009-laravel-stack-order.md) for shared stacks and once keys on initial pages. Use `@assets` for head markup on updates.

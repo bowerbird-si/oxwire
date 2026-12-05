@@ -63,9 +63,27 @@ position in the template. Interpolation does not change the key, and
 identical blocks at different positions have different keys. An explicit
 key overrides the default. Reuse an asset key only for the same asset.
 
-A child's native `@push` into a layout's `@stack` is pending oxblade shared
-render state. Native stacks currently belong to one render. Use `@assets`
-to add markup to the head, including on updates.
+On the initial page load, a child can use `@push` or `@prepend` to add
+markup to a layout's `@stack`. Blade includes contributions evaluated before
+the yield and shares `@once` and `@pushOnce` keys across component instances.
+Use `@assets` or `@script` for markup or scripts that need to reach the
+browser on an update. Updates do not rerender the outer layout.
+
+Return `oxwire::view("dashboard", data)` instead of Laravel's ordinary view
+helper for Blade routes that embed Oxwire tags. To preserve custom response view
+settings, pass the built Laravel view to `oxwire::recorded_view(view)`.
+Full-page routes made with `oxwire::page()` do not need either wrapper.
+On an unrecorded Blade response with Oxwire tags, debug builds report an error.
+Release builds log a warning and mount the children without sharing layout stacks.
+
+On full page loads the templates render twice. Creators and composers also run
+twice for replayed views, so keep them free of side effects. Component mount,
+view data loading, and lifecycle hooks still run once. The `rendered` hook
+receives discovery HTML, before the final pass applies shared stacks and once
+keys.
+Both passes must reach the same component tags. If a nondeterministic helper
+or a shared once block changes which tags are reached, Oxwire reports a render
+error instead of mounting a different child.
 
 The demo's counter shows an inline view. Its book table uses a named
 view and an async `with` query. See [getting started](getting-started.md).

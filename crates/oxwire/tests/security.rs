@@ -146,12 +146,12 @@ async fn login_form() -> &'static str {
     "Log in"
 }
 
-async fn protected() -> laravel::view::View {
-    laravel::view::view("security::guard-context", ())
+async fn protected() -> oxblade_laravel::RecordedView {
+    oxwire::view("security::guard-context", ())
 }
 
-async fn plain() -> laravel::view::View {
-    laravel::view::view("security::binding", ())
+async fn plain() -> oxblade_laravel::RecordedView {
+    oxwire::view("security::binding", ())
 }
 
 async fn login_one(auth: Auth<Member>, session: Session) -> Result<String> {

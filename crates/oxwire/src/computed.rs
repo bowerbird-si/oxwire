@@ -53,6 +53,17 @@ impl ComputedState {
         }
     }
 
+    pub(crate) fn for_replay(&self) -> Self {
+        Self {
+            id: self.id.clone(),
+            component: self.component.clone(),
+            specs: self.specs.clone(),
+            values: self.values.clone(),
+            prefetched: self.prefetched.clone(),
+            writes: BTreeMap::new(),
+        }
+    }
+
     pub(crate) fn contains(&self, name: &str) -> bool {
         self.specs.iter().any(|spec| spec.name == name)
     }

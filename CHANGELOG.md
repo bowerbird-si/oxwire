@@ -12,6 +12,9 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   `<x-oxwire-…>` spelling remains supported.
 - Capture `@script` and `@assets` blocks and finalize their effects in
   document order after child renders.
+- Share Blade stacks and once keys across components on initial pages.
+  Updates still use `@assets` and `@script` to send markup and scripts to the
+  browser.
 - The package scaffold.
 - Framework-free Livewire 4.4.11 request types, signed snapshots, state
   transport, payload limits, and root attribute insertion.
@@ -27,6 +30,10 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   opt-in `testing` feature.
 
 ### Changed
+
+- **Breaking:** Return `oxwire::view()` on ordinary Blade routes with
+  component tags. Debug builds reject an unrecorded view. Release builds
+  log a warning and mount the children without sharing layout stacks.
 
 - **Breaking:** Requires `oxblade` and `oxblade-laravel` 0.3 instead of 0.2.
   Update direct dependencies and add `?` after custom directive and

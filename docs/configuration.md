@@ -24,6 +24,7 @@ The dotted names below describe fields, not environment variable names.
 | `oxwire.max_mount_depth` | `10` | Maximum nested mount depth. |
 | `oxwire.concurrent_mounts` | `8` | Maximum simultaneous mount invocations. |
 | `oxwire.max_output_bytes` | `8388608` (8 MiB) | Aggregate rendered HTML budget. |
+| `oxwire.discovery_budget` | `PerRender` (`"per_render"`) | Give each discovery render its own Blade limits. |
 | `oxwire.max_download_bytes` | `10485760` (10 MiB) | Maximum unencoded download bytes in one response. |
 | `oxwire.payload` | `Limits::default()` | Update envelope limits below. |
 | `oxwire.temporary_file_upload` | `UploadConfig::default()` | Temporary file settings below. |
@@ -82,3 +83,15 @@ These tables list the fields of the current public configuration structs.
 Livewire's `navigate` table is flat here. Choose a pagination theme per
 view. Legacy model binding is an explicit wrapper. Global component
 locations, a default placeholder, automatic morph markers and smart wire keys are not configurable.
+
+## Discovery budget
+
+`OxwireConfig::discovery_budget` currently supports only
+`DiscoveryBudget::PerRender` (`"per_render"`). Each discovery render gets
+its own Blade budget. For a recorded route, the initial render uses the
+Blade engine's defaults. Component discovery renders use the response
+limits, capped by the engine's settings. Oxwire still enforces the request's
+mount count, mount depth, and aggregate output limits. Engine work during
+discovery can therefore reach roughly `max_mounts` times the per-render
+limits, plus the outer views. The final pass shares one response budget.
+This is interim until oxblade's WP62 shared discovery budget is available.

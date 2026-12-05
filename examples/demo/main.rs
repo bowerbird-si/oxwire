@@ -2,7 +2,7 @@
 
 mod counter;
 
-use laravel::{Application, config::Env, model::model, view::view};
+use laravel::{Application, config::Env, model::model};
 use oxblade_laravel::{BladeEngine, BladeServiceProvider};
 use oxwire::{OxwireConfig, OxwireServiceProvider, Paginators, TemporaryUpload, prelude::*};
 use serde::{Deserialize, Serialize};
@@ -177,8 +177,8 @@ fn application(origin: &str, storage: std::path::PathBuf) -> Result<Application>
         })
         .with_routing(|routing, _| {
             routing.web(|routes| {
-                routes.get("/", || async { view("demo::home", ()) });
-                routes.get("/about", || async { view("demo::about", ()) });
+                routes.get("/", || async { oxwire::view("demo::home", ()) });
+                routes.get("/about", || async { laravel::view::view("demo::about", ()) });
             });
         })
         .try_create()?)

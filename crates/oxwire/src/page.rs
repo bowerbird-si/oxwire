@@ -20,19 +20,23 @@ use laravel::{
     session::Session,
     view::{Html, View},
 };
+use oxblade::engine::RequestContext;
 use oxblade::{
     attributes::AttributeValue,
     error::{Error as BladeError, ErrorKind},
     extend::{DirectiveArgs, DirectiveContext, PrefixComponentRender},
     value::Value as BladeValue,
 };
-use oxblade_laravel::BladeExtensions;
+use oxblade_laravel::{BladeExtensions, CaptureRenderRecipe, RecordedView, RenderRecipe};
+
+mod replay;
 use rand::distr::{Alphanumeric, SampleString as _};
 use serde_json::{Map, Value, json};
 use tokio::sync::Semaphore;
 
 use crate::{
-    ChildDescriptor, ChildHint, Component, Cx, Error, Lifecycle, Memo, OxwireConfig, ParentLink, Result,
+    ChildDescriptor, ChildHint, Component, Cx, Effects, Error, Lifecycle, Memo, OxwireConfig, ParentLink,
+    Result,
     assets::{self, Scripts},
     blade_effects::{self, Capture, Captures, EffectsBuffer, Kind},
     component::{Instance, Props, Registration, protocol},
@@ -45,6 +49,38 @@ use crate::{
 };
 
 tokio::task_local! { static FRAME: RefCell<Frame>; }
+
+/// Return a Blade page that embeds Oxwire tags.
+///
+/// Use this in place of Laravel's ordinary view helper so Oxwire can render
+/// prepared children before the layout reads its stacks.
+///
+/// ```
+/// # fn example() {
+/// let page = oxwire::view("dashboard", ());
+/// # let _ = page;
+/// # }
+/// ```
+pub fn view(name: impl Into<String>, data: impl laravel::view::IntoViewData) -> RecordedView {
+    recorded_view(laravel::view::view(name, data))
+}
+
+/// Return an existing Laravel view as an Oxwire Blade page.
+///
+/// ```
+/// # fn example() {
+/// use laravel::view::{Html, view};
+/// let page = view("dashboard", ()).with_html("header", Html::raw("<h1>Dashboard</h1>"));
+/// let _ = oxwire::recorded_view(page);
+/// # }
+/// ```
+pub fn recorded_view(view: View) -> RecordedView {
+    let mut request = axum::http::Request::new(Body::empty());
+    if let Ok(Some(marker)) = FRAME.try_with(|frame| frame.borrow().recipe_marker.clone()) {
+        request.extensions_mut().insert(marker);
+    }
+    RecordedView::new(view, &Request::from_http(request))
+}
 
 /// Build a web route that mounts a registered component inside a Blade layout.
 ///
@@ -168,10 +204,11 @@ type LayoutSlots = BTreeMap<String, String>;
 pub(crate) struct PageRender(pub Arc<Runtime>);
 
 impl Middleware for PageRender {
-    async fn handle(&self, request: Request, next: Next) -> Result<Response> {
+    async fn handle(&self, mut request: Request, next: Next) -> Result<Response> {
         if request.path() == self.0.update_path {
             return Ok(next.run(request).await);
         }
+        let marker = CaptureRenderRecipe::install(&mut request)?;
         let facts = PageFacts::from_request(&request);
         let token = request
             .extension::<Session>()
@@ -182,8 +219,9 @@ impl Middleware for PageRender {
         let budget = Arc::new(Budget::new(&runtime.config));
         let mut frame = Frame::new(budget.clone(), facts.origin.clone(), token, true);
         frame.capture_security = runtime.capture_security;
+        frame.recipe_marker = Some(marker.clone());
 
-        let (response, mut frame) = scoped(frame, next.run(Request::from_http(request))).await;
+        let (mut response, mut frame) = scoped(frame, next.run(Request::from_http(request))).await;
         if budget.exceeded.load(Ordering::Relaxed) {
             return Err(protocol(Error::Limit));
         }
@@ -195,6 +233,22 @@ impl Middleware for PageRender {
         if response.headers().contains_key(header::CONTENT_ENCODING) {
             return Err(laravel::abort(500));
         }
+
+        let has_tags = frame.pending.iter().any(|tag| tag.address.is_some());
+        let recipe = if has_tags && frame.full_page.is_none() {
+            marker.take(&mut response).await?
+        } else {
+            None
+        };
+        if has_tags && recipe.is_none() && frame.full_page.is_none() {
+            const MISSING_RECIPE: &str = "Oxwire Blade pages with component tags must return oxwire::view(...) for shared layout stacks";
+            if cfg!(debug_assertions) {
+                return Err(laravel::abort_with(500, MISSING_RECIPE));
+            }
+            tracing::warn!("{MISSING_RECIPE}");
+        }
+        let discover = frame.full_page.is_some() || recipe.is_some();
+        budget.discover.store(discover, Ordering::Relaxed);
 
         let (mut head, body) = response.into_http().into_parts();
         let data = to_bytes(body, runtime.config.max_output_bytes)
@@ -218,8 +272,10 @@ impl Middleware for PageRender {
             security_request: security_request.as_ref(),
             security_context: None,
         };
-        let rendered = render.page_document(html, frame, &memo).await;
-        let (mut html, frame, rendered_component) = match rendered {
+        let rendered = render
+            .page_document(html, frame, &memo, recipe, runtime.clone())
+            .await;
+        let (mut html, frame, rendered_component, budget) = match rendered {
             Err(error) if error.downcast_ref::<MountRedirect>().is_some() => {
                 let target = &error
                     .downcast_ref::<MountRedirect>()
@@ -390,6 +446,8 @@ pub(crate) struct Budget {
     max_output: usize,
     semaphore: Semaphore,
     seeds: std::sync::Mutex<BTreeMap<String, ChildSeed>>,
+    discover: AtomicBool,
+    prepared: replay::Tree,
 }
 
 pub(crate) struct ChildSeed {
@@ -410,6 +468,8 @@ impl Budget {
             semaphore: Semaphore::new(config.concurrent_mounts),
             seeds: Default::default(),
             modules: Default::default(),
+            discover: AtomicBool::new(false),
+            prepared: Default::default(),
         }
     }
 
@@ -465,6 +525,8 @@ fn random_id(length: usize) -> String {
 }
 
 struct Pending {
+    address: Option<replay::Address>,
+    original_props: Props,
     name: String,
     key: Option<String>,
     props: Props,
@@ -491,6 +553,10 @@ struct Frame {
     layout_slots: Option<LayoutSlots>,
     computed: Option<RenderValues>,
     captures: Captures,
+    recipe_marker: Option<CaptureRenderRecipe>,
+    owner: String,
+    occurrences: BTreeMap<String, usize>,
+    replay: Option<replay::Session>,
 }
 
 impl Frame {
@@ -512,6 +578,10 @@ impl Frame {
             layout_slots: None,
             computed: None,
             captures: Captures::new(),
+            recipe_marker: None,
+            owner: String::new(),
+            occurrences: BTreeMap::new(),
+            replay: None,
         }
     }
 }
@@ -533,22 +603,84 @@ fn blade_error(message: &'static str) -> BladeError {
     BladeError::new(ErrorKind::Render, message, None)
 }
 
-pub(crate) fn record(name: &str, mut props: Props, mut slot: String) -> oxblade::error::Result<String> {
-    let name = if name == "dynamic-component" {
+fn sync_scoped<T>(frame: Frame, render: impl FnOnce() -> T) -> (T, Frame) {
+    FRAME.sync_scope(RefCell::new(frame), || {
+        let rendered = render();
+        let finished = FRAME
+            .with(|frame| Frame::new(frame.borrow().budget.clone(), String::new(), String::new(), false));
+        (rendered, FRAME.with(|frame| frame.replace(finished)))
+    })
+}
+
+fn tag_name(name: &str, props: &mut Props) -> oxblade::error::Result<String> {
+    if name == "dynamic-component" {
         props
             .shift_remove("is")
             .and_then(|value| value.as_str().map(str::to_owned))
-            .ok_or_else(|| blade_error("Oxwire dynamic components require a registered name"))?
+            .ok_or_else(|| blade_error("Oxwire dynamic components require a registered name"))
     } else {
-        name.to_owned()
-    };
-    FRAME
+        Ok(name.to_owned())
+    }
+}
+
+fn tag_slots(frame: &Frame, mut slot: String) -> oxblade::error::Result<LayoutSlots> {
+    let mut slots = LayoutSlots::new();
+    for (marker_and_name, content) in &frame.named_slots {
+        let (marker, name) = marker_and_name
+            .split_once(' ')
+            .ok_or_else(|| blade_error("invalid Oxwire slot marker"))?;
+        if !slot.contains(marker) {
+            continue;
+        }
+        if slot.match_indices(marker).count() != 1 || slots.insert(name.to_owned(), content.clone()).is_some()
+        {
+            return Err(blade_error("duplicate Oxwire slot"));
+        }
+        slot = slot.replace(marker, "");
+    }
+    if !slot.trim().is_empty() {
+        slots.insert("default".into(), slot);
+    }
+    Ok(slots)
+}
+
+#[cfg(feature = "testing")]
+pub(crate) fn record(name: &str, props: Props, slot: String) -> oxblade::error::Result<String> {
+    render_tag(name, props, slot, None, &RequestContext::default())
+}
+
+fn render_tag(
+    name: &str,
+    mut props: Props,
+    slot: String,
+    site: Option<&str>,
+    request: &RequestContext<'_>,
+) -> oxblade::error::Result<String> {
+    let name = tag_name(name, &mut props)?;
+    let final_render = FRAME
         .try_with(|frame| {
             let mut frame = frame.borrow_mut();
-            let budget = &frame.budget;
+            let budget = frame.budget.clone();
+            let track = frame.page || frame.replay.is_some() || budget.discover.load(Ordering::Relaxed);
+            let address = if track {
+                site.map(|site| replay::Address::next(&mut frame, site))
+            } else {
+                None
+            };
+            let mut slots = tag_slots(&frame, slot)?;
+            if let Some(session) = frame.replay.clone() {
+                let address =
+                    address.ok_or_else(|| blade_error("Oxwire final render requires a tag site"))?;
+                let mut anchors = String::new();
+                for slot in slots.values_mut() {
+                    blade_effects::lift(&budget.nonce, slot, &mut anchors);
+                }
+                return Ok((None, Some((session, address, budget, slots, anchors, props))));
+            }
             let id = budget
                 .next_mount()
                 .ok_or_else(|| blade_error("Oxwire request mount limit exceeded"))?;
+            let original_props = if track { props.clone() } else { Props::new() };
             let key = props
                 .shift_remove("wire:key")
                 .or_else(|| props.shift_remove("key"))
@@ -558,26 +690,10 @@ pub(crate) fn record(name: &str, mut props: Props, mut slot: String) -> oxblade:
                     _ => None,
                 });
             let marker = format!("<!--oxwire:{}:{id}-->", budget.nonce);
-            let mut slots = LayoutSlots::new();
-            for (marker_and_name, content) in &frame.named_slots {
-                let (marker, name) = marker_and_name
-                    .split_once(' ')
-                    .ok_or_else(|| blade_error("invalid Oxwire slot marker"))?;
-                if !slot.contains(marker) {
-                    continue;
-                }
-                if slot.match_indices(marker).count() != 1
-                    || slots.insert(name.to_owned(), content.clone()).is_some()
-                {
-                    return Err(blade_error("duplicate Oxwire slot"));
-                }
-                slot = slot.replace(marker, "");
-            }
-            if !slot.trim().is_empty() {
-                slots.insert("default".into(), slot);
-            }
             frame.pending.push(Pending {
-                name,
+                address,
+                original_props,
+                name: name.clone(),
                 key,
                 props,
                 slots,
@@ -585,9 +701,19 @@ pub(crate) fn record(name: &str, mut props: Props, mut slot: String) -> oxblade:
                 marker: marker.clone(),
                 page: None,
             });
-            Ok(marker)
+            Ok((Some(marker), None))
         })
-        .map_err(|_| blade_error("Oxwire tags must render in its web middleware"))?
+        .map_err(|_| blade_error("Oxwire tags must render in its web middleware"))??;
+    match final_render {
+        (Some(marker), _) => Ok(marker),
+        (_, Some((session, address, budget, slots, mut anchors, props))) => {
+            let (html, _) =
+                replay::render_tag(&session, budget, &address, &name, Some(props), slots, request)?;
+            anchors.push_str(&html);
+            Ok(anchors)
+        }
+        _ => Err(blade_error("Oxwire tag produced no markup")),
+    }
 }
 
 fn blade_value(value: &BladeValue<'_>) -> oxblade::error::Result<Value> {
@@ -835,10 +961,27 @@ fn try_extensions(
                 .iter()
                 .map(|(name, value)| (name.clone(), attribute(value)))
                 .collect();
-            output.raw(&record(name, props, context.slots().text("slot"))?)?;
+            let site = context.site().ok_or_else(|| {
+                BladeError::new(
+                    ErrorKind::Render,
+                    format!("Oxwire component {name} has no tag site"),
+                    None,
+                )
+            })?;
+            if context.plain_text() {
+                return Err(blade_error("Oxwire mounts require HTML views"));
+            }
+            let html = render_tag(
+                name,
+                props,
+                context.slots().text("slot"),
+                Some(site.key()),
+                context.request(),
+            )?;
+            oxblade_laravel::RenderedView::Html(Html::raw(html)).write_to(output)?;
             Ok(PrefixComponentRender::Direct)
         })
-        .directive_fn("oxwire", |args, output, _| {
+        .directive_fn("oxwire", |args, output, context| {
             let name = args.string(0)?;
             let props = match args.values().get(1) {
                 None => Props::new(),
@@ -847,7 +990,13 @@ fn try_extensions(
                     _ => return Err(blade_error("Oxwire directive props must be an object")),
                 },
             };
-            output.raw(&record(name, props, String::new())?)
+            output.raw(&render_tag(
+                name,
+                props,
+                String::new(),
+                Some(context.site().key()),
+                context.request(),
+            )?)
         })?
         .directive_fn("oxwireStyles", move |_, output, _| {
             FRAME
@@ -983,16 +1132,17 @@ impl Render<'_> {
         mut html: String,
         mut frame: Frame,
         memo: &Memo,
-    ) -> Result<(String, Frame, bool)> {
+        recipe: Option<RenderRecipe>,
+        runtime: Arc<Runtime>,
+    ) -> Result<(String, Frame, bool, Arc<Budget>)> {
         let full_page = frame.full_page.take();
-        let mut mounted = false;
-        if let Some(options) = full_page {
+        if let Some(options) = &full_page {
             self.budget.next_mount().ok_or_else(|| protocol(Error::Limit))?;
-            // Livewire v4.4.11, SupportPageComponents (MIT). Mount before
-            // rendering the layout so redirects bypass layout rendering too.
             let (markup, _, slots) = self
                 .mount(
                     Pending {
+                        address: Some(replay::Address::full_page()),
+                        original_props: Props::new(),
                         name: options.name.into(),
                         props: Props::new(),
                         key: None,
@@ -1007,31 +1157,36 @@ impl Render<'_> {
                     1,
                 )
                 .await?;
-            let layout = options
-                .layout
-                .as_deref()
-                .unwrap_or(&self.runtime.config.component_layout);
-            let mut view = laravel::view::view(layout, json!({"title": options.title.unwrap_or_default()}));
-            for (name, content) in slots {
-                view = view.with_html(name, Html::raw(content));
-            }
-            view = view.with_html(options.slot, Html::raw(markup.trim().to_owned()));
-            let (rendered, layout_frame) = scoped(frame, async move { view.render() }).await;
+            let view = layout_view(options, &self.runtime.config, markup, slots);
+            let (rendered, layout_frame) =
+                sync_scoped(frame, || replay::discover(&view, &self.runtime.config));
             html = rendered?.into_string();
             frame = layout_frame;
-            mounted = true;
         }
-        let rendered = mounted || frame.pending.iter().any(|item| html.contains(&item.marker));
+        let rendered = full_page.is_some() || frame.pending.iter().any(|item| html.contains(&item.marker));
         let (mut html, _, _, _) = self
             .expand(html, std::mem::take(&mut frame.pending), memo, None, None, 1)
             .await?;
-        self.budget.effects.stage(
-            &self.budget.nonce,
-            &mut html,
-            std::mem::take(&mut frame.captures),
-            None,
-        )?;
-        Ok((html, frame, rendered))
+        if full_page.is_none() && recipe.is_none() {
+            self.budget.effects.stage(
+                &self.budget.nonce,
+                &mut html,
+                std::mem::take(&mut frame.captures),
+                None,
+            )?;
+            return Ok((html, frame, rendered, self.budget.clone()));
+        }
+        let (session, budget) = replay::start(runtime, &self.budget)?;
+        let mut frame = Frame::new(budget.clone(), frame.origin, frame.token, true);
+        frame.replay = Some(session.clone());
+        let render_budget = replay::budget(&self.runtime.config);
+        let (mut html, mut frame) = if let Some(options) = full_page {
+            replay::full_page(&options, &self.runtime.config, frame, render_budget, &session)?
+        } else {
+            replay::from_recipe(&recipe.ok_or_else(|| laravel::abort(500))?, frame, render_budget)?
+        };
+        replay::finish(&session, &budget, &mut html, &mut frame)?;
+        Ok((html, frame, rendered, budget))
     }
 
     fn expand<'a>(
@@ -1055,14 +1210,18 @@ impl Render<'_> {
             // Only markers occurring once in the rendered document are accepted.
             // Treat copied placeholders as an error instead of mounting twice.
             let pending = own_slot_children(&html, pending, parent.is_some())?;
+            let discover = self.budget.discover.load(Ordering::Relaxed);
             let mut active = Vec::new();
             let mut keys = HashSet::new();
             let mut occurrences = BTreeMap::new();
             for item in pending {
                 let mut matches = html.match_indices(&item.marker);
-                let Some((at, _)) = matches.next() else {
+                let at = matches.next().map(|(at, _)| at);
+                // Even a discarded section can evaluate a tag whose child
+                // contributes to a later stack. The final pass will reach it.
+                if at.is_none() && !discover {
                     continue;
-                };
+                }
                 if matches.next().is_some() {
                     return Err(laravel::abort(500));
                 }
@@ -1080,7 +1239,7 @@ impl Render<'_> {
                 }
                 active.push((at, item, key));
             }
-            active.sort_unstable_by_key(|(at, _, _)| *at);
+            active.sort_by_key(|(at, _, _)| at.unwrap_or(usize::MAX));
 
             let mounts = stream::iter(active.into_iter().map(|(at, mut item, key)| async move {
                 let marker_len = item.marker.len();
@@ -1153,6 +1312,7 @@ impl Render<'_> {
             while let Some((at, len, key, markup, descriptor, slot_kids, slot_hints, child_fragments)) =
                 mounts.try_next().await?
             {
+                let Some(at) = at else { continue };
                 merge_children(&mut kids, slot_kids)?;
                 hints.extend(slot_hints);
                 fragments.extend(child_fragments);
@@ -1298,14 +1458,16 @@ impl Render<'_> {
         if !item.props.is_empty() {
             memo.extra.insert("attributes".into(), Value::Object(item.props));
         }
-        let slot_memo = item.slots.iter().map(|(name, content)| {
-            json!({"name":name, "componentId":memo.id, "parentId":memo.parent.as_ref().map(|link| &link.0), "content":content})
-        }).collect::<Vec<_>>();
-        if !slot_memo.is_empty() {
-            memo.extra.insert("slots".into(), json!(slot_memo));
-        }
+        set_slots(&mut memo, &item.slots);
         let mounting_html = if let Some(markup) = placeholder {
-            (markup, Vec::new(), instance, LayoutSlots::new(), Captures::new())
+            (
+                markup,
+                Vec::new(),
+                instance,
+                LayoutSlots::new(),
+                Captures::new(),
+                None,
+            )
         } else if cx.skip_render {
             (
                 "<div></div>".to_owned(),
@@ -1313,12 +1475,13 @@ impl Render<'_> {
                 instance,
                 LayoutSlots::new(),
                 Captures::new(),
+                None,
             )
         } else {
             self.component_view(registration, instance, &mut cx, &memo)
                 .await?
         };
-        let (html, pending, mut instance, slots, captures) = mounting_html;
+        let (html, pending, mut instance, slots, captures, template) = mounting_html;
         let existing = Kids::new();
         let parent_state = (!pending.is_empty()).then(|| instance.state()).transpose()?;
         let (mut html, kids, hints, fragments) = self
@@ -1367,34 +1530,60 @@ impl Render<'_> {
         crate::modules::effects(&mut cx, registration, lazy.is_none(), true);
         self.budget
             .module(registration, !cx.is_update() || lazy.is_none())?;
+        let data = instance.dehydrate()?;
         let snapshot = self
             .runtime
             .keys()?
-            .sign(&memo, &hints, &instance.dehydrate()?)
+            .sign(&memo, &hints, &data)
             .map_err(protocol)?;
-        let rendered = mount_html(&html, &snapshot, cx.effects(), &memo.id, &memo.name).map_err(protocol)?;
-        let rendered = if lazy.is_some() {
-            rendered
-        } else {
-            generated_attributes(rendered, &memo)?
-        };
-        // The implicit key is just as much a part of the child identity as
-        // an explicit key. Use the same HTML key on the first mount and stub.
-        let markup = match memo
-            .parent
-            .as_ref()
-            .map(|link| link.1.as_str())
-            .or(item.key.as_deref())
-        {
-            Some(key) => splice_root(&rendered, &[("wire:key", key)]).map_err(protocol)?,
-            None => rendered,
-        };
+        let markup = wrap_mount(
+            &html,
+            &snapshot,
+            &memo,
+            cx.effects(),
+            lazy.is_some(),
+            item.key.as_deref(),
+        )?;
         self.budget.charge(markup.len())?;
-        #[cfg(feature = "testing")]
-        if memo.parent.is_none()
-            && let Some(probe) = self.request.extensions.get::<crate::test::Probe>()
-        {
-            probe.finish(&memo, instance, &cx);
+        if self.budget.discover.load(Ordering::Relaxed) {
+            let address = item
+                .address
+                .ok_or_else(|| laravel::abort_with(500, "Oxwire discovery mount has no tag site"))?;
+            let mut memo = memo.clone();
+            memo.scripts.clear();
+            memo.assets.clear();
+            let mut effects = cx.effects().clone();
+            effects.extra.remove("scripts");
+            let body = match template {
+                Some(template) => replay::Body::Template(Box::new(template), instance),
+                None => replay::Body::Fixed(html),
+            };
+            let prepared = replay::Prepared {
+                original_props: item.original_props,
+                key: item.key,
+                body,
+                memo,
+                effects,
+                data,
+                lazy: lazy.is_some(),
+            };
+            if self
+                .budget
+                .prepared
+                .lock()
+                .map_err(|_| protocol(Error::Dehydrate))?
+                .insert(address, prepared)
+                .is_some()
+            {
+                return Err(protocol(Error::Child));
+            }
+        } else {
+            #[cfg(feature = "testing")]
+            if memo.parent.is_none()
+                && let Some(probe) = self.request.extensions.get::<crate::test::Probe>()
+            {
+                probe.finish(&memo, instance, &cx);
+            }
         }
 
         Ok((
@@ -1425,7 +1614,7 @@ impl Render<'_> {
             // The unsigned hint map cannot delete authenticated child identities.
             (None, hints, instance)
         } else {
-            let (html, pending, mut instance, _, captures) =
+            let (html, pending, mut instance, _, captures, _) =
                 self.component_view(registration, instance, cx, memo).await?;
             let parent_state = (!pending.is_empty()).then(|| instance.state()).transpose()?;
             let (mut html, kids, hints, fragments) = self
@@ -1473,7 +1662,7 @@ impl Render<'_> {
         mut instance: Box<dyn Instance>,
         cx: &mut Cx,
         memo: &Memo,
-    ) -> Result<(String, Vec<Pending>, Box<dyn Instance>, LayoutSlots, Captures)> {
+    ) -> Result<ComponentView> {
         let fields = instance.view_fields()?;
         let data = instance.view_data(cx, fields.clone()).await?;
         instance.hook(Lifecycle::Rendering, cx).await?;
@@ -1503,20 +1692,17 @@ impl Render<'_> {
             ]),
             error: None,
         };
-        let (html, pending, values, slots, captures) = self.view(registration, data, cx, memo, values)?;
-        cx.computed_state = values.state;
-        cx.computed_state.flush().await?;
-        Ok((html, pending, values.instance, slots, captures))
+        self.view(registration, data, cx, memo, values).await
     }
 
-    fn view(
+    async fn view(
         &self,
         registration: &Registration,
         mut data: Value,
-        cx: &Cx,
+        cx: &mut Cx,
         memo: &Memo,
         values: RenderValues,
-    ) -> Result<(String, Vec<Pending>, RenderValues, LayoutSlots, Captures)> {
+    ) -> Result<ComponentView> {
         let inline = registration
             .files
             .first()
@@ -1533,7 +1719,6 @@ impl Render<'_> {
         };
         if let Some(data) = data.as_object_mut() {
             data.extend(cx.view_attributes.clone());
-            // The Blade adapter reads this view-local value into RequestContext.errors.
             data.insert("errors".into(), crate::component::action_value(cx.errors())?);
         }
         #[cfg(feature = "testing")]
@@ -1542,53 +1727,28 @@ impl Render<'_> {
         {
             probe.view(memo, &data);
         }
-        let mut view: View = laravel::view::view(name, data);
-        let attributes = memo
-            .extra
-            .get("attributes")
-            .and_then(Value::as_object)
-            .map(forwarded_attributes)
-            .unwrap_or_default();
-        view = view.with_html("attributes", Html::raw(attributes));
-        if let Some(slots) = memo.extra.get("slots").and_then(Value::as_array) {
-            for entry in slots {
-                let Some(name) = entry
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .filter(|name| valid_slot_name(name))
-                else {
-                    continue;
-                };
-                let content = entry.get("content").and_then(Value::as_str);
-                let fragment = slot_fragment(
-                    name,
-                    &memo.id,
-                    memo.parent.as_ref().map(|link| link.0.as_str()),
-                    content,
-                );
-                let binding = if name == "default" {
-                    "slot".into()
-                } else {
-                    format!("slot_{}", name.replace('-', "_"))
-                };
-                view = view.with_html(binding, Html::raw(fragment));
-            }
-        }
+        let mut template = replay::Template {
+            name,
+            inline,
+            data,
+            fields: Props::new(),
+            context: Props::new(),
+            computed: Default::default(),
+            page_mount: cx.page_mount,
+        };
+        let view = template.view(memo);
+        let discover = self.budget.discover.load(Ordering::Relaxed);
         let mut frame = Frame::new(self.budget.clone(), memo.origin.clone(), String::new(), false);
+        frame.owner = memo.id.clone();
         frame.inline = inline;
         frame.computed = Some(values);
         frame.layout_slots = (cx.page_mount).then(LayoutSlots::new);
-        let (rendered, frame) = FRAME.sync_scope(RefCell::new(frame), || {
-            let rendered = view.render();
-            let frame = FRAME.with(|frame| {
-                frame.replace(Frame::new(
-                    self.budget.clone(),
-                    String::new(),
-                    String::new(),
-                    false,
-                ))
-            });
-            (rendered, frame)
+        let (rendered, frame) = sync_scoped(frame, || {
+            if discover {
+                replay::discover(&view, &self.runtime.config)
+            } else {
+                view.render()
+            }
         });
         if self.budget.exceeded.load(Ordering::Relaxed) {
             return Err(protocol(Error::Limit));
@@ -1597,13 +1757,76 @@ impl Render<'_> {
         if let Some(error) = values.error.take() {
             return Err(error);
         }
+        let html = rendered?.into_string();
+        let template = discover.then(|| {
+            template.fields = values.fields;
+            template.context = values.context;
+            template.computed = values.state.for_replay();
+            template
+        });
+        cx.computed_state = values.state;
+        cx.computed_state.flush().await?;
         Ok((
-            rendered?.into_string(),
+            html,
             frame.pending,
-            values,
+            values.instance,
             frame.layout_slots.unwrap_or_default(),
             frame.captures,
+            template,
         ))
+    }
+}
+
+type ComponentView = (
+    String,
+    Vec<Pending>,
+    Box<dyn Instance>,
+    LayoutSlots,
+    Captures,
+    Option<replay::Template>,
+);
+
+fn layout_view(options: &FullPage, config: &OxwireConfig, markup: String, slots: LayoutSlots) -> View {
+    let layout = options.layout.as_deref().unwrap_or(&config.component_layout);
+    let mut view = laravel::view::view(
+        layout,
+        json!({"title": options.title.as_deref().unwrap_or_default()}),
+    );
+    for (name, content) in slots {
+        view = view.with_html(name, Html::raw(content));
+    }
+    view.with_html(options.slot.clone(), Html::raw(markup.trim().to_owned()))
+}
+
+fn set_slots(memo: &mut Memo, slots: &LayoutSlots) {
+    if slots.is_empty() {
+        memo.extra.remove("slots");
+        return;
+    }
+    let entries = slots.iter().map(|(name, content)| {
+        json!({"name":name, "componentId":memo.id, "parentId":memo.parent.as_ref().map(|link| &link.0), "content":content})
+    }).collect::<Vec<_>>();
+    memo.extra.insert("slots".into(), json!(entries));
+}
+
+fn wrap_mount(
+    html: &str,
+    snapshot: &str,
+    memo: &Memo,
+    effects: &Effects,
+    lazy: bool,
+    key: Option<&str>,
+) -> Result<String> {
+    let markup = mount_html(html, snapshot, effects, &memo.id, &memo.name).map_err(protocol)?;
+    let markup = if lazy {
+        markup
+    } else {
+        generated_attributes(markup, memo)?
+    };
+    // Use the same HTML key on the first mount and the subsequent stub.
+    match memo.parent.as_ref().map(|link| link.1.as_str()).or(key) {
+        Some(key) => splice_root(&markup, &[("wire:key", key)]).map_err(protocol),
+        None => Ok(markup),
     }
 }
 
@@ -1807,9 +2030,13 @@ fn finish_slots(memo: &mut Memo, cx: &mut Cx, fragments: Vec<String>) {
     if !fragments.is_empty() {
         cx.effects.extra.insert("slotFragments".into(), json!(fragments));
     }
-    if !cx.skip_render
-        && let Some(entries) = memo.extra.get_mut("slots").and_then(Value::as_array_mut)
-    {
+    if !cx.skip_render {
+        strip_slot_content(memo);
+    }
+}
+
+fn strip_slot_content(memo: &mut Memo) {
+    if let Some(entries) = memo.extra.get_mut("slots").and_then(Value::as_array_mut) {
         for entry in entries.iter_mut().filter_map(Value::as_object_mut) {
             entry.shift_remove("content");
         }

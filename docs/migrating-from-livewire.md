@@ -142,8 +142,12 @@ See [scripts, assets and layout stacks](components.md#scripts-assets-and-layout-
 for `@script` and `@assets`. Their default keys identify the directive's
 position in the template, so interpolation does not rerun an already
 loaded block.
-A child's native `@push` into a layout's `@stack` is pending oxblade shared
-render state. Use `@assets` to add markup to the head on updates.
+For ordinary Blade routes with Oxwire tags, return `oxwire::view(name, data)`
+instead of Laravel's `view(name, data)`. Full-page `oxwire::page()` routes
+need no change. Native stacks and once keys are shared on the initial page
+load. As in Livewire, updates don't rerender outer layout stacks. Use `@assets`
+for head markup on updates. Unlike Livewire, Oxwire's `rendered` hook receives
+discovery HTML, before shared stacks and once keys are applied.
 Add explicit markers around conditional
 blocks where the client needs them, as in the demo's [form](validation.md).
 

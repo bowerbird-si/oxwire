@@ -239,8 +239,8 @@ fn application(provider: OxwireServiceProvider) -> ApplicationBuilder {
         })
 }
 
-fn tag_page() -> laravel::view::View {
-    laravel::view::view("oxwire-test::tag", ())
+fn tag_page() -> oxblade_laravel::RecordedView {
+    oxwire::view("oxwire-test::tag", ())
 }
 
 struct CheckParameter;
@@ -278,7 +278,7 @@ async fn router(policy: Option<Policy>, static_route: bool, use_directive: bool)
                     // A stored HTML template exercises the exact same Blade engine
                     // and task-local collector as a controller's view.
                     let name = if use_directive { "directive" } else { "tag" };
-                    laravel::view::view(format!("oxwire-test::{name}"), ())
+                    oxwire::view(format!("oxwire-test::{name}"), ())
                 };
                 let record = routes.get("/one/{record}", page);
                 if let Some(policy) = policy {
@@ -289,17 +289,11 @@ async fn router(policy: Option<Policy>, static_route: bool, use_directive: bool)
                 if static_route {
                     routes.get("/one/9", page);
                 }
-                routes.get("/confirm", || async {
-                    laravel::view::view("oxwire-test::confirm", ())
-                });
-                routes.get("/reveal", || async {
-                    laravel::view::view("oxwire-test::reveal", ())
-                });
-                routes.get("/bundle", || async {
-                    laravel::view::view("oxwire-test::bundle", ())
-                });
+                routes.get("/confirm", || async { oxwire::view("oxwire-test::confirm", ()) });
+                routes.get("/reveal", || async { oxwire::view("oxwire-test::reveal", ()) });
+                routes.get("/bundle", || async { oxwire::view("oxwire-test::bundle", ()) });
                 routes.get("/lazy-pair", || async {
-                    laravel::view::view("oxwire-test::lazy-pair", ())
+                    oxwire::view("oxwire-test::lazy-pair", ())
                 });
                 routes.get(
                     "/lazy-page/{amount}",
@@ -308,9 +302,7 @@ async fn router(policy: Option<Policy>, static_route: bool, use_directive: bool)
                         .defer()
                         .handler(),
                 );
-                routes.get("/stored", || async {
-                    laravel::view::view("oxwire-test::stored", ())
-                });
+                routes.get("/stored", || async { oxwire::view("oxwire-test::stored", ()) });
                 routes.get(
                     "/stored/corrupt",
                     |session: laravel::session::Session| async move {
@@ -321,12 +313,12 @@ async fn router(policy: Option<Policy>, static_route: bool, use_directive: bool)
                             Some("{bucket}"),
                         )?;
                         session.put(&key, json!({"stale":true}));
-                        Ok::<_, laravel::Error>(laravel::view::view("oxwire-test::stored", ()))
+                        Ok::<_, laravel::Error>(oxwire::view("oxwire-test::stored", ()))
                     },
                 );
                 for (path, modern) in [("/namespace-new", true), ("/namespace-old", false)] {
                     routes.get(path, move || async move {
-                        laravel::view::view("oxwire-test::namespace", json!({ "modern": modern }))
+                        oxwire::view("oxwire-test::namespace", json!({ "modern": modern }))
                     });
                 }
                 routes.get("/non-html", || async { Html::raw("<div>No component</div>") });
@@ -1198,9 +1190,7 @@ async fn computed_keys_scope_by_instance_or_component_share_and_expire() -> Test
         .with_env("CACHE_STORE", "memory")
         .with_routing(|routing, _| {
             routing.web(|routes| {
-                routes.get("/cached", || async {
-                    laravel::view::view("oxwire-test::cached", ())
-                });
+                routes.get("/cached", || async { oxwire::view("oxwire-test::cached", ()) });
             });
         })
         .try_create()?;
@@ -1423,10 +1413,10 @@ async fn effects_router_with_render_on_redirect(render_on_redirect: bool) -> Tes
         .with_routing(|routing, _| {
             routing.web(|routes| {
                 routes.get("/actions", || async {
-                    laravel::view::view("oxwire-test::json-panel", ())
+                    oxwire::view("oxwire-test::json-panel", ())
                 });
                 routes.get("/effect-sites", || async {
-                    laravel::view::view("oxwire-test::effect-sites", ())
+                    oxwire::view("oxwire-test::effect-sites", ())
                 });
                 routes
                     .get(
@@ -1878,5 +1868,259 @@ async fn namespace_tags_share_props_slots_keys_and_model_binding_and_finalize_do
     assert_eq!(modern[0]["data"], json!({ "amount": 5, "value": "from parent" }));
     assert_eq!(modern[0]["key"], json!(oxwire::encode_child_key("child")));
     assert_eq!(modern[1]["key"], json!(oxwire::encode_child_key("second")));
+    Ok(())
+}
+
+#[oxwire::component(view = "oxwire-test::stack-parent")]
+#[derive(Serialize, Deserialize, Default)]
+struct StackParent {}
+
+#[oxwire::component(view = "oxwire-test::stack-child")]
+#[derive(Serialize, Deserialize, Default)]
+struct StackChild {
+    label: String,
+    count: u32,
+}
+
+#[oxwire::actions]
+impl StackChild {
+    fn mount(&mut self, label: String) {
+        self.label = label;
+    }
+
+    pub fn increment(&mut self) {
+        self.count += 1;
+    }
+}
+
+#[oxwire::component(view = "oxwire-test::stack-leaf")]
+#[derive(Serialize, Deserialize, Default)]
+struct StackLeaf {
+    label: String,
+}
+
+#[oxwire::actions]
+impl StackLeaf {
+    fn mount(&mut self, label: String) {
+        self.label = label;
+    }
+}
+
+#[oxwire::component(view = "oxwire-test::stack-lazy")]
+#[derive(Serialize, Deserialize, Default)]
+struct StackLazy {}
+
+#[oxwire::actions]
+impl StackLazy {
+    fn placeholder() -> &'static str {
+        "<section>lazy placeholder</section>"
+    }
+}
+
+#[oxwire::component(view = "oxwire-test::stack-budget-child")]
+#[derive(Serialize, Deserialize, Default)]
+struct StackBudgetChild {
+    count: u8,
+}
+
+static BUDGET_HOOKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+#[oxwire::actions]
+impl StackBudgetChild {
+    fn mount(&mut self, count: u8) {
+        self.count = count;
+    }
+}
+
+impl oxwire::Hooks for StackBudgetChild {
+    fn rendered(&mut self, _: &str, _: &mut Cx) {
+        BUDGET_HOOKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+async fn stack_router(iterations: usize) -> TestResult<axum::Router> {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    let app = Application::configure()
+        .replace_env(Env::default())
+        .with_env("APP_URL", ORIGIN)
+        .with_env("APP_ENV", "production")
+        .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+        .with_providers(move |providers| {
+            providers.add(BladeServiceProvider::new(move |_| {
+                let flip = Arc::new(AtomicBool::new(false));
+                BladeEngine::new()
+                    .options(oxblade::engine::Options {
+                        limits: oxblade::engine::Limits {
+                            iterations,
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    })
+                    .extend(move |builder| {
+                        let flip = flip.clone();
+                        builder.helper(
+                            "flip",
+                            Arc::new(move |_| {
+                                Ok(oxblade::value::Value::Bool(
+                                    flip.fetch_xor(true, Ordering::Relaxed),
+                                ))
+                            }),
+                        )
+                    })
+            }));
+            providers.add(OxwireServiceProvider::default());
+        })
+        .with_views(|views, _| {
+            views.namespace("oxwire-test", laravel::embed!("tests/views"));
+        })
+        .with_routing(|routing, _| {
+            routing.web(|routes| {
+                routes.get("/stacks", || async {
+                    oxwire::view("oxwire-test::stack-page", ())
+                });
+                routes.get(
+                    "/stacks-full",
+                    oxwire::page::<StackParent>()
+                        .layout("oxwire-test::stack-layout")
+                        .handler(),
+                );
+                routes.get("/stacks-bare", || async {
+                    laravel::view::view("oxwire-test::stack-page", ())
+                });
+                routes.get("/stacks-mismatch", || async {
+                    oxwire::view("oxwire-test::stack-mismatch", ())
+                });
+                routes.get("/stacks-budget-discovery", || async {
+                    oxwire::view("oxwire-test::stack-budget", json!({"first":2,"second":1}))
+                });
+                routes.get("/stacks-budget-final", || async {
+                    oxwire::view("oxwire-test::stack-budget", json!({"first":1,"second":1}))
+                });
+            });
+        })
+        .try_create()?;
+    Ok(OxwireServiceProvider::router(app)
+        .await
+        .map_err(|error| error.to_string())?)
+}
+
+async fn stack_response(router: &axum::Router, path: &str) -> TestResult<axum::response::Response> {
+    Ok(router
+        .clone()
+        .oneshot(HttpRequest::get(format!("{ORIGIN}{path}")).body(Body::empty())?)
+        .await?)
+}
+
+#[tokio::test]
+async fn page_stacks_follow_template_order_and_share_once_across_nested_components() -> TestResult {
+    let router = stack_router(100).await?;
+    let response = stack_response(&router, "/stacks").await?;
+    let status = response.status();
+    let cookies = response_cookies(&response);
+    let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
+    assert_eq!(status, StatusCode::OK, "{html}");
+    let expected =
+        "[prepend-two][prepend-one][before][after][child-one][push-once][child-two][leaf-one][leaf-two]";
+    assert!(
+        html.contains(&format!(r#"<output id="stacks">{expected}</output>"#)),
+        "{html}"
+    );
+    let (_, after) = html
+        .split_once(r#"<output id="after">"#)
+        .ok_or("missing later yield")?;
+    assert!(after.contains("[leaf-late]"), "{html}");
+    assert_eq!(html.matches("<b>once body</b>").count(), 1);
+    assert!(!html.contains("[lazy-mounted]"));
+    assert!(html.contains("lazy placeholder"));
+
+    let (_, article) = html.split_once("<article ").ok_or("missing child")?;
+    let page = Page {
+        token: attribute(&html, "data-csrf")?,
+        snapshot: attribute(article, "wire:snapshot")?,
+        cookies,
+    };
+    let result = update(
+        &router,
+        &page,
+        vec![component(
+            &page,
+            json!({}),
+            json!([action("increment", json!([]))]),
+        )],
+    )
+    .await?;
+    let update = result["components"][0]["effects"]["html"]
+        .as_str()
+        .ok_or("missing HTML")?;
+    assert!(update.contains(">1</button>"), "{update}");
+    assert!(!update.contains("[child-one]"));
+    assert_eq!(result["assets"], json!([]));
+    Ok(())
+}
+
+#[tokio::test]
+async fn full_page_component_mounts_its_tree_before_the_layout() -> TestResult {
+    let router = stack_router(100).await?;
+    let response = stack_response(&router, "/stacks-full").await?;
+    let status = response.status();
+    let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
+    assert_eq!(status, StatusCode::OK, "{html}");
+    assert!(
+        html.contains(
+            "<head>[prepend-two][prepend-one][child-one][push-once][child-two][leaf-one][leaf-two]"
+        ),
+        "{html}"
+    );
+    assert_eq!(html.matches("<b>once body</b>").count(), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn different_tag_site_during_replay_fails_closed() -> TestResult {
+    let router = stack_router(100).await?;
+    assert_eq!(
+        stack_response(&router, "/stacks-mismatch").await?.status(),
+        StatusCode::INTERNAL_SERVER_ERROR
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn unrecorded_page_obeys_debug_or_release_fallback() -> TestResult {
+    let router = stack_router(100).await?;
+    let response = stack_response(&router, "/stacks-bare").await?;
+    if cfg!(debug_assertions) {
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    } else {
+        assert_eq!(response.status(), StatusCode::OK);
+        let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
+        assert!(
+            html.contains(r#"<output id="stacks">[before][after]</output>"#),
+            "{html}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn discovery_and_final_render_have_separate_iteration_allowances() -> TestResult {
+    use std::sync::atomic::Ordering;
+    let router = stack_router(1).await?;
+    assert_eq!(
+        stack_response(&router, "/stacks-budget-discovery")
+            .await?
+            .status(),
+        StatusCode::INTERNAL_SERVER_ERROR
+    );
+    let after_discovery_failure = BUDGET_HOOKS.load(Ordering::Relaxed);
+    assert!(after_discovery_failure <= 1);
+    assert_eq!(
+        stack_response(&router, "/stacks-budget-final").await?.status(),
+        StatusCode::INTERNAL_SERVER_ERROR
+    );
+    assert_eq!(BUDGET_HOOKS.load(Ordering::Relaxed) - after_discovery_failure, 2);
     Ok(())
 }
