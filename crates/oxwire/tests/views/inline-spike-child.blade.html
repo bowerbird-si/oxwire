@@ -1,0 +1,7 @@
+<article><label>{{ label }}</label>@once('inline-claim')<b>once</b>
+@if(mode == 'capture')@section('child-capture')<em>from child</em>@endsection @endif
+@if(mode == 'gate')<oxwire:inline-spike-depth :remaining="0" />@endif
+@endonce
+@if(mode == 'deep')<oxwire:inline-spike-depth :remaining="4" />@endif
+@if(mode == 'context')<span>{{ proof }}|@lang('pagination.next')</span>@endif
+</article>

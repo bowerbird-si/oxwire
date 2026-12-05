@@ -530,6 +530,19 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
         if all_renderless || removed_by_parent {
             cx.skip_render();
         }
+        #[cfg(feature = "spike-inline")]
+        let (html, hints, instance, mut cx, memo) = crate::page::inline::update(
+            (*runtime).clone(),
+            &render,
+            entry,
+            instance,
+            cx,
+            memo,
+            retained,
+            lazy_mounted,
+        )
+        .await?;
+        #[cfg(not(feature = "spike-inline"))]
         let (html, hints, instance) = render
             .update(entry, instance, &mut cx, &mut memo, &retained, lazy_mounted)
             .await?;

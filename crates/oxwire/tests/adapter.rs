@@ -2259,3 +2259,6 @@ async fn finder_names_are_consistent_in_dynamic_tags_named_pages_and_updates() -
     assert_eq!(result.status(), 419);
     Ok(())
 }
+
+#[path = "adapter/inline_spike.rs"]
+mod inline_spike;

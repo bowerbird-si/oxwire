@@ -29,6 +29,8 @@ use oxblade::{
 };
 use oxblade_laravel::{BladeExtensions, CaptureRenderRecipe, RecordedView, RenderRecipe};
 
+#[cfg(feature = "spike-inline")]
+pub(crate) mod inline;
 mod replay;
 use rand::distr::{Alphanumeric, SampleString as _};
 use serde_json::{Map, Value, json};
@@ -270,7 +272,7 @@ impl Middleware for PageRender {
             }
             tracing::warn!("{MISSING_RECIPE}");
         }
-        let discover = frame.full_page.is_some() || recipe.is_some();
+        let discover = (!cfg!(feature = "spike-inline") && frame.full_page.is_some()) || recipe.is_some();
         budget.discover.store(discover, Ordering::Relaxed);
 
         let (mut head, body) = response.into_http().into_parts();
@@ -592,6 +594,8 @@ struct Frame {
     owner: String,
     occurrences: BTreeMap<String, usize>,
     replay: Option<replay::Session>,
+    #[cfg(feature = "spike-inline")]
+    inline_mount: Option<inline::FrameState>,
 }
 
 impl Frame {
@@ -617,6 +621,8 @@ impl Frame {
             owner: String::new(),
             occurrences: BTreeMap::new(),
             replay: None,
+            #[cfg(feature = "spike-inline")]
+            inline_mount: None,
         }
     }
 }
@@ -693,6 +699,11 @@ fn render_tag(
     request: &RequestContext<'_>,
 ) -> oxblade::error::Result<String> {
     let name = tag_name(name, &mut props)?;
+    #[cfg(feature = "spike-inline")]
+    if inline::active() {
+        return inline::tag(name, props, slot, request);
+    }
+
     let final_render = FRAME
         .try_with(|frame| {
             let mut frame = frame.borrow_mut();
@@ -1130,7 +1141,43 @@ fn script_directive(config: &OxwireConfig, mode: Scripts) -> oxblade::error::Res
 
 type Kids = BTreeMap<String, ChildDescriptor>;
 type Hints = BTreeMap<String, ChildHint>;
-type Expansion<'a> = Pin<Box<dyn Future<Output = Result<(String, Kids, Hints, Vec<String>)>> + Send + 'a>>;
+type Expanded = (String, Kids, Hints, Vec<String>);
+type Expansion<'a> = Pin<Box<dyn Future<Output = Result<Expanded>> + Send + 'a>>;
+
+struct MountPreparation {
+    item: Pending,
+    registration: &'static Registration,
+    memo: Memo,
+    cx: Cx,
+    instance: Option<Box<dyn Instance>>,
+    placeholder: Option<String>,
+    lazy: Option<(bool, bool)>,
+}
+
+impl MountPreparation {
+    fn take_instance(&mut self) -> Result<Box<dyn Instance>> {
+        self.instance.take().ok_or_else(|| protocol(Error::Dehydrate))
+    }
+
+    fn fixed_view(&mut self) -> Option<ComponentView> {
+        let html = self.placeholder.take().or_else(|| {
+            self.cx.skip_render.then(|| {
+                self.cx
+                    .replacement_html
+                    .take()
+                    .unwrap_or_else(|| "<div></div>".into())
+            })
+        })?;
+        Some((
+            html,
+            Vec::new(),
+            self.instance.take()?,
+            LayoutSlots::new(),
+            Captures::new(),
+            None,
+        ))
+    }
+}
 
 pub(crate) struct Render<'a> {
     pub runtime: &'a Runtime,
@@ -1181,6 +1228,19 @@ impl Render<'_> {
         runtime: Arc<Runtime>,
     ) -> Result<(String, Frame, bool, Arc<Budget>)> {
         let full_page = frame.full_page.take();
+        #[cfg(feature = "spike-inline")]
+        if let Some(options) = full_page {
+            return inline::page(
+                runtime,
+                self.budget.clone(),
+                self.request.clone(),
+                self.security_request.cloned(),
+                memo.clone(),
+                options,
+                frame,
+            )
+            .await;
+        }
         if let Some(options) = &full_page {
             self.budget.next_mount().ok_or_else(|| protocol(Error::Limit))?;
             let (markup, _, slots) = self
@@ -1384,12 +1444,48 @@ impl Render<'_> {
 
     async fn mount(
         &self,
-        mut item: Pending,
+        item: Pending,
         page: &Memo,
         parent: Option<ParentLink>,
         parent_state: Option<&Value>,
         depth: usize,
     ) -> Result<(String, ChildDescriptor, LayoutSlots)> {
+        let mut prepared = self.prepare_mount(item, page, parent, parent_state).await?;
+        let mounting_html = if let Some(view) = prepared.fixed_view() {
+            view
+        } else {
+            self.component_view(
+                prepared.registration,
+                prepared.take_instance()?,
+                &mut prepared.cx,
+                &prepared.memo,
+            )
+            .await?
+        };
+        let (html, pending, instance, slots, captures, template) = mounting_html;
+        let existing = Kids::new();
+        let parent_state = (!pending.is_empty()).then(|| instance.state()).transpose()?;
+        let expanded = self
+            .expand(
+                html,
+                pending,
+                &prepared.memo,
+                Some((&prepared.memo.id, &existing)),
+                parent_state.as_ref(),
+                depth + 1,
+            )
+            .await?;
+        self.finish_mount(prepared, instance, slots, captures, template, expanded)
+            .await
+    }
+
+    async fn prepare_mount(
+        &self,
+        mut item: Pending,
+        page: &Memo,
+        parent: Option<ParentLink>,
+        parent_state: Option<&Value>,
+    ) -> Result<MountPreparation> {
         let registration = match self.runtime.find_component(&item.name) {
             Some(crate::finder::Found::Class(entry)) => entry,
             Some(crate::finder::Found::View(source)) => {
@@ -1408,7 +1504,7 @@ impl Render<'_> {
         };
         let mut memo = page.clone();
         memo.id = random_id(20);
-        memo.name = item.name;
+        memo.name = std::mem::take(&mut item.name);
         memo.release = self.runtime.release(&memo.name, registration);
         memo.parent = parent;
         memo.kids.clear();
@@ -1512,44 +1608,40 @@ impl Render<'_> {
             }
         });
         if !item.props.is_empty() {
-            memo.extra.insert("attributes".into(), Value::Object(item.props));
+            memo.extra.insert(
+                "attributes".into(),
+                Value::Object(std::mem::take(&mut item.props)),
+            );
         }
         set_slots(&mut memo, &item.slots);
-        let mounting_html = if let Some(markup) = placeholder {
-            (
-                markup,
-                Vec::new(),
-                instance,
-                LayoutSlots::new(),
-                Captures::new(),
-                None,
-            )
-        } else if cx.skip_render {
-            (
-                cx.replacement_html.take().unwrap_or_else(|| "<div></div>".into()),
-                Vec::new(),
-                instance,
-                LayoutSlots::new(),
-                Captures::new(),
-                None,
-            )
-        } else {
-            self.component_view(registration, instance, &mut cx, &memo)
-                .await?
-        };
-        let (html, pending, mut instance, slots, captures, template) = mounting_html;
-        let existing = Kids::new();
-        let parent_state = (!pending.is_empty()).then(|| instance.state()).transpose()?;
-        let (mut html, kids, hints, fragments) = self
-            .expand(
-                html,
-                pending,
-                &memo,
-                Some((&memo.id, &existing)),
-                parent_state.as_ref(),
-                depth + 1,
-            )
-            .await?;
+        Ok(MountPreparation {
+            item,
+            registration,
+            memo,
+            cx,
+            instance: Some(instance),
+            placeholder,
+            lazy,
+        })
+    }
+
+    async fn finish_mount(
+        &self,
+        prepared: MountPreparation,
+        mut instance: Box<dyn Instance>,
+        slots: LayoutSlots,
+        captures: Captures,
+        template: Option<replay::Template>,
+        (mut html, kids, hints, fragments): Expanded,
+    ) -> Result<(String, ChildDescriptor, LayoutSlots)> {
+        let MountPreparation {
+            item,
+            registration,
+            mut memo,
+            mut cx,
+            lazy,
+            ..
+        } = prepared;
         self.budget.effects.component(
             &self.budget.nonce,
             &mut html,
@@ -1680,10 +1772,10 @@ impl Render<'_> {
                 (None, hints, instance)
             }
         } else {
-            let (html, pending, mut instance, _, captures, _) =
+            let (html, pending, instance, _, captures, _) =
                 self.component_view(registration, instance, cx, memo).await?;
             let parent_state = (!pending.is_empty()).then(|| instance.state()).transpose()?;
-            let (mut html, kids, hints, fragments) = self
+            let (html, kids, hints, fragments) = self
                 .expand(
                     html,
                     pending,
@@ -1693,18 +1785,43 @@ impl Render<'_> {
                     1,
                 )
                 .await?;
-            self.budget
-                .effects
-                .component(&self.budget.nonce, &mut html, captures, memo, &mut cx.effects)?;
-            memo.kids = kids;
-            finish_slots(memo, cx, fragments);
-            let html = update_html(&html, &memo.id, &memo.name).map_err(protocol)?;
-            let html = generated_attributes(html, memo)?;
-            self.budget.charge(html.len())?;
-            let for_hook = blade_effects::clean(&self.budget.nonce, &html);
-            instance.hook(Lifecycle::Rendered(&for_hook), cx).await?;
-            (Some(html), hints, instance)
+            self.finish_updated_view(instance, cx, memo, captures, (html, kids, hints, fragments))
+                .await?
         };
+        self.finish_update(registration, &mut instance, cx, memo, send_listeners)
+            .await?;
+        Ok((html, hints, instance))
+    }
+
+    async fn finish_updated_view(
+        &self,
+        mut instance: Box<dyn Instance>,
+        cx: &mut Cx,
+        memo: &mut Memo,
+        captures: Captures,
+        (mut html, kids, hints, fragments): Expanded,
+    ) -> Result<(Option<String>, Hints, Box<dyn Instance>)> {
+        self.budget
+            .effects
+            .component(&self.budget.nonce, &mut html, captures, memo, &mut cx.effects)?;
+        memo.kids = kids;
+        finish_slots(memo, cx, fragments);
+        let html = update_html(&html, &memo.id, &memo.name).map_err(protocol)?;
+        let html = generated_attributes(html, memo)?;
+        self.budget.charge(html.len())?;
+        let for_hook = blade_effects::clean(&self.budget.nonce, &html);
+        instance.hook(Lifecycle::Rendered(&for_hook), cx).await?;
+        Ok((Some(html), hints, instance))
+    }
+
+    async fn finish_update(
+        &self,
+        registration: &Registration,
+        instance: &mut Box<dyn Instance>,
+        cx: &mut Cx,
+        memo: &mut Memo,
+        send_listeners: bool,
+    ) -> Result<()> {
         dehydrate(registration, instance.as_mut(), cx, memo, send_listeners).await?;
         crate::modules::effects(cx, registration, send_listeners, false);
         let modules = self.budget.take_modules()?;
@@ -1719,16 +1836,36 @@ impl Render<'_> {
                 ),
             );
         }
-        Ok((html, hints, instance))
+        Ok(())
     }
 
     async fn component_view(
         &self,
         registration: &Registration,
-        mut instance: Box<dyn Instance>,
+        instance: Box<dyn Instance>,
         cx: &mut Cx,
         memo: &Memo,
     ) -> Result<ComponentView> {
+        let (data, values) = Self::prepare_component_view(instance, cx, memo).await?;
+        let discover = self.budget.discover.load(Ordering::Relaxed);
+        let rendered = self.view_sync(registration, data, cx, memo, values, |view, frame| {
+            sync_scoped(frame, || {
+                if discover {
+                    replay::discover(view, &self.runtime.config)
+                } else {
+                    view.render()
+                }
+            })
+        })?;
+        cx.computed_state.flush().await?;
+        Ok(rendered)
+    }
+
+    async fn prepare_component_view(
+        mut instance: Box<dyn Instance>,
+        cx: &mut Cx,
+        memo: &Memo,
+    ) -> Result<(Value, RenderValues)> {
         let fields = instance.view_fields()?;
         let data = instance.view_data(cx, fields.clone()).await?;
         instance.hook(Lifecycle::Rendering, cx).await?;
@@ -1758,16 +1895,17 @@ impl Render<'_> {
             ]),
             error: None,
         };
-        self.view(registration, data, cx, memo, values).await
+        Ok((data, values))
     }
 
-    async fn view(
+    fn view_sync(
         &self,
         registration: &Registration,
         mut data: Value,
         cx: &mut Cx,
         memo: &Memo,
         values: RenderValues,
+        render: impl FnOnce(&View, Frame) -> (Result<Html>, Frame),
     ) -> Result<ComponentView> {
         let inline = registration
             .files
@@ -1809,13 +1947,7 @@ impl Render<'_> {
         frame.inline = inline;
         frame.computed = Some(values);
         frame.layout_slots = (cx.page_mount).then(LayoutSlots::new);
-        let (rendered, frame) = sync_scoped(frame, || {
-            if discover {
-                replay::discover(&view, &self.runtime.config)
-            } else {
-                view.render()
-            }
-        });
+        let (rendered, frame) = render(&view, frame);
         if self.budget.exceeded.load(Ordering::Relaxed) {
             return Err(protocol(Error::Limit));
         }
@@ -1831,7 +1963,6 @@ impl Render<'_> {
             template
         });
         cx.computed_state = values.state;
-        cx.computed_state.flush().await?;
         Ok((
             html,
             frame.pending,
