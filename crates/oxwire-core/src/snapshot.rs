@@ -1,0 +1,281 @@
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+
+use hkdf::Hkdf;
+use hmac::{Hmac, Mac as _};
+use serde_json::{Map, Value};
+use sha2::{Digest as _, Sha256};
+
+use crate::{ChildDescriptor, ChildHint, Error, Memo, Wire, json, transport};
+
+const PREFIX: &str = r#"{"memo":{"children":{"#;
+const SUFFIX: &str = r#","checksum":""#;
+type Mac = Hmac<Sha256>;
+
+#[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
+/// Independently derived keys available to Oxwire features.
+pub enum KeyPurpose {
+    /// Signed component snapshots.
+    Snapshot,
+    /// Session bindings.
+    Bind,
+    /// Temporary upload handles.
+    Upload,
+    /// Lazy-mount containers.
+    Lazy,
+    /// Child attestations.
+    Child,
+}
+
+/// Per-purpose keys derived from one application key. Not printable.
+pub struct DerivedKeys([[u8; 32]; 5]);
+
+impl DerivedKeys {
+    /// Derive the five Oxwire keys from the already-decoded application key bytes.
+    ///
+    /// ```
+    /// let keys = oxwire_core::DerivedKeys::new(&[1; 32])?;
+    /// assert_ne!(keys.get(oxwire_core::KeyPurpose::Snapshot), keys.get(oxwire_core::KeyPurpose::Lazy));
+    /// # Ok::<(), oxwire_core::Error>(())
+    /// ```
+    pub fn new(app_key: &[u8]) -> Result<Self, Error> {
+        let hkdf = Hkdf::<Sha256>::new(Some(b"oxwire"), app_key);
+        let mut keys = [[0; 32]; 5];
+        for (key, label) in keys.iter_mut().zip([
+            b"oxwire/snapshot/v1".as_slice(),
+            b"oxwire/bind/v1",
+            b"oxwire/upload/v1",
+            b"oxwire/lazy/v1",
+            b"oxwire/child/v1",
+        ]) {
+            hkdf.expand(label, key).map_err(|_| Error::Dehydrate)?;
+        }
+        Ok(Self(keys))
+    }
+
+    /// Borrow the key reserved for one protocol purpose.
+    pub fn get(&self, purpose: KeyPurpose) -> &[u8; 32] {
+        &self.0[match purpose {
+            KeyPurpose::Snapshot => 0,
+            KeyPurpose::Bind => 1,
+            KeyPurpose::Upload => 2,
+            KeyPurpose::Lazy => 3,
+            KeyPurpose::Child => 4,
+        }]
+    }
+}
+
+/// Snapshot signer and verifier. Signing always uses the current key.
+pub struct SnapshotKeys {
+    current: DerivedKeys,
+    previous: Vec<DerivedKeys>,
+}
+
+impl SnapshotKeys {
+    /// Derive snapshot keys once from current and previous application key bytes.
+    pub fn new(current: &[u8], previous: &[&[u8]]) -> Result<Self, Error> {
+        Ok(Self {
+            current: DerivedKeys::new(current)?,
+            previous: previous
+                .iter()
+                .map(|key| DerivedKeys::new(key))
+                .collect::<Result<_, _>>()?,
+        })
+    }
+
+    /// Sign a memo and dehydrated state. The browser may replace only the first children object.
+    ///
+    /// ```
+    /// use oxwire_core::{Memo, SnapshotKeys};
+    /// let keys = SnapshotKeys::new(&[7; 32], &[])?;
+    /// let signed = keys.sign(&Memo::default(), &Default::default(), &Default::default())?;
+    /// assert!(keys.verify(&signed).is_ok());
+    /// # Ok::<(), oxwire_core::Error>(())
+    /// ```
+    pub fn sign(
+        &self,
+        memo: &Memo,
+        children: &BTreeMap<String, ChildHint>,
+        data: &Map<String, Value>,
+    ) -> Result<String, Error> {
+        if !valid_hints(children) || memo.extra.contains_key("children") {
+            return Err(Error::Dehydrate);
+        }
+        let memo = write_json(memo)?;
+        let data = write_json(data)?;
+        let children = write_json(children)?;
+        let rest = memo.strip_prefix('{').ok_or(Error::Dehydrate)?;
+        // Memo always has typed fields. Verify the serializer didn't emit duplicate extra keys.
+        let tail = format!(",{rest},\"data\":{data}}}");
+        let mut mac = mac(&self.current)?;
+        mac.update(PREFIX.as_bytes());
+        mac.update(b"}");
+        mac.update(tail.as_bytes());
+        let signed = format!("{PREFIX}}}{tail}");
+        json::parse(signed.as_bytes()).map_err(|_| Error::Dehydrate)?;
+        let tag = hex(&mac.finalize().into_bytes());
+        let children = children.strip_prefix('{').ok_or(Error::Dehydrate)?;
+        Ok(format!(
+            "{PREFIX}{children}{tail_no_end}{SUFFIX}{tag}\"}}",
+            tail_no_end = &tail[..tail.len() - 1]
+        ))
+    }
+
+    /// Verify the original bytes before parsing the signed state or unsigned child hints.
+    ///
+    /// At the HTTP boundary first check the request size and failure quota.
+    pub fn verify(&self, snapshot: &str) -> Result<VerifiedSnapshot, Error> {
+        let suffix_len = SUFFIX.len() + 64 + 2;
+        let (body, suffix) = snapshot
+            .split_at_checked(snapshot.len().saturating_sub(suffix_len))
+            .ok_or(Error::Checksum)?;
+        let tag = suffix
+            .strip_prefix(SUFFIX)
+            .and_then(|s| s.strip_suffix("\"}"))
+            .and_then(decode_tag)
+            .ok_or(Error::Checksum)?;
+        let start = body.strip_prefix(PREFIX).ok_or(Error::Checksum)?;
+        // Livewire v4.4.11, js/component.js, MIT: match the first } just like /"children":\{[^}]*\}/.
+        let (hints, tail) = start.split_once('}').ok_or(Error::Checksum)?;
+        let ok = std::iter::once(&self.current).chain(&self.previous).any(|key| {
+            let Ok(mut mac) = mac(key) else {
+                return false;
+            };
+            mac.update(PREFIX.as_bytes());
+            mac.update(b"}");
+            mac.update(tail.as_bytes());
+            mac.update(b"}");
+            mac.verify_slice(&tag).is_ok()
+        });
+        if !ok {
+            return Err(Error::Checksum);
+        }
+
+        let trusted = format!("{PREFIX}}}{tail}}}");
+        let Value::Object(mut snapshot) = json::parse(trusted.as_bytes()).map_err(|_| Error::Snapshot)?
+        else {
+            return Err(Error::Snapshot);
+        };
+        let Some(Value::Object(mut memo)) = snapshot.remove("memo") else {
+            return Err(Error::Snapshot);
+        };
+        let Some(Value::Object(data)) = snapshot.remove("data") else {
+            return Err(Error::Snapshot);
+        };
+        if !snapshot.is_empty() || memo.remove("children") != Some(Value::Object(Map::new())) {
+            return Err(Error::Snapshot);
+        }
+        let hints = format!("{{{hints}}}");
+        let children = serde_json::from_value(json::parse(hints.as_bytes()).map_err(|_| Error::Snapshot)?)
+            .map_err(|_| Error::Snapshot)?;
+        if !valid_hints(&children) {
+            return Err(Error::Snapshot);
+        }
+        let memo = serde_json::from_value(Value::Object(memo)).map_err(|_| Error::Snapshot)?;
+        Ok(VerifiedSnapshot { memo, children, data })
+    }
+}
+
+fn write_json(value: &impl serde::Serialize) -> Result<String, Error> {
+    serde_json::to_string(value).map_err(|_| Error::Dehydrate)
+}
+
+fn mac(key: &DerivedKeys) -> Result<Mac, Error> {
+    Mac::new_from_slice(key.get(KeyPurpose::Snapshot)).map_err(|_| Error::Dehydrate)
+}
+
+fn decode_tag(input: &str) -> Option<[u8; 32]> {
+    fn digit(b: u8) -> Option<u8> {
+        match b {
+            b'0'..=b'9' => Some(b - b'0'),
+            b'a'..=b'f' => Some(b - b'a' + 10),
+            b'A'..=b'F' => Some(b - b'A' + 10),
+            _ => None,
+        }
+    }
+    if input.len() != 64 {
+        return None;
+    }
+    let mut tag = [0; 32];
+    for (out, pair) in tag.iter_mut().zip(input.as_bytes().as_chunks::<2>().0) {
+        *out = digit(pair[0])? * 16 + digit(pair[1])?;
+    }
+    Some(tag)
+}
+
+fn hex(bytes: &[u8]) -> String {
+    let mut result = String::with_capacity(bytes.len() * 2);
+    for b in bytes {
+        let _ = write!(result, "{b:02x}");
+    }
+    result
+}
+
+fn safe_key(key: &str) -> bool {
+    !key.is_empty()
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_.:-".contains(&b))
+}
+
+fn valid_hints(hints: &BTreeMap<String, ChildHint>) -> bool {
+    hints
+        .iter()
+        .all(|(key, ChildHint(tag, id))| safe_key(key) && safe_key(tag) && safe_key(id))
+}
+
+/// Make a child key safe for the client's regex and replacement-string syntax.
+///
+/// ```
+/// assert_eq!(oxwire_core::encode_child_key("row:1"), "row:1");
+/// assert!(oxwire_core::encode_child_key("}$").starts_with("k-"));
+/// ```
+pub fn encode_child_key(key: &str) -> String {
+    if safe_key(key) {
+        key.to_owned()
+    } else {
+        format!("k-{}", hex(&Sha256::digest(key)))
+    }
+}
+
+/// A snapshot whose signed state has passed MAC and duplicate-key validation.
+#[derive(Debug)]
+pub struct VerifiedSnapshot {
+    memo: Memo,
+    children: BTreeMap<String, ChildHint>,
+    data: Map<String, Value>,
+}
+
+impl VerifiedSnapshot {
+    /// Borrow the signed instance metadata.
+    pub fn memo(&self) -> &Memo {
+        &self.memo
+    }
+
+    /// Borrow the untrusted client map. Never use its tags for rendering.
+    pub fn child_hints(&self) -> &BTreeMap<String, ChildHint> {
+        &self.children
+    }
+
+    /// Select signed children that the client still has, ignoring all client tags.
+    pub fn retained_children(&self) -> impl Iterator<Item = (&str, &ChildDescriptor)> {
+        self.children.iter().filter_map(|(key, ChildHint(_, id))| {
+            self.memo
+                .kids
+                .get(key)
+                .filter(|kid| &kid.id == id)
+                .map(|kid| (key.as_str(), kid))
+        })
+    }
+
+    /// Borrow the authenticated, tuple-encoded data object.
+    pub fn encoded_data(&self) -> &Map<String, Value> {
+        &self.data
+    }
+
+    /// Hydrate only into the state type selected by the application.
+    pub fn hydrate<T: Wire>(&self) -> Result<T, Error> {
+        transport::hydrate(self.data.clone())
+    }
+}

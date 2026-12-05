@@ -1,0 +1,26 @@
+//! Framework-free Oxwire protocol, snapshot signing and state updates.
+
+mod error;
+mod html;
+mod json;
+mod protocol;
+mod snapshot;
+mod transport;
+mod wire;
+
+pub use error::{Error, PathError};
+pub use html::{escape_attribute, mount_html, splice_root, update_html};
+pub use protocol::*;
+pub use snapshot::{DerivedKeys, KeyPurpose, SnapshotKeys, VerifiedSnapshot, encode_child_key};
+pub use transport::{MAX_SAFE_INTEGER, dehydrate};
+pub use wire::{ModelKey, Path, UploadHandle, Wire};
+
+/// Implementation surface for the lockstep derive crate, not an application API.
+#[doc(hidden)]
+pub mod __private {
+    pub use crate::wire::{
+        Edit, Field, Leaf, Shape, as_string_shape, decode_new, leaf_edit, leaf_get, protected_echo,
+        read_as_string,
+    };
+    pub use serde_json::Value;
+}

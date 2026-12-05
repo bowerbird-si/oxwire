@@ -1,0 +1,27 @@
+[package]
+name = "oxwire-macros"
+description = "Typed state policy derives for Oxwire. Community package, not affiliated with Laravel."
+documentation = "https://docs.rs/oxwire-macros"
+readme = "README.md"
+keywords = ["oxwire", "laravel", "livewire"]
+categories = ["web-programming"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+include = ["src/**", "README.md", "LICENSE", "NOTICE", "Cargo.toml"]
+
+[lib]
+proc-macro = true
+
+[lints]
+workspace = true
+
+[dependencies]
+syn = "3"
+quote = "1"
+proc-macro2 = "1"
+proc-macro-crate = "3"

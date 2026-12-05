@@ -18,7 +18,7 @@ CVE-2025-54068.
 The server writes every array and every object below the top level of `data` as `[value, {"s":"arr"}]`. The meta
 is a constant; it never carries a type or class, and Oxwire never reads it to choose a decoder. The verified
 snapshot is decoded against the Rust struct, which expects the wrapping at every container. Leaves are plain JSON.
-Integers outside ±2⁵³ are a dehydrate error unless the field is `#[wire(as_string)]`.
+Integers outside ±(2⁵³ − 1) are a dehydrate error unless the field is `#[wire(as_string)]`.
 
 Two field kinds follow PHP's client-visible semantics: a model is `[null, {"s":"mdl","key":…}]` (the key is the
 one meta value Oxwire reads, from the verified snapshot only, as that field's key type), and an upload is an

@@ -12,6 +12,11 @@ homepage = "https://oss.bowerbird.si/oxwire/"
 authors = ["Bowerbird SI"]
 
 [workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
+oxwire-core = { version = "0.1.0", path = "crates/oxwire-core" }
+oxwire-macros = { version = "0.1.0", path = "crates/oxwire-macros" }
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_docs = "deny"

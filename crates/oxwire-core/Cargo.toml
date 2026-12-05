@@ -1,0 +1,26 @@
+[package]
+name = "oxwire-core"
+description = "Framework-free Livewire snapshot and update protocol for Oxwire. Community package, not affiliated with Laravel."
+documentation = "https://docs.rs/oxwire-core"
+readme = "README.md"
+keywords = ["oxwire", "laravel", "livewire"]
+categories = ["web-programming"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+include = ["src/**", "README.md", "LICENSE", "NOTICE", "Cargo.toml"]
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+indexmap = { version = "2", features = ["serde"] }
+hmac = "0.12"
+hkdf = "0.12"
+sha2 = "0.10"

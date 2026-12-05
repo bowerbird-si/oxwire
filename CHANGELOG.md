@@ -9,3 +9,6 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 ### Added
 
 - The package scaffold.
+- Framework-free Livewire 4.4.11 request types, signed snapshots, state
+  transport, payload limits, and root attribute insertion.
+- The `Wire` derive, typed path updates, and protected-state merge policies.

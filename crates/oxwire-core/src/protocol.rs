@@ -1,0 +1,477 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use crate::{Error, Path, VerifiedSnapshot, json};
+
+/// Resource budgets to check before verification and typed hydration.
+///
+/// ```
+/// assert_eq!(oxwire_core::Limits::default().max_components, 200);
+/// ```
+#[derive(Clone, Copy, Debug)]
+pub struct Limits {
+    /// Maximum raw request size in bytes.
+    pub max_body_bytes: usize,
+    /// Maximum number of components in one request.
+    pub max_components: usize,
+    /// Maximum number of calls across the entire request.
+    pub max_calls: usize,
+    /// Maximum number of dot-separated path segments.
+    pub max_path_depth: usize,
+    /// Maximum byte length of a decoded update string or object key.
+    pub max_string_bytes: usize,
+    /// Maximum entries in an update or call parameter container.
+    pub max_container_entries: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            max_body_bytes: 1024 * 1024,
+            max_components: 200,
+            max_calls: 50,
+            max_path_depth: 10,
+            max_string_bytes: 256 * 1024,
+            max_container_entries: 16_384,
+        }
+    }
+}
+
+/// Incoming update envelope. Use [`UpdateRequest::parse`] at the request boundary.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct UpdateRequest {
+    /// CSRF token from the JSON body.
+    #[serde(rename = "_token")]
+    pub token: String,
+    /// Components selected by the client for this request.
+    pub components: Vec<ComponentUpdate>,
+}
+
+impl UpdateRequest {
+    /// Read a bounded update envelope, rejecting duplicate JSON keys at every depth.
+    ///
+    /// ```
+    /// let request = oxwire_core::UpdateRequest::parse(
+    ///     br#"{"_token":"csrf","components":[]}"#, &Default::default())?;
+    /// assert_eq!(request.token, "csrf");
+    /// # Ok::<(), oxwire_core::Error>(())
+    /// ```
+    pub fn parse(bytes: &[u8], limits: &Limits) -> Result<Self, Error> {
+        if bytes.len() > limits.max_body_bytes {
+            return Err(Error::Limit);
+        }
+        let mut envelope = object(json::parse(bytes).map_err(|e| match e {
+            json::Invalid::Syntax => Error::Malformed,
+            json::Invalid::Depth => Error::Limit,
+        })?)?;
+        let token = string(take(&mut envelope, "_token")?)?;
+        let components = array(take(&mut envelope, "components")?)?;
+        if components.len() > limits.max_components {
+            return Err(Error::Limit);
+        }
+        let mut calls_left = limits.max_calls;
+        let mut parsed = Vec::with_capacity(components.len());
+        for component in components {
+            let mut fields = object(component)?;
+            let snapshot = string(take(&mut fields, "snapshot")?)?;
+            let updates = object(take(&mut fields, "updates")?)?;
+            let calls = array(take(&mut fields, "calls")?)?;
+            calls_left = calls_left.checked_sub(calls.len()).ok_or(Error::Limit)?;
+            if updates.len() > limits.max_container_entries {
+                return Err(Error::Limit);
+            }
+            for (path, value) in &updates {
+                if path.len() > limits.max_string_bytes {
+                    return Err(Error::Limit);
+                }
+                Path::parse_with_limit(path, limits.max_path_depth)?;
+                check_value(value, limits)?;
+            }
+            let calls = calls
+                .into_iter()
+                .map(|call| {
+                    let mut fields = object(call)?;
+                    let method = string(take(&mut fields, "method")?)?;
+                    let params = take(&mut fields, "params")?;
+                    check_value(&params, limits)?;
+                    let params = match params {
+                        Value::Array(values) => CallParams::Positional(values),
+                        Value::Object(values) => CallParams::Named(values),
+                        _ => return Err(Error::Malformed),
+                    };
+                    let metadata = object(take(&mut fields, "metadata")?)?;
+                    Ok(Call {
+                        method,
+                        params,
+                        metadata,
+                    })
+                })
+                .collect::<Result<_, Error>>()?;
+            parsed.push(ComponentUpdate {
+                snapshot,
+                updates,
+                calls,
+            });
+        }
+        Ok(Self {
+            token,
+            components: parsed,
+        })
+    }
+}
+
+fn object(value: Value) -> Result<Map<String, Value>, Error> {
+    if let Value::Object(value) = value {
+        Ok(value)
+    } else {
+        Err(Error::Malformed)
+    }
+}
+fn array(value: Value) -> Result<Vec<Value>, Error> {
+    if let Value::Array(value) = value {
+        Ok(value)
+    } else {
+        Err(Error::Malformed)
+    }
+}
+fn string(value: Value) -> Result<String, Error> {
+    if let Value::String(value) = value {
+        Ok(value)
+    } else {
+        Err(Error::Malformed)
+    }
+}
+fn take(map: &mut Map<String, Value>, key: &str) -> Result<Value, Error> {
+    map.remove(key).ok_or(Error::Malformed)
+}
+fn check_value(value: &Value, limits: &Limits) -> Result<(), Error> {
+    match value {
+        Value::String(s) if s.len() > limits.max_string_bytes => Err(Error::Limit),
+        Value::Array(a) if a.len() <= limits.max_container_entries => {
+            a.iter().try_for_each(|v| check_value(v, limits))
+        }
+        Value::Object(o) if o.len() <= limits.max_container_entries => o.iter().try_for_each(|(k, v)| {
+            if k.len() > limits.max_string_bytes {
+                return Err(Error::Limit);
+            }
+            check_value(v, limits)
+        }),
+        Value::Array(_) | Value::Object(_) => Err(Error::Limit),
+        _ => Ok(()),
+    }
+}
+
+/// Updates and calls for one component.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct ComponentUpdate {
+    /// Original snapshot JSON string, with a client-replaced children map.
+    pub snapshot: String,
+    /// Plain JSON values keyed by dot path.
+    pub updates: Map<String, Value>,
+    /// Calls in execution order.
+    pub calls: Vec<Call>,
+}
+
+/// An incoming component method invocation.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Call {
+    /// Method name, resolved by the adapter's allowlist.
+    pub method: String,
+    /// Positional or named arguments.
+    pub params: CallParams,
+    /// Untrusted call hints, such as `type`, `renderless`, `island` and `async`.
+    pub metadata: Map<String, Value>,
+}
+
+/// The two shapes accepted for call arguments.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum CallParams {
+    /// A JSON list.
+    Positional(Vec<Value>),
+    /// A JSON object.
+    Named(Map<String, Value>),
+}
+
+/// A successful update, including any page-level assets.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct UpdateResponse {
+    /// Updated or skipped components.
+    pub components: Vec<ComponentResponse>,
+    /// Asset HTML, or an empty list when there are no assets.
+    pub assets: Assets,
+}
+
+/// A normal update or a skipped child.
+#[derive(Clone, Debug)]
+pub enum ComponentResponse {
+    /// A component processed successfully.
+    Updated {
+        /// The newly signed snapshot string.
+        snapshot: String,
+        /// Client effects for the component.
+        effects: Box<Effects>,
+    },
+    /// A child whose render was skipped.
+    Skipped {
+        /// The child's component ID.
+        id: String,
+    },
+}
+
+impl Serialize for ComponentResponse {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct as _;
+        let mut entry = serializer.serialize_struct("ComponentResponse", 2)?;
+        match self {
+            Self::Updated { snapshot, effects } => {
+                entry.serialize_field("snapshot", snapshot)?;
+                entry.serialize_field("effects", effects)?;
+            }
+            Self::Skipped { id } => {
+                entry.serialize_field("skip", &true)?;
+                entry.serialize_field("id", id)?;
+            }
+        }
+        entry.end()
+    }
+}
+
+/// HTML assets keyed by their registered identifiers.
+#[derive(Clone, Debug, Default)]
+pub struct Assets(pub BTreeMap<String, String>);
+
+impl Serialize for Assets {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if self.0.is_empty() {
+            <[(); 0]>::serialize(&[], serializer)
+        } else {
+            self.0.serialize(serializer)
+        }
+    }
+}
+
+/// Values the client applies after a component update.
+///
+/// ```
+/// let effects = oxwire_core::Effects { html: Some("<div>Saved</div>".into()), ..Default::default() };
+/// assert_eq!(serde_json::to_string(&effects).ok().as_deref(), Some(r#"{"html":"<div>Saved</div>"}"#));
+/// ```
+#[derive(Clone, Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Effects {
+    /// Rendered root HTML, absent when rendering was skipped.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub html: Option<String>,
+    /// One value per call, in call order.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub returns: Option<Vec<Value>>,
+    /// JSON-call metadata keyed by the call's numeric position.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub returns_meta: BTreeMap<usize, Value>,
+    /// Outgoing browser events.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub dispatches: Vec<Value>,
+    /// Event names to register on mount or lazy load.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub listeners: Vec<String>,
+    /// Redirect destination.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub redirect: Option<String>,
+    /// Follow the redirect using Livewire navigation.
+    #[serde(skip_serializing_if = "is_false")]
+    pub redirect_using_navigate: bool,
+    /// Feature effects such as `scripts`, `download`, `url`, or fragment/module effects.
+    /// Use only keys not represented by the typed fields above.
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+impl Effects {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.html.is_none()
+            && self.returns.is_none()
+            && self.returns_meta.is_empty()
+            && self.dispatches.is_empty()
+            && self.listeners.is_empty()
+            && self.redirect.is_none()
+            && !self.redirect_using_navigate
+            && self.extra.is_empty()
+    }
+}
+
+const fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+/// Client child map values, in the order `[tag, id]`. Never trust the supplied tag.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct ChildHint(
+    /// Client-provided tag.
+    pub String,
+    /// Client-reported child ID.
+    pub String,
+);
+
+/// A server-signed child descriptor.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct ChildDescriptor {
+    /// Child component ID.
+    pub id: String,
+    /// Child component name.
+    pub name: String,
+    /// Trusted root tag.
+    pub tag: String,
+}
+
+/// A server-signed parent link, represented as `[parentId, key]`.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct ParentLink(
+    /// Parent component ID.
+    pub String,
+    /// Encoded key identifying the child in its parent.
+    pub String,
+);
+
+/// Signed snapshot memo. Unsigned `children` is carried separately.
+///
+/// ```
+/// let memo = oxwire_core::Memo { id: "counter-1".into(), name: "counter".into(), ..Default::default() };
+/// assert!(memo.kids.is_empty());
+/// ```
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Memo {
+    /// Instance ID.
+    pub id: String,
+    /// Registered component name.
+    pub name: String,
+    /// Mount path.
+    #[serde(default)]
+    pub path: String,
+    /// Mount HTTP method.
+    #[serde(default)]
+    pub method: String,
+    /// Mount origin.
+    #[serde(default)]
+    pub origin: String,
+    /// Mount route descriptor.
+    #[serde(default)]
+    pub route: Option<Value>,
+    /// Deployment and component release token.
+    #[serde(default)]
+    pub release: String,
+    /// Mount locale.
+    #[serde(default)]
+    pub locale: String,
+    /// Script identifiers already run by the browser.
+    #[serde(default)]
+    pub scripts: Vec<String>,
+    /// Asset identifiers already applied by the browser.
+    #[serde(default)]
+    pub assets: Vec<String>,
+    /// Validation errors represented as an object, or an empty list.
+    #[serde(default = "empty_list")]
+    pub errors: Value,
+    /// Island metadata.
+    #[serde(default)]
+    pub islands: Vec<Value>,
+    /// Signed children, keyed by their encoded child key.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub kids: BTreeMap<String, ChildDescriptor>,
+    /// Signed parent, when this component is nested.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<ParentLink>,
+    /// Opt-in session binding tag.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bind: Option<String>,
+    /// Reactive prop names. An empty list is omitted to avoid extra request bundling.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub props: Vec<String>,
+    /// Modelable bindings. Empty maps are omitted to avoid extra request bundling.
+    #[serde(default, skip_serializing_if = "Map::is_empty")]
+    pub bindings: Map<String, Value>,
+    /// Feature memo such as `isolate`, `lazyLoaded`, `async`, or `slots`.
+    /// Use only keys not represented by typed fields, or by `children`.
+    #[serde(flatten)]
+    pub extra: Map<String, Value>,
+}
+
+impl Default for Memo {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            path: String::new(),
+            method: String::new(),
+            origin: String::new(),
+            route: None,
+            release: String::new(),
+            locale: String::new(),
+            scripts: Vec::new(),
+            assets: Vec::new(),
+            errors: empty_list(),
+            islands: Vec::new(),
+            kids: BTreeMap::new(),
+            parent: None,
+            bind: None,
+            props: Vec::new(),
+            bindings: Map::new(),
+            extra: Map::new(),
+        }
+    }
+}
+
+fn empty_list() -> Value {
+    Value::Array(Vec::new())
+}
+
+/// Validate identity and parent/child consistency before executing a bundle.
+///
+/// A missing parent or child is allowed (an isolated component can update alone).
+/// When both are present the signed descriptor must match both the child's ID and name,
+/// and both components must agree on the parent and key.
+///
+/// ```
+/// assert!(oxwire_core::validate_bundle(&[]).is_ok());
+/// ```
+pub fn validate_bundle(snapshots: &[VerifiedSnapshot]) -> Result<(), Error> {
+    let mut by_id = BTreeMap::new();
+    let mut claimed = BTreeSet::new();
+    for snapshot in snapshots {
+        let memo = snapshot.memo();
+        if by_id.insert(memo.id.as_str(), memo).is_some() {
+            return Err(Error::Child);
+        }
+        if let Some(ParentLink(id, key)) = &memo.parent
+            && (id == &memo.id || !claimed.insert((id, key)))
+        {
+            return Err(Error::Child);
+        }
+    }
+    for memo in by_id.values() {
+        if let Some(ParentLink(id, key)) = &memo.parent
+            && let Some(parent) = by_id.get(id.as_str())
+            && !parent
+                .kids
+                .get(key)
+                .is_some_and(|kid| kid.id == memo.id && kid.name == memo.name)
+        {
+            return Err(Error::Child);
+        }
+        for (key, kid) in &memo.kids {
+            if let Some(child) = by_id.get(kid.id.as_str())
+                && (child.name != kid.name
+                    || !child
+                        .parent
+                        .as_ref()
+                        .is_some_and(|ParentLink(id, k)| id == &memo.id && k == key))
+            {
+                return Err(Error::Child);
+            }
+        }
+    }
+    Ok(())
+}

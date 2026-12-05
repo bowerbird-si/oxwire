@@ -259,7 +259,7 @@ Oxwire's transport encoding therefore mirrors PHP's shape, generated purely by t
   container.
 - Leaves are plain JSON: strings, numbers, booleans and null. Dates are ISO 8601 strings; enums are their serde
   form.
-- Integers outside JavaScript's safe range (±2⁵³) are a dehydrate error naming the field, unless the field is
+- Integers outside JavaScript's safe range (±(2⁵³ − 1)) are a dehydrate error naming the field, unless the field is
   marked `#[wire(as_string)]`.
 
 Two field kinds follow PHP's client-visible semantics:
@@ -349,8 +349,8 @@ Oxwire maps its errors to the same codes, so the client behaves the same. The ta
   escaped like PHP's `htmlspecialchars(ENT_QUOTES)`. `wire:effects` is always present (`[]` when empty),
   because the client parses both attributes unconditionally (`js/component.js:21-31`).
 - **One root element.** Livewire finds the first tag with a regex and throws when there is none
-  (`Drawer/Utils.php:13-33`). Oxwire checks the rendered HTML, and splices the attributes into the first tag, in
-  the same way.
+  (`Drawer/Utils.php:13-33`). Oxwire checks for one balanced top-level element before splicing the attributes
+  immediately after its tag name. Non-void HTML elements require explicit end tags in the core scanner.
 - **Updates.** `effects.html` carries the root with `wire:id` and `wire:name` only; the client sets the
   snapshot and effects attributes itself. Morph keys are `wire:id`, then `wire:key`, then `id`.
 - **Children on re-render.** A child already in `memo.children` under the same key is not mounted again. The
@@ -1164,7 +1164,7 @@ component's guard if any → child and parent descriptors (419) → decode data 
 
 - Payload limits are Livewire's: 1 MiB body, 200 components, 50 calls, 10 path segments. serde_json's recursion
   limit bounds nesting inside values; per-string and per-array caps bound update values.
-- Integers outside ±2⁵³ fail at dehydrate unless the field is `#[wire(as_string)]`.
+- Integers outside ±(2⁵³ − 1) fail at dehydrate unless the field is `#[wire(as_string)]`.
 - Downloads are capped at `oxwire.download.max_bytes`.
 - The two-pass render has request-wide caps on child count, nesting depth, concurrent mounts and output bytes.
 

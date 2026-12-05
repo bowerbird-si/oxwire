@@ -1,0 +1,109 @@
+use std::fmt;
+
+/// A rejected wire path or value.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
+pub enum PathError {
+    /// An empty segment or other invalid path syntax.
+    Syntax,
+    /// The path exceeds the configured number of segments.
+    Depth,
+    /// A segment does not name a declared field or descends into a leaf.
+    Unknown,
+    /// A protected value would be written, moved unsafely or removed.
+    Protected,
+    /// An index is malformed or out of bounds.
+    Index,
+    /// The JSON value cannot be decoded into the declared type.
+    Value,
+}
+
+impl fmt::Display for PathError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Syntax => "invalid update path syntax",
+            Self::Depth => "update path is too deep",
+            Self::Unknown => "unknown update path",
+            Self::Protected => "update would write or remove protected state",
+            Self::Index => "invalid update index",
+            Self::Value => "value does not match the declared field type",
+        })
+    }
+}
+
+impl std::error::Error for PathError {}
+
+/// Protocol failure, with the HTTP status an adapter should return.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum Error {
+    /// Bad request structure or JSON.
+    Malformed,
+    /// A configured decoding budget was exceeded.
+    Limit,
+    /// A snapshot failed the byte framing or MAC check.
+    Checksum,
+    /// A verified snapshot is malformed or no longer matches the component.
+    Snapshot,
+    /// Two bundled components disagree on their identity or relationship.
+    Child,
+    /// An update path or its value was rejected.
+    Path(PathError),
+    /// The snapshot failure quota is exhausted.
+    RateLimited,
+    /// A component guard denied the request.
+    Forbidden,
+    /// State could not be serialized as snapshot data.
+    Dehydrate,
+    /// The given data path contains an integer outside the safe JavaScript range.
+    UnsafeInteger(String),
+    /// Rendered HTML does not have exactly one root element.
+    RootElement,
+    /// An inserted attribute name is invalid or already present.
+    Attribute,
+}
+
+impl Error {
+    /// Return the HTTP status without exposing individual payload values.
+    ///
+    /// ```
+    /// assert_eq!(oxwire_core::Error::Checksum.status(), 419);
+    /// ```
+    pub const fn status(&self) -> u16 {
+        match self {
+            Self::Malformed | Self::Path(PathError::Syntax) => 404,
+            Self::Limit | Self::Path(PathError::Depth) => 413,
+            Self::Checksum | Self::Snapshot | Self::Child | Self::Path(_) => 419,
+            Self::RateLimited => 429,
+            Self::Forbidden => 403,
+            Self::Dehydrate | Self::UnsafeInteger(_) | Self::RootElement | Self::Attribute => 500,
+        }
+    }
+}
+
+impl From<PathError> for Error {
+    fn from(error: PathError) -> Self {
+        Self::Path(error)
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Malformed => f.write_str("malformed update envelope"),
+            Self::Limit => f.write_str("wire payload limit exceeded"),
+            Self::Checksum => f.write_str("snapshot checksum is invalid"),
+            Self::Snapshot => f.write_str("verified snapshot does not match the protocol or state"),
+            Self::Child => f.write_str("inconsistent component or child identity"),
+            Self::Path(error) => error.fmt(f),
+            Self::RateLimited => f.write_str("snapshot failure quota exceeded"),
+            Self::Forbidden => f.write_str("component access denied"),
+            Self::Dehydrate => f.write_str("cannot serialize component state"),
+            Self::UnsafeInteger(path) => write!(f, "integer is outside the safe JavaScript range at {path}"),
+            Self::RootElement => f.write_str("rendered component must have exactly one root element"),
+            Self::Attribute => f.write_str("invalid or duplicate root attribute"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}

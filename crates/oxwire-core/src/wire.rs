@@ -1,0 +1,746 @@
+use std::any::type_name;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::hash::BuildHasher;
+
+use indexmap::IndexMap;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::{Number, Value};
+
+use crate::{Limits, PathError};
+
+/// A validated, borrowed dot-separated update path.
+///
+/// ```
+/// use oxwire_core::{Path, Wire};
+/// let path = Path::parse("0")?;
+/// let mut values = vec![1_i32];
+/// values.set(&path, serde_json::json!("2"))?;
+/// assert_eq!(values, vec![2]);
+/// # Ok::<(), oxwire_core::PathError>(())
+/// ```
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Path<'a>(Vec<&'a str>);
+
+impl<'a> Path<'a> {
+    /// Parse a path using the default maximum depth.
+    pub fn parse(path: &'a str) -> Result<Self, PathError> {
+        Self::parse_with_limit(path, Limits::default().max_path_depth)
+    }
+
+    /// Parse a path with a caller-provided maximum depth.
+    pub fn parse_with_limit(path: &'a str, max_depth: usize) -> Result<Self, PathError> {
+        let mut segments = Vec::new();
+        for segment in path.split('.') {
+            if segment.is_empty() || segment.chars().any(char::is_control) {
+                return Err(PathError::Syntax);
+            }
+            if segments.len() == max_depth {
+                return Err(PathError::Depth);
+            }
+            segments.push(segment);
+        }
+        Ok(Self(segments))
+    }
+
+    /// The segments in the order they are traversed.
+    pub fn segments(&self) -> &[&'a str] {
+        &self.0
+    }
+}
+
+/// Typed state with a static write policy. Derive this on named structs using `oxwire::Wire`.
+///
+/// The generated policy resolves fields before decoding their values. State can also use built-in
+/// primitives, `Option`, `Vec`, and maps with string keys.
+pub trait Wire: Serialize + DeserializeOwned + 'static {
+    /// Read a path as a plain browser value.
+    fn get(&self, path: &Path<'_>) -> Result<Value, PathError> {
+        self.read(path.segments())
+    }
+
+    /// Write a typed path. The exact string `"__rm__"` requests a removal.
+    fn set(&mut self, path: &Path<'_>, value: Value) -> Result<(), PathError> {
+        if value.as_str() == Some("__rm__") {
+            return self.unset(path);
+        }
+        Self::shape().check_path(path.segments())?;
+        self.edit(path.segments(), Some(value))?(self);
+        Ok(())
+    }
+
+    /// Remove an optional field, map entry, or list element if the policy allows it.
+    fn unset(&mut self, path: &Path<'_>) -> Result<(), PathError> {
+        Self::shape().check_path(path.segments())?;
+        self.edit(path.segments(), None)?(self);
+        Ok(())
+    }
+
+    /// Whether a path (including an unknown path) is statically denied.
+    ///
+    /// Containers with protected descendants can still admit a policy-preserving merge.
+    fn locked(path: &Path<'_>) -> bool {
+        Self::shape().check_path(path.segments()).is_err()
+    }
+
+    #[doc(hidden)]
+    fn shape() -> Shape;
+    #[doc(hidden)]
+    fn read(&self, path: &[&str]) -> Result<Value, PathError>;
+    #[doc(hidden)]
+    fn edit(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError>;
+}
+
+// Prepare all edits before committing any of them, so an invalid sibling cannot leave
+// the component halfway through a merge. Protected Rust fields need not be Clone.
+/// An already validated, infallible mutation of typed state.
+pub type Edit<T> = Box<dyn FnOnce(&mut T)>;
+
+#[derive(Clone, Copy)]
+/// Leaf decoders available to the derive.
+pub enum Leaf {
+    /// Use the application type’s serde decoder without coercion.
+    Opaque,
+    /// Accept a boolean or supported boolean text.
+    Bool,
+    /// Accept a signed integer or integer text.
+    Signed,
+    /// Accept an unsigned integer or integer text.
+    Unsigned,
+    /// Accept a floating-point number or numeric text.
+    Float,
+}
+
+#[derive(Clone, Copy)]
+/// Descriptor of one field in a generated policy.
+pub struct Field {
+    /// Wire and serde field name.
+    pub name: &'static str,
+    /// Lazily resolve the field’s shape.
+    pub shape: fn() -> Shape,
+    /// Whether direct browser writes are denied.
+    pub locked: bool,
+    /// Whether an integer is represented as snapshot text.
+    pub as_string: bool,
+}
+
+#[derive(Clone, Copy)]
+/// Static state structure used by traversal and snapshot transport.
+pub enum Shape {
+    /// An indivisible serde value.
+    Leaf(Leaf),
+    /// A protected model key.
+    Model,
+    /// A protected upload handle.
+    Upload,
+    /// A field that never travels across the wire.
+    Skip,
+    /// A named-field struct.
+    Struct {
+        /// Rust type identity for detecting recursive definitions.
+        name: &'static str,
+        /// Declared field descriptors.
+        fields: &'static [Field],
+        /// Optional keyed list identity.
+        key: Option<&'static str>,
+    },
+    /// A nullable field.
+    Option(fn() -> Shape),
+    /// An indexed list.
+    List(fn() -> Shape),
+    /// A string-keyed map.
+    Map(fn() -> Shape),
+}
+
+impl Shape {
+    /// Build a named-field policy.
+    pub fn named<T>(fields: &'static [Field], key: Option<&'static str>) -> Self {
+        Self::Struct {
+            name: type_name::<T>(),
+            fields,
+            key,
+        }
+    }
+
+    /// Whether any field at or below this shape is protected.
+    pub fn protected(&self) -> bool {
+        fn walk(shape: Shape, visited: &mut HashSet<&'static str>) -> bool {
+            match shape {
+                Shape::Skip | Shape::Model | Shape::Upload => true,
+                Shape::Struct { name, fields, .. } => {
+                    visited.insert(name) && fields.iter().any(|f| f.locked || walk((f.shape)(), visited))
+                }
+                Shape::Option(inner) | Shape::List(inner) | Shape::Map(inner) => walk(inner(), visited),
+                Shape::Leaf(_) => false,
+            }
+        }
+        walk(*self, &mut HashSet::new())
+    }
+
+    /// Validate a path against this shape before any value is decoded.
+    pub fn check_path(&self, path: &[&str]) -> Result<(), PathError> {
+        if protected_echo(*self) || matches!(self, Self::Skip) {
+            return Err(PathError::Protected);
+        }
+        let Some((head, tail)) = path.split_first() else {
+            return Ok(());
+        };
+        match self {
+            Self::Struct { fields, key, .. } => {
+                let f = field(fields, head)?;
+                if key == &Some(*head) {
+                    return Err(PathError::Protected);
+                }
+                if f.locked {
+                    return Err(PathError::Protected);
+                }
+                (f.shape)().check_path(tail)
+            }
+            Self::Option(inner) => inner().check_path(path),
+            Self::List(inner) => {
+                index(head)?;
+                inner().check_path(tail)
+            }
+            Self::Map(inner) => inner().check_path(tail),
+            _ => Err(PathError::Unknown),
+        }
+    }
+
+    /// The fields of a named struct, or an empty slice.
+    pub fn fields(&self) -> &[Field] {
+        if let Self::Struct { fields, .. } = self {
+            fields
+        } else {
+            &[]
+        }
+    }
+}
+
+pub fn field<'a>(fields: &'a [Field], name: &str) -> Result<&'a Field, PathError> {
+    fields.iter().find(|f| f.name == name).ok_or(PathError::Unknown)
+}
+
+fn index(part: &str) -> Result<usize, PathError> {
+    if !part.bytes().all(|b| b.is_ascii_digit()) || (part.len() > 1 && part.starts_with('0')) {
+        return Err(PathError::Index);
+    }
+    part.parse().map_err(|_| PathError::Index)
+}
+
+/// Read an opaque or primitive leaf.
+pub fn leaf_get(value: &impl Serialize, path: &[&str]) -> Result<Value, PathError> {
+    if !path.is_empty() {
+        return Err(PathError::Unknown);
+    }
+    serde_json::to_value(value).map_err(|_| PathError::Value)
+}
+
+/// Prepare an opaque or primitive leaf assignment.
+pub fn leaf_edit<T: DeserializeOwned + 'static>(
+    path: &[&str],
+    value: Option<Value>,
+    leaf: Leaf,
+) -> Result<Edit<T>, PathError> {
+    if !path.is_empty() {
+        return Err(PathError::Unknown);
+    }
+    let next = decode_new(Shape::Leaf(leaf), value.ok_or(PathError::Value)?)?;
+    Ok(Box::new(move |state| *state = next))
+}
+
+// Livewire v4.4.11, IntSynth.php and FloatSynth.php (MIT): empty optional numerics
+// become null and numeric text is interpreted according to the declared leaf type.
+fn coerce(leaf: Leaf, value: Value) -> Value {
+    let Value::String(s) = &value else {
+        return value;
+    };
+    let number = match leaf {
+        Leaf::Opaque => return value,
+        // Livewire v4.4.11, dist/livewire.js safeParseBoolean (MIT): recognized modifier strings.
+        Leaf::Bool => {
+            return match s.as_str() {
+                "true" | "1" | "on" | "yes" => Value::Bool(true),
+                "false" | "0" | "off" | "no" => Value::Bool(false),
+                _ => value,
+            };
+        }
+        Leaf::Signed => integer_text(s)
+            .and_then(|text| text.parse::<i128>().ok())
+            .and_then(Number::from_i128),
+        Leaf::Unsigned => integer_text(s)
+            .and_then(|text| text.parse::<u128>().ok())
+            .and_then(Number::from_u128),
+        Leaf::Float => s.trim().parse::<f64>().ok().and_then(Number::from_f64),
+    };
+    number.map_or(value, Value::Number)
+}
+
+// Use decimal digits, not a floating-point cast, so text updates never round a wide integer.
+fn integer_text(input: &str) -> Option<String> {
+    let input = input.trim();
+    let (negative, input) = if let Some(rest) = input.strip_prefix('-') {
+        (true, rest)
+    } else {
+        (false, input.strip_prefix('+').unwrap_or(input))
+    };
+    let (mantissa, exponent) = if let Some((mantissa, power)) = input.split_once(['e', 'E']) {
+        (mantissa, power.parse::<i64>().ok()?)
+    } else {
+        (input, 0)
+    };
+    let (whole, fractional) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    if (whole.is_empty() && fractional.is_empty())
+        || !whole
+            .bytes()
+            .chain(fractional.bytes())
+            .all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+
+    let digits = format!("{whole}{fractional}");
+    let digits = digits.trim_start_matches('0');
+    if digits.is_empty() {
+        return Some("0".to_owned());
+    }
+    let shift = exponent.checked_sub(i64::try_from(fractional.len()).ok()?)?;
+    let (digits, padding) = if shift < 0 {
+        let cut = usize::try_from(shift.unsigned_abs()).ok()?;
+        let (kept, dropped) = digits.split_at_checked(digits.len().checked_sub(cut)?)?;
+        if !dropped.bytes().all(|b| b == b'0') {
+            return None;
+        }
+        (kept, 0)
+    } else {
+        (digits, usize::try_from(shift).ok()?)
+    };
+    if digits.len().checked_add(padding)? > 39 {
+        return None;
+    }
+    let mut output = String::new();
+    if negative {
+        output.push('-');
+    }
+    output.push_str(digits);
+    output.extend(std::iter::repeat_n('0', padding));
+    Some(output)
+}
+
+/// Validate plain browser input then decode a new typed value.
+pub fn decode_new<T: DeserializeOwned>(shape: Shape, value: Value) -> Result<T, PathError> {
+    let value = normalize_new(shape, value)?;
+    fn validate(value: &Value) -> Result<(), PathError> {
+        match value {
+            Value::Object(object) if object.contains_key(crate::json::NUMBER_MARKER) => Err(PathError::Value),
+            Value::Object(object) => object.values().try_for_each(validate),
+            Value::Array(values) => values.iter().try_for_each(validate),
+            _ => Ok(()),
+        }
+    }
+    validate(&value)?;
+    serde_json::from_value(value).map_err(|_| PathError::Value)
+}
+
+fn normalize_new(shape: Shape, value: Value) -> Result<Value, PathError> {
+    Ok(match shape {
+        Shape::Leaf(leaf) => coerce(leaf, value),
+        Shape::Model | Shape::Upload | Shape::Skip => return Err(PathError::Protected),
+        Shape::Option(inner) => {
+            if inner().protected() && value.is_null() {
+                return Err(PathError::Protected);
+            }
+            if value.is_null()
+                || (value.as_str() == Some("")
+                    && matches!(inner(), Shape::Leaf(Leaf::Signed | Leaf::Unsigned | Leaf::Float)))
+            {
+                Value::Null
+            } else {
+                normalize_new(inner(), value)?
+            }
+        }
+        Shape::Struct { fields, .. } => {
+            let Value::Object(mut object) = value else {
+                return Err(PathError::Value);
+            };
+            for (name, value) in &mut object {
+                let f = field(fields, name)?;
+                if f.locked {
+                    return Err(PathError::Protected);
+                }
+                *value = normalize_new((f.shape)(), std::mem::take(value))?;
+            }
+            Value::Object(object)
+        }
+        Shape::List(inner) => {
+            let Value::Array(values) = value else {
+                return Err(PathError::Value);
+            };
+            Value::Array(
+                values
+                    .into_iter()
+                    .map(|value| normalize_new(inner(), value))
+                    .collect::<Result<_, _>>()?,
+            )
+        }
+        Shape::Map(inner) => {
+            let Value::Object(values) = value else {
+                return Err(PathError::Value);
+            };
+            Value::Object(
+                values
+                    .into_iter()
+                    .map(|(key, value)| Ok((key, normalize_new(inner(), value)?)))
+                    .collect::<Result<_, PathError>>()?,
+            )
+        }
+    })
+}
+
+macro_rules! leaves {
+    ($leaf:ident; $($ty:ty),+ $(,)?) => {$(
+        impl Wire for $ty {
+            fn shape() -> Shape { Shape::Leaf(Leaf::$leaf) }
+            fn read(&self, path: &[&str]) -> Result<Value, PathError> { leaf_get(self, path) }
+            fn edit(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
+                leaf_edit(path, value, Leaf::$leaf)
+            }
+        }
+    )+};
+}
+
+leaves!(Signed; i8, i16, i32, i64, i128, isize);
+leaves!(Unsigned; u8, u16, u32, u64, u128, usize);
+leaves!(Float; f32, f64);
+leaves!(Opaque; String, char, (), Value);
+leaves!(Bool; bool);
+
+/// A model's key, not the model itself. Browser writes are always refused.
+///
+/// A later adapter can load the model after snapshot hydration.
+///
+/// ```
+/// let post = oxwire_core::ModelKey(12_u64);
+/// assert_eq!(post.0, 12);
+/// ```
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(transparent)]
+pub struct ModelKey<K>(
+    /// The application-selected key.
+    pub K,
+);
+
+impl<K: Serialize + DeserializeOwned + 'static> Wire for ModelKey<K> {
+    fn shape() -> Shape {
+        Shape::Model
+    }
+    fn read(&self, path: &[&str]) -> Result<Value, PathError> {
+        leaf_get(&(), path)
+    }
+    fn edit(&self, _: &[&str], _: Option<Value>) -> Result<Edit<Self>, PathError> {
+        Err(PathError::Protected)
+    }
+}
+
+/// An opaque upload handle. Creation and validation are the adapter's responsibility.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(transparent)]
+pub struct UploadHandle(
+    /// The server-issued handle.
+    pub String,
+);
+
+impl Wire for UploadHandle {
+    fn shape() -> Shape {
+        Shape::Upload
+    }
+    fn read(&self, path: &[&str]) -> Result<Value, PathError> {
+        leaf_get(self, path)
+    }
+    fn edit(&self, _: &[&str], _: Option<Value>) -> Result<Edit<Self>, PathError> {
+        Err(PathError::Protected)
+    }
+}
+
+impl<T: Wire> Wire for Option<T> {
+    fn shape() -> Shape {
+        Shape::Option(T::shape)
+    }
+    fn read(&self, path: &[&str]) -> Result<Value, PathError> {
+        match self {
+            Some(value) => value.read(path),
+            None => leaf_get(&(), path),
+        }
+    }
+    fn edit(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
+        // Option<ModelKey<_>> and Option<UploadHandle> do not have a writable outer shell.
+        let shape = T::shape();
+        if matches!(shape, Shape::Model | Shape::Upload | Shape::Skip) {
+            return Err(PathError::Protected);
+        }
+        if path.is_empty() && value.as_ref().is_none_or(Value::is_null) {
+            if shape.protected() {
+                return Err(PathError::Protected);
+            }
+            return Ok(Box::new(|state| *state = None));
+        }
+        if let Some(inner) = self {
+            if !path.is_empty() || shape.protected() {
+                let edit = inner.edit(path, value)?;
+                return Ok(Box::new(move |state| {
+                    if let Some(inner) = state {
+                        edit(inner);
+                    }
+                }));
+            }
+        } else if !path.is_empty() {
+            return Err(PathError::Unknown);
+        }
+        let next = decode_new(Self::shape(), value.ok_or(PathError::Value)?)?;
+        Ok(Box::new(move |state| *state = next))
+    }
+}
+
+impl<T: Wire> Wire for Vec<T> {
+    fn shape() -> Shape {
+        Shape::List(T::shape)
+    }
+    fn read(&self, path: &[&str]) -> Result<Value, PathError> {
+        if let Some((head, tail)) = path.split_first() {
+            self.as_slice()
+                .get(index(head)?)
+                .ok_or(PathError::Index)?
+                .read(tail)
+        } else {
+            self.iter()
+                .map(|v| v.read(&[]))
+                .collect::<Result<_, _>>()
+                .map(Value::Array)
+        }
+    }
+    fn edit(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
+        let element = T::shape();
+        let protected = element.protected();
+        let Some((head, tail)) = path.split_first() else {
+            let value = value.ok_or(if protected {
+                PathError::Protected
+            } else {
+                PathError::Value
+            })?;
+            if !protected {
+                let next = decode_new(Self::shape(), value)?;
+                return Ok(Box::new(move |state| *state = next));
+            }
+            return keyed_edit(self, element, value);
+        };
+        let i = index(head)?;
+        if i > self.len() {
+            return Err(PathError::Index);
+        }
+        if i == self.len() {
+            if !tail.is_empty() || value.is_none() {
+                return Err(PathError::Index);
+            }
+            let value = value.ok_or(PathError::Index)?;
+            if protected {
+                let Shape::Struct { key: Some(key), .. } = &element else {
+                    return Err(PathError::Protected);
+                };
+                let id = identity(value.get(*key).ok_or(PathError::Protected)?)?;
+                let next: T = decode_new(element, value)?;
+                if identity(&next.read(&[key])?)? != id {
+                    return Err(PathError::Protected);
+                }
+                for old in self {
+                    if identity(&old.read(&[key])?)? == id {
+                        return Err(PathError::Protected);
+                    }
+                }
+                return Ok(Box::new(move |state| state.push(next)));
+            }
+            let next = decode_new(element, value)?;
+            return Ok(Box::new(move |state| state.push(next)));
+        }
+        if value.is_none() && tail.is_empty() {
+            if protected {
+                return Err(PathError::Protected);
+            }
+            return Ok(Box::new(move |state| {
+                state.remove(i);
+            }));
+        }
+        let edit = self[i].edit(tail, value)?;
+        Ok(Box::new(move |state| edit(&mut state[i])))
+    }
+}
+
+enum ItemEdit<T> {
+    Existing(usize, Edit<T>),
+    New(T),
+}
+
+fn keyed_edit<T: Wire>(items: &[T], element: Shape, value: Value) -> Result<Edit<Vec<T>>, PathError> {
+    let Shape::Struct { key: Some(key), .. } = &element else {
+        return Err(PathError::Protected);
+    };
+    let Value::Array(values) = value else {
+        return Err(PathError::Value);
+    };
+    let mut existing = HashMap::with_capacity(items.len());
+    for (i, item) in items.iter().enumerate() {
+        let id = identity(&item.read(&[key])?)?;
+        if existing.insert(id, i).is_some() {
+            return Err(PathError::Protected);
+        }
+    }
+    let mut seen = HashSet::with_capacity(values.len());
+    let mut edits = Vec::with_capacity(values.len());
+    for row in values {
+        let id = identity(row.get(*key).ok_or(PathError::Protected)?)?;
+        if !seen.insert(id.clone()) {
+            return Err(PathError::Protected);
+        }
+        edits.push(match existing.remove(&id) {
+            Some(i) => ItemEdit::Existing(i, items[i].edit(&[], Some(row))?),
+            None => {
+                let next: T = decode_new(element, row)?;
+                if identity(&next.read(&[key])?)? != id {
+                    return Err(PathError::Protected);
+                }
+                ItemEdit::New(next)
+            }
+        });
+    }
+    if !existing.is_empty() {
+        return Err(PathError::Protected);
+    }
+    Ok(Box::new(move |state| {
+        let mut previous: Vec<_> = std::mem::take(state).into_iter().map(Some).collect();
+        state.reserve(edits.len());
+        for edit in edits {
+            match edit {
+                ItemEdit::Existing(i, edit) => {
+                    if let Some(mut item) = previous[i].take() {
+                        edit(&mut item);
+                        state.push(item);
+                    }
+                }
+                ItemEdit::New(item) => state.push(item),
+            }
+        }
+    }))
+}
+
+fn identity(value: &Value) -> Result<String, PathError> {
+    if !matches!(value, Value::Number(_) | Value::String(_) | Value::Bool(_)) {
+        return Err(PathError::Protected);
+    }
+    serde_json::to_string(value).map_err(|_| PathError::Value)
+}
+
+macro_rules! map {
+    ($map:ident $(, $hasher:ident)?; $remove:ident) => {
+        impl<T: Wire $(, $hasher: BuildHasher + Default + 'static)?> Wire
+            for $map<String, T $(, $hasher)?> {
+            fn shape() -> Shape { Shape::Map(T::shape) }
+            fn read(&self, path: &[&str]) -> Result<Value, PathError> {
+                if let Some((head, tail)) = path.split_first() {
+                    self.get(*head).ok_or(PathError::Unknown)?.read(tail)
+                } else {
+                    self.iter().map(|(k, v)| Ok((k.clone(), v.read(&[])?))).collect::<Result<_, _>>().map(Value::Object)
+                }
+            }
+            fn edit(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
+                let protected = T::shape().protected();
+                let Some((head, tail)) = path.split_first() else {
+                    if protected { return Err(PathError::Protected); }
+                    let next = decode_new(Self::shape(), value.ok_or(PathError::Value)?)?;
+                    return Ok(Box::new(move |state| *state = next));
+                };
+                let key = (*head).to_owned();
+                if tail.is_empty() && value.is_none() {
+                    if protected { return Err(PathError::Protected); }
+                    return Ok(Box::new(move |state| { state.$remove(&key); }));
+                }
+                if let Some(old) = self.get(*head) {
+                    let edit = old.edit(tail, value)?;
+                    return Ok(Box::new(move |state| {
+                        if let Some(old) = state.get_mut(&key) { edit(old); }
+                    }));
+                }
+                if !tail.is_empty() { return Err(PathError::Unknown); }
+                let next = decode_new(T::shape(), value.ok_or(PathError::Value)?)?;
+                Ok(Box::new(move |state| { state.insert(key, next); }))
+            }
+        }
+    };
+}
+
+map!(BTreeMap; remove);
+map!(HashMap, H; remove);
+map!(IndexMap, H; shift_remove);
+
+/// Whether the shape is a protected model or upload, including optional forms.
+pub fn protected_echo(shape: Shape) -> bool {
+    match shape {
+        Shape::Model | Shape::Upload => true,
+        Shape::Option(inner) => protected_echo(inner()),
+        _ => false,
+    }
+}
+
+/// Integer or optional integer allowed to travel as text.
+pub trait StringInteger: Wire {}
+macro_rules! string_integers {
+    ($($ty:ty),*) => { $(impl StringInteger for $ty {})* };
+}
+string_integers!(i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize);
+impl<T: StringInteger> StringInteger for Option<T> {}
+
+/// Obtain the schema of a supported string-encoded integer.
+pub fn as_string_shape<T: StringInteger>() -> Shape {
+    T::shape()
+}
+/// Read a string-encoded integer as the browser sees it.
+pub fn read_as_string<T: StringInteger>(state: &T, path: &[&str]) -> Result<Value, PathError> {
+    match state.read(path)? {
+        Value::Number(n) => Ok(Value::String(n.to_string())),
+        value => Ok(value),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::{Memo, SnapshotKeys, dehydrate};
+
+    #[test]
+    fn index_map_keeps_its_order_across_hydration() {
+        let mut map = IndexMap::from([("last".to_owned(), 1), ("first".to_owned(), 2)]);
+        map.set(&Path::parse("second").unwrap(), json!("3e0")).unwrap();
+        map.unset(&Path::parse("first").unwrap()).unwrap();
+        let data = dehydrate(&map).unwrap();
+        let keys = SnapshotKeys::new(b"test key", &[]).unwrap();
+        let signed = keys.sign(&Memo::default(), &Default::default(), &data).unwrap();
+        let restored: IndexMap<String, u32> = keys.verify(&signed).unwrap().hydrate().unwrap();
+        assert_eq!(
+            restored.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["last", "second"]
+        );
+    }
+
+    #[test]
+    fn decimal_integer_coercion_does_not_round_or_saturate() {
+        assert_eq!(integer_text("+000.1200e+3").as_deref(), Some("120"));
+        assert_eq!(integer_text("-1.00").as_deref(), Some("-1"));
+        assert_eq!(integer_text(".5e1").as_deref(), Some("5"));
+        assert_eq!(integer_text("1.2e0"), None);
+        assert_eq!(integer_text("1e999999999"), None);
+        assert_eq!(integer_text("000.00"), Some("0".to_owned()));
+        assert_eq!(integer_text("."), None);
+        assert_eq!(
+            integer_text("900719925474099300e-2").as_deref(),
+            Some("9007199254740993")
+        );
+    }
+}

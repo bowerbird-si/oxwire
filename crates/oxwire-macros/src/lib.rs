@@ -1,0 +1,380 @@
+//! Derive for Oxwire's typed state policy.
+
+use proc_macro::TokenStream;
+use proc_macro_crate::{FoundCrate, crate_name};
+use proc_macro2::{Span, TokenStream as Tokens};
+use quote::quote;
+use syn::{
+    Attribute, Data, DeriveInput, Fields, Ident, LitStr, Result, Token, parse_macro_input,
+    spanned::Spanned as _,
+};
+
+/// Generate a typed `Wire` policy for a named struct or an opaque enum.
+///
+/// A field can use `#[locked]`, `#[wire(skip)]`, `#[wire(leaf)]`, or
+/// `#[wire(as_string)]`. Use `#[wire(key = "id")]` on a struct used as a list element
+/// with protected state. With this standalone derive, pair `#[wire(skip)]` with
+/// `#[serde(skip)]` so trusted hydration restores the field's default. A future
+/// component attribute can add `#[serde(skip)]` before the derives expand.
+#[proc_macro_derive(Wire, attributes(wire, locked))]
+pub fn derive_wire(input: TokenStream) -> TokenStream {
+    expand(&parse_macro_input!(input as DeriveInput))
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
+#[derive(Default)]
+struct Options {
+    key: Option<LitStr>,
+    skip: bool,
+    leaf: bool,
+    as_string: bool,
+    locked: bool,
+}
+
+fn options(attrs: &[Attribute], field: bool) -> Result<Options> {
+    let mut result = Options::default();
+    for attr in attrs {
+        if attr.path().is_ident("locked") {
+            if !field || result.locked || !matches!(attr.meta, syn::Meta::Path(_)) {
+                return Err(syn::Error::new(
+                    attr.span(),
+                    "expected one bare #[locked] on a field",
+                ));
+            }
+            result.locked = true;
+        }
+        if attr.path().is_ident("wire") {
+            attr.parse_nested_meta(|meta| {
+                let flag = if field && meta.path.is_ident("skip") {
+                    &mut result.skip
+                } else if field && meta.path.is_ident("leaf") {
+                    &mut result.leaf
+                } else if field && meta.path.is_ident("as_string") {
+                    &mut result.as_string
+                } else if !field && meta.path.is_ident("key") && result.key.is_none() {
+                    result.key = Some(meta.value()?.parse()?);
+                    return Ok(());
+                } else {
+                    return Err(meta.error("unrecognized or misplaced Wire option"));
+                };
+                if *flag {
+                    return Err(meta.error("duplicate Wire option"));
+                }
+                *flag = true;
+                Ok(())
+            })?;
+        }
+    }
+    if (result.skip && (result.as_string || result.leaf)) || (result.leaf && result.as_string) {
+        return Err(syn::Error::new(
+            Span::call_site(),
+            "skip, leaf and as_string are mutually exclusive",
+        ));
+    }
+    Ok(result)
+}
+
+fn core() -> Tokens {
+    for name in ["oxwire", "oxwire-core"] {
+        match crate_name(name) {
+            Ok(FoundCrate::Name(name)) => {
+                let ident = Ident::new(&name, Span::call_site());
+                return quote!(::#ident);
+            }
+            Ok(FoundCrate::Itself) => {
+                // Absolute name also works in integration tests belonging to that package.
+                let ident = Ident::new(&name.replace('-', "_"), Span::call_site());
+                return quote!(::#ident);
+            }
+            Err(_) => {}
+        }
+    }
+    quote!(::oxwire)
+}
+
+fn expand(input: &DeriveInput) -> Result<Tokens> {
+    let core = core();
+    let p = quote!(#core::__private);
+    let name = &input.ident;
+    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+    let opts = options(&input.attrs, false)?;
+    if let Data::Enum(data) = &input.data
+        && opts.key.is_none()
+    {
+        for variant in &data.variants {
+            for attr in variant
+                .attrs
+                .iter()
+                .chain(variant.fields.iter().flat_map(|f| &f.attrs))
+            {
+                if attr.path().is_ident("wire") || attr.path().is_ident("locked") {
+                    return Err(syn::Error::new(
+                        attr.span(),
+                        "Wire enums are opaque; field policies require a named Wire struct",
+                    ));
+                }
+            }
+        }
+        return Ok(quote! {
+            impl #impl_generics #core::Wire for #name #ty_generics #where_clause {
+                fn shape() -> #p::Shape { #p::Shape::Leaf(#p::Leaf::Opaque) }
+                fn read(&self, path: &[&str]) -> Result<#p::Value, #core::PathError> {
+                    #p::leaf_get(self, path)
+                }
+                fn edit(&self, path: &[&str], value: Option<#p::Value>) -> Result<#p::Edit<Self>, #core::PathError> {
+                    #p::leaf_edit(path, value, #p::Leaf::Opaque)
+                }
+            }
+        });
+    }
+    let Data::Struct(data) = &input.data else {
+        return Err(syn::Error::new(
+            input.span(),
+            "Wire requires a named struct or an opaque enum",
+        ));
+    };
+    let Fields::Named(fields) = &data.fields else {
+        return Err(syn::Error::new(input.span(), "Wire requires named fields"));
+    };
+    let serde = serde_names(&input.attrs, false, false)?;
+    let mut names = std::collections::BTreeSet::new();
+    let mut descriptors = Vec::new();
+    let mut readers = Vec::new();
+    let mut path_edits = Vec::new();
+    let mut guards = Vec::new();
+    let mut merge = Vec::new();
+    let mut key_found = false;
+
+    for f in &fields.named {
+        let ident = f
+            .ident
+            .as_ref()
+            .ok_or_else(|| syn::Error::new(f.span(), "named field required"))?;
+        let raw = ident.to_string();
+        let raw = raw.strip_prefix("r#").unwrap_or(&raw);
+        let attrs = options(&f.attrs, true)?;
+        let rename = serde_names(&f.attrs, true, attrs.skip)?;
+        if attrs.skip && !has_serde_skip(&f.attrs)? {
+            return Err(syn::Error::new(
+                f.span(),
+                "standalone #[wire(skip)] requires #[serde(skip)]",
+            ));
+        }
+        let label = rename.unwrap_or_else(|| apply_case(raw, serde.as_deref()));
+        if label.is_empty()
+            || label.contains('.')
+            || label.chars().any(char::is_control)
+            || !names.insert(label.clone())
+        {
+            return Err(syn::Error::new(
+                f.span(),
+                "Wire field names must be distinct, nonempty path segments",
+            ));
+        }
+        let is_key = opts.key.as_ref().is_some_and(|k| k.value() == label);
+        if is_key && attrs.skip {
+            return Err(syn::Error::new(f.span(), "the Wire identity cannot be skipped"));
+        }
+        key_found |= is_key;
+        let is_locked = attrs.locked;
+        let as_string = attrs.as_string;
+        let ty = &f.ty;
+        let label = LitStr::new(&label, f.span());
+        let shape = if attrs.skip {
+            quote!(|| #p::Shape::Skip)
+        } else if attrs.leaf {
+            quote!(|| #p::Shape::Leaf(#p::Leaf::Opaque))
+        } else if as_string {
+            quote!(#p::as_string_shape::<#ty>)
+        } else {
+            quote!(<#ty as #core::Wire>::shape)
+        };
+
+        descriptors.push(
+            quote!(#p::Field { name: #label, shape: #shape, locked: #is_locked, as_string: #as_string }),
+        );
+        if attrs.skip {
+            readers.push(quote!(#label => Err(#core::PathError::Protected)));
+            guards.push(quote!(#label => return Err(#core::PathError::Protected)));
+            continue;
+        }
+        let read = if attrs.leaf {
+            quote!(#p::leaf_get(&self.#ident, tail))
+        } else if as_string {
+            quote!(#p::read_as_string(&self.#ident, tail))
+        } else {
+            quote!(<#ty as #core::Wire>::read(&self.#ident, tail))
+        };
+        readers.push(quote!(#label => #read));
+
+        let edit = if attrs.leaf {
+            quote!(#p::leaf_edit::<#ty>(tail, value, #p::Leaf::Opaque))
+        } else {
+            quote!(<#ty as #core::Wire>::edit(&self.#ident, tail, value))
+        };
+        if !is_locked && !is_key {
+            path_edits.push(quote!(#label => {
+                let edit = #edit?;
+                Ok(Box::new(move |state| edit(&mut state.#ident)))
+            }));
+        }
+        let is_guarded = quote!(#is_locked || #is_key || #p::protected_echo((#shape)()));
+        guards.push(quote!(#label => {
+            if #is_guarded {
+                let tail: &[&str] = &[];
+                if #read? != *incoming { return Err(#core::PathError::Protected); }
+            }
+        }));
+        merge.push(quote!(#label => {
+            if !(#is_guarded) {
+                let tail: &[&str] = &[];
+                let value = Some(incoming);
+                let edit = #edit?;
+                edits.push(Box::new(move |state| edit(&mut state.#ident)));
+            }
+        }));
+    }
+    if let Some(key) = &opts.key
+        && !key_found
+    {
+        return Err(syn::Error::new(
+            key.span(),
+            "identity must name a Wire field (after serde renaming)",
+        ));
+    }
+    let key = opts
+        .key
+        .map_or_else(|| quote!(None::<&str>), |key| quote!(Some(#key)));
+
+    Ok(quote! {
+        impl #impl_generics #core::Wire for #name #ty_generics #where_clause {
+            fn shape() -> #p::Shape {
+                #p::Shape::named::<Self>(const { &[#(#descriptors),*] }, #key)
+            }
+            fn read(&self, path: &[&str]) -> Result<#p::Value, #core::PathError> {
+                if let Some((head, tail)) = path.split_first() {
+                    return match *head {
+                        #(#readers,)*
+                        _ => Err(#core::PathError::Unknown),
+                    };
+                }
+                let mut value = #p::Value::Object(Default::default());
+                if let #p::Value::Object(object) = &mut value {
+                    for field in Self::shape().fields() {
+                        if !matches!((field.shape)(), #p::Shape::Skip) {
+                            object.insert(field.name.into(), self.read(&[field.name])?);
+                        }
+                    }
+                }
+                Ok(value)
+            }
+            fn edit(&self, path: &[&str], value: Option<#p::Value>) -> Result<#p::Edit<Self>, #core::PathError> {
+                if let Some((head, tail)) = path.split_first() {
+                    Self::shape().check_path(path)?;
+                    return match *head {
+                        #(#path_edits,)*
+                        _ => Err(#core::PathError::Protected),
+                    };
+                }
+                let shape = Self::shape();
+                let value = value.ok_or(if shape.protected() || #key.is_some() {
+                    #core::PathError::Protected
+                } else {
+                    #core::PathError::Value
+                })?;
+                if !shape.protected() && #key.is_none() {
+                    let next = #p::decode_new(shape, value)?;
+                    return Ok(Box::new(move |state| *state = next));
+                }
+                let #p::Value::Object(object) = value else { return Err(#core::PathError::Value); };
+                for (field_name, incoming) in &object {
+                    match field_name.as_str() {
+                        #(#guards,)*
+                        _ => return Err(#core::PathError::Unknown),
+                    }
+                }
+                let mut edits: Vec<#p::Edit<Self>> = Vec::new();
+                for (field_name, incoming) in object {
+                    match field_name.as_str() {
+                        #(#merge,)*
+                        _ => return Err(#core::PathError::Unknown),
+                    }
+                }
+                Ok(Box::new(move |state| { for edit in edits { edit(state); } }))
+            }
+        }
+    })
+}
+
+fn has_serde_skip(attrs: &[Attribute]) -> Result<bool> {
+    let mut skipped = false;
+    for attr in attrs.iter().filter(|a| a.path().is_ident("serde")) {
+        let entries =
+            attr.parse_args_with(syn::punctuated::Punctuated::<syn::Meta, Token![,]>::parse_terminated)?;
+        skipped |= entries
+            .iter()
+            .any(|entry| matches!(entry, syn::Meta::Path(path) if path.is_ident("skip")));
+    }
+    Ok(skipped)
+}
+
+// A write policy must refer to the same field names as serde in both directions.
+// Reject attributes that replace, alias or flatten those fields.
+fn serde_names(attrs: &[Attribute], field: bool, skipped: bool) -> Result<Option<String>> {
+    let mut rename = None;
+    for attr in attrs.iter().filter(|a| a.path().is_ident("serde")) {
+        attr.parse_nested_meta(|meta| {
+            let rule = if field { "rename" } else { "rename_all" };
+            if meta.path.is_ident(rule) {
+                if rename.is_some() { return Err(meta.error("duplicate serde wire name")); }
+                let value = meta.value()?.parse::<LitStr>()?;
+                if !field && !["lowercase", "UPPERCASE", "PascalCase", "camelCase",
+                    "snake_case", "SCREAMING_SNAKE_CASE", "kebab-case", "SCREAMING-KEBAB-CASE"]
+                    .contains(&value.value().as_str())
+                { return Err(meta.error("unknown serde rename_all rule")); }
+                rename = Some(value.value());
+                return Ok(());
+            }
+            if meta.path.is_ident("default") || (field && meta.path.is_ident("skip_serializing_if")) {
+                if meta.input.peek(Token![=]) { let _: LitStr = meta.value()?.parse()?; }
+                return Ok(());
+            }
+            if (!field && meta.path.is_ident("deny_unknown_fields")) || (skipped && meta.path.is_ident("skip")) {
+                return Ok(());
+            }
+            Err(meta.error("this serde option is not supported on Wire structs or fields; use matching serde and Wire field names"))
+        })?;
+    }
+    Ok(rename)
+}
+
+fn apply_case(field: &str, rule: Option<&str>) -> String {
+    fn pascal(field: &str) -> String {
+        let mut capitalize = true;
+        let mut output = String::new();
+        for ch in field.chars() {
+            if ch == '_' {
+                capitalize = true;
+            } else {
+                output.push(if capitalize { ch.to_ascii_uppercase() } else { ch });
+                capitalize = false;
+            }
+        }
+        output
+    }
+    match rule {
+        Some("UPPERCASE" | "SCREAMING_SNAKE_CASE") => field.to_ascii_uppercase(),
+        Some("kebab-case") => field.replace('_', "-"),
+        Some("SCREAMING-KEBAB-CASE") => field.to_ascii_uppercase().replace('_', "-"),
+        Some("PascalCase") => pascal(field),
+        Some("camelCase") => {
+            let mut field = pascal(field);
+            if let Some(first) = field.get_mut(..1) {
+                first.make_ascii_lowercase();
+            }
+            field
+        }
+        _ => field.to_owned(),
+    }
+}

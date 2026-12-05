@@ -6,20 +6,37 @@
 
 Server-driven, reactive components for Laravel for Rust, rendered with oxblade and driven by Livewire's own JavaScript (not affiliated with Livewire). Community package, not affiliated with Laravel.
 
-**Status:** in development, not released yet.
+**Status:** the framework-free protocol core and `Wire` derive are in development. The Laravel adapter and browser bundle are not included yet.
 
 ## Quick start
 
 ```toml
 [dependencies]
 oxwire = { git = "https://github.com/bowerbird-si/oxwire" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 ```
 
 ```rust
-//! Quick start: the README shows this program, and CI builds and runs it.
+//! Sign, verify and hydrate a component's state without a framework.
 
-fn main() {
-    println!("oxwire {}", oxwire::version());
+use oxwire::{Memo, Path, SnapshotKeys, Wire, dehydrate};
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize, Wire)]
+struct Counter {
+    count: i32,
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut counter = Counter { count: 0 };
+    counter.set(&Path::parse("count")?, serde_json::json!("5"))?;
+
+    let keys = SnapshotKeys::new(&[7; 32], &[])?;
+    let snapshot = keys.sign(&Memo::default(), &Default::default(), &dehydrate(&counter)?)?;
+    let restored: Counter = keys.verify(&snapshot)?.hydrate()?;
+    assert_eq!(restored.count, 5);
+    Ok(())
 }
 ```
 
@@ -36,10 +53,12 @@ See the [guide](docs/index.md).
 | Crate | Framework | MSRV |
 | --- | --- | --- |
 | `oxwire` | none | 1.99 |
+| `oxwire-core` | none | 1.99 |
+| `oxwire-macros` | none | 1.99 |
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-1 tests (counted by `kit readme`)
+21 tests · 3 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 ## Contributing
@@ -51,9 +70,9 @@ sure, open an issue first.
 
 ## Credits
 
-The [Livewire](https://github.com/livewire/livewire) client drives Oxwire.
-See the [third-party notices](NOTICE) for the bundled code and
-the [conformance guide](conformance/README.md) to check protocol compatibility.
+Oxwire speaks the update and snapshot protocol of [Livewire 4.4.11](https://github.com/livewire/livewire/tree/v4.4.11), and the unmodified Livewire client drives it.
+See the [notices](NOTICE) for the bundled code and provenance, and the
+[conformance guide](conformance/README.md) to check protocol compatibility.
 
 ## Status and licence
 

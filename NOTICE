@@ -8,3 +8,8 @@ NProgress, Floating UI core, DOM, and utils, SortableJS, focus-trap, and tabbabl
 The upstream lock file identifies these dependencies as MIT. Their pinned
 versions and license texts ship with the bundles in
 crates/oxwire/assets/livewire/THIRD-PARTY-NOTICES.txt.
+
+Parts of oxwire-core follow the behaviour of Livewire v4.4.11 (MIT,
+Copyright (c) Caleb Porzio) and say so in a provenance comment next to the
+code. Livewire's licence text is kept, unchanged, in
+crates/oxwire/assets/livewire/LICENSE-livewire.md.
