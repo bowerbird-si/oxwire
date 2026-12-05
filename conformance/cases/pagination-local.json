@@ -1,0 +1,12 @@
+{
+  "id": "pagination-local",
+  "path": "/pagination-local?page=2",
+  "steps": [
+    { "text": "#local-row", "equals": "Second" },
+    { "query": "page", "equals": "2" },
+    { "click": "#prev-local" },
+    { "idle": true, "updates": 1 },
+    { "text": "#local-row", "equals": "First" },
+    { "query": "page", "equals": "2" }
+  ]
+}

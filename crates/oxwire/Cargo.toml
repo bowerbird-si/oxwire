@@ -5,7 +5,7 @@ documentation = "https://docs.rs/oxwire"
 readme = "README.md"
 keywords = ["oxwire", "laravel", "livewire", "blade", "components"]
 categories = ["web-programming"]
-include = ["src/**", "examples/**", "assets/livewire/**", "assets/views/**", "README.md", "LICENSE", "NOTICE", "Cargo.toml"]
+include = ["src/**", "examples/**", "assets/livewire/**", "assets/views/**", "assets/pagination/**", "README.md", "LICENSE", "NOTICE", "Cargo.toml"]
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -16,6 +16,9 @@ authors.workspace = true
 
 [features]
 testing = ["dep:cookie", "dep:form_urlencoded", "dep:scraper"]
+database-sqlite = ["laravel/database-sqlite"]
+database-postgres = ["laravel/database-postgres"]
+database-mysql = ["laravel/database-mysql"]
 
 [dependencies]
 oxwire-core.workspace = true

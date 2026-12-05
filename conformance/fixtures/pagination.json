@@ -1,0 +1,426 @@
+{
+  "schema": 1,
+  "case": "pagination",
+  "provenance": {
+    "generator": "conformance/driver/record.mjs",
+    "backend": "php",
+    "origin": "http://127.0.0.1:19813",
+    "node": "v22.23.5",
+    "chromium": "159.0.8154.6",
+    "php": "8.4.27",
+    "framework": "v13.39.0",
+    "livewire": "v4.4.11",
+    "livewireCommit": "53f6c77b796cd7eb310300875afa877cfdf86bf5",
+    "composerLockSha256": "dbc0b427444f261c1d4ad61030ecef88c44ebe2cbe87614ad39de353378238bc",
+    "clock": "2026-12-04T10:00:00+00:00",
+    "debug": false
+  },
+  "bundles": {
+    "normal": {
+      "assetSha384": "58df645dcf594e87a5c41c4e9351c87a6b29be42d09f9cd3aa24af008b03d7b3aa53da252c614e1f92edd48a8aaafda1",
+      "initial": "<div wire:key=\"pagination-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;show&quot;:false,&quot;before&quot;:0,&quot;after&quot;:0,&quot;paginators&quot;:[[],{&quot;s&quot;:&quot;arr&quot;}]},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;pagination-panel&quot;,&quot;path&quot;:&quot;pagination&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;pagination&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;3bc365e842f7651d0c665d28b810354f34cb55b80989ea118747daf9fa9da0cb&quot;}\" wire:effects=\"[]\" wire:id=\"273fdd106845612e7594\" wire:name=\"pagination-panel\"><button id=\"reveal-pagination\" wire:click=\"reveal\">Reveal</button><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></div>\n",
+      "updates": [
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"show\":false,\"before\":0,\"after\":0,\"paginators\":[[],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"pagination-panel\",\"path\":\"pagination\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"pagination\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"3bc365e842f7651d0c665d28b810354f34cb55b80989ea118747daf9fa9da0cb\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "reveal",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"show\":true,\"before\":0,\"after\":0,\"paginators\":[{\"page\":1,\"other\":1,\"cursor\":\"\"},{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"pagination-panel\",\"path\":\"pagination\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"pagination\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"c4f2b97674e88f2ae2cc386dd0527eb670a508124b1852cfe3484d07a8d0575f\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"pagination-panel\"><button id=\"reveal-pagination\" wire:click=\"reveal\">Reveal</button><!--[if BLOCK]><![endif]--><output id=\"numbered-row\">First</output><output id=\"simple-row\">First</output><output id=\"cursor-row\">First</output><output id=\"pagination-path\">pagination</output><output id=\"page-hooks\">0:0</output><button id=\"next-numbered\" wire:click=\"nextPage\">Next</button><button id=\"next-simple\" wire:click=\"nextPage('other')\">Next other</button><button id=\"next-cursor\" wire:click=\"setPage('eyJpZCI6MSwiX3BvaW50c1RvTmV4dEl0ZW1zIjp0cnVlfQ','cursor')\">Next cursor</button><div id=\"numbered-links\"><div>\n    <!--[if BLOCK]><![endif]-->        <nav class=\"d-flex justify-items-center justify-content-between\">\n            <div class=\"d-flex justify-content-between flex-fill d-sm-none\">\n                <ul class=\"pagination\">\n                    \n                    <!--[if BLOCK]><![endif]-->                        <li class=\"page-item disabled\" aria-disabled=\"true\">\n                            <span class=\"page-link\">&laquo; Previous</span>\n                        </li>\n                    <!--[if ENDBLOCK]><![endif]-->\n                    \n                    <!--[if BLOCK]><![endif]-->                        <li class=\"page-item\">\n                            <button type=\"button\" dusk=\"nextPage\" class=\"page-link\" wire:click=\"nextPage('page')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\" wire:loading.attr=\"disabled\">Next &raquo;</button>\n                        </li>\n                    <!--[if ENDBLOCK]><![endif]-->                </ul>\n            </div>\n\n            <div class=\"d-none flex-sm-fill d-sm-flex align-items-sm-center justify-content-sm-between\">\n                <div>\n                    <p class=\"small text-muted\">\n                        Showing\n                        <span class=\"fw-semibold\">1</span>\n                        to\n                        <span class=\"fw-semibold\">1</span>\n                        of\n                        <span class=\"fw-semibold\">2</span>\n                        results\n                    </p>\n                </div>\n\n                <div>\n                    <ul class=\"pagination\">\n                        \n                        <!--[if BLOCK]><![endif]-->                            <li class=\"page-item disabled\" aria-disabled=\"true\" aria-label=\"&laquo; Previous\">\n                                <span class=\"page-link\" aria-hidden=\"true\">&lsaquo;</span>\n                            </li>\n                        <!--[if ENDBLOCK]><![endif]-->\n                        \n                        <!--[if BLOCK]><![endif]-->                            \n                            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->\n                            \n                            <!--[if BLOCK]><![endif]-->                                <!--[if BLOCK]><![endif]-->                                    <!--[if BLOCK]><![endif]-->                                        <li class=\"page-item active\" wire:key=\"paginator-page-page-1\" aria-current=\"page\"><span class=\"page-link\">1</span></li>\n                                    <!--[if ENDBLOCK]><![endif]-->                                                                    <!--[if BLOCK]><![endif]-->                                        <li class=\"page-item\" wire:key=\"paginator-page-page-2\"><button type=\"button\" class=\"page-link\" wire:click=\"gotoPage(2, 'page')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\">2</button></li>\n                                    <!--[if ENDBLOCK]><![endif]-->                                <!--[if ENDBLOCK]><![endif]-->                            <!--[if ENDBLOCK]><![endif]-->                        <!--[if ENDBLOCK]><![endif]-->\n                        \n                        <!--[if BLOCK]><![endif]-->                            <li class=\"page-item\">\n                                <button type=\"button\" dusk=\"nextPage\" class=\"page-link\" wire:click=\"nextPage('page')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\" wire:loading.attr=\"disabled\" aria-label=\"Next &raquo;\">&rsaquo;</button>\n                            </li>\n                        <!--[if ENDBLOCK]><![endif]-->                    </ul>\n                </div>\n            </div>\n        </nav>\n    <!--[if ENDBLOCK]><![endif]--></div>\n</div><div id=\"simple-links\"><div>\n    <!--[if BLOCK]><![endif]-->        <nav role=\"navigation\" aria-label=\"Pagination Navigation\" class=\"flex justify-between\">\n            <span>\n                \n                <!--[if BLOCK]><![endif]-->                    <span class=\"relative inline-flex items-center px-4 py-2 text-sm font-medium text-gray-500 bg-white border border-gray-300 cursor-default leading-5 rounded-md dark:text-gray-600 dark:bg-gray-800 dark:border-gray-600\">\n                        &laquo; Previous\n                    </span>\n                <!--[if ENDBLOCK]><![endif]-->            </span>\n\n            <span>\n                \n                <!--[if BLOCK]><![endif]-->                    <!--[if BLOCK]><![endif]-->                        <button type=\"button\" wire:click=\"nextPage('other')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\" wire:loading.attr=\"disabled\" dusk=\"nextPage.other\" class=\"relative inline-flex items-center px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 leading-5 rounded-md hover:text-gray-500 focus:outline-none focus:ring ring-blue-300 focus:border-blue-300 active:bg-gray-100 active:text-gray-700 transition ease-in-out duration-150 dark:bg-gray-800 dark:border-gray-600 dark:text-gray-300 dark:focus:border-blue-700 dark:active:bg-gray-700 dark:active:text-gray-300\">\n                                Next &raquo;\n                        </button>\n                    <!--[if ENDBLOCK]><![endif]-->                <!--[if ENDBLOCK]><![endif]-->            </span>\n        </nav>\n    <!--[if ENDBLOCK]><![endif]--></div>\n</div><!--[if ENDBLOCK]><![endif]--></div>\n",
+                    "url": {
+                      "paginators.page": {
+                        "as": "page",
+                        "use": "push",
+                        "alwaysShow": false,
+                        "except": null
+                      },
+                      "paginators.other": {
+                        "as": "other",
+                        "use": "push",
+                        "alwaysShow": false,
+                        "except": null
+                      },
+                      "paginators.cursor": {
+                        "as": "cursor",
+                        "use": "push",
+                        "alwaysShow": false,
+                        "except": null
+                      }
+                    }
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"show\":true,\"before\":0,\"after\":0,\"paginators\":[{\"page\":1,\"other\":1,\"cursor\":\"\"},{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"pagination-panel\",\"path\":\"pagination\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"pagination\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"c4f2b97674e88f2ae2cc386dd0527eb670a508124b1852cfe3484d07a8d0575f\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "gotoPage",
+                      "params": [
+                        2,
+                        "page"
+                      ],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"show\":true,\"before\":1,\"after\":2,\"paginators\":[{\"page\":2,\"other\":1,\"cursor\":\"\"},{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"pagination-panel\",\"path\":\"pagination\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"pagination\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d1191be0037abfde6be04ee8fc99a6b3fc3f49be33f97e7562a458ee23ac56b8\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"pagination-panel\"><button id=\"reveal-pagination\" wire:click=\"reveal\">Reveal</button><!--[if BLOCK]><![endif]--><output id=\"numbered-row\">Second</output><output id=\"simple-row\">First</output><output id=\"cursor-row\">First</output><output id=\"pagination-path\">pagination</output><output id=\"page-hooks\">1:2</output><button id=\"next-numbered\" wire:click=\"nextPage\">Next</button><button id=\"next-simple\" wire:click=\"nextPage('other')\">Next other</button><button id=\"next-cursor\" wire:click=\"setPage('eyJpZCI6MSwiX3BvaW50c1RvTmV4dEl0ZW1zIjp0cnVlfQ','cursor')\">Next cursor</button><div id=\"numbered-links\"><div>\n    <!--[if BLOCK]><![endif]-->        <nav class=\"d-flex justify-items-center justify-content-between\">\n            <div class=\"d-flex justify-content-between flex-fill d-sm-none\">\n                <ul class=\"pagination\">\n                    \n                    <!--[if BLOCK]><![endif]-->                        <li class=\"page-item\">\n                            <button type=\"button\" dusk=\"previousPage\" class=\"page-link\" wire:click=\"previousPage('page')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\" wire:loading.attr=\"disabled\">&laquo; Previous</button>\n                        </li>\n                    <!--[if ENDBLOCK]><![endif]-->\n                    \n                    <!--[if BLOCK]><![endif]-->                        <li class=\"page-item disabled\" aria-disabled=\"true\">\n                            <span class=\"page-link\" aria-hidden=\"true\">Next &raquo;</span>\n                        </li>\n                    <!--[if ENDBLOCK]><![endif]-->                </ul>\n            </div>\n\n            <div class=\"d-none flex-sm-fill d-sm-flex align-items-sm-center justify-content-sm-between\">\n                <div>\n                    <p class=\"small text-muted\">\n                        Showing\n                        <span class=\"fw-semibold\">2</span>\n                        to\n                        <span class=\"fw-semibold\">2</span>\n                        of\n                        <span class=\"fw-semibold\">2</span>\n                        results\n                    </p>\n                </div>\n\n                <div>\n                    <ul class=\"pagination\">\n                        \n                        <!--[if BLOCK]><![endif]-->                            <li class=\"page-item\">\n                                <button type=\"button\" dusk=\"previousPage\" class=\"page-link\" wire:click=\"previousPage('page')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\" wire:loading.attr=\"disabled\" aria-label=\"&laquo; Previous\">&lsaquo;</button>\n                            </li>\n                        <!--[if ENDBLOCK]><![endif]-->\n                        \n                        <!--[if BLOCK]><![endif]-->                            \n                            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->\n                            \n                            <!--[if BLOCK]><![endif]-->                                <!--[if BLOCK]><![endif]-->                                    <!--[if BLOCK]><![endif]-->                                        <li class=\"page-item\" wire:key=\"paginator-page-page-1\"><button type=\"button\" class=\"page-link\" wire:click=\"gotoPage(1, 'page')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\">1</button></li>\n                                    <!--[if ENDBLOCK]><![endif]-->                                                                    <!--[if BLOCK]><![endif]-->                                        <li class=\"page-item active\" wire:key=\"paginator-page-page-2\" aria-current=\"page\"><span class=\"page-link\">2</span></li>\n                                    <!--[if ENDBLOCK]><![endif]-->                                <!--[if ENDBLOCK]><![endif]-->                            <!--[if ENDBLOCK]><![endif]-->                        <!--[if ENDBLOCK]><![endif]-->\n                        \n                        <!--[if BLOCK]><![endif]-->                            <li class=\"page-item disabled\" aria-disabled=\"true\" aria-label=\"Next &raquo;\">\n                                <span class=\"page-link\" aria-hidden=\"true\">&rsaquo;</span>\n                            </li>\n                        <!--[if ENDBLOCK]><![endif]-->                    </ul>\n                </div>\n            </div>\n        </nav>\n    <!--[if ENDBLOCK]><![endif]--></div>\n</div><div id=\"simple-links\"><div>\n    <!--[if BLOCK]><![endif]-->        <nav role=\"navigation\" aria-label=\"Pagination Navigation\" class=\"flex justify-between\">\n            <span>\n                \n                <!--[if BLOCK]><![endif]-->                    <span class=\"relative inline-flex items-center px-4 py-2 text-sm font-medium text-gray-500 bg-white border border-gray-300 cursor-default leading-5 rounded-md dark:text-gray-600 dark:bg-gray-800 dark:border-gray-600\">\n                        &laquo; Previous\n                    </span>\n                <!--[if ENDBLOCK]><![endif]-->            </span>\n\n            <span>\n                \n                <!--[if BLOCK]><![endif]-->                    <!--[if BLOCK]><![endif]-->                        <button type=\"button\" wire:click=\"nextPage('other')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\" wire:loading.attr=\"disabled\" dusk=\"nextPage.other\" class=\"relative inline-flex items-center px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 leading-5 rounded-md hover:text-gray-500 focus:outline-none focus:ring ring-blue-300 focus:border-blue-300 active:bg-gray-100 active:text-gray-700 transition ease-in-out duration-150 dark:bg-gray-800 dark:border-gray-600 dark:text-gray-300 dark:focus:border-blue-700 dark:active:bg-gray-700 dark:active:text-gray-300\">\n                                Next &raquo;\n                        </button>\n                    <!--[if ENDBLOCK]><![endif]-->                <!--[if ENDBLOCK]><![endif]-->            </span>\n        </nav>\n    <!--[if ENDBLOCK]><![endif]--></div>\n</div><!--[if ENDBLOCK]><![endif]--></div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"show\":true,\"before\":1,\"after\":2,\"paginators\":[{\"page\":2,\"other\":1,\"cursor\":\"\"},{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"pagination-panel\",\"path\":\"pagination\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"pagination\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d1191be0037abfde6be04ee8fc99a6b3fc3f49be33f97e7562a458ee23ac56b8\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "nextPage",
+                      "params": [
+                        "other"
+                      ],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"show\":true,\"before\":1,\"after\":2,\"paginators\":[{\"page\":2,\"other\":2,\"cursor\":\"\"},{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"pagination-panel\",\"path\":\"pagination\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"pagination\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"126fcf20d8526e979f57496f6b120e740f4ceb19b0284b0fc974b48b5072f2c7\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"pagination-panel\"><button id=\"reveal-pagination\" wire:click=\"reveal\">Reveal</button><!--[if BLOCK]><![endif]--><output id=\"numbered-row\">Second</output><output id=\"simple-row\">Second</output><output id=\"cursor-row\">First</output><output id=\"pagination-path\">pagination</output><output id=\"page-hooks\">1:2</output><button id=\"next-numbered\" wire:click=\"nextPage\">Next</button><button id=\"next-simple\" wire:click=\"nextPage('other')\">Next other</button><button id=\"next-cursor\" wire:click=\"setPage('eyJpZCI6MSwiX3BvaW50c1RvTmV4dEl0ZW1zIjp0cnVlfQ','cursor')\">Next cursor</button><div id=\"numbered-links\"><div>\n    <!--[if BLOCK]><![endif]-->        <nav class=\"d-flex justify-items-center justify-content-between\">\n            <div class=\"d-flex justify-content-between flex-fill d-sm-none\">\n                <ul class=\"pagination\">\n                    \n                    <!--[if BLOCK]><![endif]-->                        <li class=\"page-item\">\n                            <button type=\"button\" dusk=\"previousPage\" class=\"page-link\" wire:click=\"previousPage('page')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\" wire:loading.attr=\"disabled\">&laquo; Previous</button>\n                        </li>\n                    <!--[if ENDBLOCK]><![endif]-->\n                    \n                    <!--[if BLOCK]><![endif]-->                        <li class=\"page-item disabled\" aria-disabled=\"true\">\n                            <span class=\"page-link\" aria-hidden=\"true\">Next &raquo;</span>\n                        </li>\n                    <!--[if ENDBLOCK]><![endif]-->                </ul>\n            </div>\n\n            <div class=\"d-none flex-sm-fill d-sm-flex align-items-sm-center justify-content-sm-between\">\n                <div>\n                    <p class=\"small text-muted\">\n                        Showing\n                        <span class=\"fw-semibold\">2</span>\n                        to\n                        <span class=\"fw-semibold\">2</span>\n                        of\n                        <span class=\"fw-semibold\">2</span>\n                        results\n                    </p>\n                </div>\n\n                <div>\n                    <ul class=\"pagination\">\n                        \n                        <!--[if BLOCK]><![endif]-->                            <li class=\"page-item\">\n                                <button type=\"button\" dusk=\"previousPage\" class=\"page-link\" wire:click=\"previousPage('page')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\" wire:loading.attr=\"disabled\" aria-label=\"&laquo; Previous\">&lsaquo;</button>\n                            </li>\n                        <!--[if ENDBLOCK]><![endif]-->\n                        \n                        <!--[if BLOCK]><![endif]-->                            \n                            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->\n                            \n                            <!--[if BLOCK]><![endif]-->                                <!--[if BLOCK]><![endif]-->                                    <!--[if BLOCK]><![endif]-->                                        <li class=\"page-item\" wire:key=\"paginator-page-page-1\"><button type=\"button\" class=\"page-link\" wire:click=\"gotoPage(1, 'page')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\">1</button></li>\n                                    <!--[if ENDBLOCK]><![endif]-->                                                                    <!--[if BLOCK]><![endif]-->                                        <li class=\"page-item active\" wire:key=\"paginator-page-page-2\" aria-current=\"page\"><span class=\"page-link\">2</span></li>\n                                    <!--[if ENDBLOCK]><![endif]-->                                <!--[if ENDBLOCK]><![endif]-->                            <!--[if ENDBLOCK]><![endif]-->                        <!--[if ENDBLOCK]><![endif]-->\n                        \n                        <!--[if BLOCK]><![endif]-->                            <li class=\"page-item disabled\" aria-disabled=\"true\" aria-label=\"Next &raquo;\">\n                                <span class=\"page-link\" aria-hidden=\"true\">&rsaquo;</span>\n                            </li>\n                        <!--[if ENDBLOCK]><![endif]-->                    </ul>\n                </div>\n            </div>\n        </nav>\n    <!--[if ENDBLOCK]><![endif]--></div>\n</div><div id=\"simple-links\"><div>\n    <!--[if BLOCK]><![endif]-->        <nav role=\"navigation\" aria-label=\"Pagination Navigation\" class=\"flex justify-between\">\n            <span>\n                \n                <!--[if BLOCK]><![endif]-->                    <!--[if BLOCK]><![endif]-->                        <button\n                            type=\"button\" wire:click=\"previousPage('other')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\" wire:loading.attr=\"disabled\" dusk=\"previousPage.other\" class=\"relative inline-flex items-center px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 leading-5 rounded-md hover:text-gray-500 focus:outline-none focus:ring ring-blue-300 focus:border-blue-300 active:bg-gray-100 active:text-gray-700 transition ease-in-out duration-150 dark:bg-gray-800 dark:border-gray-600 dark:text-gray-300 dark:focus:border-blue-700 dark:active:bg-gray-700 dark:active:text-gray-300\">\n                                &laquo; Previous\n                        </button>\n                    <!--[if ENDBLOCK]><![endif]-->                <!--[if ENDBLOCK]><![endif]-->            </span>\n\n            <span>\n                \n                <!--[if BLOCK]><![endif]-->                    <span class=\"relative inline-flex items-center px-4 py-2 text-sm font-medium text-gray-500 bg-white border border-gray-300 cursor-default leading-5 rounded-md dark:text-gray-600 dark:bg-gray-800 dark:border-gray-600\">\n                        Next &raquo;\n                    </span>\n                <!--[if ENDBLOCK]><![endif]-->            </span>\n        </nav>\n    <!--[if ENDBLOCK]><![endif]--></div>\n</div><!--[if ENDBLOCK]><![endif]--></div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"show\":true,\"before\":1,\"after\":2,\"paginators\":[{\"page\":2,\"other\":2,\"cursor\":\"\"},{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"pagination-panel\",\"path\":\"pagination\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"pagination\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"126fcf20d8526e979f57496f6b120e740f4ceb19b0284b0fc974b48b5072f2c7\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "setPage",
+                      "params": [
+                        "eyJpZCI6MSwiX3BvaW50c1RvTmV4dEl0ZW1zIjp0cnVlfQ",
+                        "cursor"
+                      ],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"show\":true,\"before\":1,\"after\":2,\"paginators\":[{\"page\":2,\"other\":2,\"cursor\":\"eyJpZCI6MSwiX3BvaW50c1RvTmV4dEl0ZW1zIjp0cnVlfQ\"},{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"pagination-panel\",\"path\":\"pagination\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"pagination\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"6b3daa7edbfc84df7c9fab44fd53da89c4ca4ebb4efa916ce3c11d30d1ba0890\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"pagination-panel\"><button id=\"reveal-pagination\" wire:click=\"reveal\">Reveal</button><!--[if BLOCK]><![endif]--><output id=\"numbered-row\">Second</output><output id=\"simple-row\">Second</output><output id=\"cursor-row\">Second</output><output id=\"pagination-path\">pagination</output><output id=\"page-hooks\">1:2</output><button id=\"next-numbered\" wire:click=\"nextPage\">Next</button><button id=\"next-simple\" wire:click=\"nextPage('other')\">Next other</button><button id=\"next-cursor\" wire:click=\"setPage('','cursor')\">Next cursor</button><div id=\"numbered-links\"><div>\n    <!--[if BLOCK]><![endif]-->        <nav class=\"d-flex justify-items-center justify-content-between\">\n            <div class=\"d-flex justify-content-between flex-fill d-sm-none\">\n                <ul class=\"pagination\">\n                    \n                    <!--[if BLOCK]><![endif]-->                        <li class=\"page-item\">\n                            <button type=\"button\" dusk=\"previousPage\" class=\"page-link\" wire:click=\"previousPage('page')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\" wire:loading.attr=\"disabled\">&laquo; Previous</button>\n                        </li>\n                    <!--[if ENDBLOCK]><![endif]-->\n                    \n                    <!--[if BLOCK]><![endif]-->                        <li class=\"page-item disabled\" aria-disabled=\"true\">\n                            <span class=\"page-link\" aria-hidden=\"true\">Next &raquo;</span>\n                        </li>\n                    <!--[if ENDBLOCK]><![endif]-->                </ul>\n            </div>\n\n            <div class=\"d-none flex-sm-fill d-sm-flex align-items-sm-center justify-content-sm-between\">\n                <div>\n                    <p class=\"small text-muted\">\n                        Showing\n                        <span class=\"fw-semibold\">2</span>\n                        to\n                        <span class=\"fw-semibold\">2</span>\n                        of\n                        <span class=\"fw-semibold\">2</span>\n                        results\n                    </p>\n                </div>\n\n                <div>\n                    <ul class=\"pagination\">\n                        \n                        <!--[if BLOCK]><![endif]-->                            <li class=\"page-item\">\n                                <button type=\"button\" dusk=\"previousPage\" class=\"page-link\" wire:click=\"previousPage('page')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\" wire:loading.attr=\"disabled\" aria-label=\"&laquo; Previous\">&lsaquo;</button>\n                            </li>\n                        <!--[if ENDBLOCK]><![endif]-->\n                        \n                        <!--[if BLOCK]><![endif]-->                            \n                            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->\n                            \n                            <!--[if BLOCK]><![endif]-->                                <!--[if BLOCK]><![endif]-->                                    <!--[if BLOCK]><![endif]-->                                        <li class=\"page-item\" wire:key=\"paginator-page-page-1\"><button type=\"button\" class=\"page-link\" wire:click=\"gotoPage(1, 'page')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\">1</button></li>\n                                    <!--[if ENDBLOCK]><![endif]-->                                                                    <!--[if BLOCK]><![endif]-->                                        <li class=\"page-item active\" wire:key=\"paginator-page-page-2\" aria-current=\"page\"><span class=\"page-link\">2</span></li>\n                                    <!--[if ENDBLOCK]><![endif]-->                                <!--[if ENDBLOCK]><![endif]-->                            <!--[if ENDBLOCK]><![endif]-->                        <!--[if ENDBLOCK]><![endif]-->\n                        \n                        <!--[if BLOCK]><![endif]-->                            <li class=\"page-item disabled\" aria-disabled=\"true\" aria-label=\"Next &raquo;\">\n                                <span class=\"page-link\" aria-hidden=\"true\">&rsaquo;</span>\n                            </li>\n                        <!--[if ENDBLOCK]><![endif]-->                    </ul>\n                </div>\n            </div>\n        </nav>\n    <!--[if ENDBLOCK]><![endif]--></div>\n</div><div id=\"simple-links\"><div>\n    <!--[if BLOCK]><![endif]-->        <nav role=\"navigation\" aria-label=\"Pagination Navigation\" class=\"flex justify-between\">\n            <span>\n                \n                <!--[if BLOCK]><![endif]-->                    <!--[if BLOCK]><![endif]-->                        <button\n                            type=\"button\" wire:click=\"previousPage('other')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\" wire:loading.attr=\"disabled\" dusk=\"previousPage.other\" class=\"relative inline-flex items-center px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 leading-5 rounded-md hover:text-gray-500 focus:outline-none focus:ring ring-blue-300 focus:border-blue-300 active:bg-gray-100 active:text-gray-700 transition ease-in-out duration-150 dark:bg-gray-800 dark:border-gray-600 dark:text-gray-300 dark:focus:border-blue-700 dark:active:bg-gray-700 dark:active:text-gray-300\">\n                                &laquo; Previous\n                        </button>\n                    <!--[if ENDBLOCK]><![endif]-->                <!--[if ENDBLOCK]><![endif]-->            </span>\n\n            <span>\n                \n                <!--[if BLOCK]><![endif]-->                    <span class=\"relative inline-flex items-center px-4 py-2 text-sm font-medium text-gray-500 bg-white border border-gray-300 cursor-default leading-5 rounded-md dark:text-gray-600 dark:bg-gray-800 dark:border-gray-600\">\n                        Next &raquo;\n                    </span>\n                <!--[if ENDBLOCK]><![endif]-->            </span>\n        </nav>\n    <!--[if ENDBLOCK]><![endif]--></div>\n</div><!--[if ENDBLOCK]><![endif]--></div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        }
+      ],
+      "negative": {}
+    },
+    "csp": {
+      "assetSha384": "0e1f20b7010c0e642526db47fb6c56c1e59acc8c337580596423d283f30468414fd168820a47ee0fb2eedeff4793965e",
+      "initial": "<div wire:key=\"pagination-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;show&quot;:false,&quot;before&quot;:0,&quot;after&quot;:0,&quot;paginators&quot;:[[],{&quot;s&quot;:&quot;arr&quot;}]},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;pagination-panel&quot;,&quot;path&quot;:&quot;pagination&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;pagination&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;3bc365e842f7651d0c665d28b810354f34cb55b80989ea118747daf9fa9da0cb&quot;}\" wire:effects=\"[]\" wire:id=\"273fdd106845612e7594\" wire:name=\"pagination-panel\"><button id=\"reveal-pagination\" wire:click=\"reveal\">Reveal</button><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></div>\n",
+      "updates": [
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"show\":false,\"before\":0,\"after\":0,\"paginators\":[[],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"pagination-panel\",\"path\":\"pagination\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"pagination\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"3bc365e842f7651d0c665d28b810354f34cb55b80989ea118747daf9fa9da0cb\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "reveal",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"show\":true,\"before\":0,\"after\":0,\"paginators\":[{\"page\":1,\"other\":1,\"cursor\":\"\"},{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"pagination-panel\",\"path\":\"pagination\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"pagination\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"c4f2b97674e88f2ae2cc386dd0527eb670a508124b1852cfe3484d07a8d0575f\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"pagination-panel\"><button id=\"reveal-pagination\" wire:click=\"reveal\">Reveal</button><!--[if BLOCK]><![endif]--><output id=\"numbered-row\">First</output><output id=\"simple-row\">First</output><output id=\"cursor-row\">First</output><output id=\"pagination-path\">pagination</output><output id=\"page-hooks\">0:0</output><button id=\"next-numbered\" wire:click=\"nextPage\">Next</button><button id=\"next-simple\" wire:click=\"nextPage('other')\">Next other</button><button id=\"next-cursor\" wire:click=\"setPage('eyJpZCI6MSwiX3BvaW50c1RvTmV4dEl0ZW1zIjp0cnVlfQ','cursor')\">Next cursor</button><div id=\"numbered-links\"><div>\n    <!--[if BLOCK]><![endif]-->        <nav class=\"d-flex justify-items-center justify-content-between\">\n            <div class=\"d-flex justify-content-between flex-fill d-sm-none\">\n                <ul class=\"pagination\">\n                    \n                    <!--[if BLOCK]><![endif]-->                        <li class=\"page-item disabled\" aria-disabled=\"true\">\n                            <span class=\"page-link\">&laquo; Previous</span>\n                        </li>\n                    <!--[if ENDBLOCK]><![endif]-->\n                    \n                    <!--[if BLOCK]><![endif]-->                        <li class=\"page-item\">\n                            <button type=\"button\" dusk=\"nextPage\" class=\"page-link\" wire:click=\"nextPage('page')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\" wire:loading.attr=\"disabled\">Next &raquo;</button>\n                        </li>\n                    <!--[if ENDBLOCK]><![endif]-->                </ul>\n            </div>\n\n            <div class=\"d-none flex-sm-fill d-sm-flex align-items-sm-center justify-content-sm-between\">\n                <div>\n                    <p class=\"small text-muted\">\n                        Showing\n                        <span class=\"fw-semibold\">1</span>\n                        to\n                        <span class=\"fw-semibold\">1</span>\n                        of\n                        <span class=\"fw-semibold\">2</span>\n                        results\n                    </p>\n                </div>\n\n                <div>\n                    <ul class=\"pagination\">\n                        \n                        <!--[if BLOCK]><![endif]-->                            <li class=\"page-item disabled\" aria-disabled=\"true\" aria-label=\"&laquo; Previous\">\n                                <span class=\"page-link\" aria-hidden=\"true\">&lsaquo;</span>\n                            </li>\n                        <!--[if ENDBLOCK]><![endif]-->\n                        \n                        <!--[if BLOCK]><![endif]-->                            \n                            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->\n                            \n                            <!--[if BLOCK]><![endif]-->                                <!--[if BLOCK]><![endif]-->                                    <!--[if BLOCK]><![endif]-->                                        <li class=\"page-item active\" wire:key=\"paginator-page-page-1\" aria-current=\"page\"><span class=\"page-link\">1</span></li>\n                                    <!--[if ENDBLOCK]><![endif]-->                                                                    <!--[if BLOCK]><![endif]-->                                        <li class=\"page-item\" wire:key=\"paginator-page-page-2\"><button type=\"button\" class=\"page-link\" wire:click=\"gotoPage(2, 'page')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\">2</button></li>\n                                    <!--[if ENDBLOCK]><![endif]-->                                <!--[if ENDBLOCK]><![endif]-->                            <!--[if ENDBLOCK]><![endif]-->                        <!--[if ENDBLOCK]><![endif]-->\n                        \n                        <!--[if BLOCK]><![endif]-->                            <li class=\"page-item\">\n                                <button type=\"button\" dusk=\"nextPage\" class=\"page-link\" wire:click=\"nextPage('page')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\" wire:loading.attr=\"disabled\" aria-label=\"Next &raquo;\">&rsaquo;</button>\n                            </li>\n                        <!--[if ENDBLOCK]><![endif]-->                    </ul>\n                </div>\n            </div>\n        </nav>\n    <!--[if ENDBLOCK]><![endif]--></div>\n</div><div id=\"simple-links\"><div>\n    <!--[if BLOCK]><![endif]-->        <nav role=\"navigation\" aria-label=\"Pagination Navigation\" class=\"flex justify-between\">\n            <span>\n                \n                <!--[if BLOCK]><![endif]-->                    <span class=\"relative inline-flex items-center px-4 py-2 text-sm font-medium text-gray-500 bg-white border border-gray-300 cursor-default leading-5 rounded-md dark:text-gray-600 dark:bg-gray-800 dark:border-gray-600\">\n                        &laquo; Previous\n                    </span>\n                <!--[if ENDBLOCK]><![endif]-->            </span>\n\n            <span>\n                \n                <!--[if BLOCK]><![endif]-->                    <!--[if BLOCK]><![endif]-->                        <button type=\"button\" wire:click=\"nextPage('other')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\" wire:loading.attr=\"disabled\" dusk=\"nextPage.other\" class=\"relative inline-flex items-center px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 leading-5 rounded-md hover:text-gray-500 focus:outline-none focus:ring ring-blue-300 focus:border-blue-300 active:bg-gray-100 active:text-gray-700 transition ease-in-out duration-150 dark:bg-gray-800 dark:border-gray-600 dark:text-gray-300 dark:focus:border-blue-700 dark:active:bg-gray-700 dark:active:text-gray-300\">\n                                Next &raquo;\n                        </button>\n                    <!--[if ENDBLOCK]><![endif]-->                <!--[if ENDBLOCK]><![endif]-->            </span>\n        </nav>\n    <!--[if ENDBLOCK]><![endif]--></div>\n</div><!--[if ENDBLOCK]><![endif]--></div>\n",
+                    "url": {
+                      "paginators.page": {
+                        "as": "page",
+                        "use": "push",
+                        "alwaysShow": false,
+                        "except": null
+                      },
+                      "paginators.other": {
+                        "as": "other",
+                        "use": "push",
+                        "alwaysShow": false,
+                        "except": null
+                      },
+                      "paginators.cursor": {
+                        "as": "cursor",
+                        "use": "push",
+                        "alwaysShow": false,
+                        "except": null
+                      }
+                    }
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"show\":true,\"before\":0,\"after\":0,\"paginators\":[{\"page\":1,\"other\":1,\"cursor\":\"\"},{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"pagination-panel\",\"path\":\"pagination\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"pagination\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"c4f2b97674e88f2ae2cc386dd0527eb670a508124b1852cfe3484d07a8d0575f\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "gotoPage",
+                      "params": [
+                        2,
+                        "page"
+                      ],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"show\":true,\"before\":1,\"after\":2,\"paginators\":[{\"page\":2,\"other\":1,\"cursor\":\"\"},{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"pagination-panel\",\"path\":\"pagination\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"pagination\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d1191be0037abfde6be04ee8fc99a6b3fc3f49be33f97e7562a458ee23ac56b8\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"pagination-panel\"><button id=\"reveal-pagination\" wire:click=\"reveal\">Reveal</button><!--[if BLOCK]><![endif]--><output id=\"numbered-row\">Second</output><output id=\"simple-row\">First</output><output id=\"cursor-row\">First</output><output id=\"pagination-path\">pagination</output><output id=\"page-hooks\">1:2</output><button id=\"next-numbered\" wire:click=\"nextPage\">Next</button><button id=\"next-simple\" wire:click=\"nextPage('other')\">Next other</button><button id=\"next-cursor\" wire:click=\"setPage('eyJpZCI6MSwiX3BvaW50c1RvTmV4dEl0ZW1zIjp0cnVlfQ','cursor')\">Next cursor</button><div id=\"numbered-links\"><div>\n    <!--[if BLOCK]><![endif]-->        <nav class=\"d-flex justify-items-center justify-content-between\">\n            <div class=\"d-flex justify-content-between flex-fill d-sm-none\">\n                <ul class=\"pagination\">\n                    \n                    <!--[if BLOCK]><![endif]-->                        <li class=\"page-item\">\n                            <button type=\"button\" dusk=\"previousPage\" class=\"page-link\" wire:click=\"previousPage('page')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\" wire:loading.attr=\"disabled\">&laquo; Previous</button>\n                        </li>\n                    <!--[if ENDBLOCK]><![endif]-->\n                    \n                    <!--[if BLOCK]><![endif]-->                        <li class=\"page-item disabled\" aria-disabled=\"true\">\n                            <span class=\"page-link\" aria-hidden=\"true\">Next &raquo;</span>\n                        </li>\n                    <!--[if ENDBLOCK]><![endif]-->                </ul>\n            </div>\n\n            <div class=\"d-none flex-sm-fill d-sm-flex align-items-sm-center justify-content-sm-between\">\n                <div>\n                    <p class=\"small text-muted\">\n                        Showing\n                        <span class=\"fw-semibold\">2</span>\n                        to\n                        <span class=\"fw-semibold\">2</span>\n                        of\n                        <span class=\"fw-semibold\">2</span>\n                        results\n                    </p>\n                </div>\n\n                <div>\n                    <ul class=\"pagination\">\n                        \n                        <!--[if BLOCK]><![endif]-->                            <li class=\"page-item\">\n                                <button type=\"button\" dusk=\"previousPage\" class=\"page-link\" wire:click=\"previousPage('page')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\" wire:loading.attr=\"disabled\" aria-label=\"&laquo; Previous\">&lsaquo;</button>\n                            </li>\n                        <!--[if ENDBLOCK]><![endif]-->\n                        \n                        <!--[if BLOCK]><![endif]-->                            \n                            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->\n                            \n                            <!--[if BLOCK]><![endif]-->                                <!--[if BLOCK]><![endif]-->                                    <!--[if BLOCK]><![endif]-->                                        <li class=\"page-item\" wire:key=\"paginator-page-page-1\"><button type=\"button\" class=\"page-link\" wire:click=\"gotoPage(1, 'page')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\">1</button></li>\n                                    <!--[if ENDBLOCK]><![endif]-->                                                                    <!--[if BLOCK]><![endif]-->                                        <li class=\"page-item active\" wire:key=\"paginator-page-page-2\" aria-current=\"page\"><span class=\"page-link\">2</span></li>\n                                    <!--[if ENDBLOCK]><![endif]-->                                <!--[if ENDBLOCK]><![endif]-->                            <!--[if ENDBLOCK]><![endif]-->                        <!--[if ENDBLOCK]><![endif]-->\n                        \n                        <!--[if BLOCK]><![endif]-->                            <li class=\"page-item disabled\" aria-disabled=\"true\" aria-label=\"Next &raquo;\">\n                                <span class=\"page-link\" aria-hidden=\"true\">&rsaquo;</span>\n                            </li>\n                        <!--[if ENDBLOCK]><![endif]-->                    </ul>\n                </div>\n            </div>\n        </nav>\n    <!--[if ENDBLOCK]><![endif]--></div>\n</div><div id=\"simple-links\"><div>\n    <!--[if BLOCK]><![endif]-->        <nav role=\"navigation\" aria-label=\"Pagination Navigation\" class=\"flex justify-between\">\n            <span>\n                \n                <!--[if BLOCK]><![endif]-->                    <span class=\"relative inline-flex items-center px-4 py-2 text-sm font-medium text-gray-500 bg-white border border-gray-300 cursor-default leading-5 rounded-md dark:text-gray-600 dark:bg-gray-800 dark:border-gray-600\">\n                        &laquo; Previous\n                    </span>\n                <!--[if ENDBLOCK]><![endif]-->            </span>\n\n            <span>\n                \n                <!--[if BLOCK]><![endif]-->                    <!--[if BLOCK]><![endif]-->                        <button type=\"button\" wire:click=\"nextPage('other')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\" wire:loading.attr=\"disabled\" dusk=\"nextPage.other\" class=\"relative inline-flex items-center px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 leading-5 rounded-md hover:text-gray-500 focus:outline-none focus:ring ring-blue-300 focus:border-blue-300 active:bg-gray-100 active:text-gray-700 transition ease-in-out duration-150 dark:bg-gray-800 dark:border-gray-600 dark:text-gray-300 dark:focus:border-blue-700 dark:active:bg-gray-700 dark:active:text-gray-300\">\n                                Next &raquo;\n                        </button>\n                    <!--[if ENDBLOCK]><![endif]-->                <!--[if ENDBLOCK]><![endif]-->            </span>\n        </nav>\n    <!--[if ENDBLOCK]><![endif]--></div>\n</div><!--[if ENDBLOCK]><![endif]--></div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"show\":true,\"before\":1,\"after\":2,\"paginators\":[{\"page\":2,\"other\":1,\"cursor\":\"\"},{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"pagination-panel\",\"path\":\"pagination\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"pagination\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d1191be0037abfde6be04ee8fc99a6b3fc3f49be33f97e7562a458ee23ac56b8\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "nextPage",
+                      "params": [
+                        "other"
+                      ],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"show\":true,\"before\":1,\"after\":2,\"paginators\":[{\"page\":2,\"other\":2,\"cursor\":\"\"},{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"pagination-panel\",\"path\":\"pagination\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"pagination\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"126fcf20d8526e979f57496f6b120e740f4ceb19b0284b0fc974b48b5072f2c7\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"pagination-panel\"><button id=\"reveal-pagination\" wire:click=\"reveal\">Reveal</button><!--[if BLOCK]><![endif]--><output id=\"numbered-row\">Second</output><output id=\"simple-row\">Second</output><output id=\"cursor-row\">First</output><output id=\"pagination-path\">pagination</output><output id=\"page-hooks\">1:2</output><button id=\"next-numbered\" wire:click=\"nextPage\">Next</button><button id=\"next-simple\" wire:click=\"nextPage('other')\">Next other</button><button id=\"next-cursor\" wire:click=\"setPage('eyJpZCI6MSwiX3BvaW50c1RvTmV4dEl0ZW1zIjp0cnVlfQ','cursor')\">Next cursor</button><div id=\"numbered-links\"><div>\n    <!--[if BLOCK]><![endif]-->        <nav class=\"d-flex justify-items-center justify-content-between\">\n            <div class=\"d-flex justify-content-between flex-fill d-sm-none\">\n                <ul class=\"pagination\">\n                    \n                    <!--[if BLOCK]><![endif]-->                        <li class=\"page-item\">\n                            <button type=\"button\" dusk=\"previousPage\" class=\"page-link\" wire:click=\"previousPage('page')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\" wire:loading.attr=\"disabled\">&laquo; Previous</button>\n                        </li>\n                    <!--[if ENDBLOCK]><![endif]-->\n                    \n                    <!--[if BLOCK]><![endif]-->                        <li class=\"page-item disabled\" aria-disabled=\"true\">\n                            <span class=\"page-link\" aria-hidden=\"true\">Next &raquo;</span>\n                        </li>\n                    <!--[if ENDBLOCK]><![endif]-->                </ul>\n            </div>\n\n            <div class=\"d-none flex-sm-fill d-sm-flex align-items-sm-center justify-content-sm-between\">\n                <div>\n                    <p class=\"small text-muted\">\n                        Showing\n                        <span class=\"fw-semibold\">2</span>\n                        to\n                        <span class=\"fw-semibold\">2</span>\n                        of\n                        <span class=\"fw-semibold\">2</span>\n                        results\n                    </p>\n                </div>\n\n                <div>\n                    <ul class=\"pagination\">\n                        \n                        <!--[if BLOCK]><![endif]-->                            <li class=\"page-item\">\n                                <button type=\"button\" dusk=\"previousPage\" class=\"page-link\" wire:click=\"previousPage('page')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\" wire:loading.attr=\"disabled\" aria-label=\"&laquo; Previous\">&lsaquo;</button>\n                            </li>\n                        <!--[if ENDBLOCK]><![endif]-->\n                        \n                        <!--[if BLOCK]><![endif]-->                            \n                            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->\n                            \n                            <!--[if BLOCK]><![endif]-->                                <!--[if BLOCK]><![endif]-->                                    <!--[if BLOCK]><![endif]-->                                        <li class=\"page-item\" wire:key=\"paginator-page-page-1\"><button type=\"button\" class=\"page-link\" wire:click=\"gotoPage(1, 'page')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\">1</button></li>\n                                    <!--[if ENDBLOCK]><![endif]-->                                                                    <!--[if BLOCK]><![endif]-->                                        <li class=\"page-item active\" wire:key=\"paginator-page-page-2\" aria-current=\"page\"><span class=\"page-link\">2</span></li>\n                                    <!--[if ENDBLOCK]><![endif]-->                                <!--[if ENDBLOCK]><![endif]-->                            <!--[if ENDBLOCK]><![endif]-->                        <!--[if ENDBLOCK]><![endif]-->\n                        \n                        <!--[if BLOCK]><![endif]-->                            <li class=\"page-item disabled\" aria-disabled=\"true\" aria-label=\"Next &raquo;\">\n                                <span class=\"page-link\" aria-hidden=\"true\">&rsaquo;</span>\n                            </li>\n                        <!--[if ENDBLOCK]><![endif]-->                    </ul>\n                </div>\n            </div>\n        </nav>\n    <!--[if ENDBLOCK]><![endif]--></div>\n</div><div id=\"simple-links\"><div>\n    <!--[if BLOCK]><![endif]-->        <nav role=\"navigation\" aria-label=\"Pagination Navigation\" class=\"flex justify-between\">\n            <span>\n                \n                <!--[if BLOCK]><![endif]-->                    <!--[if BLOCK]><![endif]-->                        <button\n                            type=\"button\" wire:click=\"previousPage('other')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\" wire:loading.attr=\"disabled\" dusk=\"previousPage.other\" class=\"relative inline-flex items-center px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 leading-5 rounded-md hover:text-gray-500 focus:outline-none focus:ring ring-blue-300 focus:border-blue-300 active:bg-gray-100 active:text-gray-700 transition ease-in-out duration-150 dark:bg-gray-800 dark:border-gray-600 dark:text-gray-300 dark:focus:border-blue-700 dark:active:bg-gray-700 dark:active:text-gray-300\">\n                                &laquo; Previous\n                        </button>\n                    <!--[if ENDBLOCK]><![endif]-->                <!--[if ENDBLOCK]><![endif]-->            </span>\n\n            <span>\n                \n                <!--[if BLOCK]><![endif]-->                    <span class=\"relative inline-flex items-center px-4 py-2 text-sm font-medium text-gray-500 bg-white border border-gray-300 cursor-default leading-5 rounded-md dark:text-gray-600 dark:bg-gray-800 dark:border-gray-600\">\n                        Next &raquo;\n                    </span>\n                <!--[if ENDBLOCK]><![endif]-->            </span>\n        </nav>\n    <!--[if ENDBLOCK]><![endif]--></div>\n</div><!--[if ENDBLOCK]><![endif]--></div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"show\":true,\"before\":1,\"after\":2,\"paginators\":[{\"page\":2,\"other\":2,\"cursor\":\"\"},{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"pagination-panel\",\"path\":\"pagination\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"pagination\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"126fcf20d8526e979f57496f6b120e740f4ceb19b0284b0fc974b48b5072f2c7\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "setPage",
+                      "params": [
+                        "eyJpZCI6MSwiX3BvaW50c1RvTmV4dEl0ZW1zIjp0cnVlfQ",
+                        "cursor"
+                      ],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"show\":true,\"before\":1,\"after\":2,\"paginators\":[{\"page\":2,\"other\":2,\"cursor\":\"eyJpZCI6MSwiX3BvaW50c1RvTmV4dEl0ZW1zIjp0cnVlfQ\"},{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"pagination-panel\",\"path\":\"pagination\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"pagination\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"6b3daa7edbfc84df7c9fab44fd53da89c4ca4ebb4efa916ce3c11d30d1ba0890\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"pagination-panel\"><button id=\"reveal-pagination\" wire:click=\"reveal\">Reveal</button><!--[if BLOCK]><![endif]--><output id=\"numbered-row\">Second</output><output id=\"simple-row\">Second</output><output id=\"cursor-row\">Second</output><output id=\"pagination-path\">pagination</output><output id=\"page-hooks\">1:2</output><button id=\"next-numbered\" wire:click=\"nextPage\">Next</button><button id=\"next-simple\" wire:click=\"nextPage('other')\">Next other</button><button id=\"next-cursor\" wire:click=\"setPage('','cursor')\">Next cursor</button><div id=\"numbered-links\"><div>\n    <!--[if BLOCK]><![endif]-->        <nav class=\"d-flex justify-items-center justify-content-between\">\n            <div class=\"d-flex justify-content-between flex-fill d-sm-none\">\n                <ul class=\"pagination\">\n                    \n                    <!--[if BLOCK]><![endif]-->                        <li class=\"page-item\">\n                            <button type=\"button\" dusk=\"previousPage\" class=\"page-link\" wire:click=\"previousPage('page')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\" wire:loading.attr=\"disabled\">&laquo; Previous</button>\n                        </li>\n                    <!--[if ENDBLOCK]><![endif]-->\n                    \n                    <!--[if BLOCK]><![endif]-->                        <li class=\"page-item disabled\" aria-disabled=\"true\">\n                            <span class=\"page-link\" aria-hidden=\"true\">Next &raquo;</span>\n                        </li>\n                    <!--[if ENDBLOCK]><![endif]-->                </ul>\n            </div>\n\n            <div class=\"d-none flex-sm-fill d-sm-flex align-items-sm-center justify-content-sm-between\">\n                <div>\n                    <p class=\"small text-muted\">\n                        Showing\n                        <span class=\"fw-semibold\">2</span>\n                        to\n                        <span class=\"fw-semibold\">2</span>\n                        of\n                        <span class=\"fw-semibold\">2</span>\n                        results\n                    </p>\n                </div>\n\n                <div>\n                    <ul class=\"pagination\">\n                        \n                        <!--[if BLOCK]><![endif]-->                            <li class=\"page-item\">\n                                <button type=\"button\" dusk=\"previousPage\" class=\"page-link\" wire:click=\"previousPage('page')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\" wire:loading.attr=\"disabled\" aria-label=\"&laquo; Previous\">&lsaquo;</button>\n                            </li>\n                        <!--[if ENDBLOCK]><![endif]-->\n                        \n                        <!--[if BLOCK]><![endif]-->                            \n                            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->\n                            \n                            <!--[if BLOCK]><![endif]-->                                <!--[if BLOCK]><![endif]-->                                    <!--[if BLOCK]><![endif]-->                                        <li class=\"page-item\" wire:key=\"paginator-page-page-1\"><button type=\"button\" class=\"page-link\" wire:click=\"gotoPage(1, 'page')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\">1</button></li>\n                                    <!--[if ENDBLOCK]><![endif]-->                                                                    <!--[if BLOCK]><![endif]-->                                        <li class=\"page-item active\" wire:key=\"paginator-page-page-2\" aria-current=\"page\"><span class=\"page-link\">2</span></li>\n                                    <!--[if ENDBLOCK]><![endif]-->                                <!--[if ENDBLOCK]><![endif]-->                            <!--[if ENDBLOCK]><![endif]-->                        <!--[if ENDBLOCK]><![endif]-->\n                        \n                        <!--[if BLOCK]><![endif]-->                            <li class=\"page-item disabled\" aria-disabled=\"true\" aria-label=\"Next &raquo;\">\n                                <span class=\"page-link\" aria-hidden=\"true\">&rsaquo;</span>\n                            </li>\n                        <!--[if ENDBLOCK]><![endif]-->                    </ul>\n                </div>\n            </div>\n        </nav>\n    <!--[if ENDBLOCK]><![endif]--></div>\n</div><div id=\"simple-links\"><div>\n    <!--[if BLOCK]><![endif]-->        <nav role=\"navigation\" aria-label=\"Pagination Navigation\" class=\"flex justify-between\">\n            <span>\n                \n                <!--[if BLOCK]><![endif]-->                    <!--[if BLOCK]><![endif]-->                        <button\n                            type=\"button\" wire:click=\"previousPage('other')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\" wire:loading.attr=\"disabled\" dusk=\"previousPage.other\" class=\"relative inline-flex items-center px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 leading-5 rounded-md hover:text-gray-500 focus:outline-none focus:ring ring-blue-300 focus:border-blue-300 active:bg-gray-100 active:text-gray-700 transition ease-in-out duration-150 dark:bg-gray-800 dark:border-gray-600 dark:text-gray-300 dark:focus:border-blue-700 dark:active:bg-gray-700 dark:active:text-gray-300\">\n                                &laquo; Previous\n                        </button>\n                    <!--[if ENDBLOCK]><![endif]-->                <!--[if ENDBLOCK]><![endif]-->            </span>\n\n            <span>\n                \n                <!--[if BLOCK]><![endif]-->                    <span class=\"relative inline-flex items-center px-4 py-2 text-sm font-medium text-gray-500 bg-white border border-gray-300 cursor-default leading-5 rounded-md dark:text-gray-600 dark:bg-gray-800 dark:border-gray-600\">\n                        Next &raquo;\n                    </span>\n                <!--[if ENDBLOCK]><![endif]-->            </span>\n        </nav>\n    <!--[if ENDBLOCK]><![endif]--></div>\n</div><!--[if ENDBLOCK]><![endif]--></div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        }
+      ],
+      "negative": {}
+    }
+  }
+}

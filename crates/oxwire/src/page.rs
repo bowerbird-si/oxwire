@@ -661,6 +661,40 @@ pub(crate) fn extensions(mut builder: BladeExtensions, config: &laravel::config:
                 }
             }),
         )
+        .helper(
+            "oxwirePaginationOptions",
+            Arc::new(|args| {
+                let [name, cursor, scroll] = args else {
+                    return Err(blade_error("invalid Oxwire pagination view arguments"));
+                };
+                crate::pagination::link_options(
+                    name.as_str(),
+                    matches!(cursor, BladeValue::Bool(true)),
+                    scroll.as_str(),
+                    !matches!(scroll, BladeValue::Bool(false)),
+                )
+                .map(owned_blade_value)
+                .map_err(|_| blade_error("invalid Oxwire paginator name"))
+            }),
+        )
+        .helper(
+            "oxwireCursor",
+            Arc::new(|args| {
+                let [value] = args else {
+                    return Err(blade_error("expected a paginator cursor"));
+                };
+                let cursor = value
+                    .as_str()
+                    .ok_or_else(|| blade_error("pagination cursor must be text"))?;
+                if !cursor
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+                {
+                    return Err(blade_error("invalid Oxwire paginator cursor"));
+                }
+                Ok(BladeValue::string(cursor.to_owned()))
+            }),
+        )
         .component_prefix("oxwire", |_, name, context, output| {
             // Oxblade 0.2 recognizes <x-oxwire-name>. Keep the spelling local
             // to this registration so a tag namespace can later use the same path.
@@ -792,6 +826,7 @@ impl Render<'_> {
         ));
         let is_update = request.method() == Method::POST && request.path() == self.runtime.update_path;
         let mut cx = Cx::new(request, format!("{}/{}", memo.origin, memo.path), is_update);
+        cx.without_url_pagination = registration.without_url_pagination;
         cx.max_download_bytes = self.runtime.config.max_download_bytes;
         cx.render_on_redirect = self.runtime.config.render_on_redirect;
         cx.computed_state = ComputedState::new(memo.id.clone(), memo.name.clone(), (registration.computed)());

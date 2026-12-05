@@ -39,6 +39,7 @@ pub struct Cx {
     pub(crate) computed_state: crate::computed::ComputedState,
     pub(crate) reactive_values: Props,
     pub(crate) view_attributes: Props,
+    pub(crate) without_url_pagination: bool,
 }
 
 impl Cx {
@@ -62,6 +63,7 @@ impl Cx {
             computed_state: Default::default(),
             reactive_values: Props::new(),
             view_attributes: Props::new(),
+            without_url_pagination: false,
         }
     }
 
@@ -412,6 +414,14 @@ pub trait Component: Wire + Default + Send + 'static {
     const LAYOUT: Option<&'static str> = None;
     /// Optional full-page document title.
     const TITLE: Option<&'static str> = None;
+    /// Disable history synchronization for every paginator on this component.
+    const WITHOUT_URL_PAGINATION: bool = false;
+
+    /// Borrow the component's `paginators` field if it declares one.
+    fn paginators(&self) -> Option<&crate::Paginators> {
+        None
+    }
+
     /// Wait for viewport intersection before mounting this component.
     const LAZY: bool = false;
 
@@ -669,6 +679,7 @@ pub(crate) trait Instance: Send {
     fn permits_path(&self, path: &crate::Path<'_>) -> bool;
     fn hook<'a>(&'a mut self, phase: Lifecycle<'a>, cx: &'a mut Cx) -> HookFuture<'a>;
     fn wire_properties(&self) -> &'static [oxwire_core::__private::Field];
+    fn paginators(&self) -> Option<&crate::Paginators>;
     fn view_data<'a>(&'a mut self, cx: &'a mut Cx, data: Props) -> ActionFuture<'a>;
     fn view_fields(&self) -> Result<Props>;
     fn compute(&self, name: &str) -> Result<Value>;
@@ -715,7 +726,14 @@ impl<T: Component> Instance for T {
                 action(self, cx, params).await
             });
         }
-        self.__dispatch(cx, call)
+        Box::pin(async move {
+            if !T::__methods().iter().any(|method| method.name == call.method)
+                && let Some(result) = crate::pagination::call(self, cx, &call).await?
+            {
+                return Ok(result);
+            }
+            self.__dispatch(cx, call).await
+        })
     }
 
     fn listener_names(&self) -> Result<Vec<String>> {
@@ -775,6 +793,10 @@ impl<T: Component> Instance for T {
             Value::Object(data) => Ok(data),
             _ => Err(protocol(Error::Dehydrate)),
         }
+    }
+
+    fn paginators(&self) -> Option<&crate::Paginators> {
+        T::paginators(self)
     }
 
     fn view_data<'a>(&'a mut self, cx: &'a mut Cx, mut data: Props) -> ActionFuture<'a> {
@@ -855,6 +877,7 @@ pub struct Registration {
     pub(crate) files: &'static [(&'static str, &'static [u8])],
     pub(crate) release: &'static str,
     pub(crate) isolate: bool,
+    pub(crate) without_url_pagination: bool,
     pub(crate) lazy: bool,
     pub(crate) mount_args: fn() -> &'static [&'static str],
     pub(crate) placeholder: fn() -> &'static str,
@@ -875,6 +898,7 @@ impl Registration {
             files,
             release: T::RELEASE,
             isolate: T::ISOLATE,
+            without_url_pagination: T::WITHOUT_URL_PAGINATION,
             lazy: T::LAZY,
             mount_args: T::mount_args,
             placeholder: T::placeholder,

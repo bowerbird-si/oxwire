@@ -991,12 +991,21 @@ impl Users {
   the component and the property). The verified size, the sniffed type and the rule outcome are stored in the
   upload's metadata sidecar, and `cx.validate` re-checks them from there at save time without re-reading the
   file. `#[rules(required)]` still applies to the field as a whole.
-- **Pagination.** `cx.paginate(&self.paginators, query, per_page)` calls the framework's paginator with the
-  page from `paginators` and the **original page path** (the update request's own path is `/oxwire/update`). The
-  result is the framework's paginator, which oxblade's Laravel adapter already renders (`users.links()`). Oxwire
-  ships Tailwind and Bootstrap links views whose buttons call the actions. `Paginators` provides `next_page`,
+- **Pagination.** Enable the Oxwire feature matching your Laravel database driver (`database-sqlite`,
+  `database-postgres` or `database-mysql`). `cx.paginate(&self.paginators, query, per_page)` calls the
+  framework's paginator with the page from `paginators` and the **original page path** (the update request's
+  own path is `/oxwire/update`). The
+  result is the framework's paginator. In Blade use `users.links('oxwire-pagination::tailwind')` or
+  `users.links('oxwire-pagination::bootstrap')` to emit Livewire actions instead of navigation links. For simple
+  and cursor pagination, use the corresponding `simple-tailwind` or `simple-bootstrap` view. Pass
+  `{ page_name: 'users' }` as the second argument when using a named paginator. `Paginators` provides `next_page`,
   `previous_page`, `goto_page(n, name)`, `set_page` and `reset_page` as built-in actions. Length-aware, simple
-  and cursor paginators are supported, as are several paginators per component.
+  and cursor paginators are supported, as are several paginators per component. Use
+  `#[oxwire::component(without_url_pagination)]` to skip history synchronization. Page actions run
+  `#[updating(paginators)]` and `#[updated(paginators)]` hooks and the corresponding named hooks, such as
+  `#[updated(paginators.page)]`.
+  When accepting cursor URLs created by Eloquent, order by an unqualified column (for example
+  `.order_by("id")`). A typed Laravel for Rust column produces a qualified key in the encoded cursor.
 - **Downloads.** Returning `oxwire::Download::new(name, bytes)` from an action sets `effects.download`, capped
   by `oxwire.download.max_bytes`, because the file travels base64-encoded inside JSON.
 - **Streaming.** `cx.stream("answer").append(chunk).await?` switches the response to Livewire's streamed format

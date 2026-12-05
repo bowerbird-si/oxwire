@@ -236,6 +236,7 @@ fn transform(
         (Shape::Struct { .. } | Shape::Map(_) | Shape::Leaf(_), Value::Object(object)) => {
             Value::Object(transform_object(shape, object, path, direction)?)
         }
+        (Shape::Map(_), Value::Array(values)) if values.is_empty() => Value::Array(Vec::new()),
         (Shape::List(_) | Shape::Leaf(_), Value::Array(values)) => {
             let item = if let Shape::List(inner) = shape {
                 inner()

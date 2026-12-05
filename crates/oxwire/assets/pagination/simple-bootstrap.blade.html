@@ -1,0 +1,42 @@
+{{-- Ported from Livewire v4.4.11 SupportPagination/views/simple-bootstrap.blade.php (MIT). --}}@let(options = oxwirePaginationOptions(page_name ?? '', (paginator.current_page() ?? 0) == 0, scroll_to ?? true))
+
+<div>
+    <!--[if BLOCK]><![endif]-->@if (paginator.has_pages())
+        <nav>
+            <ul class="pagination">
+                {{-- Previous Page Link --}}
+                <!--[if BLOCK]><![endif]-->@if (paginator.on_first_page())
+                    <li class="page-item disabled" aria-disabled="true">
+                        <span class="page-link">{{ __('pagination.previous') }}</span>
+                    </li>
+                @else
+                    <!--[if BLOCK]><![endif]-->@if((paginator.current_page() ?? 0) == 0)
+                        {{-- On an empty page the previous cursor is null, so fall back to the current cursor (reloads the same page, mirroring Laravel's null page URL) --}}
+                        {{ '' }}
+                        <li class="page-item">
+                            <button dusk="previousPage" type="button" class="page-link" wire:key="cursor-{{ options.name }}-{{ oxwireCursor(paginator.prev_cursor ?? paginator.next_cursor ?? '') }}" wire:click="setPage('{{ oxwireCursor(paginator.prev_cursor ?? paginator.next_cursor ?? '') }}','{{ options.name }}')" x-on:click="{{ options.scroll }}" wire:loading.attr="disabled">{{ __('pagination.previous') }}</button>
+                        </li>
+                    @else
+                        <li class="page-item">
+                            <button type="button" dusk="previousPage{{ options.suffix }}" class="page-link" wire:click="previousPage('{{ options.name }}')" x-on:click="{{ options.scroll }}" wire:loading.attr="disabled">{{ __('pagination.previous') }}</button>
+                        </li>
+                    @endif<!--[if ENDBLOCK]><![endif]-->                @endif<!--[if ENDBLOCK]><![endif]-->
+                {{-- Next Page Link --}}
+                <!--[if BLOCK]><![endif]-->@if (paginator.has_more_pages())
+                    <!--[if BLOCK]><![endif]-->@if((paginator.current_page() ?? 0) == 0)
+                        {{-- On an empty page the next cursor is null, so fall back to the current cursor (reloads the same page, mirroring Laravel's null page URL) --}}
+                        {{ '' }}
+                        <li class="page-item">
+                            <button dusk="nextPage" type="button" class="page-link" wire:key="cursor-{{ options.name }}-{{ oxwireCursor(paginator.next_cursor ?? paginator.prev_cursor ?? '') }}" wire:click="setPage('{{ oxwireCursor(paginator.next_cursor ?? paginator.prev_cursor ?? '') }}','{{ options.name }}')" x-on:click="{{ options.scroll }}" wire:loading.attr="disabled">{{ __('pagination.next') }}</button>
+                        </li>
+                    @else
+                        <li class="page-item">
+                            <button type="button" dusk="nextPage{{ options.suffix }}" class="page-link" wire:click="nextPage('{{ options.name }}')" x-on:click="{{ options.scroll }}" wire:loading.attr="disabled">{{ __('pagination.next') }}</button>
+                        </li>
+                    @endif<!--[if ENDBLOCK]><![endif]-->                @else
+                    <li class="page-item disabled" aria-disabled="true">
+                        <span class="page-link">{{ __('pagination.next') }}</span>
+                    </li>
+                @endif<!--[if ENDBLOCK]><![endif]-->            </ul>
+        </nav>
+    @endif<!--[if ENDBLOCK]><![endif]--></div>

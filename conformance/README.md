@@ -20,7 +20,7 @@ composer install --working-dir=conformance/php --no-interaction
 npm ci --prefix conformance/driver
 PLAYWRIGHT_SKIP_BROWSER_GC=1 npm exec --prefix conformance/driver -- playwright install --only-shell chromium
 PHP_BIN=php8.4 node conformance/driver/record-php.mjs conformance/fixtures/counter.json
-cargo build --locked -p oxwire --example counter
+cargo build --locked -p oxwire --features database-sqlite --example counter
 node conformance/driver/record-rust.mjs /tmp/oxwire-rust-counter.json
 node conformance/driver/compare.mjs conformance/fixtures/counter.json /tmp/oxwire-rust-counter.json
 PHP_BIN=php8.4 node conformance/driver/record-php.mjs conformance/fixtures/lifecycle.json lifecycle
@@ -41,8 +41,9 @@ to keep the recorded origin and its signatures stable.
 To run the oracle separately, start `php artisan serve --host=127.0.0.1 --port=19813`
 in `conformance/php/`. This app uses a public fixture key, a frozen Laravel clock
 and deterministic component IDs. It is for local tests only.
-For the data fixtures, set `OXWIRE_ORACLE_CASE` to `model` or `legacy`
-when starting the standalone PHP server so it seeds the appropriate in-memory database.
+For the data fixtures, set `OXWIRE_ORACLE_CASE` to `model`, `legacy`,
+`pagination` or `pagination-local` when starting the standalone PHP server
+so it seeds the appropriate in-memory database.
 
 The Rust recorder starts two loopback-only instances, one per bundle, and stops
 them after the recording. It checks the served bytes, script integrity, versioned

@@ -13,3 +13,7 @@ Parts of oxwire-core follow the behaviour of Livewire v4.4.11 (MIT,
 Copyright (c) Caleb Porzio) and say so in a provenance comment next to the
 code. Livewire's licence text is kept, unchanged, in
 crates/oxwire/assets/livewire/LICENSE-livewire.md.
+
+The pagination views in crates/oxwire/assets/pagination translate the
+Tailwind and Bootstrap views from Livewire v4.4.11 (MIT), with provenance
+in each template.

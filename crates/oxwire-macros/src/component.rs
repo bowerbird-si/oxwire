@@ -33,6 +33,7 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
     let mut release: Option<LitStr> = None;
     let mut isolate = false;
     let mut lazy = false;
+    let mut without_url_pagination = false;
     let mut layout = None;
     let mut title = None;
     let mut other = Vec::new();
@@ -54,6 +55,10 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
     let mut features = Vec::<syn::Expr>::new();
     let mut validate_on_update = false;
     parser(|meta| {
+        if meta.path.is_ident("without_url_pagination") && !without_url_pagination {
+            without_url_pagination = true;
+            return Ok(());
+        }
         if meta.path.is_ident("lazy") && !lazy {
             lazy = true;
             return Ok(());
@@ -132,6 +137,7 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
     let mut reactive = Vec::new();
     let mut modelable = None;
     let mut seeds = Vec::new();
+    let mut paginators = None;
     let rename = serde_names(&input.attrs, false, false)?;
     for field in &mut fields.named {
         let opts = options(&field.attrs, true)?;
@@ -152,6 +158,16 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
             let name =
                 serde_names(&field.attrs, true, false)?.unwrap_or_else(|| apply_case(raw, rename.as_deref()));
             let kebab = name.to_kebab_case();
+            if name == "paginators" {
+                paginators = Some(quote! {
+                    fn paginators(&self) -> Option<&#core::Paginators> {
+                        #[allow(unused_imports)]
+                        use #core::__adapter::NoPagination as _;
+                        #core::__adapter::PaginationTarget(&self.#field_name).values()
+                    }
+                });
+            }
+
             if attrs.reactive || attrs.modelable {
                 if opts.locked || attrs.reactive && attrs.modelable {
                     return Err(syn::Error::new(
@@ -238,6 +254,8 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
             const RELEASE: &'static str = #release;
             const ISOLATE: bool = #isolate;
             const LAZY: bool = #lazy;
+            const WITHOUT_URL_PAGINATION: bool = #without_url_pagination;
+            #paginators
 
             fn mount_args() -> &'static [&'static str] {
                 #[allow(unused_imports)]

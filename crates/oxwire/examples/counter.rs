@@ -20,6 +20,9 @@ mod modelable;
 mod nesting;
 #[path = "counter-fixtures/page-context.rs"]
 mod page_context;
+#[cfg(feature = "database-sqlite")]
+#[path = "counter-fixtures/pagination-fixture.rs"]
+mod pagination_fixture;
 #[path = "counter-fixtures/preferences.rs"]
 mod preferences;
 #[path = "counter-fixtures/reactivity.rs"]
@@ -79,6 +82,10 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
             providers.add(OxwireServiceProvider::default());
         })
         .with_config(move |config, _| {
+            let mut connection = laravel::config::database::ConnectionConfig::new("sqlite::memory:");
+            connection.max_connections = 1;
+            config.database.default = "fixture".into();
+            config.database.add_connection("fixture", connection);
             config.section_mut::<OxwireConfig>().csp = csp;
         })
         .with_views(|views, _| {
@@ -97,6 +104,10 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
                     ("/nesting", "counter-fixture::nesting-page"),
                     ("/lazy", "counter-fixture::lazy-page"),
                     ("/model", "counter-fixture::model-page"),
+                    #[cfg(feature = "database-sqlite")]
+                    ("/pagination", "counter-fixture::pagination-page"),
+                    #[cfg(feature = "database-sqlite")]
+                    ("/pagination-local", "counter-fixture::pagination-local-page"),
                     ("/legacy", "counter-fixture::legacy-page"),
                     ("/lazy-bundle", "counter-fixture::lazy-bundle-page"),
                     ("/reactivity", "counter-fixture::reactivity-page"),
@@ -125,6 +136,17 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
             });
         })
         .try_create()?;
+    app.scope(async || -> oxwire::Result<()> {
+        laravel::db::query!("CREATE TABLE fixture_rows (id INTEGER PRIMARY KEY, title TEXT NOT NULL)")
+            .statement()
+            .await?;
+        laravel::db::query!("INSERT INTO fixture_rows VALUES (1, 'First'), (2, 'Second')")
+            .statement()
+            .await?;
+        Ok(())
+    })
+    .await
+    .map_err(|error| error.to_string())?;
     let router = OxwireServiceProvider::router(app)
         .await
         .map_err(|error| error.to_string())?;

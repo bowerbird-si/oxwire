@@ -64,7 +64,7 @@ jobs:
 
       - name: Record and compare the Rust app
         run: |
-          cargo build --locked -p oxwire --example counter
+          cargo build --locked -p oxwire --features database-sqlite --example counter
           for fixture in conformance/fixtures/*.json; do
             case_id="$(basename "$fixture" .json)"
             fresh="$RUNNER_TEMP/oxwire-rust-$case_id.json"

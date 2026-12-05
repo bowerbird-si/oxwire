@@ -97,6 +97,7 @@ pub mod __adapter {
     pub use crate::computed::{Compute, ComputedScope, ComputedSpec};
     pub use crate::effects::{Return, SerializeReturn};
     pub use crate::lifecycle::{HookTarget, NoHooks, recover};
+    pub use crate::pagination::{NoPagination, PaginationTarget};
     pub use crate::session::{restore as restore_session, session_key, store as store_session};
     pub use crate::url::Url;
     pub use crate::validation::{NoRules, RulesTarget};
@@ -110,11 +111,13 @@ mod assets;
 mod config;
 mod endpoint;
 mod page;
+mod pagination;
 mod provider;
 mod routes;
 
 pub use config::OxwireConfig;
 pub use page::{Page, page};
+pub use pagination::Paginators;
 pub use provider::OxwireServiceProvider;
 pub use routes::{BindingScope, PersistentMiddleware, PersistentPolicy};
 

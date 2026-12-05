@@ -1,0 +1,82 @@
+{{-- Ported from Livewire v4.4.11 SupportPagination/views/bootstrap.blade.php (MIT). --}}@let(options = oxwirePaginationOptions(page_name ?? '', (paginator.current_page() ?? 0) == 0, scroll_to ?? true))
+
+<div>
+    <!--[if BLOCK]><![endif]-->@if (paginator.has_pages())
+        <nav class="d-flex justify-items-center justify-content-between">
+            <div class="d-flex justify-content-between flex-fill d-sm-none">
+                <ul class="pagination">
+                    {{-- Previous Page Link --}}
+                    <!--[if BLOCK]><![endif]-->@if (paginator.on_first_page())
+                        <li class="page-item disabled" aria-disabled="true">
+                            <span class="page-link">{{ __('pagination.previous') }}</span>
+                        </li>
+                    @else
+                        <li class="page-item">
+                            <button type="button" dusk="previousPage{{ options.suffix }}" class="page-link" wire:click="previousPage('{{ options.name }}')" x-on:click="{{ options.scroll }}" wire:loading.attr="disabled">{{ __('pagination.previous') }}</button>
+                        </li>
+                    @endif<!--[if ENDBLOCK]><![endif]-->
+                    {{-- Next Page Link --}}
+                    <!--[if BLOCK]><![endif]-->@if (paginator.has_more_pages())
+                        <li class="page-item">
+                            <button type="button" dusk="nextPage{{ options.suffix }}" class="page-link" wire:click="nextPage('{{ options.name }}')" x-on:click="{{ options.scroll }}" wire:loading.attr="disabled">{{ __('pagination.next') }}</button>
+                        </li>
+                    @else
+                        <li class="page-item disabled" aria-disabled="true">
+                            <span class="page-link" aria-hidden="true">{{ __('pagination.next') }}</span>
+                        </li>
+                    @endif<!--[if ENDBLOCK]><![endif]-->                </ul>
+            </div>
+
+            <div class="d-none flex-sm-fill d-sm-flex align-items-sm-center justify-content-sm-between">
+                <div>
+                    <p class="small text-muted">
+                        {{ __('Showing') }}
+                        <span class="fw-semibold">{{ paginator.first_item() }}</span>
+                        {{ __('to') }}
+                        <span class="fw-semibold">{{ paginator.last_item() }}</span>
+                        {{ __('of') }}
+                        <span class="fw-semibold">{{ paginator.total() }}</span>
+                        {{ __('results') }}
+                    </p>
+                </div>
+
+                <div>
+                    <ul class="pagination">
+                        {{-- Previous Page Link --}}
+                        <!--[if BLOCK]><![endif]-->@if (paginator.on_first_page())
+                            <li class="page-item disabled" aria-disabled="true" aria-label="{{ __('pagination.previous') }}">
+                                <span class="page-link" aria-hidden="true">&lsaquo;</span>
+                            </li>
+                        @else
+                            <li class="page-item">
+                                <button type="button" dusk="previousPage{{ options.suffix }}" class="page-link" wire:click="previousPage('{{ options.name }}')" x-on:click="{{ options.scroll }}" wire:loading.attr="disabled" aria-label="{{ __('pagination.previous') }}">&lsaquo;</button>
+                            </li>
+                        @endif<!--[if ENDBLOCK]><![endif]-->
+                        {{-- Pagination Elements --}}
+                        <!--[if BLOCK]><![endif]-->@foreach (element in elements)
+                            {{-- "Three Dots" Separator --}}
+                            <!--[if BLOCK]><![endif]-->@if (element.is_gap())
+                                <li class="page-item disabled" aria-disabled="true"><span class="page-link">...</span></li>
+                            @endif<!--[if ENDBLOCK]><![endif]-->
+                            {{-- Array Of Links --}}
+                            <!--[if BLOCK]><![endif]-->@if (!element.is_gap())
+                                <!--[if BLOCK]><![endif]-->@foreach ((page, url) in element.pages())
+                                    <!--[if BLOCK]><![endif]-->@if (page == paginator.current_page())
+                                        <li class="page-item active" wire:key="paginator-{{ options.name }}-page-{{ page }}" aria-current="page"><span class="page-link">{{ page }}</span></li>
+                                    @else
+                                        <li class="page-item" wire:key="paginator-{{ options.name }}-page-{{ page }}"><button type="button" class="page-link" wire:click="gotoPage({{ page }}, '{{ options.name }}')" x-on:click="{{ options.scroll }}">{{ page }}</button></li>
+                                    @endif<!--[if ENDBLOCK]><![endif]-->                                @endforeach<!--[if ENDBLOCK]><![endif]-->                            @endif<!--[if ENDBLOCK]><![endif]-->                        @endforeach<!--[if ENDBLOCK]><![endif]-->
+                        {{-- Next Page Link --}}
+                        <!--[if BLOCK]><![endif]-->@if (paginator.has_more_pages())
+                            <li class="page-item">
+                                <button type="button" dusk="nextPage{{ options.suffix }}" class="page-link" wire:click="nextPage('{{ options.name }}')" x-on:click="{{ options.scroll }}" wire:loading.attr="disabled" aria-label="{{ __('pagination.next') }}">&rsaquo;</button>
+                            </li>
+                        @else
+                            <li class="page-item disabled" aria-disabled="true" aria-label="{{ __('pagination.next') }}">
+                                <span class="page-link" aria-hidden="true">&rsaquo;</span>
+                            </li>
+                        @endif<!--[if ENDBLOCK]><![endif]-->                    </ul>
+                </div>
+            </div>
+        </nav>
+    @endif<!--[if ENDBLOCK]><![endif]--></div>

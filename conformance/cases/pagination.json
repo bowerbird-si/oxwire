@@ -1,0 +1,22 @@
+{
+  "id": "pagination",
+  "path": "/pagination",
+  "steps": [
+    { "click": "#reveal-pagination" },
+    { "idle": true, "updates": 1 },
+    { "text": "#numbered-row", "equals": "First" },
+    { "text": "#pagination-path", "equals": "pagination" },
+    { "click": "#numbered-links [wire\\:key='paginator-page-page-2'] button" },
+    { "idle": true, "updates": 2 },
+    { "text": "#numbered-row", "equals": "Second" },
+    { "text": "#page-hooks", "equals": "1:2" },
+    { "query": "page", "equals": "2" },
+    { "click": "#simple-links button[dusk='nextPage.other']" },
+    { "idle": true, "updates": 3 },
+    { "text": "#simple-row", "equals": "Second" },
+    { "query": "other", "equals": "2" },
+    { "click": "#next-cursor" },
+    { "idle": true, "updates": 4 },
+    { "text": "#cursor-row", "equals": "Second" }
+  ]
+}

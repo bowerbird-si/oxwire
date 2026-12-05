@@ -46,8 +46,10 @@ final class OracleServiceProvider extends ServiceProvider
         Livewire::component('nesting-child', NestingChild::class);
         Livewire::component('lazy-value', LazyValue::class);
         Livewire::component('model-panel', ModelPanel::class);
+        Livewire::component('pagination-panel', PaginationPanel::class);
+        Livewire::component('pagination-local', PaginationLocal::class);
         Livewire::component('legacy-panel', LegacyPanel::class);
-        if (in_array(getenv('OXWIRE_ORACLE_CASE'), ['model', 'legacy'], true)) {
+        if (in_array(getenv('OXWIRE_ORACLE_CASE'), ['model', 'legacy', 'pagination', 'pagination-local'], true)) {
             ModelRow::seed();
         }
         Livewire::component('reactivity', Reactivity::class);

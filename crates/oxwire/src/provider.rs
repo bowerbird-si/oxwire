@@ -133,6 +133,8 @@ impl ServiceProvider for OxwireServiceProvider {
             app.views()
                 .namespace("oxwire-inline", laravel::embed!("assets/views"));
         }
+        app.views()
+            .namespace("oxwire-pagination", laravel::embed!("assets/pagination"));
         let runtime = Arc::new(Runtime {
             config,
             update_path: update_path.clone(),
