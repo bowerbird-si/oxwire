@@ -15,6 +15,41 @@ use crate::{Call, CallParams, Error, Handled, Lifecycle, Wire};
 /// ```
 pub type Result<T> = laravel::Result<T>;
 
+/// A named Blade view selected for a single component render.
+///
+/// ```
+/// use oxwire::RenderView;
+/// let view = RenderView::named("inbox.compact");
+/// ```
+pub struct RenderView {
+    pub(crate) name: String,
+    pub(crate) data: Props,
+}
+
+impl RenderView {
+    /// Select a name from the application's Blade view finder.
+    ///
+    /// ```
+    /// let view = oxwire::RenderView::named("mail::inbox");
+    /// ```
+    pub fn named(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            data: Props::new(),
+        }
+    }
+
+    /// Supply data to the selected view. Component fields and `with()` take precedence.
+    ///
+    /// ```
+    /// let view = oxwire::RenderView::named("mail::inbox").with("caption", "Inbox");
+    /// ```
+    pub fn with(mut self, key: impl Into<String>, value: impl Into<Value>) -> Self {
+        self.data.insert(key.into(), value.into());
+        self
+    }
+}
+
 /// The current request and the mounted page's URL.
 ///
 /// ```
@@ -48,6 +83,7 @@ pub struct Cx {
     pub(crate) session_owners: std::collections::BTreeMap<String, String>,
     pub(crate) reactive_values: Props,
     pub(crate) view_attributes: Props,
+    pub(crate) selected_view: Option<RenderView>,
     pub(crate) without_url_pagination: bool,
 }
 
@@ -81,8 +117,25 @@ impl Cx {
             session_owners: Default::default(),
             reactive_values: Props::new(),
             view_attributes: Props::new(),
+            selected_view: None,
             without_url_pagination: false,
         }
+    }
+
+    /// Choose a view for the next component render, typically from `with()`.
+    ///
+    /// The selection is render-local. It does not change the component's name,
+    /// signed state or action table.
+    ///
+    /// ```
+    /// # fn select(cx: &mut oxwire::Cx, compact: bool) {
+    /// if compact {
+    ///     cx.select_view(oxwire::RenderView::named("inbox.compact"));
+    /// }
+    /// # }
+    /// ```
+    pub fn select_view(&mut self, view: RenderView) {
+        self.selected_view = Some(view);
     }
 
     pub(crate) fn mount_query(&self) -> &Props {

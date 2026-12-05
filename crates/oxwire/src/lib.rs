@@ -73,7 +73,7 @@ pub use url::{QueryBinding, QueryString, Url};
 pub use upload::{PreviewFile, TemporaryUpload, UploadConfig, UploadRule, UploadStore, temporary_url};
 mod validation;
 
-pub use component::{Component, Cx, Result};
+pub use component::{Component, Cx, RenderView, Result};
 pub use effects::{Dispatch, Download, Redirect};
 pub use guard::{CaptureGuardContext, GuardCx, GuardFuture};
 pub use legacy::{LegacyModel, LegacyPolicy, LegacyRules};

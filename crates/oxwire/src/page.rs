@@ -1743,6 +1743,7 @@ impl Render<'_> {
     ) -> Result<ComponentView> {
         let fields = instance.view_fields()?;
         let data = instance.view_data(cx, fields.clone()).await?;
+        let selection = cx.selected_view.take();
         instance.hook(Lifecycle::Rendering, cx).await?;
         cx.computed_state.prefetch().await;
         let values = RenderValues {
@@ -1770,30 +1771,40 @@ impl Render<'_> {
             ]),
             error: None,
         };
-        self.view(registration, data, cx, memo, values).await
+        self.view(registration, selection, data, cx, memo, values).await
     }
 
     async fn view(
         &self,
         registration: &Registration,
+        selection: Option<crate::RenderView>,
         mut data: Value,
         cx: &mut Cx,
         memo: &Memo,
         values: RenderValues,
     ) -> Result<ComponentView> {
-        let inline = registration
-            .files
-            .first()
-            .map(|(_, source)| std::str::from_utf8(source))
-            .transpose()
-            .map_err(|error| laravel::Error::new(500, error))?;
-        let name = if inline.is_some() {
-            "oxwire-inline::component".to_owned()
+        let (name, inline) = if let Some(mut selection) = selection {
+            if let Value::Object(fields) = data {
+                selection.data.extend(fields);
+            }
+            data = Value::Object(selection.data);
+            (selection.name, None)
         } else {
-            registration.view.map_or_else(
-                || format!("{}.{}", self.runtime.config.view_path, registration.name),
-                str::to_owned,
-            )
+            let inline = registration
+                .files
+                .first()
+                .map(|(_, source)| std::str::from_utf8(source))
+                .transpose()
+                .map_err(|error| laravel::Error::new(500, error))?;
+            let name = if inline.is_some() {
+                "oxwire-inline::component".to_owned()
+            } else {
+                registration.view.map_or_else(
+                    || format!("{}.{}", self.runtime.config.view_path, registration.name),
+                    str::to_owned,
+                )
+            };
+            (name, inline)
         };
         if let Some(data) = data.as_object_mut() {
             data.extend(cx.view_attributes.clone());
