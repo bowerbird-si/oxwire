@@ -1,6 +1,6 @@
 # oxwire
 
-Server-driven, reactive components for Laravel for Rust, rendered with oxblade and driven by Livewire's own JavaScript. Community package, not affiliated with Laravel or Livewire.
+Server-driven, reactive components for Laravel for Rust, rendered with oxblade and driven by Livewire's own JavaScript, and not affiliated with Livewire. Community package, not affiliated with Laravel.
 
 This package follows the bowerbird-si [package standards](https://github.com/bowerbird-si/package-kit/blob/1f7f588764c914e6abf4422ffcd0aca848cf0b9d/STANDARDS.md)
 at the kit commit pinned in `kit.toml`. The skills in `.agents/skills/` teach the workflows; read the

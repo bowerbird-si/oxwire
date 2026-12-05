@@ -4,7 +4,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/oxwire/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/oxwire/actions/workflows/ci.yml) [![status: pre-release](https://img.shields.io/badge/status-pre--release-orange?style=flat)](#status-and-licence) [![docs](https://img.shields.io/badge/docs-guide-blue?style=flat&logo=readthedocs)](docs/index.md) [![MSRV 1.99](https://img.shields.io/badge/MSRV-1.99-blue?style=flat&logo=rust)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE)
 <!-- /kit:badges -->
 
-Server-driven, reactive components for Laravel for Rust, rendered with oxblade and driven by Livewire's own JavaScript. Community package, not affiliated with Laravel or Livewire.
+Server-driven, reactive components for Laravel for Rust, rendered with oxblade and driven by Livewire's own JavaScript, and not affiliated with Livewire. Community package, not affiliated with Laravel.
 
 **Status:** in development, not released yet.
 
