@@ -320,7 +320,7 @@ mod adapter {
     use super::*;
     use laravel::{Application, config::Env};
     use oxblade_laravel::{BladeEngine, BladeServiceProvider};
-    use oxwire::OxwireServiceProvider;
+    use oxwire::{Cx, OxwireServiceProvider};
 
     #[oxwire::component(template = "<div>{{ form.title }}</div>")]
     #[derive(Serialize, Deserialize, Default)]
@@ -352,6 +352,15 @@ mod adapter {
         }
     }
 
+    #[derive(Serialize, Deserialize, Wire)]
+    struct NestedLock {
+        #[locked]
+        weight: f64,
+        title: String,
+    }
+
+    static FORM_HOOKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
     #[oxwire::form]
     #[derive(Serialize, Deserialize)]
     struct OptionalForm {
@@ -359,6 +368,9 @@ mod adapter {
         owner: String,
         title: String,
         sibling: String,
+        #[locked]
+        factor: f64,
+        nested: NestedLock,
     }
 
     #[oxwire::component(template = "<div>optional form</div>")]
@@ -376,8 +388,20 @@ mod adapter {
                     owner: "owner".into(),
                     title: "title".into(),
                     sibling: "sibling".into(),
+                    factor: 1.0,
+                    nested: NestedLock {
+                        weight: 1e18,
+                        title: "nested".into(),
+                    },
                 }),
             }
+        }
+    }
+
+    impl oxwire::Hooks for OptionalFormProbe {
+        fn boot(&mut self, _: &mut Cx) -> oxwire::Result<()> {
+            FORM_HOOKS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
         }
     }
 
@@ -400,12 +424,27 @@ mod adapter {
         let app = application();
         let mut mounted = oxwire::test::<OptionalFormProbe>(&app).mount(()).await;
         mounted
-            .set("form", json!({"title":"__rm__","owner":"owner"}))
+            .set(
+                "form",
+                json!({"title":"__rm__","owner":"owner","factor":1,
+                                 "nested":{"weight":1000000000000000000_u64,"title":"new"}}),
+            )
             .await
             .assert_status(200);
         assert_eq!(mounted.get("form.title"), Some(json!("__rm__")));
         assert_eq!(mounted.get("form.sibling"), Some(json!("sibling")));
         assert_eq!(mounted.get("finished"), Some(json!(["form.title"])));
+        assert_eq!(mounted.get("form.nested.title"), Some(json!("new")));
+        let hooks = FORM_HOOKS.load(std::sync::atomic::Ordering::SeqCst);
+        mounted
+            .set("form", json!({"title":"ignored","nested":{"weight":2}}))
+            .await
+            .assert_status(419);
+        assert_eq!(FORM_HOOKS.load(std::sync::atomic::Ordering::SeqCst), hooks);
+        mounted
+            .set("form", json!({"factor":"1"}))
+            .await
+            .assert_status(419);
         mounted
             .set("form", json!({"owner":"other"}))
             .await

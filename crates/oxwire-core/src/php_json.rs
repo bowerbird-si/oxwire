@@ -95,3 +95,30 @@ fn value(buffer: &mut String, node: &Value) -> Result<(), Error> {
     }
     Ok(())
 }
+
+/// Compare protected echoes by JSON type and browser numeric equality.
+pub fn wire_echo_eq(original: &Value, incoming: &Value) -> bool {
+    match (original, incoming) {
+        (Value::Number(a), Value::Number(b)) => {
+            if a == b {
+                return true;
+            }
+            // Keep integer-to-integer comparisons exact. If either operand is
+            // floating-point, compare at browser precision. An equal echo is
+            // discarded rather than installed into the protected field.
+            (a.as_str().contains(['.', 'e', 'E']) || b.as_str().contains(['.', 'e', 'E']))
+                && a.as_f64()
+                    .zip(b.as_f64())
+                    .is_some_and(|(a, b)| a.is_finite() && a == b)
+        }
+        (Value::Array(a), Value::Array(b)) => {
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| wire_echo_eq(a, b))
+        }
+        (Value::Object(a), Value::Object(b)) => {
+            a.len() == b.len()
+                && a.iter()
+                    .all(|(key, value)| b.get(key).is_some_and(|b| wire_echo_eq(value, b)))
+        }
+        _ => original == incoming,
+    }
+}

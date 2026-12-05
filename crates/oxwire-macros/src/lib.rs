@@ -310,7 +310,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
         guards.push(quote!(#label => {
             if #is_guarded {
                 let tail: &[&str] = &[];
-                if #read? != *incoming { return Err(#core::PathError::Protected); }
+                if !#p::wire_echo_eq(&#read?, incoming) { return Err(#core::PathError::Protected); }
             }
         }));
         merge.push(quote!(#label => {

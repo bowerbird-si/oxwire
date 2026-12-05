@@ -654,30 +654,3 @@ fn write(node: &mut Value, path: &[&str], replacement: Option<Value>) -> std::re
     }
     Err(PathError::LegacyRule)
 }
-
-pub(crate) fn contains_legacy(shape: Shape, path: &[&str]) -> bool {
-    use std::collections::BTreeSet;
-
-    fn walk(shape: Shape, path: &[&str], visited: &mut BTreeSet<&'static str>) -> bool {
-        match (shape, path.split_first()) {
-            (Shape::LegacyModel | Shape::TypedModel(ModelCodec { legacy: true, .. }), _) => true,
-            (Shape::Option(inner) | Shape::Tagged { inner, .. }, _) => walk(inner(), path, visited),
-            (Shape::List(inner) | Shape::Map(inner) | Shape::OrderedMap(inner) | Shape::Ordered(_, inner), Some((_, rest))) => {
-                walk(inner(), rest, visited)
-            }
-            (Shape::List(inner) | Shape::Map(inner) | Shape::OrderedMap(inner) | Shape::Ordered(_, inner), None) => {
-                walk(inner(), &[], visited)
-            }
-            (Shape::Struct { fields, .. }, Some((head, rest))) => fields
-                .iter()
-                .find(|field| field.name == *head)
-                .is_some_and(|field| walk((field.shape)(), rest, visited)),
-            (Shape::Struct { name, fields, .. }, None) => {
-                visited.insert(name) && fields.iter().any(|field| walk((field.shape)(), &[], visited))
-            }
-            _ => false,
-        }
-    }
-
-    walk(shape, path, &mut BTreeSet::new())
-}

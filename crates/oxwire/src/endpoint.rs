@@ -265,6 +265,8 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
         security_context: None,
     };
     // Validate all signed identities and browser write paths before application code.
+    let zone =
+        jiff::tz::TimeZone::get(&runtime.config.timezone).map_err(|error| laravel::Error::new(500, error))?;
     let mut prepared =
         crate::model::hydrate(|| {
             let mut prepared = Vec::with_capacity(verified.len());
@@ -291,7 +293,9 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
                     if !instance.permits_path(&path) {
                         return Err(protocol(Error::Snapshot));
                     }
-                    instance.check_legacy_write(&path, value, literals.contains(name))?;
+                    oxwire_core::with_date_timezone(zone.clone(), || {
+                        instance.preflight_write(&path, value, literals.contains(name))
+                    })?;
                 }
                 prepared.push(Some((instance, component, literals)));
             }
@@ -420,8 +424,6 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
         // Livewire v4.4.11, HandleComponents::updateProperties (MIT).
         // Run all updating hooks and writes before the updated hooks.
         let mut paths = Vec::with_capacity(component.updates.len());
-        let zone = jiff::tz::TimeZone::get(&runtime.config.timezone)
-            .map_err(|error| laravel::Error::new(500, error))?;
         for (name, value) in &component.updates {
             let path = checked_path(name, &runtime)?;
             instance.hook(Lifecycle::Updating(&path, value), &mut cx).await?;
@@ -667,7 +669,10 @@ fn expand_form_updates(
                 }
                 let path = checked_path(&name, runtime)?;
                 if !instance.permits_path(&path) {
-                    if instance.get(&path).is_ok_and(|original| original == child) {
+                    if instance
+                        .get(&path)
+                        .is_ok_and(|original| oxwire_core::__private::wire_echo_eq(&original, &child))
+                    {
                         continue;
                     }
                     return Err(protocol(Error::Snapshot));

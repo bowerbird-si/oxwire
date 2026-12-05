@@ -547,3 +547,7 @@ present, assigns writable fields individually. An identical locked echo runs
 no hooks and a different value is rejected before any field is changed.
 Literal removal marker strings embedded in a consolidated value are assignments,
 not explicit dotted removals.
+
+Protected descendant checks run before application hooks, including for
+consolidated forms. A locked echo is compared with the browser-visible
+projection without conflating JSON strings and numbers.

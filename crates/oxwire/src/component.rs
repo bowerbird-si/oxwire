@@ -923,7 +923,7 @@ pub(crate) trait Instance: Send {
     fn state(&self) -> Result<Value>;
     fn listener_names(&self) -> Result<Vec<String>>;
     fn client_js(&mut self) -> Props;
-    fn check_legacy_write(&self, path: &crate::Path<'_>, value: &Value, literal: bool) -> Result<()>;
+    fn preflight_write(&self, path: &crate::Path<'_>, value: &Value, literal: bool) -> Result<()>;
     fn permits_path(&self, path: &crate::Path<'_>) -> bool;
     fn hook<'a>(&'a mut self, phase: Lifecycle<'a>, cx: &'a mut Cx) -> HookFuture<'a>;
     fn wire_properties(&self) -> &'static [oxwire_core::__private::Field];
@@ -1009,8 +1009,8 @@ impl<T: Component> Instance for T {
         action_value(self)
     }
 
-    fn check_legacy_write(&self, path: &crate::Path<'_>, value: &Value, literal: bool) -> Result<()> {
-        if crate::legacy::contains_legacy(T::shape(), path.segments()) {
+    fn preflight_write(&self, path: &crate::Path<'_>, value: &Value, literal: bool) -> Result<()> {
+        if T::shape().edit_needs_preflight(path.segments()) {
             let removed = !literal && path.segments().len() > 1 && value.as_str() == Some("__rm__");
             let _ = self
                 .edit(path.segments(), (!removed).then(|| value.clone()))

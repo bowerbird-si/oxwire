@@ -32,6 +32,7 @@ pub use wire::{ModelKey, Path, UploadHandle, Wire};
 /// Implementation surface for the lockstep derive crate, not an application API.
 #[doc(hidden)]
 pub mod __private {
+    pub use crate::php_json::wire_echo_eq;
     pub use crate::synth::ModelCodec;
     pub use crate::value::{OrderedKind, ScalarCodec, decode_argument, scalar_edit};
     pub use crate::wire::{

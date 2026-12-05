@@ -130,3 +130,8 @@ members of an existing form. An unchanged locked member is a no-op echo;
 a changed one is rejected. Livewire's locked update hook rejects direct
 writes unconditionally. Literal strings in a consolidated form value are
 not dotted removal operations.
+
+Protected descendant edits are checked for the whole update bundle before
+application hooks run. Locked float echoes use browser numeric
+equality and are discarded without writing. A numeric string is not a
+numeric echo.
