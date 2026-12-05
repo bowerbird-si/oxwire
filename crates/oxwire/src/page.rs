@@ -28,12 +28,13 @@ use oxblade::{
 };
 use oxblade_laravel::BladeExtensions;
 use rand::distr::{Alphanumeric, SampleString as _};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use tokio::sync::Semaphore;
 
 use crate::{
     ChildDescriptor, ChildHint, Component, Cx, Error, Lifecycle, Memo, OxwireConfig, ParentLink, Result,
     assets::{self, Scripts},
+    blade_effects::{self, Capture, Captures, EffectsBuffer, Kind},
     component::{Instance, Props, Registration, protocol},
     computed::{ComputedState, RenderValues},
     escape_attribute, mount_html,
@@ -186,7 +187,9 @@ impl Middleware for PageRender {
         if budget.exceeded.load(Ordering::Relaxed) {
             return Err(protocol(Error::Limit));
         }
-        if (frame.pending.is_empty() && frame.full_page.is_none()) || !is_html_page(&response) {
+        if (frame.pending.is_empty() && frame.full_page.is_none() && frame.captures.is_empty())
+            || !is_html_page(&response)
+        {
             return Ok(response);
         }
         if response.headers().contains_key(header::CONTENT_ENCODING) {
@@ -230,6 +233,17 @@ impl Middleware for PageRender {
             }
             result => result?,
         };
+        let mut page_assets = Map::new();
+        budget.effects.page(
+            &budget.nonce,
+            &mut html,
+            &mut page_assets,
+            runtime.config.max_output_bytes,
+        )?;
+        if let Some(head) = closing_tag(&html, "</head>") {
+            let markup = page_assets.values().filter_map(Value::as_str).collect::<String>();
+            html.insert_str(head, &markup);
+        }
         if runtime.config.inject_assets && rendered_component && closing_tag(&html, "</html>").is_some() {
             if !frame.styles
                 && let Some(index) = closing_tag(&html, "</head>")
@@ -372,6 +386,7 @@ impl PageFacts {
 
 pub(crate) struct Budget {
     nonce: String,
+    effects: EffectsBuffer,
     modules: std::sync::Mutex<BTreeMap<&'static str, u32>>,
     count: AtomicUsize,
     output: AtomicUsize,
@@ -391,6 +406,7 @@ impl Budget {
     pub(crate) fn new(config: &OxwireConfig) -> Self {
         Self {
             nonce: random_id(32),
+            effects: EffectsBuffer::default(),
             limit: config.max_mounts,
             max_output: config.max_output_bytes,
             count: AtomicUsize::new(0),
@@ -415,6 +431,11 @@ impl Budget {
     fn take_modules(&self) -> Result<BTreeMap<&'static str, u32>> {
         let mut modules = self.modules.lock().map_err(|_| protocol(Error::Dehydrate))?;
         Ok(std::mem::take(&mut *modules))
+    }
+
+    pub(crate) fn drain_assets(&self, html: &mut String, output: &mut Map<String, Value>) -> Result<()> {
+        self.effects.drain(&self.nonce, html, output)?;
+        Ok(())
     }
 
     pub(crate) fn take_seed(&self, id: &str) -> Result<Option<ChildSeed>> {
@@ -474,6 +495,7 @@ struct Frame {
     security_request: Option<Parts>,
     layout_slots: Option<LayoutSlots>,
     computed: Option<RenderValues>,
+    captures: Captures,
 }
 
 impl Frame {
@@ -494,6 +516,7 @@ impl Frame {
             security_request: None,
             layout_slots: None,
             computed: None,
+            captures: Captures::new(),
         }
     }
 }
@@ -673,7 +696,17 @@ fn attribute(value: &AttributeValue) -> Value {
     }
 }
 
-pub(crate) fn extensions(mut builder: BladeExtensions, config: &laravel::config::Config) -> BladeExtensions {
+pub(crate) fn extensions(builder: BladeExtensions, config: &laravel::config::Config) -> BladeExtensions {
+    // The 0.3 Laravel adapter still requires an infallible package configurator.
+    // Report registration conflicts at boot, with the original Blade diagnostic.
+    try_extensions(builder, config)
+        .unwrap_or_else(|error| panic!("Oxwire Blade registration failed: {error}"))
+}
+
+fn try_extensions(
+    mut builder: BladeExtensions,
+    config: &laravel::config::Config,
+) -> oxblade::error::Result<BladeExtensions> {
     // The Laravel adapter passes JSON and HTML layers only. Introduce a
     // real object binding inside Oxblade while this render's frame is active.
     builder = builder.prepare_source(|source| {
@@ -758,9 +791,8 @@ pub(crate) fn extensions(mut builder: BladeExtensions, config: &laravel::config:
                 Ok(BladeValue::string(cursor.to_owned()))
             }),
         )
+        .tag_namespace("oxwire", "oxwire")?
         .component_prefix("oxwire", |_, name, context, output| {
-            // Oxblade 0.2 recognizes <x-oxwire-name>. Keep the spelling local
-            // to this registration so a tag namespace can later use the same path.
             if name == "layout-slot" {
                 let name = context
                     .attributes()
@@ -821,7 +853,7 @@ pub(crate) fn extensions(mut builder: BladeExtensions, config: &laravel::config:
                 },
             };
             output.raw(&record(name, props, String::new())?)
-        })
+        })?
         .directive_fn("oxwireStyles", move |_, output, _| {
             FRAME
                 .try_with(|frame| {
@@ -832,13 +864,70 @@ pub(crate) fn extensions(mut builder: BladeExtensions, config: &laravel::config:
                     Ok(())
                 })
                 .map_err(|_| blade_error("Oxwire assets must render inside the web middleware"))?
-        })
+        })?
         .directive_fn("oxwireScripts", move |_, output, _| {
             output.raw(&script_directive(&script_options, Scripts::Tag)?)
-        })
+        })?
         .directive_fn("oxwireScriptConfig", move |_, output, _| {
             output.raw(&script_directive(&script_config_options, Scripts::Config)?)
+        })?
+        .block_directive_fn("script", "endscript", |args, body, out, _| {
+            out.raw(&capture(Kind::Script, args, body.as_str())?)
+        })?
+        .block_directive_fn("assets", "endassets", |args, body, out, _| {
+            out.raw(&capture(Kind::Asset, args, body.as_str())?)
+        })?
+        .block_directive_fn("oxwirePush", "endoxwirePush", |args, body, out, _| {
+            out.raw(&capture(Kind::Push, args, body.as_str())?)
+        })?
+        .directive_fn("oxwireStack", |args, out, _| {
+            out.raw(&capture(Kind::Stack, args, "")?)
         })
+}
+
+fn capture(
+    kind: Kind,
+    args: oxblade::extend::DirectiveArgs<'_, '_>,
+    html: &str,
+) -> oxblade::error::Result<String> {
+    let named_stack = matches!(kind, Kind::Push | Kind::Stack);
+    let key = match args.values() {
+        [] if !named_stack => None,
+        [_] => Some(args.string(0)?),
+        _ if named_stack => return Err(blade_error("Oxwire stacks require one name")),
+        _ => {
+            return Err(blade_error(
+                "Oxwire script and asset blocks accept at most one key",
+            ));
+        }
+    };
+    FRAME
+        .try_with(|frame| {
+            let mut frame = frame.borrow_mut();
+            if matches!(kind, Kind::Script) && frame.computed.is_none() {
+                return Err(blade_error("@script must be rendered inside an Oxwire component"));
+            }
+            // Block captures are not counted in the rendered document bytes.
+            frame
+                .budget
+                .charge(html.len().saturating_add(key.map_or(0, str::len)))
+                .map_err(|_| {
+                    frame.budget.exceeded.store(true, Ordering::Relaxed);
+                    blade_error("Oxwire request output limit exceeded")
+                })?;
+            let nonce = &frame.budget.nonce;
+            if html.contains(&format!("<!--oxwire:{nonce}:"))
+                || html.contains(&format!("<!--oxwire-effect:{nonce}:"))
+            {
+                return Err(blade_error(
+                    "Oxwire effect bodies cannot contain mounts or nested effects",
+                ));
+            }
+            let (id, marker) = frame.budget.effects.marker(&frame.budget.nonce);
+            frame.captures.insert(id, Capture::new(kind, key, html));
+            Ok(marker)
+        })
+        .map_err(|_| blade_error("Oxwire effects must render in its web middleware"))?
 }
 
 fn script_directive(config: &OxwireConfig, mode: Scripts) -> oxblade::error::Result<String> {
@@ -942,9 +1031,15 @@ impl Render<'_> {
             mounted = true;
         }
         let rendered = mounted || frame.pending.iter().any(|item| html.contains(&item.marker));
-        let (html, _, _, _) = self
+        let (mut html, _, _, _) = self
             .expand(html, std::mem::take(&mut frame.pending), memo, None, None, 1)
             .await?;
+        self.budget.effects.stage(
+            &self.budget.nonce,
+            &mut html,
+            std::mem::take(&mut frame.captures),
+            None,
+        )?;
         Ok((html, frame, rendered))
     }
 
@@ -1004,6 +1099,7 @@ impl Render<'_> {
                 let mut slot_children = std::mem::take(&mut item.slot_children);
                 // The slots were rendered in the caller's scope. Components
                 // mounted inside them belong to that same caller.
+                let mut anchors = String::new();
                 for slot in item.slots.values_mut() {
                     let (owned, remaining) = slot_children
                         .into_iter()
@@ -1013,6 +1109,7 @@ impl Render<'_> {
                         .expand(std::mem::take(slot), owned, page, parent, parent_state, depth + 1)
                         .await?;
                     *slot = html;
+                    blade_effects::lift(&self.budget.nonce, slot, &mut anchors);
                     merge_children(&mut slot_kids, kids)?;
                     slot_hints.extend(hints);
                     fragments.extend(effects);
@@ -1051,8 +1148,9 @@ impl Render<'_> {
                 } else {
                     self.mount(item, page, None, None, depth).await?
                 };
+                anchors.push_str(&markup);
                 Ok::<_, laravel::Error>((
-                    at, marker_len, key, markup, child, slot_kids, slot_hints, fragments,
+                    at, marker_len, key, anchors, child, slot_kids, slot_hints, fragments,
                 ))
             }));
             let mut mounts = mounts.buffered(self.runtime.config.concurrent_mounts);
@@ -1216,17 +1314,23 @@ impl Render<'_> {
             memo.extra.insert("slots".into(), json!(slot_memo));
         }
         let mounting_html = if let Some(markup) = placeholder {
-            (markup, Vec::new(), instance, LayoutSlots::new())
+            (markup, Vec::new(), instance, LayoutSlots::new(), Captures::new())
         } else if cx.skip_render {
-            ("<div></div>".to_owned(), Vec::new(), instance, LayoutSlots::new())
+            (
+                "<div></div>".to_owned(),
+                Vec::new(),
+                instance,
+                LayoutSlots::new(),
+                Captures::new(),
+            )
         } else {
             self.component_view(registration, instance, &mut cx, &memo)
                 .await?
         };
-        let (html, pending, mut instance, slots) = mounting_html;
+        let (html, pending, mut instance, slots, captures) = mounting_html;
         let existing = Kids::new();
         let parent_state = (!pending.is_empty()).then(|| instance.state()).transpose()?;
-        let (html, kids, hints, fragments) = self
+        let (mut html, kids, hints, fragments) = self
             .expand(
                 html,
                 pending,
@@ -1236,11 +1340,23 @@ impl Render<'_> {
                 depth + 1,
             )
             .await?;
+        self.budget.effects.component(
+            &self.budget.nonce,
+            &mut html,
+            captures,
+            &mut memo,
+            &mut cx.effects,
+        )?;
         memo.kids = kids;
         finish_slots(&mut memo, &mut cx, fragments);
         let tag = root_tag(&html).map_err(protocol)?.to_owned();
         if !cx.skip_render {
-            let for_hook = update_html(&html, &memo.id, &memo.name).map_err(protocol)?;
+            let for_hook = update_html(
+                &blade_effects::clean(&self.budget.nonce, &html),
+                &memo.id,
+                &memo.name,
+            )
+            .map_err(protocol)?;
             let for_hook = generated_attributes(for_hook, &memo)?;
             instance.hook(Lifecycle::Rendered(&for_hook), &mut cx).await?;
         }
@@ -1318,10 +1434,10 @@ impl Render<'_> {
             // The unsigned hint map cannot delete authenticated child identities.
             (None, hints, instance)
         } else {
-            let (html, pending, mut instance, _) =
+            let (html, pending, mut instance, _, captures) =
                 self.component_view(registration, instance, cx, memo).await?;
             let parent_state = (!pending.is_empty()).then(|| instance.state()).transpose()?;
-            let (html, kids, hints, fragments) = self
+            let (mut html, kids, hints, fragments) = self
                 .expand(
                     html,
                     pending,
@@ -1331,12 +1447,16 @@ impl Render<'_> {
                     1,
                 )
                 .await?;
+            self.budget
+                .effects
+                .component(&self.budget.nonce, &mut html, captures, memo, &mut cx.effects)?;
             memo.kids = kids;
             finish_slots(memo, cx, fragments);
             let html = update_html(&html, &memo.id, &memo.name).map_err(protocol)?;
             let html = generated_attributes(html, memo)?;
             self.budget.charge(html.len())?;
-            instance.hook(Lifecycle::Rendered(&html), cx).await?;
+            let for_hook = blade_effects::clean(&self.budget.nonce, &html);
+            instance.hook(Lifecycle::Rendered(&for_hook), cx).await?;
             (Some(html), hints, instance)
         };
         dehydrate(registration, instance.as_mut(), cx, memo, send_listeners).await?;
@@ -1362,7 +1482,7 @@ impl Render<'_> {
         mut instance: Box<dyn Instance>,
         cx: &mut Cx,
         memo: &Memo,
-    ) -> Result<(String, Vec<Pending>, Box<dyn Instance>, LayoutSlots)> {
+    ) -> Result<(String, Vec<Pending>, Box<dyn Instance>, LayoutSlots, Captures)> {
         let fields = instance.view_fields()?;
         let data = instance.view_data(cx, fields.clone()).await?;
         instance.hook(Lifecycle::Rendering, cx).await?;
@@ -1392,10 +1512,10 @@ impl Render<'_> {
             ]),
             error: None,
         };
-        let (html, pending, values, slots) = self.view(registration, data, cx, memo, values)?;
+        let (html, pending, values, slots, captures) = self.view(registration, data, cx, memo, values)?;
         cx.computed_state = values.state;
         cx.computed_state.flush().await?;
-        Ok((html, pending, values.instance, slots))
+        Ok((html, pending, values.instance, slots, captures))
     }
 
     fn view(
@@ -1405,7 +1525,7 @@ impl Render<'_> {
         cx: &Cx,
         memo: &Memo,
         values: RenderValues,
-    ) -> Result<(String, Vec<Pending>, RenderValues, LayoutSlots)> {
+    ) -> Result<(String, Vec<Pending>, RenderValues, LayoutSlots, Captures)> {
         let inline = registration
             .files
             .first()
@@ -1491,6 +1611,7 @@ impl Render<'_> {
             frame.pending,
             values,
             frame.layout_slots.unwrap_or_default(),
+            frame.captures,
         ))
     }
 }

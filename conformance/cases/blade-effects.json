@@ -1,0 +1,18 @@
+{
+  "id": "blade-effects",
+  "path": "/blade-effects",
+  "steps": [
+    { "css": "#color-test", "property": "color", "equals": "rgb(1, 2, 3)" },
+    { "bundle": "normal", "text": "#script-runs", "equals": "A" },
+    { "click": "#advance" },
+    { "idle": true, "updates": 1 },
+    { "text": "#advance", "equals": "1" },
+    { "bundle": "normal", "text": "#script-runs", "equals": "AB" },
+    { "css": "#color-test", "property": "color", "equals": "rgb(4, 5, 6)" },
+    { "click": "#advance" },
+    { "idle": true, "updates": 2 },
+    { "text": "#advance", "equals": "2" },
+    { "bundle": "normal", "text": "#script-runs", "equals": "AB" },
+    { "css": "#color-test", "property": "color", "equals": "rgb(4, 5, 6)" }
+  ]
+}

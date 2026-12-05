@@ -91,6 +91,14 @@ snapshots and effects. The only transformations are:
   ignore client-visible model or upload values, request arguments, or effect
   fields. Requests are not tuple-decoded.
 
+The `blade-effects` case checks initial CSS, CSS delivered on an update,
+and that script and asset effects are not sent again on the next update.
+It also checks script execution with the standard bundle. The pinned CSP
+bundle delivers the same effects but does not execute these expressions.
+The comparator maps opaque block keys consistently across signed memos
+and effects. It compares effect order and ignores whitespace outside the
+captured markup, including whitespace introduced by PHP's directives.
+
 The uploads case checks real multipart requests through the pinned browser bundles,
 single and multiple files, append, preview, removal, invalid content, and client-side
 cancellation. Comparisons validate the shape of signed URLs and handles before

@@ -4,7 +4,7 @@ Mount child components with stable keys, pass them props and slots, and defer wo
 
 ```blade
 @foreach (row in rows)
-    <x-oxwire-row-card :row-id="row.id" :key="row.id" />
+    <oxwire:row-card :row-id="row.id" :key="row.id" />
 @endforeach
 ```
 
@@ -16,7 +16,8 @@ Use `#[modelable]` on the child's field and `wire:model` on its
 mount tag to bind the parent and child values.
 
 Put content between the mount tags for the default slot and use
-`<x-oxwire-slot name="caption">…</x-oxwire-slot>` for a named slot. The child
+`<oxwire:slot name="caption">…</oxwire:slot>` for a named slot.
+The `<x-oxwire-…>` and `<x-oxwire-slot>` forms work the same way. The child
 prints `{{ slot }}` or `{{ slot_caption }}`. Slot content is rendered
 in the parent's scope. Forward unconsumed attributes with
 `<section {{ attributes }}>`.

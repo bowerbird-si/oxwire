@@ -119,6 +119,7 @@ pub mod __adapter {
 }
 
 mod assets;
+mod blade_effects;
 mod config;
 mod endpoint;
 mod page;

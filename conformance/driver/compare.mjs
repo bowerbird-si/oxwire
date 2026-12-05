@@ -66,6 +66,24 @@ function normalizeRun(run, { backend, origin, s3Origin }) {
     return '<signed-' + kind + '-url>';
   }
 
+  // Livewire hashes the absolute Blade path into a key. Oxwire uses its
+  // own stable keys. Preserve the correspondence across snapshots and effects
+  // and compare ordered payloads byte for byte.
+  const blockKeys = { scripts: new Map(), assets: new Map() };
+  function blockKey(kind, key) {
+    assert.match(key, backend === 'php' ? /^\d+-\d+$/ : /^(body|key)-[a-f0-9]{64}$/);
+    const keys = blockKeys[kind];
+    if (!keys.has(key)) keys.set(key, '@' + kind + '-' + (keys.size + 1));
+    return keys.get(key);
+  }
+
+  function blocks(kind, value) {
+    return Object.entries(value).map(([key, html]) => {
+      assert.equal(typeof html, 'string', kind + ' HTML');
+      return [blockKey(kind, key), html.trim()];
+    });
+  }
+
   function snapshot(value) {
     const { checksum, data, memo, ...extra } = typeof value === 'string' ? JSON.parse(value) : value;
     assert.ok(typeof checksum === 'string' && checksum.length, 'snapshot must contain a checksum');
@@ -85,6 +103,9 @@ function normalizeRun(run, { backend, origin, s3Origin }) {
         parentId: slot.parentId === null ? null : id(slot.parentId),
         ...(typeof slot.content === 'string' ? { content: markup(slot.content) } : {}),
       }));
+    }
+    for (const kind of Object.keys(blockKeys)) {
+      if (normalizedMemo[kind]?.length) normalizedMemo[kind] = normalizedMemo[kind].map(key => blockKey(kind, key));
     }
     if (origin && normalizedMemo.origin === origin) normalizedMemo.origin = '<fixture-origin>';
     if (children !== undefined) {
@@ -148,6 +169,7 @@ function normalizeRun(run, { backend, origin, s3Origin }) {
 
   function effects(value) {
     return Array.isArray(value) ? value : mapValues(value, (entry, key) => {
+      if (key === 'scripts') return blocks('scripts', entry);
       if (key === 'html') return markup(entry);
       if (key === 'slotFragments') return entry.map(markup);
       if (['scriptModule', 'styleModule', 'globalStyleModule'].includes(key)) {
@@ -241,6 +263,9 @@ function normalizeRun(run, { backend, origin, s3Origin }) {
         ...(response.stream ? { stream: response.stream.map(frame => ({ ...frame, id: id(frame.id) })) } : {}),
         body: {
           ...response.body,
+          ...(response.body.assets === undefined ? {} : {
+            assets: Array.isArray(response.body.assets) ? response.body.assets : blocks('assets', response.body.assets),
+          }),
           components: response.body.components.map(component => component.skip === true
             ? { ...component, id: id(component.id) }
             : { ...component, snapshot: snapshot(component.snapshot), effects: effects(component.effects) }),

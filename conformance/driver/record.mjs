@@ -222,6 +222,7 @@ async function record(bundle) {
   const base = bases[bundle];
   const positive = await fixturePage(bundle, async ({ page, idle, markup, assetSha384 }) => {
     for (const step of scenario.steps) {
+      if (step.bundle !== undefined && step.bundle !== bundle) continue;
       if ('type' in step) {
         const input = page.locator(step.type);
         await input.selectText();

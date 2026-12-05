@@ -8,6 +8,10 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ### Added
 
+- Mount components and named slots with `<oxwire:…>` tags. The legacy
+  `<x-oxwire-…>` spelling remains supported.
+- Capture `@script` and `@assets` blocks and collect initial layout stacks
+  across nested components in document order.
 - The package scaffold.
 - Framework-free Livewire 4.4.11 request types, signed snapshots, state
   transport, payload limits, and root attribute insertion.
@@ -23,6 +27,10 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   opt-in `testing` feature.
 
 ### Changed
+
+- **Breaking:** Requires `oxblade` and `oxblade-laravel` 0.3 instead of 0.2.
+  Update direct dependencies and add `?` after custom directive and
+  condition registrations in fallible setup code.
 
 - **Breaking:** Component views read computed properties with `{{ this.total }}`
   in place of `{{ oxwire().total() }}`. Bare public properties are unchanged.

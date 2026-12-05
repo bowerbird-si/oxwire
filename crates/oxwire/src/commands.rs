@@ -311,7 +311,7 @@ fn template_argument(source: &str, name: &Name) -> Result<TemplateArgument> {
                 if !inline && !arg.path.is_ident("template_file") {
                     continue;
                 }
-                let range = arg.path.span().byte_range().start..arg.value.span().byte_range().end;
+                let range = source_range(arg.path.span(), arg.value.span());
                 let Expr::Lit(expr) = arg.value else {
                     return Err(invalid());
                 };
@@ -327,6 +327,12 @@ fn template_argument(source: &str, name: &Name) -> Result<TemplateArgument> {
         }
     }
     Err(invalid())
+}
+
+// The console parses source outside a procedural macro, where byte ranges
+// require proc-macro2's span-locations feature.
+fn source_range(start: proc_macro2::Span, end: proc_macro2::Span) -> std::ops::Range<usize> {
+    start.byte_range().start..end.byte_range().end
 }
 
 #[cfg(test)]

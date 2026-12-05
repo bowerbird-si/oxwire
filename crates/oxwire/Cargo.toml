@@ -28,8 +28,8 @@ oxwire-macros.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 laravel = { package = "laravel-rust", version = "0.2", default-features = false }
-oxblade = "0.2"
-oxblade-laravel = "0.2"
+oxblade = "0.3"
+oxblade-laravel = "0.3"
 inventory = "0.3"
 axum = "0.8"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

@@ -1297,23 +1297,23 @@ One repository, `bowerbird-si/oxwire`, kind `original`, `security_sensitive = tr
 | --- | --- | --- |
 | `oxwire-core` | Protocol types (request, snapshot, memo, effects), the transport encoding and snapshot writer, signing and key derivation, the `Wire` trait and the path type, limits, root-attribute splicing, the stream chunk format. No framework, no I/O. Most fuzz targets live here. | `serde`, `serde_json`, `hmac`, `sha2`, `hkdf`, `subtle` |
 | `oxwire-macros` | `#[component]`, `#[actions]`, `#[derive(Wire)]`, `#[derive(Rules)]`, `#[derive(WireModel)]` | `syn`, `quote` |
-| `oxwire` | The Laravel for Rust adapter: service provider, routes, middleware, `Cx`, the component registry, the lifecycle runner, models, validation, uploads, pagination, events, the oxblade integration (tag namespace, directives, block markers), assets and auto-injection, `oxwire::test` (feature `testing`) | `oxwire-core`, `oxwire-macros`, `laravel-rust = "0.2"`, `oxblade-laravel = "0.2"`, and `oxblade` and `inventory` where it uses their APIs |
+| `oxwire` | The Laravel for Rust adapter: service provider, routes, middleware, `Cx`, the component registry, the lifecycle runner, models, validation, uploads, pagination, events, the oxblade integration (tag namespace, directives, block markers), assets and auto-injection, `oxwire::test` (feature `testing`) | `oxwire-core`, `oxwire-macros`, `laravel-rust = "0.2"`, `oxblade-laravel = "0.3"`, and `oxblade` and `inventory` where it uses their APIs |
 
 ### oxblade integration
 
-What Oxwire needs from oxblade, against what oxblade 0.2.0 has:
+What Oxwire needs from oxblade, against what oxblade 0.3.0 has:
 
-| Need | oxblade 0.2.0 | Change needed | For |
+| Need | oxblade 0.3.0 | Change needed | For |
 | --- | --- | --- | --- |
-| `<oxwire:name …/>` tags | `component_prefix` serves `<x-oxwire-name>` only; the lexer knows `<x-` and `<x:` | `EnvironmentBuilder::tag_namespace("oxwire", prefix)`, mapping `<oxwire:…>` and `</oxwire:…>` to a prefix handler | v0.1 |
+| `<oxwire:name …/>` tags | `tag_namespace("oxwire", "oxwire")` maps both tag spellings to the same prefix handler | none | — |
 | The handler records a mount and writes a placeholder | `component_prefix` with `PrefixComponentRender::Direct` and `Output::raw` does this; its callback gets the evaluated props, the attribute bag and the rendered slots | nothing | — |
 | Component views rendered with the component's own data | Oxwire renders them itself through the engine after the async phase | `PrefixComponentRender::ViewWith(name, data)` would allow a synchronous fast path for children without `mount` (additive; the enum is `non_exhaustive`) | later |
-| Block directives whose body Oxwire wraps: `@persist`, `@teleport`, `@script`, `@assets` | `directive_fn` gets evaluated arguments and an output buffer, but can't capture a body | a scoped block-directive hook, `block_directive_fn(name, end, f)`, where `f` receives the rendered body | v0.1 |
-| Request facts in the handler (session, errors, user, locale) | only `DirectiveContext::request()` | `ComponentContext::request() -> &RequestContext` | v0.1 |
+| Block directives whose body Oxwire wraps | `block_directive_fn` captures the rendered body for `@script` and `@assets` | expose stable source-site identity to the callback for automatic lexical keys | v0.1 |
+| Request facts in the handler (session, errors, user, locale) | `DirectiveContext::request()` and `ComponentContext::request()` | none | — |
 | Per-render state for the handler (the child collector) | none | a `RequestContext` extensions slot, or a Tokio task-local set by Oxwire's middleware and visible during the render | v0.1 |
 | Root attributes and a single-root check | none | a static single-root lint for `blade:check`. The definitive check runs on the rendered HTML in Oxwire, which also splices the attributes into the first tag | lint later |
 | Morph markers | none | `EnvironmentBuilder::block_markers(open, close)`, inserting static text around conditional, loop, `while` and `switch` nodes, and an end marker before `@break` and `@continue` that is emitted only when that exit runs. Never inside a tag's attributes or a `<script>` or `<style>` body, and only while rendering an Oxwire component (Livewire's rules, `SupportMorphAwareBladeCompilation.php:167-246`). Part of the compile cache key | v0.1 |
-| Push to stacks and `@once` from Rust | — | [bowerbird-si/oxblade#41](https://github.com/bowerbird-si/oxblade/issues/41) | v0.1 |
+| Push to stacks and `@once` from Rust | `StackContext` is local to one render. Oxwire uses it in an initial-page finalizer for `@oxwirePush` and `@oxwireStack`. | expose native stack collection and late yields to bridge independent renders | later |
 | `blade:check` knows package registrations | — | [bowerbird-si/oxblade#40](https://github.com/bowerbird-si/oxblade/issues/40) | v0.1 (the `wire:` lint) |
 | Island and slot fragments rendered independently | none | compile `@island` bodies into separately renderable regions that see component state only (not outer template locals), with stable tokens | v0.1 |
 | Lazy computed values and methods from the view | class components have `#[expose]`; no public way for a package to hand the renderer an object with callable methods | a public object bridge for package values, with method calls | v0.1 |

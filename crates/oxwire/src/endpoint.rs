@@ -16,7 +16,7 @@ use serde_json::Value;
 
 use crate::{
     BindMode, CallParams, ComponentResponse, Error, Lifecycle, Memo, Path, Result, SnapshotKeys,
-    UpdateRequest, UpdateResponse, VerifiedSnapshot,
+    UpdateRequest, VerifiedSnapshot,
     component::{Denied, Instance, protocol},
     guard::{GuardInput, bodyless, scoped},
     page::{Budget, Render, cache_headers, reactive_values, restore_locale},
@@ -535,13 +535,31 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
         }
         session.forget("_flash.new");
     }
-    let mut response = Response::new(Json(UpdateResponse {
-        components: responses
-            .into_iter()
-            .collect::<Option<_>>()
-            .ok_or_else(|| protocol(Error::Child))?,
-        ..Default::default()
-    }));
+    let mut components = responses
+        .into_iter()
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| protocol(Error::Child))?;
+    let mut assets = serde_json::Map::new();
+    for component in &mut components {
+        if let ComponentResponse::Updated { effects, .. } = component
+            && let Some(html) = &mut effects.html
+        {
+            render.budget.drain_assets(html, &mut assets)?;
+        }
+    }
+    // serde_json's ordered map preserves the order in which the assets were
+    // encountered in the rendered HTML. Livewire uses [] when it has none.
+    let assets = if assets.is_empty() {
+        Value::Array(Vec::new())
+    } else {
+        Value::Object(assets)
+    };
+    #[derive(serde::Serialize)]
+    struct Payload {
+        components: Vec<ComponentResponse>,
+        assets: Value,
+    }
+    let mut response = Response::new(Json(Payload { components, assets }));
     if !verified.is_empty() {
         cache_headers(&mut response);
     }

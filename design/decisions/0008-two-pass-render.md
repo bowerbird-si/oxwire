@@ -33,3 +33,22 @@ mounts that write the session finish before it is saved.
 - Tags inside slots are recorded before their parent; the splice handles that order.
 - A synchronous fast path for children without `mount` (`PrefixComponentRender::ViewWith`) would be an additive
   oxblade change later.
+
+## Oxblade 0.3 integration
+
+Both tag spellings reach the same prefix handler through `tag_namespace`.
+Block callbacks capture owned HTML and put nonce-scoped anchors at the
+directive's position. After child splicing, the component signs its script
+and asset keys and emits newly seen scripts. Page and update finalization
+consume the remaining asset anchors in order, independently of the order
+in which async mounts complete. Slot anchors travel at the caller's mount
+tag instead of becoming part of a signed slot payload.
+
+Oxblade does not expose the opener's source site to block callbacks. Use
+a digest of an explicit key when given, or of the rendered block otherwise.
+Dynamic bodies that should run once must supply stable keys.
+
+Native stacks are local to an Oxblade render. `@oxwirePush` and
+`@oxwireStack` declare cross-render contributions and yields on the initial
+page. Oxwire feeds those contributions into the Rust stack API in document
+order and resolves the yields in one final Blade render.

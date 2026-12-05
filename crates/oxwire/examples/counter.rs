@@ -2,6 +2,8 @@
 
 #[path = "counter-fixtures/action-effects.rs"]
 mod action_effects;
+#[path = "counter-fixtures/blade-effects.rs"]
+mod blade_effects;
 #[path = "counter-fixtures/cart.rs"]
 mod cart;
 #[path = "counter-fixtures/checkout.rs"]
@@ -130,6 +132,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
                     .middleware(page_context::PageLocale(csp));
                 for (path, template) in [
                     ("/events", "counter-fixture::events-page"),
+                    ("/blade-effects", "counter-fixture::blade-effects-page"),
                     ("/nesting", "counter-fixture::nesting-page"),
                     ("/lazy", "counter-fixture::lazy-page"),
                     ("/model", "counter-fixture::model-page"),

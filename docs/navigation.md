@@ -14,7 +14,7 @@ a Livewire navigate redirect. Use `show_progress_bar` and
 navigation feedback.
 
 PHP Livewire's `@persist('player')` emits an element with
-`x-persist="player"`. In Oxwire with oxblade 0.2, write that wrapper
+`x-persist="player"`. In Oxwire, write that wrapper
 directly. The `@persist` Blade directive is not registered.
 
 ```blade

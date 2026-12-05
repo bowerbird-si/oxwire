@@ -324,6 +324,11 @@ async fn router(policy: Option<Policy>, static_route: bool, use_directive: bool)
                         Ok::<_, laravel::Error>(laravel::view::view("oxwire-test::stored", ()))
                     },
                 );
+                for (path, modern) in [("/namespace-new", true), ("/namespace-old", false)] {
+                    routes.get(path, move || async move {
+                        laravel::view::view("oxwire-test::namespace", json!({ "modern": modern }))
+                    });
+                }
                 routes.get("/non-html", || async { Html::raw("<div>No component</div>") });
             });
         })
@@ -1672,5 +1677,119 @@ async fn redirect_can_keep_rendering_enabled() -> TestResult {
     let effects = &response["components"][0]["effects"];
     assert_eq!(effects["redirect"], "/flash-status");
     assert!(effects["html"].is_string());
+    Ok(())
+}
+
+#[oxwire::component(template = r#"<main>
+@assets('first')<meta name="asset-first">@endassets
+@oxwirePush('head')<meta name="stack-first">@endoxwirePush
+@if(modern)<oxwire:namespace-child :amount="5" class="wide" wire:model="text" wire:key="child">
+<oxwire:slot name="heading">Heading</oxwire:slot>Body</oxwire:namespace-child><oxwire:namespace-child :amount="8" key="second" />
+@else<x-oxwire-namespace-child :amount="5" class="wide" wire:model="text" wire:key="child">
+<x-oxwire-slot name="heading">Heading</x-oxwire-slot>Body</x-oxwire-namespace-child><x-oxwire-namespace-child :amount="8" key="second" />
+@endif
+@assets('last')<meta name="asset-last">@endassets
+@oxwirePush('head')<meta name="stack-last">@endoxwirePush
+</main>"#)]
+#[derive(Serialize, Deserialize, Default)]
+struct NamespaceParent {
+    modern: bool,
+    text: String,
+}
+
+#[oxwire::actions]
+impl NamespaceParent {
+    pub fn mount(&mut self, modern: bool) {
+        self.modern = modern;
+        self.text = "from parent".into();
+    }
+}
+
+#[oxwire::component(view = "oxwire-test::namespace-child")]
+#[derive(Serialize, Deserialize, Default)]
+struct NamespaceChild {
+    amount: i32,
+    #[modelable]
+    value: String,
+}
+
+#[oxwire::actions]
+impl NamespaceChild {
+    pub async fn mount(&mut self) {
+        tokio::task::yield_now().await;
+    }
+}
+
+#[tokio::test]
+async fn namespace_tags_share_props_slots_keys_and_model_binding_and_finalize_document_order() -> TestResult {
+    let router = router(None, false, false).await?;
+    let router = &router;
+    let read = |path: &'static str| async move {
+        let request = HttpRequest::get(format!("{ORIGIN}{path}")).body(Body::empty())?;
+        let response = router.clone().oneshot(request).await?;
+        assert_eq!(response.status(), 200);
+        let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
+        assert!(!html.contains("oxwire-effect:"));
+        assert!(html.contains("5|from parent|"));
+        assert!(html.contains("8||"));
+        assert!(html.contains(r#"class="wide""#));
+        assert!(html.contains("Heading"));
+        assert!(html.contains("Body"));
+        for kind in ["asset", "stack"] {
+            let at = |part| {
+                html.find(&format!("name=\"{kind}-{part}\""))
+                    .unwrap_or_else(|| panic!("missing {kind}-{part}"))
+            };
+            assert!(at("first") < at("child") && at("child") < at("last"), "{html}");
+        }
+        assert_eq!(html.matches("name=\"asset-child\"").count(), 1);
+        assert_eq!(html.matches("name=\"stack-child\"").count(), 2);
+        let mut children = Vec::new();
+        for section in html.split("<section ").skip(1) {
+            let (section, _) = section.split_once("</section>").ok_or("section end")?;
+            let stable = ["wire:snapshot", "wire:id"].into_iter().try_fold(
+                section.to_owned(),
+                |mut text, field| {
+                    let pattern = format!(r#"{field}=""#);
+                    let start = text.find(&pattern).ok_or("missing generated attribute")? + pattern.len();
+                    let end = start + text[start..].find('"').ok_or("attribute end")?;
+                    text.replace_range(start..end, "<generated>");
+                    Ok::<_, Box<dyn std::error::Error>>(text)
+                },
+            )?;
+            let stable = stable.split("<!--[if ").fold(String::new(), |mut markup, part| {
+                // Slot pairing tokens incorporate random parent and child IDs.
+                // Compare the authenticated slot records below, and retain every
+                // other byte of the rendered child.
+                if let Some((_, rest)) = part.split_once("]><![endif]-->") {
+                    markup.push_str(rest);
+                } else {
+                    markup.push_str(part);
+                }
+                markup
+            });
+            let snapshot: Value = serde_json::from_str(&attribute(section, "wire:snapshot")?)?;
+            let memo = &snapshot["memo"];
+            children.push(json!({
+                "html": stable,
+                "data": snapshot["data"],
+                "attributes": memo["attributes"],
+                "bindings": memo["bindings"],
+                "key": memo["parent"][1],
+                "slots": memo["slots"].as_array().into_iter().flatten().map(|slot| {
+                    json!([slot["name"], slot["content"]])
+                }).collect::<Vec<_>>(),
+            }));
+        }
+        Ok::<_, Box<dyn std::error::Error>>(children)
+    };
+    let modern = read("/namespace-new").await?;
+    let legacy = read("/namespace-old").await?;
+    assert_eq!(modern, legacy);
+    assert_eq!(modern.len(), 2);
+    assert_eq!(modern[0]["bindings"], json!({ "text": "value" }));
+    assert_eq!(modern[0]["data"], json!({ "amount": 5, "value": "from parent" }));
+    assert_eq!(modern[0]["key"], json!(oxwire::encode_child_key("child")));
+    assert_eq!(modern[1]["key"], json!(oxwire::encode_child_key("second")));
     Ok(())
 }

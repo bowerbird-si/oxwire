@@ -137,10 +137,10 @@ cookie session driver. Use a server-side driver for those actions.
 
 ## Features to replace or defer
 
-Islands are not implemented. `@script`, `@assets` and component stack
-finalization are pending oxblade 0.3.x. Use component-local compiled
-modules when they meet your needs. Automatic morph markers are not
-available on oxblade 0.2. Add explicit markers around conditional
+Islands and automatic morph markers are not implemented.
+See [scripts, assets and layout stacks](components.md#scripts-assets-and-layout-stacks)
+for `@script`, `@assets` and pushes across component renders.
+Add explicit markers around conditional
 blocks where the client needs them, as in the demo's [form](validation.md).
 
 Read the [conformance guide](https://github.com/bowerbird-si/oxwire/tree/main/conformance)
