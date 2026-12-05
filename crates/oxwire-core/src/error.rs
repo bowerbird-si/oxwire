@@ -16,6 +16,12 @@ pub enum PathError {
     LegacyRule,
     /// An index is malformed or out of bounds.
     Index,
+    /// A required scalar was cleared.
+    RequiredScalar,
+    /// Date input did not match the accepted grammar.
+    Date,
+    /// A synthesizer does not implement unsetting this child.
+    UnsupportedUnset,
     /// The JSON value cannot be decoded into the declared type.
     Value,
 }
@@ -29,6 +35,9 @@ impl fmt::Display for PathError {
             Self::Protected => "update would write or remove protected state",
             Self::LegacyRule => "legacy model update has no matching validation rule",
             Self::Index => "invalid update index",
+            Self::RequiredScalar => "required scalar cannot be cleared",
+            Self::Date => "invalid date or time value",
+            Self::UnsupportedUnset => "this value does not support unsetting members",
             Self::Value => "value does not match the declared field type",
         })
     }
@@ -85,7 +94,10 @@ impl Error {
             Self::ComponentLimit | Self::CallLimit | Self::Path(PathError::Depth) => 500,
             Self::RateLimited => 429,
             Self::Forbidden => 403,
-            Self::Path(PathError::LegacyRule) => 500,
+            Self::Path(PathError::LegacyRule | PathError::RequiredScalar | PathError::UnsupportedUnset) => {
+                500
+            }
+            Self::Path(PathError::Date) => 422,
             Self::Checksum | Self::Snapshot | Self::Child | Self::Path(_) => 419,
             Self::Dehydrate | Self::UnsafeInteger(_) | Self::RootElement | Self::Attribute => 500,
         }

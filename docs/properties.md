@@ -20,8 +20,45 @@ See [security](security.md) for whole-value updates.
 
 `Properties` provides `fill`, `reset`, `reset_except`, `pull`, `only`,
 `except` and `all`. Reset uses Rust defaults rather than rerunning
-`mount`. Numeric fields accept numeric text without rounding integers.
-Option-wrapped numbers treat an empty string as `None`.
+`mount`. Numeric fields accept numeric text. Integer fields truncate finite
+fractional inputs toward zero as Livewire's typed assignment does. Rust
+bounds still apply. Integers outside JavaScript's safe range require
+`#[wire(as_string)]`. Wrap a number or backed enum in `Option<T>` to let
+a user clear it. Clearing a required numeric field is an error.
+
+## PHP-compatible value types
+
+Use ordinary Rust types for plain values. These types emit Livewire's
+typed snapshots when you need the PHP value semantics:
+
+~~~rust
+#[derive(oxwire::BackedEnum)]
+#[wire(php_class = "App\\Enums\\Status")]
+enum Status {
+    #[wire(value = "draft")]
+    Draft,
+    #[wire(value = "published")]
+    Published,
+}
+~~~
+
+Derive `BackedEnum` instead of deriving serde for this enum. Its cases must
+have distinct nonempty string backings or distinct signed integer
+backings. The class label is optional and defaults to the enum name.
+It never controls which Rust type is loaded.
+
+- `PhpArray<T>` and `Collection<T>` preserve sparse numeric keys, strings
+  and insertion order. Removing a numeric entry does not move its
+  neighbors. Use `Vec<T>` for a Rust list that renumbers entries on removal.
+- `StdObject<T>` keeps stdClass semantics in Rust. An empty object
+  projects as a JavaScript list, as it does in Livewire. If it contains more
+  than one value type, use `PhpValue` for the fields.
+- `WireString` matches Laravel's Stringable. Use `String` for plain snapshot text.
+- `Date` emits ATOM with the UTC offset and whole seconds. Local date and
+  datetime inputs use `oxwire.timezone`. Date inputs support ISO offset or
+  Z values, dates such as `2026-07-12`, and local inputs such as
+  `2026-07-12T10:20`. Use `WireTime` for a time-only field. PHP relative
+  phrases and overflowing dates are not accepted.
 
 ## Computed values
 

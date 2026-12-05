@@ -53,6 +53,19 @@ jobs:
       - run: npm test --prefix conformance/driver
       - run: node conformance/driver/surface.mjs --check
       - run: composer install --working-dir=conformance/php --no-interaction --no-progress --prefer-dist
+      - name: Record and compare native PHP value codecs
+        run: |
+          php conformance/php/record-value-codecs.php > "$RUNNER_TEMP/oxwire-value-codecs.json"
+          node --input-type=module - "$RUNNER_TEMP/oxwire-value-codecs.json" <<'JS'
+          import assert from 'node:assert/strict';
+          import { readFileSync } from 'node:fs';
+          const recorded = JSON.parse(readFileSync('conformance/native/value-codecs.json'));
+          const current = JSON.parse(readFileSync(process.argv[2]));
+          // PHP patch versions may differ, but the Composer pins and values may not.
+          assert.equal(current.provenance.php.split('.').slice(0, 2).join('.'), '8.4');
+          current.provenance.php = recorded.provenance.php;
+          assert.deepEqual(current, recorded);
+          JS
       - run: npm exec --prefix conformance/driver -- playwright install --with-deps --only-shell chromium
       - name: Record and compare the PHP oracle
         run: |

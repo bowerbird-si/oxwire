@@ -1461,7 +1461,7 @@ async fn bundled_json_errors_preserve_status_and_action_index() -> TestResult {
     let router = effects_router().await?;
     let page = page(&router, "/actions", None).await?;
     let initial: Value = serde_json::from_str(&page.snapshot)?;
-    assert_eq!(initial["memo"]["release"], "o1-a-2");
+    assert_eq!(initial["memo"]["release"], "o2-a-2");
     assert_eq!(initial["memo"]["isolate"], true);
     assert_eq!(
         initial["memo"]["json"],

@@ -50,7 +50,7 @@
 extern crate self as oxwire;
 
 pub use oxwire_core::*;
-pub use oxwire_macros::Wire;
+pub use oxwire_macros::{BackedEnum, Wire};
 
 mod binding;
 mod commands;

@@ -24,3 +24,4 @@ indexmap = { version = "2", features = ["serde"] }
 hmac = "0.12"
 hkdf = "0.12"
 sha2 = "0.10"
+jiff = "0.2"

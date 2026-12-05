@@ -861,7 +861,7 @@ impl<T: Component> Instance for T {
 
     fn check_legacy_write(&self, path: &crate::Path<'_>, value: &Value) -> Result<()> {
         if crate::legacy::contains_legacy(T::shape(), path.segments()) {
-            let removed = value.as_str() == Some("__rm__");
+            let removed = path.segments().len() > 1 && value.as_str() == Some("__rm__");
             let _ = self
                 .edit(path.segments(), (!removed).then(|| value.clone()))
                 .map_err(|error| protocol(error.into()))?;

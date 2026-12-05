@@ -20,7 +20,7 @@ pub const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
 /// # Ok::<(), oxwire_core::Error>(())
 /// ```
 pub fn dehydrate<T: Wire>(state: &T) -> Result<Map<String, Value>, Error> {
-    let value = serde_json::to_value(state).map_err(|_| Error::Dehydrate)?;
+    let value = state.snapshot_value()?;
     let Value::Object(object) = value else {
         return Err(Error::Dehydrate);
     };
@@ -75,7 +75,7 @@ fn transform_object(
                 }
                 (inner, f.as_string)
             }
-            Shape::Map(inner) => (inner(), false),
+            Shape::Map(inner) | Shape::Ordered(_, inner) => (inner(), false),
             Shape::Leaf(_) => (shape, false),
             _ => return Err(direction.error()),
         };
@@ -113,6 +113,66 @@ fn transform(
             }
             _ => Err(direction.error()),
         };
+    }
+    if matches!(shape, Shape::Dynamic) {
+        return transform_dynamic(value, path, direction);
+    }
+    if let Shape::Scalar(codec) = shape {
+        let Some(expected) = codec.meta() else {
+            return if codec.snapshot(&value) {
+                Ok(value)
+            } else {
+                Err(direction.error())
+            };
+        };
+        let data = match direction {
+            Direction::Encode => value,
+            Direction::Decode => {
+                let (data, meta) = unwrap(value)?;
+                if meta != expected {
+                    return Err(Error::Snapshot);
+                }
+                data
+            }
+        };
+        if !codec.snapshot(&data) {
+            return Err(direction.error());
+        }
+        if let Value::Number(number) = &data {
+            check_number(number, path, direction)?;
+        }
+        return Ok(match direction {
+            Direction::Encode => json!([data, expected]),
+            Direction::Decode => data,
+        });
+    }
+    if let Shape::Ordered(kind, inner) = shape {
+        let expected = kind.meta();
+        let payload = match direction {
+            Direction::Encode => value,
+            Direction::Decode => {
+                let (data, meta) = unwrap(value)?;
+                if meta != expected {
+                    return Err(Error::Snapshot);
+                }
+                data
+            }
+        };
+        let mut entries = crate::value::entries(payload).map_err(|_| direction.error())?;
+        for (key, value) in &mut entries {
+            *value = transform(
+                inner(),
+                std::mem::take(value),
+                &child_path(path, key),
+                false,
+                direction,
+            )?;
+        }
+        let payload = crate::value::ordered_value(entries);
+        return Ok(match direction {
+            Direction::Encode => json!([payload, expected]),
+            Direction::Decode => payload,
+        });
     }
     if let Shape::Model = shape {
         return match direction {
@@ -282,8 +342,10 @@ fn transform(
                     .collect::<Result<_, _>>()?,
             )
         }
-        (Shape::Leaf(_), value) => {
-            if let Value::Number(number) = &value {
+        (Shape::Leaf(leaf), value) => {
+            if let Value::Number(number) = &value
+                && !matches!(leaf, crate::wire::Leaf::Float)
+            {
                 check_number(number, path, direction)?;
             }
             value
@@ -296,6 +358,67 @@ fn transform(
         Ok(json!([result, {"s":"arr"}]))
     } else {
         Ok(result)
+    }
+}
+
+// A closed Rust enum selects only these in-crate codecs. In particular no
+// class label is read as a type name or a registry key.
+fn transform_dynamic(value: Value, path: &str, direction: Direction) -> Result<Value, Error> {
+    use crate::value::{OrderedKind, ScalarCodec};
+    use crate::{CollectionClass, IlluminateCollection, PhpValue};
+    let codec = |kind: &str| match kind {
+        "Array" => Ok(Shape::Ordered(OrderedKind::Array, PhpValue::shape)),
+        "Collection" => Ok(Shape::Ordered(
+            OrderedKind::Collection(IlluminateCollection::PHP_CLASS),
+            PhpValue::shape,
+        )),
+        "Object" => Ok(Shape::Ordered(OrderedKind::Object, PhpValue::shape)),
+        "Stringable" => Ok(Shape::Scalar(ScalarCodec::Stringable)),
+        "Date" => Ok(Shape::Scalar(ScalarCodec::Date("illuminate"))),
+        "Null" | "Bool" | "Number" | "String" => Ok(Shape::Leaf(crate::wire::Leaf::Opaque)),
+        _ => Err(direction.error()),
+    };
+    match direction {
+        Direction::Encode => {
+            let Value::Object(mut object) = value else {
+                return Err(direction.error());
+            };
+            let Some(Value::String(kind)) = object.shift_remove("kind") else {
+                return Err(direction.error());
+            };
+            transform(
+                codec(&kind)?,
+                object.shift_remove("value").unwrap_or(Value::Null),
+                path,
+                false,
+                direction,
+            )
+        }
+        Direction::Decode => {
+            let kind = match &value {
+                Value::Null => return Ok(json!({"kind": "Null"})),
+                Value::Bool(_) => "Bool",
+                Value::Number(_) => "Number",
+                Value::String(_) => "String",
+                Value::Object(_) => return Err(direction.error()),
+                Value::Array(_) => {
+                    let meta = value
+                        .get(1)
+                        .and_then(Value::as_object)
+                        .ok_or_else(|| direction.error())?;
+                    match meta.get("s").and_then(Value::as_str) {
+                        Some("arr") => "Array",
+                        Some("clctn") => "Collection",
+                        Some("std") => "Object",
+                        Some("str") => "Stringable",
+                        Some("cbn") => "Date",
+                        _ => return Err(direction.error()),
+                    }
+                }
+            };
+            let inner = transform(codec(kind)?, value, path, false, direction)?;
+            Ok(json!({"kind": kind, "value": inner}))
+        }
     }
 }
 

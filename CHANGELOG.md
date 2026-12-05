@@ -13,6 +13,8 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 - Replace local upload throttling with app middleware and opt into provider preview
   signing behind the authorized Oxwire preview route.
 - Adapt a Laravel file or streamed response explicitly with `Download::from_response`.
+- Typed Livewire codecs for backed enums, dates, Stringable, PHP arrays,
+  collections and stdClass. Ordered PHP arrays preserve sparse keys.
 
 - Add request and response hooks, component initialization and action interception,
   typed action policies, replacement markup for renderless actions and history-cache controls.
@@ -49,6 +51,9 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   sweeps expired files and their metadata. The console cleanup command remains available.
 - End failed, already-committed streams cleanly without a final update, preserving
   earlier frames and allowing the stock client to handle the request error.
+- **Breaking:** Snapshot release token advances for the typed value codec
+  format. Refresh open components after deployment. Required numeric fields
+  reject empty or null edits. Use `Option<T>` to support clearing a field.
 
 - **Breaking:** The four Livewire payload limits use `Option<usize>`. Wrap
   nondefault numeric values in `Some(value)` or use `None` to disable an

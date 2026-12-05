@@ -9,6 +9,7 @@ use syn::{
     spanned::Spanned as _,
 };
 
+mod backed_enum;
 mod model;
 mod modules;
 
@@ -17,6 +18,23 @@ mod modules;
 #[proc_macro_derive(WireModel, attributes(wire_model))]
 pub fn derive_wire_model(input: TokenStream) -> TokenStream {
     model::expand(parse_macro_input!(input as DeriveInput))
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
+/// Generate serde and a typed Livewire enum codec for a fieldless enum.
+///
+/// Use `#[wire(value = ...)]` on each case. Backings must all be nonempty
+/// strings or all be i64 integers. An optional `#[wire(php_class = "...")]`
+/// overrides the static Rust type label on the wire.
+///
+/// ~~~compile_fail
+/// #[derive(oxwire::BackedEnum)]
+/// enum Status { #[wire(value = "")] Empty }
+/// ~~~
+#[proc_macro_derive(BackedEnum, attributes(wire))]
+pub fn derive_backed_enum(input: TokenStream) -> TokenStream {
+    backed_enum::expand(parse_macro_input!(input as DeriveInput))
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
 }
@@ -153,6 +171,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
     let mut names = std::collections::BTreeSet::new();
     let mut descriptors = Vec::new();
     let mut readers = Vec::new();
+    let mut snapshots = Vec::new();
     let mut path_edits = Vec::new();
     let mut guards = Vec::new();
     let mut merge = Vec::new();
@@ -219,6 +238,12 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
             quote!(<#ty as #core::Wire>::read(&self.#ident, tail))
         };
         readers.push(quote!(#label => #read));
+        let snapshot = if attrs.leaf {
+            quote!(#p::snapshot_serde(&self.#ident))
+        } else {
+            quote!(<#ty as #core::Wire>::snapshot_value(&self.#ident))
+        };
+        snapshots.push(quote!((#label.to_owned(), #snapshot?)));
 
         let edit = if attrs.leaf {
             quote!(#p::leaf_edit::<#ty>(tail, value, #p::Leaf::Opaque))
@@ -264,6 +289,10 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
             fn shape() -> #p::Shape {
                 #p::Shape::named::<Self>(const { &[#(#descriptors),*] }, #key)
             }
+            fn snapshot_value(&self) -> ::core::result::Result<#p::Value, #core::Error> {
+                Ok(#p::Value::Object([#(#snapshots),*].into_iter().collect()))
+            }
+
             fn read(&self, path: &[&str]) -> ::core::result::Result<#p::Value, #core::PathError> {
                 if let Some((head, tail)) = path.split_first() {
                     return match *head {
@@ -299,7 +328,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                     let next = #p::decode_new(shape, value)?;
                     return Ok(Box::new(move |state| *state = next));
                 }
-                let #p::Value::Object(object) = value else { return Err(#core::PathError::Value); };
+                let #p::Value::Object(object) = value else { return Err(#core::PathError::Protected); };
                 for (field_name, incoming) in &object {
                     match field_name.as_str() {
                         #(#guards,)*

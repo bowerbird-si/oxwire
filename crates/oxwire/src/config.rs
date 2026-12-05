@@ -28,6 +28,8 @@ pub struct OxwireConfig {
     pub component_layout: String,
     /// Deployment release identifier. Change it to expire old snapshots.
     pub release: String,
+    /// Application timezone for Date wire inputs that have no offset.
+    pub timezone: String,
     /// Opt-in snapshot binding, off for Livewire parity.
     pub bind: BindMode,
     /// Serve the CSP-safe client bundle.
@@ -77,6 +79,7 @@ impl Default for OxwireConfig {
             component_aliases: BTreeMap::new(),
             component_layout: "layouts::app".into(),
             release: "a".into(),
+            timezone: "UTC".into(),
             bind: BindMode::Off,
             csp: false,
             inject_assets: true,

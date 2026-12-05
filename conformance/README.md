@@ -64,6 +64,20 @@ in request order, the served bundle hash and the invalid-input statuses.
 The recorder redacts CSRF tokens, drops endpoints and headers specific to the
 session, and does not save cookies or error bodies.
 
+## Native value codecs
+
+The PHP CLI can record the tuple bytes, numeric conversions, date edits
+and path updates without starting either application. The Rust
+`crates/oxwire/tests/value_codecs.rs` test compares the exact signed data
+projection against this independently generated fixture. CI checks the PHP
+fixture with the same Composer pins, allowing only PHP 8.4 patch-version
+differences.
+
+~~~sh
+php8.4 conformance/php/record-value-codecs.php > conformance/native/value-codecs.json
+cargo test --locked -p oxwire --test value_codecs
+~~~
+
 ## What the comparator checks
 
 It compares requests (including `updates`, `calls` and their metadata),

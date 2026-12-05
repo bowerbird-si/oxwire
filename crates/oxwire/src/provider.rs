@@ -320,7 +320,7 @@ impl Runtime {
     }
 
     pub(crate) fn release(&self, name: &str, component: &Registration) -> String {
-        let release = format!("o1-{}-{}", self.config.release, component.release);
+        let release = format!("o2-{}-{}", self.config.release, component.release);
         if name == component.name {
             release
         } else {

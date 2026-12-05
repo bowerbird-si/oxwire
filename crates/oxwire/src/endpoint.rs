@@ -418,16 +418,20 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
         // Livewire v4.4.11, HandleComponents::updateProperties (MIT).
         // Run all updating hooks and writes before the updated hooks.
         let mut paths = Vec::with_capacity(component.updates.len());
+        let zone = jiff::tz::TimeZone::get(&runtime.config.timezone)
+            .map_err(|error| laravel::Error::new(500, error))?;
         for (name, value) in &component.updates {
             let path = checked_path(name, &runtime)?;
             instance.hook(Lifecycle::Updating(&path, value), &mut cx).await?;
-            instance.set(&path, value.clone()).map_err(|error| {
-                if error == crate::PathError::Value && laravel::config().app.debug {
-                    laravel::abort_with(500, "Invalid Oxwire property value type")
-                } else {
-                    protocol(error.into())
-                }
-            })?;
+            oxwire_core::with_date_timezone(zone.clone(), || instance.set(&path, value.clone())).map_err(
+                |error| {
+                    if error == crate::PathError::Value && laravel::config().app.debug {
+                        laravel::abort_with(500, "Invalid Oxwire property value type")
+                    } else {
+                        protocol(error.into())
+                    }
+                },
+            )?;
             paths.push(path);
         }
         for path in &paths {

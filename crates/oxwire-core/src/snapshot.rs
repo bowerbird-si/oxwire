@@ -107,7 +107,7 @@ impl SnapshotKeys {
             return Err(Error::Dehydrate);
         }
         let memo = write_json(memo)?;
-        let data = write_json(data)?;
+        let data = crate::php_json::data(data)?;
         let children = write_json(children)?;
         let rest = memo.strip_prefix('{').ok_or(Error::Dehydrate)?;
         // Memo always has typed fields. Verify the serializer didn't emit duplicate extra keys.

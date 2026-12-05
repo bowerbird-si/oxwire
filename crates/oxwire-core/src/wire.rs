@@ -6,7 +6,10 @@ use indexmap::IndexMap;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Number, Value};
 
-use crate::{Limits, PathError};
+use crate::{
+    Limits, PathError,
+    value::{OrderedKind, ScalarCodec},
+};
 
 /// A validated, borrowed dot-separated update path.
 ///
@@ -58,9 +61,9 @@ pub trait Wire: Serialize + DeserializeOwned + 'static {
         self.read(path.segments())
     }
 
-    /// Write a typed path. The exact string `"__rm__"` requests a removal.
+    /// Write a typed path. For a nested entry, the exact string `"__rm__"` requests a removal.
     fn set(&mut self, path: &Path<'_>, value: Value) -> Result<(), PathError> {
-        if value.as_str() == Some("__rm__") {
+        if path.segments().len() > 1 && value.as_str() == Some("__rm__") {
             return self.unset(path);
         }
         Self::shape().check_path(path.segments())?;
@@ -83,11 +86,21 @@ pub trait Wire: Serialize + DeserializeOwned + 'static {
     }
 
     #[doc(hidden)]
+    fn snapshot_value(&self) -> Result<Value, crate::Error> {
+        snapshot_serde(self)
+    }
+
+    #[doc(hidden)]
     fn shape() -> Shape;
     #[doc(hidden)]
     fn read(&self, path: &[&str]) -> Result<Value, PathError>;
     #[doc(hidden)]
     fn edit(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError>;
+}
+
+/// Serialize an explicitly opaque snapshot field using its serde representation.
+pub fn snapshot_serde<T: Serialize + ?Sized>(value: &T) -> Result<Value, crate::Error> {
+    serde_json::to_value(value).map_err(|_| crate::Error::Dehydrate)
 }
 
 // Prepare all edits before committing any of them, so an invalid sibling cannot leave
@@ -128,6 +141,12 @@ pub struct Field {
 pub enum Shape {
     /// An indivisible serde value.
     Leaf(Leaf),
+    /// A named scalar tuple.
+    Scalar(ScalarCodec),
+    /// PHP's ordered keys and list-or-map JSON projection.
+    Ordered(OrderedKind, fn() -> Shape),
+    /// A closed set of PHP value variants.
+    Dynamic,
     /// A protected model key.
     Model,
     /// A locked list of signed model keys.
@@ -173,8 +192,10 @@ impl Shape {
                 Shape::Struct { name, fields, .. } => {
                     visited.insert(name) && fields.iter().any(|f| f.locked || walk((f.shape)(), visited))
                 }
-                Shape::Option(inner) | Shape::List(inner) | Shape::Map(inner) => walk(inner(), visited),
-                Shape::Leaf(_) => false,
+                Shape::Option(inner) | Shape::List(inner) | Shape::Map(inner) | Shape::Ordered(_, inner) => {
+                    walk(inner(), visited)
+                }
+                Shape::Leaf(_) | Shape::Scalar(_) | Shape::Dynamic => false,
             }
         }
         walk(*self, &mut HashSet::new())
@@ -204,8 +225,8 @@ impl Shape {
                 index(head)?;
                 inner().check_path(tail)
             }
-            Self::Map(inner) => inner().check_path(tail),
-            Self::LegacyModel => Ok(()),
+            Self::Map(inner) | Self::Ordered(_, inner) => inner().check_path(tail),
+            Self::LegacyModel | Self::Dynamic => Ok(()),
             _ => Err(PathError::Unknown),
         }
     }
@@ -254,13 +275,20 @@ pub fn leaf_edit<T: DeserializeOwned + 'static>(
 
 // Livewire v4.4.11, IntSynth.php and FloatSynth.php (MIT): empty optional numerics
 // become null and numeric text is interpreted according to the declared leaf type.
-fn coerce(leaf: Leaf, value: Value) -> Value {
-    let Value::String(s) = &value else {
-        return value;
-    };
+pub(crate) fn coerce(leaf: Leaf, value: Value) -> Value {
+    // Livewire 4.4.11 IntSynth/FloatSynth hand non-integral numerics to
+    // PHP's weak property assignment, which truncates for integer fields.
+    match (leaf, &value) {
+        (Leaf::Signed | Leaf::Unsigned, Value::Bool(v)) => return Value::from(u8::from(*v)),
+        (Leaf::Float, Value::Bool(v)) => return Value::from(f64::from(u8::from(*v))),
+        (Leaf::Signed | Leaf::Unsigned, Value::Number(n)) if n.as_str().contains(['.', 'e', 'E']) => {
+            return n.as_f64().and_then(weak_integer).map_or(value, Value::Number);
+        }
+        _ => {}
+    }
+    let Value::String(s) = &value else { return value };
     let number = match leaf {
         Leaf::Opaque => return value,
-        // Livewire v4.4.11, dist/livewire.js safeParseBoolean (MIT): recognized modifier strings.
         Leaf::Bool => {
             return match s.as_str() {
                 "true" | "1" | "on" | "yes" => Value::Bool(true),
@@ -268,20 +296,57 @@ fn coerce(leaf: Leaf, value: Value) -> Value {
                 _ => value,
             };
         }
-        Leaf::Signed => integer_text(s)
-            .and_then(|text| text.parse::<i128>().ok())
-            .and_then(Number::from_i128),
-        Leaf::Unsigned => integer_text(s)
-            .and_then(|text| text.parse::<u128>().ok())
-            .and_then(Number::from_u128),
-        Leaf::Float => s.trim().parse::<f64>().ok().and_then(Number::from_f64),
+        Leaf::Signed => match integer_text(s) {
+            Some(text) => text.parse::<i128>().ok().and_then(Number::from_i128),
+            None => s
+                .trim_matches(php_space)
+                .parse::<f64>()
+                .ok()
+                .and_then(weak_integer),
+        },
+        Leaf::Unsigned => match integer_text(s) {
+            Some(text) => text.parse::<u128>().ok().and_then(Number::from_u128),
+            None => s
+                .trim_matches(php_space)
+                .parse::<f64>()
+                .ok()
+                .and_then(weak_integer),
+        },
+        Leaf::Float => s
+            .trim_matches(php_space)
+            .parse::<f64>()
+            .ok()
+            .and_then(Number::from_f64),
     };
     number.map_or(value, Value::Number)
 }
 
+fn php_space(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c')
+}
+
+fn weak_integer(value: f64) -> Option<Number> {
+    // Only permit finite values in PHP's cast range, without saturation.
+    if value >= i64::MIN as f64 && value < -(i64::MIN as f64) {
+        Some(Number::from(value.trunc() as i64))
+    } else {
+        None
+    }
+}
+
+fn clears_scalar(shape: Shape, value: &Value) -> bool {
+    match shape {
+        Shape::Leaf(Leaf::Signed | Leaf::Unsigned | Leaf::Float) => {
+            value.is_null() || value.as_str() == Some("")
+        }
+        Shape::Scalar(codec) => codec.clears(value),
+        _ => false,
+    }
+}
+
 // Use decimal digits, not a floating-point cast, so text updates never round a wide integer.
 fn integer_text(input: &str) -> Option<String> {
-    let input = input.trim();
+    let input = input.trim_matches(php_space);
     let (negative, input) = if let Some(rest) = input.strip_prefix('-') {
         (true, rest)
     } else {
@@ -349,7 +414,25 @@ pub fn decode_new<T: DeserializeOwned>(shape: Shape, value: Value) -> Result<T, 
 
 fn normalize_new(shape: Shape, value: Value) -> Result<Value, PathError> {
     Ok(match shape {
-        Shape::Leaf(leaf) => coerce(leaf, value),
+        Shape::Leaf(leaf) => {
+            if clears_scalar(shape, &value) {
+                return Err(PathError::RequiredScalar);
+            }
+            coerce(leaf, value)
+        }
+        Shape::Scalar(codec) => codec.edit(value)?,
+        Shape::Dynamic => {
+            serde_json::to_value(crate::PhpValue::from_plain(value)?).map_err(|_| PathError::Value)?
+        }
+        Shape::Ordered(_, inner) => {
+            let entries = crate::value::entries(value)?;
+            crate::value::ordered_value(
+                entries
+                    .into_iter()
+                    .map(|(key, value)| Ok((key, normalize_new(inner(), value)?)))
+                    .collect::<Result<_, PathError>>()?,
+            )
+        }
         Shape::Model | Shape::Models | Shape::LegacyModel | Shape::Upload | Shape::Skip => {
             return Err(PathError::Protected);
         }
@@ -357,10 +440,7 @@ fn normalize_new(shape: Shape, value: Value) -> Result<Value, PathError> {
             if inner().protected() && value.is_null() {
                 return Err(PathError::Protected);
             }
-            if value.is_null()
-                || (value.as_str() == Some("")
-                    && matches!(inner(), Shape::Leaf(Leaf::Signed | Leaf::Unsigned | Leaf::Float)))
-            {
+            if value.is_null() || clears_scalar(inner(), &value) {
                 Value::Null
             } else {
                 normalize_new(inner(), value)?
@@ -418,7 +498,31 @@ macro_rules! leaves {
 
 leaves!(Signed; i8, i16, i32, i64, i128, isize);
 leaves!(Unsigned; u8, u16, u32, u64, u128, usize);
-leaves!(Float; f32, f64);
+macro_rules! float {
+    ($($ty:ty),*) => {$(
+        impl Wire for $ty {
+            fn shape() -> Shape { Shape::Leaf(Leaf::Float) }
+            fn read(&self, path: &[&str]) -> Result<Value, PathError> { leaf_get(self, path) }
+            fn edit(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
+                let edit: Edit<Self> = leaf_edit(path, value, Leaf::Float)?;
+                // serde will accept a finite f64 that overflows an f32.
+                let mut next = Self::default();
+                edit(&mut next);
+                if !next.is_finite() {
+                    return Err(PathError::Value);
+                }
+                Ok(Box::new(move |state| *state = next))
+            }
+            fn snapshot_value(&self) -> Result<Value, crate::Error> {
+                if !self.is_finite() {
+                    return Err(crate::Error::Dehydrate);
+                }
+                snapshot_serde(self)
+            }
+        }
+    )*};
+}
+float!(f32, f64);
 leaves!(Opaque; String, char, (), Value);
 leaves!(Bool; bool);
 
@@ -470,6 +574,9 @@ impl Wire for UploadHandle {
 }
 
 impl<T: Wire> Wire for Option<T> {
+    fn snapshot_value(&self) -> Result<Value, crate::Error> {
+        self.as_ref().map_or(Ok(Value::Null), Wire::snapshot_value)
+    }
     fn shape() -> Shape {
         Shape::Option(T::shape)
     }
@@ -509,6 +616,12 @@ impl<T: Wire> Wire for Option<T> {
 }
 
 impl<T: Wire> Wire for Vec<T> {
+    fn snapshot_value(&self) -> Result<Value, crate::Error> {
+        self.iter()
+            .map(Wire::snapshot_value)
+            .collect::<Result<_, _>>()
+            .map(Value::Array)
+    }
     fn shape() -> Shape {
         Shape::List(T::shape)
     }
@@ -638,7 +751,7 @@ fn keyed_edit<T: Wire>(items: &[T], element: Shape, value: Value) -> Result<Edit
     }))
 }
 
-fn identity(value: &Value) -> Result<String, PathError> {
+pub(crate) fn identity(value: &Value) -> Result<String, PathError> {
     if !matches!(value, Value::Number(_) | Value::String(_) | Value::Bool(_)) {
         return Err(PathError::Protected);
     }
@@ -649,6 +762,12 @@ macro_rules! map {
     ($map:ident $(, $hasher:ident)?; $remove:ident) => {
         impl<T: Wire $(, $hasher: BuildHasher + Default + 'static)?> Wire
             for $map<String, T $(, $hasher)?> {
+            fn snapshot_value(&self) -> Result<Value, crate::Error> {
+                self.iter()
+                    .map(|(key, value)| Ok((key.clone(), value.snapshot_value()?)))
+                    .collect::<Result<_, _>>()
+                    .map(Value::Object)
+            }
             fn shape() -> Shape { Shape::Map(T::shape) }
             fn read(&self, path: &[&str]) -> Result<Value, PathError> {
                 if let Some((head, tail)) = path.split_first() {

@@ -18,6 +18,7 @@ The dotted names below describe fields, not environment variable names.
 | `oxwire.component_aliases` | Empty | Public alias to registered Rust component name. |
 | `oxwire.component_layout` | `"layouts::app"` | Default full-page layout. |
 | `oxwire.release` | `"a"` | Deployment identifier. Change it to expire old snapshots. |
+| `oxwire.timezone` | `"UTC"` | Application timezone used for local date and datetime edits. Set it to the same IANA zone as the app. |
 | `oxwire.bind` | `BindMode::Off` | Snapshot binding mode (`off`, `session`, or `strict`). |
 | `oxwire.csp` | `false` | Use Livewire's CSP bundle. |
 | `oxwire.inject_assets` | `true` | Inject styles and scripts into qualifying HTML documents. |

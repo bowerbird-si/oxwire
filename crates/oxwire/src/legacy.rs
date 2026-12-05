@@ -272,8 +272,12 @@ pub(crate) fn contains_legacy(shape: Shape, path: &[&str]) -> bool {
         match (shape, path.split_first()) {
             (Shape::LegacyModel, _) => true,
             (Shape::Option(inner), _) => walk(inner(), path, visited),
-            (Shape::List(inner) | Shape::Map(inner), Some((_, rest))) => walk(inner(), rest, visited),
-            (Shape::List(inner) | Shape::Map(inner), None) => walk(inner(), &[], visited),
+            (Shape::List(inner) | Shape::Map(inner) | Shape::Ordered(_, inner), Some((_, rest))) => {
+                walk(inner(), rest, visited)
+            }
+            (Shape::List(inner) | Shape::Map(inner) | Shape::Ordered(_, inner), None) => {
+                walk(inner(), &[], visited)
+            }
             (Shape::Struct { fields, .. }, Some((head, rest))) => fields
                 .iter()
                 .find(|field| field.name == *head)
