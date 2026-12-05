@@ -407,6 +407,38 @@ Run one with `cargo +nightly fuzz run <target>`. CI builds every target and runs
 corpus (`.github/workflows/fuzz.yml`). Before a release, run each for 15 minutes or more and commit new
 minimised inputs (`cargo fuzz cmin`).
 
+### Pre-release run, 5 December 2026
+
+All ten targets ran at `16b003f` for 16 minutes each, as two 8-minute runs on a persistent work corpus. There were
+at most four targets at a time, with AddressSanitizer, `-timeout=10` and `-rss_limit_mb=4096`. There were **no crashes,
+timeouts or out-of-memory stops**. The committed corpora were then refreshed: each target's work corpus was merged
+to a coverage-minimal set, and 64 inputs spread across the size range were kept, together with the hand-written
+seeds.
+
+| Target | Executions | Edges (`cov`) | Features (`ft`) | Work corpus |
+| --- | ---: | ---: | ---: | ---: |
+| `update_request` | 0.1M | 30,838 | 64,077 | 1,814 |
+| `snapshot_roundtrip` | 0.5M | 3,696 | 13,373 | 2,062 |
+| `update_path` | 0.5M | 4,558 | 12,103 | 2,388 |
+| `snapshot` | 8.3M | 3,817 | 12,563 | 4,120 |
+| `root` | 7.6M | 976 | 5,004 | 4,368 |
+| `arguments` | 1.3M | 1,933 | 7,851 | 1,724 |
+| `upload` | 6.9M | 1,027 | 2,098 | 464 |
+| `stream` | 1.2M | 1,779 | 9,140 | 1,861 |
+| `lazy` | 1.2M | 2,289 | 11,689 | 1,907 |
+| `module_name` | 20.6M | 307 | 1,248 | 478 |
+
+Under ASan, `arguments`, `stream`, `lazy` and `update_request` grow by a few kilobytes of RSS per execution, up to
+about 3 GB in 16 minutes. This is the sanitizer's bookkeeping, not Oxwire:
+- replaying one input 100,000 times stays flat;
+- the same `arguments` run built without a sanitizer stays at 40 MB for 1M executions, at about 17,000 per
+  second, against about 2,000 per second under ASan.
+
+Earlier out-of-memory stops in this target had the same cause: 31 MB of live heap against 4 GB of RSS. Use
+`-rss_limit_mb=4096` or more for long runs.
+
+The earlier campaign's fixes are in #27 and its `CHANGELOG.md` entries.
+
 **Golden vectors** for the MAC (`crates/oxwire-core/tests/golden/`): literal versus escaped Unicode, negative
 zero, exponents, integer boundaries, nested containers, a `children` key inside `data`, and keys containing `}`
 and `$`.
