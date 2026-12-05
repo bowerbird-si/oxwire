@@ -98,6 +98,29 @@ pub trait Wire: Serialize + DeserializeOwned + 'static {
         snapshot_serde(self)
     }
 
+    /// Decode the declared input type without consulting locks or live membership.
+    #[doc(hidden)]
+    fn validate_input(path: &[&str], value: Option<&Value>) -> Result<(), PathError> {
+        let shape = Self::shape();
+        if matches!(
+            shape,
+            Shape::Model
+                | Shape::Models
+                | Shape::LegacyModel
+                | Shape::TypedModel(_)
+                | Shape::Upload
+                | Shape::Skip
+        ) || (matches!(shape, Shape::Dynamic) && !path.is_empty())
+        {
+            // These declarations do not decode a browser-selected identity.
+            return Ok(());
+        }
+        if !path.is_empty() {
+            return Err(PathError::Unknown);
+        }
+        value.map_or(Ok(()), |value| decode_new::<Self>(shape, value.clone()).map(drop))
+    }
+
     #[doc(hidden)]
     fn shape() -> Shape;
     #[doc(hidden)]
@@ -371,6 +394,36 @@ impl Shape {
                 (was_empty || !object.is_empty()).then_some(Value::Object(object))
             }
             (_, value) => Some(value),
+        }
+    }
+
+    /// Identify an echo-only aggregate that leaves membership and key order untouched.
+    pub fn same_echo_layout(self, current: &Value, incoming: &Value) -> bool {
+        match (self, current, incoming) {
+            (Self::Option(inner) | Self::Tagged { inner, .. }, a, b) => inner().same_echo_layout(a, b),
+            (Self::Struct { fields, key, .. }, Value::Object(a), Value::Object(b)) => {
+                b.iter().all(|(name, b)| {
+                    a.get(name).is_some_and(|a| {
+                        if key == Some(name.as_str()) {
+                            return a == b;
+                        }
+                        field(fields, name).is_ok_and(|f| (f.shape)().same_echo_layout(a, b))
+                    })
+                })
+            }
+            (Self::List(inner) | Self::Ordered(_, inner), Value::Array(a), Value::Array(b)) => {
+                a.len() == b.len() && a.iter().zip(b).all(|(a, b)| inner().same_echo_layout(a, b))
+            }
+            (Self::Ordered(_, inner), Value::Object(a), Value::Object(b)) => {
+                a.len() == b.len()
+                    && a.iter()
+                        .zip(b)
+                        .all(|((ka, a), (kb, b))| ka == kb && inner().same_echo_layout(a, b))
+            }
+            (Self::TypedModel(codec), Value::Object(a), Value::Object(b)) if codec.legacy => {
+                b.iter().all(|(key, value)| a.get(key) == Some(value))
+            }
+            (_, a, b) => crate::php_json::wire_echo_eq(a, b),
         }
     }
 
@@ -762,6 +815,12 @@ impl<T: Wire> Wire for Option<T> {
     fn shape() -> Shape {
         Shape::Option(T::shape)
     }
+    fn validate_input(path: &[&str], value: Option<&Value>) -> Result<(), PathError> {
+        if path.is_empty() && value.is_none_or(|value| value.is_null() || clears_scalar(T::shape(), value)) {
+            return Ok(());
+        }
+        T::validate_input(path, value)
+    }
     fn read(&self, path: &[&str]) -> Result<Value, PathError> {
         match self {
             Some(value) => value.read(path),
@@ -806,6 +865,19 @@ impl<T: Wire> Wire for Vec<T> {
     }
     fn shape() -> Shape {
         Shape::List(T::shape)
+    }
+    fn validate_input(path: &[&str], value: Option<&Value>) -> Result<(), PathError> {
+        if let Some((head, tail)) = path.split_first() {
+            index(head)?;
+            return T::validate_input(tail, value);
+        }
+        value.map_or(Ok(()), |value| {
+            value
+                .as_array()
+                .ok_or(PathError::Value)?
+                .iter()
+                .try_for_each(|value| T::validate_input(&[], Some(value)))
+        })
     }
     fn read(&self, path: &[&str]) -> Result<Value, PathError> {
         if let Some((head, tail)) = path.split_first() {
@@ -951,6 +1023,15 @@ macro_rules! map {
                     .map(Value::Object)
             }
             fn shape() -> Shape { Shape::$shape(T::shape) }
+            fn validate_input(path: &[&str], value: Option<&Value>) -> Result<(), PathError> {
+                if let Some((_, tail)) = path.split_first() {
+                    return T::validate_input(tail, value);
+                }
+                value.map_or(Ok(()), |value| {
+                    value.as_object().ok_or(PathError::Value)?.values()
+                        .try_for_each(|value| T::validate_input(&[], Some(value)))
+                })
+            }
             fn read(&self, path: &[&str]) -> Result<Value, PathError> {
                 if let Some((head, tail)) = path.split_first() {
                     self.get(*head).ok_or(PathError::Unknown)?.read(tail)

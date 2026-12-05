@@ -199,7 +199,22 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
         return Ok(quote! {
             impl #impl_generics #core::Wire for #name #ty_generics #where_clause {
                 fn shape() -> #p::Shape { #p::Shape::Leaf(#p::Leaf::Opaque) }
-                fn read(&self, path: &[&str]) -> ::core::result::Result<#p::Value, #core::PathError> {
+                fn validate_input(path: &[&str], value: Option<&#p::Value>) -> ::core::result::Result<(), #core::PathError> {
+                let check = |field: &str, tail: &[&str], value: Option<&#p::Value>| match field {
+                    #(#validators,)*
+                    _ => Err(#core::PathError::Unknown),
+                };
+                if let Some((head, tail)) = path.split_first() {
+                    return check(head, tail, value);
+                }
+                match value {
+                    Some(#p::Value::Object(fields)) => fields.iter().try_for_each(|(name, value)| check(name, &[], Some(value))),
+                    None => Ok(()),
+                    _ => Err(#core::PathError::Value),
+                }
+            }
+
+            fn read(&self, path: &[&str]) -> ::core::result::Result<#p::Value, #core::PathError> {
                     #p::leaf_get(self, path)
                 }
                 fn edit(&self, path: &[&str], value: Option<#p::Value>) -> ::core::result::Result<#p::Edit<Self>, #core::PathError> {
@@ -220,6 +235,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
     let serde = serde_names(&input.attrs, false, false)?;
     let mut names = std::collections::BTreeSet::new();
     let mut descriptors = Vec::new();
+    let mut validators = Vec::new();
     let mut readers = Vec::new();
     let mut snapshots = Vec::new();
     let mut path_edits = Vec::new();
@@ -275,6 +291,17 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
         descriptors.push(
             quote!(#p::Field { name: #label, shape: #shape, locked: #is_locked, as_string: #as_string }),
         );
+        let validate = if attrs.skip {
+            quote!(Ok(()))
+        } else if attrs.leaf {
+            quote! {
+                if !tail.is_empty() { return Err(#core::PathError::Unknown); }
+                value.map_or(Ok(()), |value| #p::leaf_edit::<#ty>(tail, Some(value.clone()), #p::Leaf::Opaque).map(drop))
+            }
+        } else {
+            quote!(<#ty as #core::Wire>::validate_input(tail, value))
+        };
+        validators.push(quote!(#label => { #validate }));
         if attrs.skip {
             readers.push(quote!(#label => Err(#core::PathError::Protected)));
             guards.push(quote!(#label => return Err(#core::PathError::Protected)));

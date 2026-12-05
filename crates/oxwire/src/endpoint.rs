@@ -267,110 +267,17 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
     // Validate all signed identities and browser write paths before application code.
     let zone =
         jiff::tz::TimeZone::get(&runtime.config.timezone).map_err(|error| laravel::Error::new(500, error))?;
-    let mut components = input.components;
-    let mut plans = Vec::with_capacity(components.len());
-    for ((snapshot, entry), component) in verified.iter().zip(&registry).zip(&mut components) {
-        let mut writes = Vec::new();
-        if component.updates.is_empty() {
-            plans.push(writes);
-            continue;
-        }
-        // Check the raw combined depth before expansion, cloning or projection.
-        for (name, value) in &component.updates {
-            let path = checked_path(name, &runtime)?;
-            oxwire_core::__private::check_edit_depth(path.segments().len(), value)
-                .map_err(|error| protocol(error.into()))?;
-        }
-        // Do not register a model load for the scratch copy. It exists only
-        // to validate the evolving structure and the final row mapping.
-        let mut staged = (entry.hydrate)(snapshot)?;
-        let mut unique = std::collections::HashSet::new();
-        let mut expected = Vec::new();
-        let literals = expand_form_updates(staged.as_ref(), &mut component.updates, &runtime)?;
-        for (name, value) in std::mem::take(&mut component.updates) {
-            let path = checked_path(&name, &runtime)?;
-            if path
-                .segments()
-                .first()
-                .is_some_and(|field| snapshot.memo().props.iter().any(|prop| prop == field))
-            {
-                return Err(laravel::abort_with(
-                    500,
-                    "Cannot mutate a reactive Oxwire property",
-                ));
-            }
-            if path
-                .segments()
-                .first()
-                .is_none_or(|name| !staged.wire_properties().iter().any(|field| field.name == *name))
-            {
-                return Err(laravel::abort(500));
-            }
-            oxwire_core::__private::check_edit_depth(path.segments().len(), &value)
-                .map_err(|error| protocol(error.into()))?;
-            let literal = literals.contains(&name);
-            if !staged.permits_path(&path) {
-                let removal = !literal && path.segments().len() > 1 && value.as_str() == Some("__rm__");
-                if !removal
-                    && staged
-                        .get(&path)
-                        .is_ok_and(|current| oxwire_core::__private::wire_echo_eq(&current, &value))
-                {
-                    continue;
-                }
-                return Err(protocol(Error::Snapshot));
-            }
-            let locator = staged.keyed_identities(&path, &mut unique);
-            let hook_value = staged.hook_value(&path, value.clone());
-            let live_value = staged.writable_value(&path, value.clone());
-            let before = hook_value.is_none().then(|| staged.get(&path).ok()).flatten();
-            oxwire_core::with_date_timezone(zone.clone(), || staged.set(&path, value.clone(), literal))
-                .map_err(|error| {
-                    if error == crate::PathError::Value && laravel::config().app.debug {
-                        laravel::abort_with(500, "Invalid Oxwire property value type")
-                    } else {
-                        protocol(error.into())
-                    }
-                })?;
-            let hook_value = hook_value.or_else(|| {
-                let after = staged.get(&path).ok()?;
-                before
-                    .as_ref()
-                    .is_none_or(|before| !ordered_eq(before, &after))
-                    .then_some(Value::Null)
-            });
-            if let Some(value) = hook_value {
-                let identities = staged.keyed_identities(&path, &mut unique);
-                let live_value = live_value.ok_or_else(|| protocol(Error::Snapshot))?;
-                writes.push(PlannedWrite {
-                    name,
-                    hook_value: value,
-                    live_value,
-                    literal,
-                    locator,
-                });
-                expected.push(identities);
-            }
-        }
-        for (write, identities) in writes.iter().zip(expected) {
-            let path = checked_path(&write.name, &runtime)?;
-            if staged.keyed_identities(&path, &mut unique) != identities {
-                return Err(protocol(Error::Snapshot));
-            }
-        }
-        plans.push(writes);
+    for (entry, component) in registry.iter().zip(&input.components) {
+        oxwire_core::with_date_timezone(zone.clone(), || {
+            validate_update_inputs(entry, &component.updates, &runtime)
+        })?;
     }
-
-    // Only structurally approved requests reach application model loaders.
     let mut prepared = crate::model::hydrate(|| {
         verified
             .iter()
             .zip(&registry)
-            .zip(components)
-            .zip(plans)
-            .map(|(((snapshot, entry), component), writes)| {
-                Ok(Some(((entry.hydrate)(snapshot)?, component, writes)))
-            })
+            .zip(input.components)
+            .map(|((snapshot, entry), component)| Ok(Some(((entry.hydrate)(snapshot)?, component))))
             .collect::<Result<Vec<_>>>()
     })
     .await?;
@@ -381,8 +288,7 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
     for index in order {
         let snapshot = &verified[index];
         let entry = registry[index];
-        let (mut instance, component, writes) =
-            prepared[index].take().ok_or_else(|| protocol(Error::Child))?;
+        let (mut instance, mut component) = prepared[index].take().ok_or_else(|| protocol(Error::Child))?;
         let mut memo = snapshot.memo().clone();
         memo.bind = bindings[index].take();
         let security = security[index].as_ref();
@@ -399,7 +305,7 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
         // No real call or client update can be suppressed by this optimization.
         if !memo.props.is_empty()
             && memo.bindings.is_empty()
-            && writes.is_empty()
+            && component.updates.is_empty()
             && component.calls.iter().all(|call| call.method == "$commit")
             && seed.as_ref().is_some_and(|seed| {
                 current
@@ -493,29 +399,37 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
             instance.hook(Lifecycle::Updated(&path), &mut cx).await?;
         }
 
-        // Replay only approved writable input. Each updating hook sees
-        // preceding writes and the live row located by its approved key.
-        let mut paths = Vec::with_capacity(writes.len());
-        for write in &writes {
-            let submitted = checked_path(&write.name, &runtime)?;
-            let name = instance.locate_rows(&submitted, &write.locator)?;
-            let path = checked_path(&name, &runtime)?;
+        // Livewire 4.4.11 checks, invokes updating, and writes each path
+        // in order. Its updated callbacks are deferred until all writes finish.
+        let literals = expand_form_updates(instance.as_ref(), &mut component.updates, &runtime)?;
+        let mut paths = Vec::with_capacity(component.updates.len());
+        for (name, value) in &component.updates {
+            let path = checked_path(name, &runtime)?;
+            if path
+                .segments()
+                .first()
+                .is_some_and(|field| memo.props.iter().any(|prop| prop == field))
+            {
+                return Err(laravel::abort_with(
+                    500,
+                    "Cannot mutate a reactive Oxwire property",
+                ));
+            }
+            let literal = literals.contains(name);
+            let approved = oxwire_core::with_date_timezone(zone.clone(), || {
+                instance.approve_write(&path, value.clone(), literal)
+            })?;
+            let Some(approved) = approved else {
+                continue;
+            };
             instance
-                .hook(Lifecycle::Updating(&path, &write.hook_value), &mut cx)
+                .hook(Lifecycle::Updating(&path, &approved.hook_value), &mut cx)
                 .await?;
-            // A trusted hook can move a row. Do not apply to a new occupant.
-            let name = instance.locate_rows(&submitted, &write.locator)?;
-            let path = checked_path(&name, &runtime)?;
-            oxwire_core::with_date_timezone(zone.clone(), || {
-                instance.set(&path, write.live_value.clone(), write.literal)
-            })
-            .map_err(|error| protocol(error.into()))?;
-            paths.push((name, write));
+            oxwire_core::with_date_timezone(zone.clone(), || instance.set(&path, approved.value, literal))
+                .map_err(crate::component::property_error)?;
+            paths.push(path);
         }
-        for (name, write) in &paths {
-            let submitted = checked_path(name, &runtime)?;
-            let name = instance.locate_rows(&submitted, &write.locator)?;
-            let path = checked_path(&name, &runtime)?;
+        for path in &paths {
             if let Some((inner, value)) = &model_seed
                 && path.segments().first() == Some(&inner.as_str())
             {
@@ -523,7 +437,7 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
                 // not undo an update seeded by the parent in this bundle.
                 set_server(instance.as_mut(), inner, value.clone())?;
             }
-            instance.hook(Lifecycle::Updated(&path), &mut cx).await?;
+            instance.hook(Lifecycle::Updated(path), &mut cx).await?;
         }
         let calls = component.calls;
         let mut returns = Vec::with_capacity(calls.len());
@@ -719,12 +633,49 @@ pub(crate) fn lazy_container(
     Ok((props, page))
 }
 
-struct PlannedWrite {
-    name: String,
-    hook_value: Value,
-    live_value: Value,
-    literal: bool,
-    locator: Vec<crate::component::RowIdentity>,
+fn validate_update_inputs(
+    entry: &crate::component::Registration,
+    updates: &serde_json::Map<String, Value>,
+    runtime: &Runtime,
+) -> Result<()> {
+    let mut names = BTreeSet::new();
+    for (name, value) in updates {
+        let path = checked_path(name, runtime)?;
+        let shape = (entry.shape)();
+        let field = shape
+            .fields()
+            .iter()
+            .find(|field| path.segments().first() == Some(&field.name))
+            .ok_or_else(|| laravel::abort(500))?;
+        oxwire_core::__private::check_edit_depth(path.segments().len(), value)
+            .map_err(|error| protocol(error.into()))?;
+        let removal = path.segments().len() > 1 && value.as_str() == Some("__rm__");
+        (entry.validate_input)(path.segments(), (!removal).then_some(value))
+            .map_err(crate::component::property_error)?;
+        // A form can be installed by a trusted lifecycle hook. Bound every
+        // candidate expansion without reading form state or checking a lock.
+        if path.segments().len() == 1
+            && (field.shape)().is_form()
+            && let Value::Object(children) = value
+        {
+            for (field, child) in children {
+                if field.contains('.') {
+                    return Err(protocol(Error::Snapshot));
+                }
+                let name = format!("{name}.{field}");
+                let child_path = checked_path(&name, runtime)?;
+                oxwire_core::__private::check_edit_depth(child_path.segments().len(), child)
+                    .map_err(|error| protocol(error.into()))?;
+                names.insert(name);
+            }
+        } else {
+            names.insert(name.clone());
+        }
+        if names.len() > runtime.config.payload.max_container_entries {
+            return Err(protocol(Error::Limit));
+        }
+    }
+    Ok(())
 }
 
 // Livewire decomposes consolidated top-level form updates before update hooks.
@@ -742,23 +693,12 @@ fn expand_form_updates(
             .any(|field| field.name == name && (field.shape)().is_form());
         let root = checked_path(&name, runtime)?;
         if is_form
-            && instance.permits_path(&root)
             && instance.get(&root).is_ok_and(|value| !value.is_null())
             && let Value::Object(object) = value
         {
             for (field, child) in object {
                 let name = format!("{name}.{field}");
                 if field.contains('.') {
-                    return Err(protocol(Error::Snapshot));
-                }
-                let path = checked_path(&name, runtime)?;
-                if !instance.permits_path(&path) {
-                    if instance
-                        .get(&path)
-                        .is_ok_and(|original| oxwire_core::__private::wire_echo_eq(&original, &child))
-                    {
-                        continue;
-                    }
                     return Err(protocol(Error::Snapshot));
                 }
                 literals.insert(name.clone());
@@ -774,21 +714,6 @@ fn expand_form_updates(
     }
     *updates = expanded;
     Ok(literals)
-}
-
-fn ordered_eq(a: &Value, b: &Value) -> bool {
-    match (a, b) {
-        (Value::Object(a), Value::Object(b)) => {
-            a.len() == b.len()
-                && a.iter()
-                    .zip(b)
-                    .all(|((ka, a), (kb, b))| ka == kb && ordered_eq(a, b))
-        }
-        (Value::Array(a), Value::Array(b)) => {
-            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| ordered_eq(a, b))
-        }
-        _ => a == b,
-    }
 }
 
 fn checked_path<'a>(name: &'a str, runtime: &Runtime) -> Result<Path<'a>> {

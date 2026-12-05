@@ -906,23 +906,17 @@ pub(crate) fn event_params(params: CallParams) -> Result<(String, CallParams)> {
     Ok((event, params))
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct RowIdentity {
-    segment: usize,
-    key: &'static str,
-    value: std::sync::Arc<Value>,
+pub(crate) fn property_error(error: crate::PathError) -> laravel::Error {
+    if error == crate::PathError::Value && laravel::config().app.debug {
+        laravel::abort_with(500, "Invalid Oxwire property value type")
+    } else {
+        protocol(error.into())
+    }
 }
 
-fn intern_identity(
-    unique: &mut std::collections::HashSet<std::sync::Arc<Value>>,
-    value: Value,
-) -> std::sync::Arc<Value> {
-    if let Some(shared) = unique.get(&value) {
-        return shared.clone();
-    }
-    let shared = std::sync::Arc::new(value);
-    unique.insert(shared.clone());
-    shared
+pub(crate) struct ApprovedWrite {
+    pub(crate) hook_value: Value,
+    pub(crate) value: Value,
 }
 
 pub(crate) trait Instance: Send {
@@ -942,15 +936,12 @@ pub(crate) trait Instance: Send {
     fn state(&self) -> Result<Value>;
     fn listener_names(&self) -> Result<Vec<String>>;
     fn client_js(&mut self) -> Props;
-    fn keyed_identities(
+    fn approve_write(
         &self,
         path: &crate::Path<'_>,
-        unique: &mut std::collections::HashSet<std::sync::Arc<Value>>,
-    ) -> Vec<RowIdentity>;
-    fn locate_rows(&self, path: &crate::Path<'_>, identities: &[RowIdentity]) -> Result<String>;
-    fn writable_value(&self, path: &crate::Path<'_>, value: Value) -> Option<Value>;
-    fn hook_value(&self, path: &crate::Path<'_>, value: Value) -> Option<Value>;
-    fn permits_path(&self, path: &crate::Path<'_>) -> bool;
+        value: Value,
+        literal: bool,
+    ) -> Result<Option<ApprovedWrite>>;
     fn hook<'a>(&'a mut self, phase: Lifecycle<'a>, cx: &'a mut Cx) -> HookFuture<'a>;
     fn wire_properties(&self) -> &'static [oxwire_core::__private::Field];
     fn paginators(&self) -> Option<&crate::Paginators>;
@@ -1033,110 +1024,58 @@ impl<T: Component> Instance for T {
         action_value(self)
     }
 
-    fn keyed_identities(
+    fn approve_write(
         &self,
         path: &crate::Path<'_>,
-        unique: &mut std::collections::HashSet<std::sync::Arc<Value>>,
-    ) -> Vec<RowIdentity> {
-        use oxwire_core::__private::Shape;
-        fn peel(mut shape: Shape) -> Shape {
-            while let Shape::Option(inner) | Shape::Tagged { inner, .. } = shape {
-                shape = inner();
+        value: Value,
+        literal: bool,
+    ) -> Result<Option<ApprovedWrite>> {
+        use oxwire_core::__private::{Shape, wire_echo_eq};
+        let shape = T::shape();
+        let remove = !literal && path.segments().len() > 1 && value.as_str() == Some("__rm__");
+        if shape.check_path(path.segments()).is_err() {
+            if !remove
+                && self
+                    .read(path.segments())
+                    .is_ok_and(|current| wire_echo_eq(&current, &value))
+            {
+                return Ok(None);
             }
-            shape
+            return Err(protocol(Error::Snapshot));
         }
+        // Check the live merge, but do not retain its edit closure across a hook.
+        // Setters re-resolve the same declared path after the hook.
+        let _ = self
+            .edit(path.segments(), (!remove).then(|| value.clone()))
+            .map_err(property_error)?;
+        let Some(target) = shape.shape_at(path.segments()) else {
+            return Ok(Some(ApprovedWrite {
+                hook_value: value.clone(),
+                value,
+            }));
+        };
 
-        let parts = path.segments();
-        (1..parts.len())
-            .filter_map(|len| {
-                let (Shape::List(inner) | Shape::Ordered(_, inner)) =
-                    peel(T::shape().shape_at(&parts[..len])?)
-                else {
-                    return None;
-                };
-                let Shape::Struct { key: Some(key), .. } = peel(inner()) else {
-                    return None;
-                };
-                let mut key_path = parts[..=len].to_vec();
-                key_path.push(key);
-                self.read(&key_path).ok().map(|value| RowIdentity {
-                    segment: len,
-                    key,
-                    value: intern_identity(unique, value),
-                })
-            })
-            .collect()
-    }
-
-    fn hook_value(&self, path: &crate::Path<'_>, value: Value) -> Option<Value> {
-        match T::shape().shape_at(path.segments()) {
-            Some(shape) => shape.without_echoes(value),
-            None => Some(value),
+        let mut inner = target;
+        while let Shape::Option(next) | Shape::Tagged { inner: next, .. } = inner {
+            inner = next();
         }
-    }
-
-    fn writable_value(&self, path: &crate::Path<'_>, value: Value) -> Option<Value> {
-        match T::shape().shape_at(path.segments()) {
-            Some(shape) => {
-                let mut target = shape;
-                while let oxwire_core::__private::Shape::Option(inner)
-                | oxwire_core::__private::Shape::Tagged { inner, .. } = target
-                {
-                    target = inner();
-                }
-                let keep_id = matches!(target, oxwire_core::__private::Shape::Struct { key: Some(_), .. })
-                    && self.read(path.segments()).is_err();
-                shape.writable_value(value, keep_id)
-            }
-            None => Some(value),
+        let keep_id = matches!(inner, Shape::Struct { key: Some(_), .. })
+            && self.read(path.segments()).map_or(true, |value| value.is_null());
+        let hook_value = target.without_echoes(value.clone());
+        if hook_value.is_none()
+            && self
+                .read(path.segments())
+                .is_ok_and(|current| target.same_echo_layout(&current, &value))
+        {
+            return Ok(None);
         }
-    }
-
-    fn locate_rows(&self, path: &crate::Path<'_>, identities: &[RowIdentity]) -> Result<String> {
-        let mut parts: Vec<_> = path.segments().iter().map(|part| (*part).to_owned()).collect();
-        for identity in identities {
-            let at = identity.segment;
-            // Keep the submitted location on the fast path. Resolve by the
-            // approved identity if a trusted lifecycle hook moved the row.
-            let mut field: Vec<_> = parts[..=at].iter().map(String::as_str).collect();
-            field.push(identity.key);
-            if self.read(&field).is_ok_and(|value| value == *identity.value) {
-                continue;
-            }
-
-            let parent: Vec<_> = parts[..at].iter().map(String::as_str).collect();
-            let matches = |row: &Value| row.get(identity.key) == Some(identity.value.as_ref());
-            let collection = self.read(&parent).map_err(|error| protocol(error.into()))?;
-            let candidates: Vec<_> = match collection {
-                Value::Array(rows) => rows
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, row)| matches(row))
-                    .map(|(i, _)| i.to_string())
-                    .take(2)
-                    .collect(),
-                Value::Object(rows) => rows
-                    .iter()
-                    .filter(|(_, row)| matches(row))
-                    .map(|(name, _)| name.clone())
-                    .take(2)
-                    .collect(),
-                _ => Vec::new(),
-            };
-            let [candidate] = candidates.as_slice() else {
-                return Err(protocol(Error::Snapshot));
-            };
-            // A key containing a dot cannot become a path separator.
-            if candidate.contains('.') {
-                return Err(protocol(Error::Snapshot));
-            }
-            parts[at] = candidate.clone();
-        }
-        Ok(parts.join("."))
-    }
-
-    fn permits_path(&self, path: &crate::Path<'_>) -> bool {
-        !T::locked(path)
+        let value = target
+            .writable_value(value, keep_id)
+            .ok_or_else(|| protocol(Error::Snapshot))?;
+        Ok(Some(ApprovedWrite {
+            hook_value: hook_value.unwrap_or_default(),
+            value,
+        }))
     }
 
     fn hook<'a>(&'a mut self, phase: Lifecycle<'a>, cx: &'a mut Cx) -> HookFuture<'a> {
@@ -1233,10 +1172,13 @@ fn resolved_listeners<T: Component>(state: &T) -> Result<Vec<(String, Action<T>)
     Ok(listeners)
 }
 
+type InputValidator = fn(&[&str], Option<&Value>) -> std::result::Result<(), crate::PathError>;
+
 /// An inventory entry with the type-erased state factory.
 pub struct Registration {
     pub(crate) guard: Option<crate::guard::Guard>,
     pub(crate) shape: fn() -> oxwire_core::__private::Shape,
+    pub(crate) validate_input: InputValidator,
     pub(crate) name: &'static str,
     pub(crate) view: Option<&'static str>,
     pub(crate) files: &'static [(&'static str, &'static [u8])],
@@ -1265,6 +1207,7 @@ impl Registration {
         Self {
             guard: None,
             shape: T::shape,
+            validate_input: T::validate_input,
             name: T::NAME,
             view: T::VIEW,
             files,
@@ -1304,18 +1247,3 @@ impl Registration {
 }
 
 inventory::collect!(Registration);
-
-#[cfg(test)]
-mod staged_identity_tests {
-    #[test]
-    fn descendants_share_one_long_identity_allocation() {
-        let input = serde_json::Value::String("x".repeat(16_384));
-        let mut unique = std::collections::HashSet::new();
-        let first = super::intern_identity(&mut unique, input.clone());
-        for _ in 0..64 {
-            let shared = super::intern_identity(&mut unique, input.clone());
-            assert!(std::sync::Arc::ptr_eq(&first, &shared));
-        }
-        assert_eq!(unique.len(), 1);
-    }
-}

@@ -136,12 +136,11 @@ application hooks run. Locked float echoes use browser numeric
 equality and are discarded without writing. A numeric string is not a
 numeric echo.
 
-### Staged property batches
+### Sequential property updates
 
-Oxwire checks raw and expanded update depth, then validates browser writes
-in request order on typed scratch state before loading models or running
-lifecycle hooks. A positional path must still identify the same keyed row
-when the batch is complete. The scratch instance is discarded. On live state,
-Oxwire resolves the approved identity, runs the updating hook, then applies
-only the writable input. Protected echoes are never delivered to hooks or
-applied. Changes made by trusted hooks to locked or untouched fields survive.
+Oxwire validates request grammar, types and bounds before lifecycle hooks.
+Each write checks locks against the current live path before its own
+updating hook, then writes by path. Updated hooks run in order after all
+writes, as in Livewire 4.4.11. An individual denied write never reaches
+its updating hook or state. Earlier allowed writes and hooks can run even
+if a later update fails, in which case no snapshot is returned.

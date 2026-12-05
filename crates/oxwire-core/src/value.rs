@@ -471,6 +471,22 @@ impl<T: Wire> Wire for PhpArray<T> {
         Shape::Ordered(OrderedKind::Array, T::shape)
     }
 
+    fn validate_input(path: &[&str], value: Option<&Value>) -> Result<(), PathError> {
+        if let Some((_, tail)) = path.split_first() {
+            return T::validate_input(tail, value);
+        }
+        match value {
+            Some(Value::Array(values)) => values
+                .iter()
+                .try_for_each(|value| T::validate_input(&[], Some(value))),
+            Some(Value::Object(values)) => values
+                .values()
+                .try_for_each(|value| T::validate_input(&[], Some(value))),
+            None => Ok(()),
+            _ => Err(PathError::Value),
+        }
+    }
+
     fn read(&self, path: &[&str]) -> Result<Value, PathError> {
         ordered_read(&self.0, path)
     }
@@ -547,6 +563,22 @@ impl<T: Wire, C: CollectionClass> Wire for Collection<T, C> {
         Shape::Ordered(OrderedKind::Collection(C::PHP_CLASS), T::shape)
     }
 
+    fn validate_input(path: &[&str], value: Option<&Value>) -> Result<(), PathError> {
+        if let Some((_, tail)) = path.split_first() {
+            return T::validate_input(tail, value);
+        }
+        match value {
+            Some(Value::Array(values)) => values
+                .iter()
+                .try_for_each(|value| T::validate_input(&[], Some(value))),
+            Some(Value::Object(values)) => values
+                .values()
+                .try_for_each(|value| T::validate_input(&[], Some(value))),
+            None => Ok(()),
+            _ => Err(PathError::Value),
+        }
+    }
+
     fn read(&self, path: &[&str]) -> Result<Value, PathError> {
         self.0.read(path)
     }
@@ -596,6 +628,22 @@ impl<T: Wire> Wire for StdObject<T> {
     }
     fn shape() -> Shape {
         Shape::Ordered(OrderedKind::Object, T::shape)
+    }
+
+    fn validate_input(path: &[&str], value: Option<&Value>) -> Result<(), PathError> {
+        if let Some((_, tail)) = path.split_first() {
+            return T::validate_input(tail, value);
+        }
+        match value {
+            Some(Value::Array(values)) => values
+                .iter()
+                .try_for_each(|value| T::validate_input(&[], Some(value))),
+            Some(Value::Object(values)) => values
+                .values()
+                .try_for_each(|value| T::validate_input(&[], Some(value))),
+            None => Ok(()),
+            _ => Err(PathError::Value),
+        }
     }
 
     fn read(&self, path: &[&str]) -> Result<Value, PathError> {

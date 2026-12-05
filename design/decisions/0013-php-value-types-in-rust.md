@@ -548,6 +548,18 @@ no hooks and a different value is rejected before any field is changed.
 Literal removal marker strings embedded in a consolidated value are assignments,
 not explicit dotted removals.
 
-Protected descendant checks run before application hooks, including for
-consolidated forms. A locked echo is compared with the browser-visible
-projection without conflating JSON strings and numbers.
+Structural validation covers the whole request before lifecycle hooks:
+declared input types, path syntax and depth, and payload limits. It does
+not consult locks, live membership, or the identity of a positional row.
+
+Updates then follow Livewire 4.4.11's live, sequential path semantics. Each
+write checks its own lock and protected descendants before its updating
+hook. The setter applies that writable input to the live path, including any
+server-owned changes made by the hook. Updated callbacks run in input order
+after the writes finish. A browser-equivalent protected echo is untouched:
+its exact stored value survives, and it is not delivered to a hook.
+
+A later rejection can follow earlier writes and updating hooks, but returns
+no snapshot. This does not bypass the lock policy: those earlier writes
+were individually permitted and could have been sent alone. The denied
+write itself reaches neither its hook nor state.

@@ -99,6 +99,10 @@ impl<T: Synth> Wire for SynthValue<T> {
         self.0.to_wire().map_err(|_| Error::Dehydrate)?.snapshot_value()
     }
 
+    fn validate_input(path: &[&str], value: Option<&Value>) -> Result<(), PathError> {
+        T::Repr::validate_input(path, value)
+    }
+
     fn read(&self, path: &[&str]) -> Result<Value, PathError> {
         self.0.to_wire()?.read(path)
     }
