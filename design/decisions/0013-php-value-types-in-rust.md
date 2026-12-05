@@ -2,7 +2,7 @@
 
 Date: 2026-12-05
 
-Status: Proposed (GIN-4851). Design only.
+Status: Accepted (GIN-4851).
 
 ## Context and decision
 
@@ -28,8 +28,9 @@ where PHP semantics differ.
   class label, even from a signed snapshot, is never a Rust type lookup.
   Accept only application-declared variants for a heterogeneous value, never
   instantiate by string. Model keys and optional model metadata get their own
-  typed checks. Preserve the existing release boundary when changing tuple
-  layouts. No change to `snapshot.rs` signing, the `protocol.rs` envelope,
+  typed checks. Bump the release token for incompatible snapshot or storage
+  formats. Old snapshots are rejected, and obsolete persisted envelopes are
+  discarded without an untyped fallback. No change to `snapshot.rs` signing, the `protocol.rs` envelope,
   limits or the unsigned children exception.
 - An edit contains **plain data**, not a tuple. Livewire uses the previous
   verified snapshot's metadata or a declared property type as context. Oxwire
@@ -53,9 +54,10 @@ The raw tuple is in `wire:snapshot` and the returned snapshot string. Although
 stock `extractData` discards the metadata, JS hooks and DOM or network readers
 can see it. Use the same recursive tuple keys, class/type spellings, metadata
 order (`s` last), payload order, JSON array-versus-object shape, and PHP scalar
-JSON spelling in the compatibility projection. Supply the PHP class alias as
-static Rust configuration when porting an application. Native-only types can
-use their own stable label. Never copy a loader name from an input string.
+JSON spelling in the compatibility projection. Declare an optional static type attribute such as
+`#[wire(php_class = "App\\Enums\\Status")]` when matching a PHP class name.
+Application-defined types default to the Rust type name. Builtin equivalents
+use their pinned Livewire labels. Never copy a label or loader name from input.
 Golden-test exact UTF-8 bytes of each encoded value before the outer HTML/JSON
 escaping, including slash and Unicode escaping, integral/exponent floats and
 negative zero. Also test the decoded `$wire` value and ensuing JS commit.
@@ -130,8 +132,8 @@ file ["livewire-file:7969666d:probe.txt",{"s":"fil"}]
 
 | Livewire synth | Rust surface | Decode and edit |
 | --- | --- | --- |
-| `EnumSynth` / `enm` | `#[derive(oxwire::BackedEnum)]` on a fieldless enum, explicit unique string or i64 values, one backing kind and a static PHP class label | Hydrate by backing value, not variant name. Both PHP synth routes use weak `BackedEnum::from` semantics. Normalize incoming string/int (and weak PHP numeric/bool conversions to the declared backing kind), then require an actual case. Unknown backing values fail, not null. The edit synth maps null and empty string to null even if the enum defines an empty backing value. Signed tuples should accept emitted values only, with the empty case ambiguity called out below. No child paths. |
-| `CarbonSynth` / `cbn` | `Date` over `jiff`, with a static named flavor or explicit five-variant `DateKind` if the field is truly dynamic | Emit DateTime ATOM, including `+00:00`, with whole seconds and signed offset. The probe input included microseconds and an IANA zone. Neither survives this wire format, so hydrate the snapshot with the represented fixed offset, not the original zone or the server zone. Clear null/empty on edits. Parse date edits in the app timezone when no offset/zone is given. Use an injected clock for relative forms. Builtin variants match the five exact tags. PHP subclasses without an exact `type` emit false and cannot rehydrate as that class. No reflective subclass loading. No child paths. |
+| `EnumSynth` / `enm` | `#[derive(oxwire::BackedEnum)]` on a fieldless enum, explicit unique string or i64 values, one backing kind and a static PHP class label | Hydrate by backing value, not variant name. Both PHP synth routes use weak `BackedEnum::from` semantics. Normalize incoming string/int (and weak PHP numeric/bool conversions to the declared backing kind), then require an actual case. Unknown backing values fail, not null. PHP maps null and the empty string to null even if the enum defines an empty backing value. The Rust derive rejects an empty-string backing at compile time. Signed tuples accept emitted values only. No child paths. |
+| `CarbonSynth` / `cbn` | `Date` over `jiff`, with a static named flavor or explicit five-variant `DateKind` if the field is truly dynamic | Emit DateTime ATOM, including `+00:00`, with whole seconds and signed offset. The probe input included microseconds and an IANA zone. Neither survives this wire format, so hydrate the snapshot with the represented fixed offset, not the original zone or the server zone. Clear null/empty on edits. Accept ISO 8601/ATOM with offset or Z, date-only (YYYY-MM-DD), local datetime (YYYY-MM-DDTHH:mm[:ss]), and time-only for a time-typed field. Interpret local values in the app timezone. Reject relative phrases, PHP overflow normalization and other constructor syntax with a validation-style error. Builtin variants match the five exact tags. PHP subclasses without an exact `type` emit false and cannot rehydrate as that class. No reflective subclass loading. No child paths. |
 | `ArraySynth` / `arr` | `PhpArray<T>` as insertion-ordered `ArrayKey::Int(i64) / String` entries, plus an opt-in closed dynamic value type for heterogeneous arrays. `Vec<T>` stays dense and string maps stay maps. | Recurse through children. Emit a list iff keys are exactly `0..len` **in insertion order**, including the empty list. Otherwise emit an object with stringified keys. Use PHP canonical signed decimal key conversion within i64 (e.g. `1` → int, `01` and `+1` stay strings), not a lossy index cast. Mixed, negative and sparse keys survive. |
 | `CollectionSynth` / `clctn` | `Collection<T>` over `PhpArray<T>`, default class `Illuminate\Support\Collection`, optional static class alias | Same array and child rules, not `Vec<T>` renumbering. Whole plain array/object is rebuilt with the same collection type. Deep set/unset mutates its entries. A replacement scalar bypasses the array-shaped synth in PHP, then must pass the parent type check. Strictly typed Rust fields reject it. |
 | `StringableSynth` / `str` | `WireString` newtype over `String` with display, string access and explicit conversions | Construct like `str($value)` for accepted plain scalars using PHP string casts, including null/false → empty string, true → `"1"`. Arrays/objects fail. This synth has no declared-type fallback when the previous snapshot value was null. The typed Rust wrapper can reconstruct from its declared type in that case, an explicit Rust extension. No child paths. |
@@ -179,9 +181,14 @@ null assigned to a nullable field stays null, but empty numeric inputs or
 null can unset a required PHP scalar. Form restore skips null for a typed
 *uninitialized* member, not every typed member. Keep Rust `Option::None`
 on verified restore. Use `Option<T>` where clearing is part of the component's
-contract. Reject null/empty for required Rust scalars if conversion yields
-null rather than fabricate a value. If exact PHP unset/default bounce is
-needed, use an explicit compatibility slot, subject to review. Keep the edit,
+contract. Required Rust scalars reject null or empty input that clears the field, with
+a production 500. No compatibility slot. In PHP the assignment TypeError
+is caught and the required property is unset. A native production probe
+returned 500 if the render hook then read it (in the probe,
+`PropertyNotFoundException`), but 200 if render did not read it. Oxwire
+rejects even that unread case, a deliberate difference. Keep both cases in
+the conformance oracle so the error timing is not mistaken for universal PHP
+behavior. Keep the edit,
 restore and URL conversion rules separate. For example, a nullable URL enum
 can use `tryFrom`, while an invalid case in a normal update is not a clear.
 
@@ -222,14 +229,16 @@ then all `updated` callbacks in order after the batch as in the spec.
   homogeneous model type, keys in input order and duplicates preserved.
   `modelClass` is null for the empty collection. Batch distinct keys and
   rebuild in original order, dropping missing rows rather than aborting
-  the whole collection. A missing single row fails on access. Livewire
-  4.4.11 on PHP 8.4+ forwards the original metadata for *untouched* lazy
-  values, so a deleted key can still appear in the next snapshot, and
-  only an accessed collection sheds it. Do not report eager unconditional
-  404 as parity. Prefer async `resolve` at the point of use and a request
-  identity map seeded by compatible bound rows, with opt-in preload for
-  synchronous view use. How to preserve failure timing in synchronous
-  hooks/views while retaining existing `get()` is a review item.
+  the whole collection. Resolve modern models eagerly during Oxwire hydration,
+  before application hooks or synchronous render. Keep `get()` synchronous
+  over preloaded rows and return 404 for a missing single row. Retain the
+  request identity map and reuse compatible route-bound rows where available.
+  This is a timing difference on PHP 8.4+ (including the conformance runtime):
+  Livewire calls `firstOrFail` *inside* the lazy-proxy initializer. A native
+  probe returned an uninitialized proxy from hydrate and raised
+  `ModelNotFoundException` only on access. Untouched lazy collections forward
+  their old keys, while Oxwire removes missing keys during preload. PHP below
+  8.4 executes the initializer immediately. No lazy Rust accessor is required.
 - **Legacy single and collection.** Emit the actual filtered payload and
   the metadata in the order shown, including optional connection and
   relation paths. PHP writes `connection` when it differs from the
@@ -253,7 +262,9 @@ then all `updated` callbacks in order after the batch as in the spec.
   model/relationship projection explicit for custom casts. Neither edits
   nor hydration save a database row. Allow-list connection aliases and
   loaders in server metadata. Reject unsupported casts/relations with a
-  configuration error rather than dump an entire model. No browser
+  configuration error rather than dump an entire model. Declared relations,
+  casts and an explicit connection are supported. Implicit or undeclared ORM
+  behavior is a documented difference. No browser
   writes to identities, unchecked relations or attributes lacking rules.
 
 ## Computed and session storage
@@ -271,7 +282,13 @@ retain a value copy, rather than automatically turning it into a live row
 lookup. Unsupported persisted types need an explicit storage codec.
 
 Use an Oxwire-owned, versioned storage envelope with an expected, stable type
-identifier and bounded decoding. Authenticate rich persisted values with a
+identifier and bounded decoding. Include the current persistence format in
+the release token and reject obsolete storage versions. Reject colliding
+storage key declarations at compile time where knowable, otherwise at
+registration. For dynamic session keys, register the key template and
+check collisions as concrete keys are resolved. Reuse by instances of the
+same declaration is intentional and is not a collision. Authenticate rich
+persisted values with a
 separate HKDF/HMAC purpose, bound to store kind, logical key and version.
 If a cached value is stale, incompatible, invalid or fails authentication,
 forget it and recompute on demand. A stale session field is forgotten and
@@ -299,8 +316,9 @@ PHP fallback.
   sliding window. Expiry is a miss. Zero or negative TTL means no retained
   entry, not forever; keep the Rust API nonnegative and accept zero.
   Cache a non-user-specific value under shared keys unless the application
-  deliberately scopes a custom key. Explicit keys can alias another
-  component or method and are not an authorization boundary.
+  deliberately scopes a custom key. PHP permits different computed
+  declarations to alias a key; Oxwire rejects collisions instead. A key
+  is not an authorization boundary.
 - Keep asynchronous prefetch before synchronous rendering. Prefetch only
   fetches persisted entries, never executes unused methods. Decode at the
   typed boundary, project for Blade when first used and stage writes for
@@ -400,14 +418,19 @@ order, then the component's method (or its static registration) wins for
 duplicate keys. Legacy defaults differ: alias defaults to the registered
 path, history defaults to push, and `alwaysShow` takes precedence over
 `keep`. Model runtime registrations as attribute entries, not a parallel
-URL writer. In PHP legacy/query and form attributes are registered before
-the attribute mount phase; attribute iteration determines both assignments
-and last effect for an overlapping path. Pin collisions (declared, form,
-legacy and pagination) with a lifecycle probe before committing to that
-order in Rust. Generated static attributes and request-local feature
-registrations should share one ordered list of property descriptors.
-Method/component attribute extension beyond these paths is not needed to
-pick a codec and should not become wire-selected.
+URL writer. In PHP both declared `Session` and `Url` run from the same
+`SupportAttributes::mount` loop in reflected declaration order. There is
+no independent `SupportSession` mount hook that always wins. The native
+probe confirmed `#[Session] #[Url]` ends at the query value and
+`#[Url] #[Session]` ends at the session value when both are present. An
+absent source does not overwrite the earlier value. The earlier
+`SupportQueryString` hook appends legacy URL bindings to the reflected
+attributes, so a legacy URL beat declared Session in the probe. Form
+attributes are also appended before `SupportAttributes` runs. Preserve
+each form field's declaration order and keep the last registered URL effect
+for the same path. Pagination's own effect timing stays intact. Generated
+and request-local attributes share one ordered list of property descriptors.
+Method/component extensions do not select codecs from wire data.
 
 ## Property helpers
 
@@ -457,38 +480,26 @@ from these projections.
   `jiff` can represent the chosen date value but its parser is not PHP's
   DateTime constructor.
 
-## Review and conformance
+## Implementation and conformance
 
-1. **Typed nulls and scalar bounds.** Confirm the Rust differences above
-   or require a compatibility slot for PHP's uninitialized/default bounce.
-   Decide whether to reproduce the empty backed-enum case bouncing to null
-   or reject empty-string backings in the compat derive. Keep narrower
-   Rust scalar bounds and the existing safe integer limit explicit.
-2. **Date input coverage.** Confirm `jiff` and the input grammar. ATOM output
-   is fixed. PHP's parser also accepts relative phrases, date-only values,
-   local times and overflow normalization. Add fixtures with a frozen
-   clock and zone, including DST and invalid inputs. Specify any unsupported
-   syntax as a difference, not as “PHP-compatible parsing”.
-3. **Model demand.** Confirm async access and the sync view preload contract,
-   including the PHP-version difference, whether preloads may trigger an
-   earlier 404, and what to do for old callers of `get()`. Confirm which
-   legacy relation, connection and cast cases need adapters and which
-   missing-model outcomes are documented.
-4. **API and storage.** Review the class alias spelling and closed dynamic
-   value surface, the explicit legacy accessor opt-in, storage key collision
-   policy and the scope of protected helper operations. Confirm mount
-   precedence for overlapping session/URL bindings and legacy query
-   contributions. A change to snapshot/storage format needs a rejection or
-   documented upgrade path, not an untyped fallback.
-5. **Implementation proof.** Promote the observed bytes above to native
-   differential fixtures and drive the same mounts/updates in the pinned
-   browser harness. Cover no-update rehydrate, deep remove and sparse insert,
-   incompatible whole-property edits, consolidated form hook/validation
-   order, nullable scalar and date edits, versioned storage corruption,
-   null computed misses, TTL and explicit forget, session remount with a
-   changed key, URL popstate with nested query values and model missing-row
-   timing. Assert `extractData` plus exact encoded value/effect bytes, with
-   explicit exceptions for MAC, memo and upload state. Keep policy tests
-   for rejected protected paths and caller-supplied tuple metadata separate
-   from the byte comparison. Close each parity row only with a passing case
-   or an accepted documented difference.
+Land this note first. Submit three implementation PRs, each with its own
+conformance fixtures. Merge the codec core first, then the two consumers
+in either order.
+
+1. Typed codec dispatch, scalars and `enm`, `cbn`, `arr`, `clctn`,
+   `str`, `std`. Cover the observed tuple bytes, numeric conversions and
+   required clears, timezone and DST under a frozen clock/zone, invalid
+   dates, deep removal, sparse inserts and unsupported replacements.
+2. Custom `Synth`, forms and modern/legacy models. Cover consolidated
+   form hooks and validation, identity aliases and missing-row timing on
+   PHP 8.4+, including the eager Rust difference and missing collection
+   member filtering.
+3. Computed request null misses, cache TTL and explicit forget, session
+   remount and changed dynamic key, typed storage corruption, URL mount
+   precedence and popstate with nested query values, and property helpers.
+
+Assert `extractData` and exact encoded value/effect bytes with explicit
+exceptions for MAC, memo and upload state. Keep policy tests for protected
+paths and caller-supplied tuple metadata separate from byte comparisons.
+Close each parity row only with a passing case or an accepted documented
+difference.
