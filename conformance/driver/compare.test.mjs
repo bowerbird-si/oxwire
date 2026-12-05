@@ -19,6 +19,8 @@ test('both pinned browser recordings compare against themselves', () => {
     assert.equal(run.updates[1].request.body.components[0].calls[0].method, 'increment');
     assert.deepEqual(run.negative, {
       'flipped-checksum': 419, 'locked-path': 419, 'lifecycle-hook': 500, 'tuple-update': 419, 'oversized-body': 500,
+      'too-many-components': 500, 'too-many-calls': 500, 'over-depth': 500, 'empty-batch': 404,
+      'malformed-call': 404, 'mixed-argument-keys': 404, 'unknown-action': 419, 'unknown-property': 500,
     });
   }
   assert.notEqual(fixture.bundles.normal.assetSha384, fixture.bundles.csp.assetSha384);
