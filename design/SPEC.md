@@ -942,6 +942,23 @@ pub fn routes(r: &mut Router) {
 - Child mounts are async, inside oxblade's synchronous render. Oxwire renders in two passes
   ([decision 0008](decisions/0008-two-pass-render.md)); see [oxblade integration](#oxblade-integration).
 
+### Component commands
+
+Run these commands through the application's Laravel console, for example
+`cargo run -- oxwire:make status-card`.
+
+- `oxwire:make status-card` creates `src/components/status_card.rs`,
+  `resources/views/oxwire/status-card.blade.html` and `tests/status_card.rs`.
+  Add the generated Rust module to your application. Pass `--inline` to embed the view instead.
+- `oxwire:form signup` generates a form with a sample validation rule.
+- `oxwire:layout dashboard` writes a layout with the component slot and Livewire assets.
+- `oxwire:stubs` exports the view and layout stubs to `stubs/oxwire/`.
+  Edit them to change what `oxwire:make` and `oxwire:layout` generate.
+- `oxwire:convert status-card --to inline` embeds the generated component's separate template.
+  `--to separate` extracts it again. Other attributes and the Rust component code stay in place.
+  The command does not overwrite an existing destination view or remove a custom template path.
+
+
 ### Uploads, pagination, downloads and streaming
 
 ```rust

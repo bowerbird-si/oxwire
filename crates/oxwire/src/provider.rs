@@ -146,6 +146,7 @@ impl ServiceProvider for OxwireServiceProvider {
             scopes: self.scopes.clone(),
         });
         app.commands().add::<crate::upload::CleanUploads>();
+        crate::commands::register(app.commands());
         app.instance(runtime.clone());
         app.middleware().prepend(Ingress(runtime.clone()));
         let upload_guard = crate::upload::Guard(runtime.clone());

@@ -52,6 +52,7 @@ extern crate self as oxwire;
 pub use oxwire_core::*;
 pub use oxwire_macros::Wire;
 
+mod commands;
 mod component;
 mod computed;
 mod effects;

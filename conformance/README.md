@@ -139,6 +139,17 @@ The recorder checks those JSON effects before comparing the HTTP reaction class.
    [parity matrix](../design/parity.md). Add server-side assertions for any
    invariants the browser can't observe.
 
+## Compare console commands
+
+Console commands use no client bundle. This check runs the native Laravel for Rust
+console and the PHP oracle in disposable application directories, compares the
+generated artifact kinds, and converts the same component in both directions.
+
+```sh
+cargo build --locked -p oxwire --example console
+PHP_BIN=php8.4 node conformance/driver/console.mjs target/debug/examples/console
+```
+
 ## Re-pin Livewire
 
 Update the Composer lock, vendored assets and their [provenance](../crates/oxwire/assets/livewire/PROVENANCE.toml),
