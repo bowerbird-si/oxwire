@@ -35,6 +35,8 @@ final class OracleServiceProvider extends ServiceProvider
         \Illuminate\Support\Facades\Gate::define('fixture-denied-action', static fn ($user = null) => false);
         Livewire::component('action-effects', ActionEffects::class);
         Livewire::component('events', Events::class);
+        Livewire::component('nesting', Nesting::class);
+        Livewire::component('nesting-child', NestingChild::class);
         Livewire::component('event-receiver', EventReceiver::class);
         Livewire::component('page-context', PageContext::class);
         Livewire::component('counter', Counter::class);

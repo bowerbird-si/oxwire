@@ -239,6 +239,8 @@ async function record(bundle) {
       } else if ('query' in step) {
         await page.waitForFunction(({ key, value }) =>
           new URL(location.href).searchParams.get(key) === value, { key: step.query, value: step.equals });
+      } else if ('absent' in step) {
+        await page.locator(step.absent).waitFor({ state: 'detached' });
       } else if ('text' in step) {
         // Wait for the DOM morph, not only for the HTTP exchange to finish.
         try {

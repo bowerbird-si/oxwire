@@ -1,0 +1,290 @@
+{
+  "schema": 1,
+  "case": "nesting",
+  "provenance": {
+    "generator": "conformance/driver/record.mjs",
+    "backend": "php",
+    "origin": "http://127.0.0.1:19813",
+    "node": "v22.23.5",
+    "chromium": "159.0.8154.6",
+    "php": "8.4.27",
+    "framework": "v13.39.0",
+    "livewire": "v4.4.11",
+    "livewireCommit": "53f6c77b796cd7eb310300875afa877cfdf86bf5",
+    "composerLockSha256": "dbc0b427444f261c1d4ad61030ecef88c44ebe2cbe87614ad39de353378238bc",
+    "clock": "2026-12-04T10:00:00+00:00",
+    "debug": false
+  },
+  "bundles": {
+    "normal": {
+      "assetSha384": "58df645dcf594e87a5c41c4e9351c87a6b29be42d09f9cd3aa24af008b03d7b3aa53da252c614e1f92edd48a8aaafda1",
+      "initial": "<div wire:key=\"nesting-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;count&quot;:0,&quot;show&quot;:true},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;nesting&quot;,&quot;path&quot;:&quot;nesting&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;nesting&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:{&quot;child-fixture&quot;:[&quot;section&quot;,&quot;d827551709e1ad5e20ee&quot;]},&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;ff4820a1b56cc94cafe8256d7ce31a0a7badd618936cbfc73743d2ff4e0deb13&quot;}\" wire:effects=\"[]\" wire:id=\"273fdd106845612e7594\" wire:name=\"nesting\"><button id=\"parent-count\" wire:click=\"increment\">0</button><button id=\"hide\" wire:click=\"hide\">Hide</button><!--[if BLOCK]><![endif]--><section wire:key=\"child-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;count&quot;:4},&quot;memo&quot;:{&quot;id&quot;:&quot;d827551709e1ad5e20ee&quot;,&quot;name&quot;:&quot;nesting-child&quot;,&quot;path&quot;:&quot;nesting&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;nesting&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;parent&quot;:[&quot;273fdd106845612e7594&quot;,&quot;child-fixture&quot;],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;2fb9d0178cd7ba54725e45768fe8766a321fc2092ca61601a1de6a73729a412d&quot;}\" wire:effects=\"[]\" wire:id=\"d827551709e1ad5e20ee\" wire:name=\"nesting-child\"><button id=\"child-count\" wire:click=\"increment\">4</button></section>\n<!--[if ENDBLOCK]><![endif]--></div>\n",
+      "updates": [
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"d827551709e1ad5e20ee\",\"name\":\"nesting-child\",\"path\":\"nesting\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"nesting\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"parent\":[\"273fdd106845612e7594\",\"child-fixture\"],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"2fb9d0178cd7ba54725e45768fe8766a321fc2092ca61601a1de6a73729a412d\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "increment",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":5},\"memo\":{\"id\":\"d827551709e1ad5e20ee\",\"name\":\"nesting-child\",\"path\":\"nesting\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"nesting\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"parent\":[\"273fdd106845612e7594\",\"child-fixture\"],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d55b3e7d7be1d77fd4d7389a35556cc23fd417fc92fec7b03e0ba697edefcbc0\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"nesting-child\"><button id=\"child-count\" wire:click=\"increment\">5</button></section>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":0,\"show\":true},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"nesting\",\"path\":\"nesting\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"nesting\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"child-fixture\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"ff4820a1b56cc94cafe8256d7ce31a0a7badd618936cbfc73743d2ff4e0deb13\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "increment",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":1,\"show\":true},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"nesting\",\"path\":\"nesting\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"nesting\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"child-fixture\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d22848ef31d0f21180169974cc5d3d9b78abaf78d138d0f752fe1fb66209c3da\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"nesting\"><button id=\"parent-count\" wire:click=\"increment\">1</button><button id=\"hide\" wire:click=\"hide\">Hide</button><!--[if BLOCK]><![endif]--><section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"nesting-child\" wire:key=\"child-fixture\"></section><!--[if ENDBLOCK]><![endif]--></div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":1,\"show\":true},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"nesting\",\"path\":\"nesting\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"nesting\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"child-fixture\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d22848ef31d0f21180169974cc5d3d9b78abaf78d138d0f752fe1fb66209c3da\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "hide",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":1,\"show\":false},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"nesting\",\"path\":\"nesting\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"nesting\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"72c23ac7bc181d510470c17838025b5f51ddb51630648ecf204c904ac5fdca52\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"nesting\"><button id=\"parent-count\" wire:click=\"increment\">1</button><button id=\"hide\" wire:click=\"hide\">Hide</button><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        }
+      ],
+      "negative": {
+        "flipped-checksum": 419
+      }
+    },
+    "csp": {
+      "assetSha384": "0e1f20b7010c0e642526db47fb6c56c1e59acc8c337580596423d283f30468414fd168820a47ee0fb2eedeff4793965e",
+      "initial": "<div wire:key=\"nesting-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;count&quot;:0,&quot;show&quot;:true},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;nesting&quot;,&quot;path&quot;:&quot;nesting&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;nesting&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:{&quot;child-fixture&quot;:[&quot;section&quot;,&quot;d827551709e1ad5e20ee&quot;]},&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;ff4820a1b56cc94cafe8256d7ce31a0a7badd618936cbfc73743d2ff4e0deb13&quot;}\" wire:effects=\"[]\" wire:id=\"273fdd106845612e7594\" wire:name=\"nesting\"><button id=\"parent-count\" wire:click=\"increment\">0</button><button id=\"hide\" wire:click=\"hide\">Hide</button><!--[if BLOCK]><![endif]--><section wire:key=\"child-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;count&quot;:4},&quot;memo&quot;:{&quot;id&quot;:&quot;d827551709e1ad5e20ee&quot;,&quot;name&quot;:&quot;nesting-child&quot;,&quot;path&quot;:&quot;nesting&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;nesting&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;parent&quot;:[&quot;273fdd106845612e7594&quot;,&quot;child-fixture&quot;],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;2fb9d0178cd7ba54725e45768fe8766a321fc2092ca61601a1de6a73729a412d&quot;}\" wire:effects=\"[]\" wire:id=\"d827551709e1ad5e20ee\" wire:name=\"nesting-child\"><button id=\"child-count\" wire:click=\"increment\">4</button></section>\n<!--[if ENDBLOCK]><![endif]--></div>\n",
+      "updates": [
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":4},\"memo\":{\"id\":\"d827551709e1ad5e20ee\",\"name\":\"nesting-child\",\"path\":\"nesting\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"nesting\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"parent\":[\"273fdd106845612e7594\",\"child-fixture\"],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"2fb9d0178cd7ba54725e45768fe8766a321fc2092ca61601a1de6a73729a412d\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "increment",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":5},\"memo\":{\"id\":\"d827551709e1ad5e20ee\",\"name\":\"nesting-child\",\"path\":\"nesting\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"nesting\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"parent\":[\"273fdd106845612e7594\",\"child-fixture\"],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d55b3e7d7be1d77fd4d7389a35556cc23fd417fc92fec7b03e0ba697edefcbc0\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"nesting-child\"><button id=\"child-count\" wire:click=\"increment\">5</button></section>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":0,\"show\":true},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"nesting\",\"path\":\"nesting\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"nesting\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"child-fixture\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"ff4820a1b56cc94cafe8256d7ce31a0a7badd618936cbfc73743d2ff4e0deb13\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "increment",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":1,\"show\":true},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"nesting\",\"path\":\"nesting\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"nesting\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"child-fixture\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d22848ef31d0f21180169974cc5d3d9b78abaf78d138d0f752fe1fb66209c3da\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"nesting\"><button id=\"parent-count\" wire:click=\"increment\">1</button><button id=\"hide\" wire:click=\"hide\">Hide</button><!--[if BLOCK]><![endif]--><section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"nesting-child\" wire:key=\"child-fixture\"></section><!--[if ENDBLOCK]><![endif]--></div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":1,\"show\":true},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"nesting\",\"path\":\"nesting\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"nesting\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"child-fixture\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d22848ef31d0f21180169974cc5d3d9b78abaf78d138d0f752fe1fb66209c3da\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "hide",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":1,\"show\":false},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"nesting\",\"path\":\"nesting\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"nesting\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"72c23ac7bc181d510470c17838025b5f51ddb51630648ecf204c904ac5fdca52\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"nesting\"><button id=\"parent-count\" wire:click=\"increment\">1</button><button id=\"hide\" wire:click=\"hide\">Hide</button><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        }
+      ],
+      "negative": {
+        "flipped-checksum": 419
+      }
+    }
+  }
+}

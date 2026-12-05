@@ -10,6 +10,8 @@ mod checkout;
 mod events;
 #[path = "counter-fixtures/lifecycle.rs"]
 mod lifecycle;
+#[path = "counter-fixtures/nesting.rs"]
+mod nesting;
 #[path = "counter-fixtures/page-context.rs"]
 mod page_context;
 #[path = "counter-fixtures/preferences.rs"]
@@ -82,6 +84,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
                     .middleware(page_context::PageLocale(csp));
                 for (path, template) in [
                     ("/events", "counter-fixture::events-page"),
+                    ("/nesting", "counter-fixture::nesting-page"),
                     ("/action-effects", "counter-fixture::action-effects-page"),
                     ("/counter", "counter-fixture::page"),
                     ("/cart", "counter-fixture::cart-page"),

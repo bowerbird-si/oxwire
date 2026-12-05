@@ -90,6 +90,35 @@ struct RevealPanel {
     show: bool,
 }
 
+static NESTING_CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+#[oxwire::component(template = "<main>@unless(hidden)<x-oxwire-bundle-child />@endunless</main>")]
+#[derive(Serialize, Deserialize, Default)]
+struct BundleParent {
+    hidden: bool,
+}
+
+#[oxwire::actions]
+impl BundleParent {
+    pub fn hide(&mut self) {
+        self.hidden = true;
+    }
+}
+
+#[oxwire::component(template = "<aside>{{ count }}</aside>")]
+#[derive(Serialize, Deserialize, Default)]
+struct BundleChild {
+    count: i32,
+}
+
+#[oxwire::actions]
+impl BundleChild {
+    pub fn increment(&mut self) {
+        NESTING_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.count += 1;
+    }
+}
+
 #[derive(Serialize, Deserialize, Default, Wire, oxwire::Rules)]
 struct ConfirmForm {
     email: String,
@@ -246,6 +275,9 @@ async fn router(policy: Option<Policy>, static_route: bool, use_directive: bool)
                 routes.get("/reveal", || async {
                     laravel::view::view("oxwire-test::reveal", ())
                 });
+                routes.get("/bundle", || async {
+                    laravel::view::view("oxwire-test::bundle", ())
+                });
                 routes.get("/stored", || async {
                     laravel::view::view("oxwire-test::stored", ())
                 });
@@ -345,6 +377,73 @@ async fn update(router: &axum::Router, page: &Page, components: Vec<Value>) -> T
     let bytes = to_bytes(response.into_body(), 2_000_000).await?;
     assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&bytes));
     Ok(serde_json::from_slice(&bytes)?)
+}
+
+#[tokio::test]
+async fn child_bundle_checks_identity_before_calls_and_renders_parents_first() -> TestResult {
+    use std::sync::atomic::Ordering::Relaxed;
+
+    let router = router(None, false, false).await?;
+    let response = router
+        .clone()
+        .oneshot(HttpRequest::get(format!("{ORIGIN}/bundle")).body(Body::empty())?)
+        .await?;
+    assert_eq!(response.status(), 200);
+    let cookies = response_cookies(&response);
+    let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
+    let (parent_html, child_html) = html.split_once("<aside").ok_or("missing child")?;
+    let parent = Page {
+        token: attribute(&html, "data-csrf")?,
+        snapshot: attribute(parent_html, "wire:snapshot")?,
+        cookies,
+    };
+    let child = json!({
+        "snapshot": attribute(child_html, "wire:snapshot")?,
+        "updates": {},
+        "calls": [action("increment", json!([]))]
+    });
+
+    let duplicate = send(
+        &router,
+        &parent,
+        &parent.token,
+        vec![child.clone(), child.clone()],
+    )
+    .await?;
+    assert_eq!(duplicate.status(), 419);
+    assert_eq!(NESTING_CALLS.load(Relaxed), 0);
+
+    let untouched = update(&router, &parent, vec![component(&parent, json!({}), json!([]))]).await?;
+    let stub = untouched["components"][0]["effects"]["html"]
+        .as_str()
+        .ok_or("missing stub")?;
+    assert!(stub.contains("<aside wire:id=\""));
+    assert!(stub.contains("wire:key=\"bundle-child-0\"></aside>"));
+
+    let result = update(
+        &router,
+        &parent,
+        vec![
+            child,
+            component(&parent, json!({}), json!([action("hide", json!([]))])),
+        ],
+    )
+    .await?;
+    assert!(result["components"][0]["effects"].get("html").is_none());
+    let next_child: Value = serde_json::from_str(
+        result["components"][0]["snapshot"]
+            .as_str()
+            .ok_or("missing child snapshot")?,
+    )?;
+    assert_eq!(next_child["data"]["count"], 1);
+    assert_eq!(NESTING_CALLS.load(Relaxed), 1);
+    assert!(
+        !result["components"][1]["effects"]["html"]
+            .as_str()
+            .ok_or("missing parent HTML")?
+            .contains("<aside")
+    );
+    Ok(())
 }
 
 #[tokio::test]

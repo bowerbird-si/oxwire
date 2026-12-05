@@ -1,4 +1,8 @@
-use std::{collections::BTreeMap, sync::Arc, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+    time::Duration,
+};
 
 use axum::body::{Body, Bytes, to_bytes};
 use laravel::{
@@ -8,13 +12,39 @@ use laravel::{
 };
 
 use crate::{
-    ComponentResponse, Error, Lifecycle, Path, Result, UpdateRequest, UpdateResponse,
+    ComponentResponse, Error, Lifecycle, Path, Result, UpdateRequest, UpdateResponse, VerifiedSnapshot,
     component::{Denied, protocol},
     page::{Budget, Render, cache_headers, current_locale, restore_locale},
     provider::Runtime,
     routes::{Reenter, Replay, ReplayOutcome},
     validate_bundle,
 };
+
+// Livewire v4.4.11, SupportNestingComponents (MIT): a child's render
+// depends on whether its parent still includes it. Do not rely on the client
+// for execution order, and keep response entries in the original order.
+fn render_order(snapshots: &[VerifiedSnapshot]) -> Result<Vec<usize>> {
+    let mut waiting: BTreeSet<_> = (0..snapshots.len()).collect();
+    let mut outstanding: BTreeSet<_> = snapshots.iter().map(|item| item.memo().id.as_str()).collect();
+    let mut order = Vec::with_capacity(snapshots.len());
+    while !waiting.is_empty() {
+        let next = waiting
+            .iter()
+            .copied()
+            .find(|&index| {
+                snapshots[index]
+                    .memo()
+                    .parent
+                    .as_ref()
+                    .is_none_or(|parent| !outstanding.contains(parent.0.as_str()))
+            })
+            .ok_or_else(|| protocol(Error::Child))?;
+        waiting.remove(&next);
+        outstanding.remove(snapshots[next].memo().id.as_str());
+        order.push(next);
+    }
+    Ok(order)
+}
 
 /// Catch update requests before the web group reads the body for CSRF. The
 /// framework's TrimStrings and ConvertEmptyStringsToNull normalize only
@@ -130,6 +160,7 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
         }
     }
     validate_bundle(&verified).map_err(protocol)?;
+    let order = render_order(&verified)?;
 
     let render = Render {
         runtime: &runtime,
@@ -181,16 +212,28 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
         for (path, _) in &updates {
             instance.hook(Lifecycle::Updated(path), &mut cx).await?;
         }
-        prepared.push((instance, cx, component.calls, current_locale()));
+        prepared.push(Some((instance, cx, component.calls, current_locale())));
     }
 
-    let mut responses = Vec::with_capacity(verified.len());
+    let mut responses: Vec<_> = (0..verified.len()).map(|_| None).collect();
+    let mut removed = BTreeSet::new();
     let mut redirected = false;
-    for ((snapshot, entry), (mut instance, mut cx, calls, locale)) in
-        verified.iter().zip(registry).zip(prepared)
-    {
+    for index in order {
+        let snapshot = &verified[index];
+        let entry = registry[index];
+        let (mut instance, mut cx, calls, locale) =
+            prepared[index].take().ok_or_else(|| protocol(Error::Child))?;
         restore_locale(&locale)?;
         let mut memo = snapshot.memo().clone();
+        let removed_by_parent = removed.contains(&memo.id)
+            || memo
+                .parent
+                .as_ref()
+                .is_some_and(|parent| removed.contains(&parent.0));
+        if removed_by_parent {
+            removed.insert(memo.id.clone());
+            cx.skip_render();
+        }
         let mut returns = Vec::with_capacity(calls.len());
         let mut all_renderless = !calls.is_empty();
         for (index, call) in calls.into_iter().enumerate() {
@@ -264,12 +307,19 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
             .retained_children()
             .map(|(key, child)| (key.to_owned(), child.clone()))
             .collect();
-        if all_renderless {
+        if all_renderless || removed_by_parent {
             cx.skip_render();
         }
         let (html, hints, instance) = render
             .update(entry, instance, &mut cx, &mut memo, &retained)
             .await?;
+        if html.is_some() {
+            for (key, old) in &snapshot.memo().kids {
+                if memo.kids.get(key).is_none_or(|new| new.id != old.id) {
+                    removed.insert(old.id.clone());
+                }
+            }
+        }
         cx.effects.html = html;
         cx.effects.returns = Some(returns);
         redirected |= cx.effects.redirect.is_some();
@@ -281,7 +331,7 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
         if let Some(probe) = parts.extensions.get::<crate::test::Probe>() {
             probe.finish(&memo, instance, &cx);
         }
-        responses.push(ComponentResponse::Updated {
+        responses[index] = Some(ComponentResponse::Updated {
             snapshot: signed,
             effects: Box::new(cx.effects),
         });
@@ -295,7 +345,10 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
         session.forget("_flash.new");
     }
     let mut response = Response::new(Json(UpdateResponse {
-        components: responses,
+        components: responses
+            .into_iter()
+            .collect::<Option<_>>()
+            .ok_or_else(|| protocol(Error::Child))?,
         ..Default::default()
     }));
     if !verified.is_empty() {

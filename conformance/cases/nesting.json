@@ -1,0 +1,21 @@
+{
+  "id": "nesting",
+  "path": "/nesting",
+  "steps": [
+    { "text": "#child-count", "equals": "4" },
+    { "click": "#child-count" },
+    { "idle": true, "updates": 1 },
+    { "text": "#child-count", "equals": "5" },
+    { "click": "#parent-count" },
+    { "idle": true, "updates": 2 },
+    { "text": "#parent-count", "equals": "1" },
+    { "text": "#child-count", "equals": "5" },
+    { "click": "#hide" },
+    { "idle": true, "updates": 3 },
+    { "absent": "#child-count" }
+  ],
+  "negative": {
+    "trigger": "#child-count",
+    "checks": ["flipped-checksum"]
+  }
+}

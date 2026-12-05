@@ -779,7 +779,8 @@ impl Render<'_> {
             // Treat copied placeholders as an error instead of mounting twice.
             let mut active = Vec::new();
             let mut keys = HashSet::new();
-            for (index, item) in pending.into_iter().enumerate() {
+            let mut occurrences = BTreeMap::new();
+            for item in pending {
                 let mut matches = html.match_indices(&item.marker);
                 let Some((at, _)) = matches.next() else {
                     continue;
@@ -789,8 +790,15 @@ impl Render<'_> {
                 {
                     return Err(laravel::abort(500));
                 }
-                let key =
-                    crate::encode_child_key(item.key.as_deref().unwrap_or(&format!("{}-{index}", item.name)));
+                let key = item.key.as_deref().map_or_else(
+                    || {
+                        let index = occurrences.entry(item.name.clone()).or_insert(0_u32);
+                        let key = crate::encode_child_key(&format!("{}-{index}", item.name));
+                        *index += 1;
+                        key
+                    },
+                    crate::encode_child_key,
+                );
                 if parent.is_some() && !keys.insert(key.clone()) {
                     return Err(protocol(Error::Child));
                 }
@@ -915,7 +923,14 @@ impl Render<'_> {
             .map_err(protocol)?;
         let rendered = mount_html(&html, &snapshot, cx.effects(), &memo.id, &memo.name).map_err(protocol)?;
         let rendered = generated_attributes(rendered, &memo)?;
-        let markup = match item.key.as_deref() {
+        // The implicit key is just as much a part of the child identity as
+        // an explicit key. Use the same HTML key on the first mount and stub.
+        let markup = match memo
+            .parent
+            .as_ref()
+            .map(|link| link.1.as_str())
+            .or(item.key.as_deref())
+        {
             Some(key) => splice_root(&rendered, &[("wire:key", key)]).map_err(protocol)?,
             None => rendered,
         };
