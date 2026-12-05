@@ -32,6 +32,7 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
     let mut template: Option<LitStr> = None;
     let mut release: Option<LitStr> = None;
     let mut isolate = false;
+    let mut lazy = false;
     let mut layout = None;
     let mut title = None;
     let mut other = Vec::new();
@@ -53,6 +54,10 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
     let mut features = Vec::<syn::Expr>::new();
     let mut validate_on_update = false;
     parser(|meta| {
+        if meta.path.is_ident("lazy") && !lazy {
+            lazy = true;
+            return Ok(());
+        }
         if meta.path.is_ident("isolate") && !isolate {
             isolate = true;
             return Ok(());
@@ -232,6 +237,25 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
             const TEMPLATE: Option<&'static str> = #template;
             const RELEASE: &'static str = #release;
             const ISOLATE: bool = #isolate;
+            const LAZY: bool = #lazy;
+
+            fn mount_args() -> &'static [&'static str] {
+                #[allow(unused_imports)]
+                use #core::__adapter::Defaults as _;
+                Self::__OXWIRE_MOUNT_ARGS
+            }
+
+            fn placeholder() -> &'static str {
+                #[allow(unused_imports)]
+                use #core::__adapter::Defaults as _;
+                Self::__oxwire_placeholder()
+            }
+
+            fn apply_mount_props(&mut self, cx: &#core::Cx, props: &#core::__adapter::Props) -> #core::Result<()> {
+                let _ = (cx, props);
+                #(#mount_fields)*
+                Ok(())
+            }
             const LAYOUT: Option<&'static str> = #layout;
             const TITLE: Option<&'static str> = #title;
             const REACTIVE: &'static [&'static str] = &[#(#reactive),*];
@@ -273,7 +297,7 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                 #[allow(unused_imports)]
                 use #core::__adapter::Defaults as _;
                 Box::pin(async move {
-                    #(#mount_fields)*
+                    <Self as #core::Component>::apply_mount_props(self, cx, props)?;
                     #(#mount_attributes)*
                     #capture_reactive
                     <Self as #core::Component>::__hook(self, #core::Lifecycle::Boot, cx).await?;
@@ -470,6 +494,8 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
     let mut js_callbacks = Vec::new();
     let mut computed = Vec::new();
     let mut mount = None;
+    let mut placeholder = None;
+    let mut mount_args = Vec::new();
     let mut with = None;
     let mut hooks = Vec::new();
     for item in &mut input.items {
@@ -484,6 +510,20 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
         let name = name.strip_prefix("r#").unwrap_or(&name);
         if let Some(hook) = property_hook(method, &core)? {
             hooks.push(hook);
+            continue;
+        }
+        if name == "placeholder" {
+            if !method.sig.inputs.is_empty() || method.sig.asyncness.is_some() {
+                return Err(syn::Error::new(
+                    method.sig.span(),
+                    "placeholder must be a static function returning &'static str",
+                ));
+            }
+            placeholder = Some(quote! {
+                fn __oxwire_placeholder() -> &'static str {
+                    Self::placeholder()
+                }
+            });
             continue;
         }
         if name == "with" {
@@ -551,6 +591,23 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
         if !is_mount && !listens && (!matches!(method.vis, Visibility::Public(_)) || reserved(name)) {
             continue;
         }
+        if is_mount {
+            for arg in &method.sig.inputs {
+                if let FnArg::Typed(arg) = arg
+                    && let syn::Pat::Ident(ident) = arg.pat.as_ref()
+                    && !arg.attrs.iter().any(|attr| {
+                        ["cx", "inject", "route", "route_model"]
+                            .iter()
+                            .any(|name| attr.path().is_ident(name))
+                    })
+                {
+                    let name = ident.ident.to_string();
+                    let name = name.trim_start_matches("r#");
+                    mount_args.push(name.to_owned());
+                    mount_args.push(name.to_kebab_case());
+                }
+            }
+        }
         let call = shim(method, &core, is_mount, &options)?;
         if is_mount {
             if mount.is_some() {
@@ -599,7 +656,9 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
 
         #(#cfg)*
         impl #ty {
+            const __OXWIRE_MOUNT_ARGS: &'static [&'static str] = &[#(#mount_args),*];
             #mount
+            #placeholder
             #with
 
             fn __oxwire_property_hooks<'a>(

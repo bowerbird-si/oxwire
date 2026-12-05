@@ -1,0 +1,9 @@
+{
+  "id": "lazy-bundle",
+  "path": "/lazy-bundle",
+  "steps": [
+    { "idle": true, "updates": 1 },
+    { "text": "#bundle-first #lazy-value", "equals": "First" },
+    { "text": "#bundle-second #lazy-value", "equals": "Second" }
+  ]
+}

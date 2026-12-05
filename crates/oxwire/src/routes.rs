@@ -22,7 +22,7 @@ use laravel::{
         IntoMiddleware, Method, Middleware, MiddlewareGroup, Next, Request, Response, StatusCode, header,
         middleware,
     },
-    routing::{RouteInfo, RouteTable, Router},
+    routing::{CurrentRoute, RouteInfo, RouteTable, Router},
     session::Session,
 };
 use tower::ServiceExt as _;
@@ -398,7 +398,7 @@ pub(crate) type Scopes = HashMap<(RouteIdentity, Method), BindingScope>;
 
 pub(crate) enum ReplayOutcome {
     Skipped,
-    Allowed,
+    Allowed(CurrentRoute),
     Denied(Response),
 }
 
@@ -459,12 +459,11 @@ impl Replay {
                         // Only the page layer can issue a mounted snapshot. The
                         // matcher still considers *all* routes, including ones
                         // that would now shadow a page route.
-                        if !entry.has_policy
-                            || !entry
-                                .info
-                                .middleware
-                                .iter()
-                                .any(|name| name == type_name::<PageRender>())
+                        if !entry
+                            .info
+                            .middleware
+                            .iter()
+                            .any(|name| name == type_name::<PageRender>())
                         {
                             continue;
                         }
@@ -499,6 +498,7 @@ impl Replay {
         client: IpAddr,
         update_path: &str,
         memo: &Memo,
+        capture_route: bool,
     ) -> Result<ReplayOutcome> {
         let identity: RouteIdentity =
             serde_json::from_value(memo.route.clone().ok_or_else(|| laravel::abort(404))?)
@@ -516,7 +516,7 @@ impl Replay {
             )
             .filter(|(index, _)| self.matcher.entries[*index].identity == identity)
             .ok_or_else(|| laravel::abort(404))?;
-        if !self.matcher.entries[id].has_policy {
+        if !capture_route && !self.matcher.entries[id].has_policy {
             return Ok(ReplayOutcome::Skipped);
         }
         let matched = Arc::new(AtomicBool::new(false));
@@ -574,11 +574,12 @@ impl Replay {
         if !matched.load(Ordering::Relaxed) {
             return Err(laravel::abort(404));
         }
-        if response.extensions().get::<Authorized>().is_some() && response.status().is_success() {
-            Ok(ReplayOutcome::Allowed)
-        } else {
-            Ok(ReplayOutcome::Denied(Response::from_http(response)))
+        if response.status().is_success()
+            && let Some(Authorized(route)) = response.extensions().get::<Authorized>()
+        {
+            return Ok(ReplayOutcome::Allowed(route.clone()));
         }
+        Ok(ReplayOutcome::Denied(Response::from_http(response)))
     }
 }
 
@@ -719,14 +720,18 @@ impl Middleware for CheckMatch {
 }
 
 #[derive(Clone)]
-struct Authorized;
+struct Authorized(CurrentRoute);
 
-async fn authorized() -> Response {
+async fn authorized(request: Request) -> Result<Response> {
+    let route = request
+        .current_route()
+        .ok_or_else(|| laravel::abort(404))?
+        .clone();
     let mut response = Response::default()
         .with_status(StatusCode::NO_CONTENT)
         .into_http();
-    response.extensions_mut().insert(Authorized);
-    Response::from_http(response)
+    response.extensions_mut().insert(Authorized(route));
+    Ok(Response::from_http(response))
 }
 
 #[cfg(test)]

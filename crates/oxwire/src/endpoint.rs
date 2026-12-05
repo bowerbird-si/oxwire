@@ -5,6 +5,7 @@ use std::{
 };
 
 use axum::body::{Body, Bytes, to_bytes};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use laravel::{
     container::Inject,
     http::{Json, Method, Middleware, Next, Request, Response, header},
@@ -14,7 +15,8 @@ use laravel::{
 use serde_json::Value;
 
 use crate::{
-    ComponentResponse, Error, Lifecycle, Path, Result, UpdateRequest, UpdateResponse, VerifiedSnapshot,
+    CallParams, ComponentResponse, Error, Lifecycle, Path, Result, UpdateRequest, UpdateResponse,
+    VerifiedSnapshot,
     component::{Denied, Instance, protocol},
     page::{Budget, Render, cache_headers, reactive_values, restore_locale},
     provider::Runtime,
@@ -144,22 +146,60 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
     let session = request.extension::<laravel::session::Session>().cloned();
     let (parts, _) = request.into_http().into_parts();
     let mut last_route = None;
-    for snapshot in &verified {
+    let mut lazy_mounts = Vec::with_capacity(verified.len());
+    for (snapshot, update) in verified.iter().zip(&input.components) {
         let memo = snapshot.memo();
         if memo.origin != origin {
             return Err(laravel::abort(404));
         }
+        let lazy = if memo.extra.get("lazyLoaded") == Some(&Value::Bool(false)) {
+            let [call] = update.calls.as_slice() else {
+                return Err(protocol(Error::Snapshot));
+            };
+            if call.method != "__lazyLoad" || !update.updates.is_empty() {
+                return Err(protocol(Error::Snapshot));
+            }
+            let CallParams::Positional(arguments) = &call.params else {
+                return Err(protocol(Error::Snapshot));
+            };
+            let [Value::String(argument)] = arguments.as_slice() else {
+                return Err(protocol(Error::Snapshot));
+            };
+            let container = STANDARD.decode(argument).map_err(|_| protocol(Error::Checksum))?;
+            let container = std::str::from_utf8(&container).map_err(|_| protocol(Error::Checksum))?;
+            let mut payload = runtime
+                .keys()?
+                .verify_lazy(container, &memo.id, &memo.name)
+                .map_err(protocol)?;
+            let Some(Value::Bool(page)) = payload.shift_remove("page") else {
+                return Err(protocol(Error::Snapshot));
+            };
+            let Some(Value::Object(props)) = payload.shift_remove("props") else {
+                return Err(protocol(Error::Snapshot));
+            };
+            Some((props, page))
+        } else {
+            None
+        };
+        let capture_route = lazy.as_ref().is_some_and(|(_, page)| *page);
+        let mut original_route = None;
         let route = (&memo.method, &memo.path, &memo.route);
-        if last_route != Some(route) {
+        if capture_route || last_route != Some(route) {
             match replay
-                .authorize(&parts, client, &runtime.update_path, memo)
+                .authorize(&parts, client, &runtime.update_path, memo, capture_route)
                 .await?
             {
                 ReplayOutcome::Skipped => {}
-                ReplayOutcome::Allowed => last_route = Some(route),
+                ReplayOutcome::Allowed(route_info) => {
+                    last_route = Some(route);
+                    if capture_route {
+                        original_route = Some(route_info);
+                    }
+                }
                 ReplayOutcome::Denied(response) => return Ok(response),
             }
         }
+        lazy_mounts.push(lazy.map(|(props, _)| (props, original_route)));
     }
     validate_bundle(&verified).map_err(protocol)?;
     let order = render_order(&verified)?;
@@ -253,16 +293,41 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
             removed.insert(memo.id.clone());
             cx.skip_render();
         }
-        instance.hook(Lifecycle::Boot, &mut cx).await?;
-        instance.hook(Lifecycle::Hydrate, &mut cx).await?;
-        for field in instance.wire_properties() {
-            if !matches!((field.shape)(), oxwire_core::__private::Shape::Skip) {
-                instance
-                    .hook(Lifecycle::HydrateProperty(field.name), &mut cx)
-                    .await?;
+        let lazy_mounted = if let Some((mut props, route)) = lazy_mounts[index].take() {
+            if let Some(route) = route {
+                cx.page_mount = true;
+                cx.bind_mount_route(route);
             }
-        }
-        instance.hook(Lifecycle::Booted, &mut cx).await?;
+            for (name, _, value) in reactive_updates.drain(..) {
+                props.insert(name, value);
+            }
+            if let Some((inner, value)) = &model_seed {
+                props.insert(inner.clone(), value.clone());
+            }
+            render
+                .resume_mount(instance.as_mut(), &mut cx, &mut props)
+                .await?;
+            memo.extra.insert("lazyLoaded".into(), Value::Bool(true));
+            memo.extra.shift_remove("lazyIsolated");
+            if props.is_empty() {
+                memo.extra.shift_remove("attributes");
+            } else {
+                memo.extra.insert("attributes".into(), Value::Object(props));
+            }
+            true
+        } else {
+            instance.hook(Lifecycle::Boot, &mut cx).await?;
+            instance.hook(Lifecycle::Hydrate, &mut cx).await?;
+            for field in instance.wire_properties() {
+                if !matches!((field.shape)(), oxwire_core::__private::Shape::Skip) {
+                    instance
+                        .hook(Lifecycle::HydrateProperty(field.name), &mut cx)
+                        .await?;
+                }
+            }
+            instance.hook(Lifecycle::Booted, &mut cx).await?;
+            false
+        };
         // SupportReactiveProps::provide (MIT): hydrate sees the new value,
         // updating sees the old value, and updated sees the new value again.
         for (name, old, new) in reactive_updates {
@@ -355,6 +420,9 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
             } else {
                 match call.method.as_str() {
                     "$refresh" | "$commit" | "$sync" | "$set" => serde_json::Value::Null,
+                    "__lazyLoad" if memo.extra.get("lazyLoaded") == Some(&Value::Bool(true)) => {
+                        serde_json::Value::Null
+                    }
                     // Livewire 4.4.11 rejects a direct lifecycle call before
                     // searching its action table.
                     "mount" => return Err(laravel::abort(500)),
@@ -372,7 +440,7 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
             cx.skip_render();
         }
         let (html, hints, instance) = render
-            .update(entry, instance, &mut cx, &mut memo, &retained)
+            .update(entry, instance, &mut cx, &mut memo, &retained, lazy_mounted)
             .await?;
         if html.is_some() {
             for (key, old) in &snapshot.memo().kids {

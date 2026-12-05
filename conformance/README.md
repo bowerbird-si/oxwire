@@ -73,6 +73,12 @@ snapshots and effects. The only transformations are:
 - Match component IDs in discovery order and replace references in snapshot
   IDs, child descriptors and markup. Compare a snapshot's own request origin
   as a fixture-relative value. An unrelated origin is not normalized.
+- Match slot instance references and verify each fragment's pairing CRC
+  before replacing its backend-specific token. Compare the remaining slot
+  markup, content and mode. Retain the component ID on skipped responses.
+- Decode lazy mount containers to compare the target component name and mount
+  props. PHP and Oxwire sign different container envelopes. The comparator
+  checks the Oxwire target ID against the pending snapshot on the request.
 - Ignore the opaque snapshot `checksum` and `memo.release`. Normalize
   empty `memo.children` as `{}` or `[]`, but compare nonempty child maps.
   Ignore only Oxwire's `memo.bind` and `memo.kids`.
@@ -107,7 +113,8 @@ The recorder checks those JSON effects before comparing the HTTP reaction class.
 2. Add `cases/<id>.json` with that ID, a path and an ordered list of steps.
    A step can type into a selector, click a selector, visit another page on the
    same origin, wait for idle with the expected cumulative update count, or
-   assert exact text or a query parameter.
+   assert exact text, a detached element or a query parameter. A
+   `callTogether` step groups client action calls in the same browser turn.
    See [counter.json](cases/counter.json) for examples. The runner appends
    `?bundle=normal` or `?bundle=csp`. Both fixture routes must serve the
    pinned script in a `script[src][data-update-uri]` tag and put their
@@ -116,6 +123,8 @@ The recorder checks those JSON effects before comparing the HTTP reaction class.
 3. For an invalid-input case, configure a trigger that sends a single
    successful action, the fixture's locked and typed paths, a no-op lifecycle
    hook and the body cap. This part of the driver requires loopback.
+   The lazy checksum case uses the initial successful browser resume as its
+   control, then corrupts only the captured lazy container's checksum.
 4. Record with `record-php.mjs conformance/fixtures/<id>.json <id>`. Add the
    matching Oxwire fixture route, and update the
    [parity matrix](../design/parity.md). Add server-side assertions for any

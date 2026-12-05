@@ -379,3 +379,30 @@ fn root_splicing_preserves_original_markup_and_php_escaping() {
         Err(Error::Attribute)
     ));
 }
+
+#[test]
+fn lazy_containers_bind_the_target_id_and_use_a_separate_key() {
+    let signer = keys();
+    let props = json!({"title":"authenticated"});
+    let signed = signer
+        .sign_lazy("first", "panel", props.as_object().unwrap())
+        .unwrap();
+    assert_eq!(
+        json!(signer.verify_lazy(&signed, "first", "panel").unwrap()),
+        props
+    );
+    assert!(matches!(
+        signer.verify_lazy(&signed, "second", "panel"),
+        Err(Error::Snapshot)
+    ));
+    assert!(matches!(
+        signer.verify_lazy(&signed, "first", "other"),
+        Err(Error::Snapshot)
+    ));
+    let changed = signed.replace("authenticated", "modified");
+    assert!(matches!(
+        signer.verify_lazy(&changed, "first", "panel"),
+        Err(Error::Checksum)
+    ));
+    assert!(matches!(signer.verify(&signed), Err(Error::Checksum)));
+}

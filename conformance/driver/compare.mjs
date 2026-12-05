@@ -60,6 +60,28 @@ function normalizeRun(run, { backend, origin }) {
     return { ...extra, data: extractData(data), memo: normalizedMemo };
   }
 
+  function lazyParams(argument, target) {
+    const encoded = Buffer.from(argument, 'base64').toString('utf8');
+    if (backend === 'oxwire') {
+      const macAt = encoded.lastIndexOf('.');
+      assert.match(encoded.slice(macAt + 1), /^[0-9a-f]{64}$/);
+      const envelope = JSON.parse(encoded.slice(0, macAt));
+      if (target) {
+        assert.equal(envelope.id, target.id);
+        assert.equal(envelope.name, target.name);
+      }
+      return { name: envelope.name, props: envelope.params.props };
+    }
+    const envelope = JSON.parse(encoded);
+    assert.equal(envelope.memo.name, '__mountParamsContainer');
+    assert.match(envelope.checksum, /^[0-9a-f]{64}$/);
+    const props = extractData(envelope.data.forMount);
+    Reflect.deleteProperty(props, 'lazy.bundle');
+    Reflect.deleteProperty(props, 'defer.bundle');
+    if (target) assert.equal(envelope.data.forComponent, target.name);
+    return { name: envelope.data.forComponent, props };
+  }
+
   function markup(value) {
     const parsed = protocolMarkup(value);
     for (const component of parsed.components) id(component.id);
@@ -67,7 +89,9 @@ function normalizeRun(run, { backend, origin }) {
       (_, prefix, name, child, token, mode, parent) => {
         assert.equal(Number(token), crc32(name + child + (parent ?? '')), 'invalid slot pairing token');
         return prefix + child + '|token=<slot-token>' + mode + (parent ? '|parent=' + parent : '') + ']';
-      });
+      })
+      .replace(/(\$wire\.__lazyLoad\((?:&#039;|'))([A-Za-z0-9+/=]+)((?:&#039;|')\))/g,
+        (_, before, base64, after) => before + Buffer.from(JSON.stringify(lazyParams(base64))).toString('base64') + after);
     // Replace remaining references such as ids in morph comments and wire:key,
     // respecting identifier boundaries. Do not normalize other markup.
     const re = ids.size === 0 ? null : new RegExp(
@@ -104,6 +128,10 @@ function normalizeRun(run, { backend, origin }) {
         ...request,
         body: { ...requestBody, components: components.map(component => ({
           ...component, snapshot: snapshot(component.snapshot),
+          calls: component.calls.map(call => call.method === '__lazyLoad' ? {
+            ...call,
+            params: [lazyParams(call.params[0], JSON.parse(component.snapshot).memo)],
+          } : call),
         })) },
       },
       response: {

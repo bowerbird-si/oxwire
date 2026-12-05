@@ -8,6 +8,8 @@ mod cart;
 mod checkout;
 #[path = "counter-fixtures/events.rs"]
 mod events;
+#[path = "counter-fixtures/lazy-fixture.rs"]
+mod lazy_fixture;
 #[path = "counter-fixtures/lifecycle.rs"]
 mod lifecycle;
 #[path = "counter-fixtures/modelable.rs"]
@@ -91,6 +93,8 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
                 for (path, template) in [
                     ("/events", "counter-fixture::events-page"),
                     ("/nesting", "counter-fixture::nesting-page"),
+                    ("/lazy", "counter-fixture::lazy-page"),
+                    ("/lazy-bundle", "counter-fixture::lazy-bundle-page"),
                     ("/reactivity", "counter-fixture::reactivity-page"),
                     ("/slots", "counter-fixture::slots-page"),
                     ("/modelable", "counter-fixture::modelable-page"),

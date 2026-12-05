@@ -1,0 +1,12 @@
+{
+  "id": "lazy",
+  "path": "/lazy",
+  "steps": [
+    { "idle": true, "updates": 1 },
+    { "text": "#lazy-value", "equals": "Deferred" },
+    { "text": "#lazy-slot", "equals": "From the parent" }
+  ],
+  "negative": {
+    "checks": ["lazy-checksum"]
+  }
+}

@@ -13,6 +13,7 @@ use axum::{
     body::{Body, to_bytes},
     http::request::Parts,
 };
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use futures_util::{StreamExt as _, TryStreamExt as _, stream};
 use laravel::{
     http::{Method, Middleware, Next, Request, Response, StatusCode, header},
@@ -60,14 +61,14 @@ pub fn page<T: Component>() -> Page<T> {
         layout: T::LAYOUT.map(str::to_owned),
         title: T::TITLE.map(str::to_owned),
         slot: "slot".into(),
-        load: PageLoad::Immediate,
+        load: PageLoad::Inherit,
         component: std::marker::PhantomData,
     }
 }
 
 #[derive(Clone, Copy)]
 enum PageLoad {
-    Immediate,
+    Inherit,
     Lazy,
     Defer,
 }
@@ -103,14 +104,14 @@ impl<T: Component + 'static> Page<T> {
         self
     }
 
-    /// Store the lazy-loading default for this page (execution is not yet implemented).
+    /// Wait for the page placeholder to intersect the viewport before mounting.
     #[must_use]
     pub fn lazy(mut self) -> Self {
         self.load = PageLoad::Lazy;
         self
     }
 
-    /// Store the deferred-loading default for this page (execution is not yet implemented).
+    /// Mount this page after the browser initializes its placeholder.
     #[must_use]
     pub fn defer(mut self) -> Self {
         self.load = PageLoad::Defer;
@@ -767,6 +768,23 @@ pub(crate) struct Render<'a> {
 }
 
 impl Render<'_> {
+    pub(crate) async fn resume_mount(
+        &self,
+        instance: &mut dyn Instance,
+        cx: &mut Cx,
+        props: &mut Props,
+    ) -> Result<()> {
+        self.budget.next_mount().ok_or_else(|| protocol(Error::Limit))?;
+        let _permit = self
+            .budget
+            .semaphore
+            .acquire()
+            .await
+            .map_err(|_| protocol(Error::Limit))?;
+        instance.mount(cx, props).await?;
+        Ok(())
+    }
+
     pub(crate) fn cx(&self, memo: &Memo, registration: &Registration) -> Cx {
         let request = Request::from_http(axum::http::Request::from_parts(
             self.request.clone(),
@@ -993,6 +1011,9 @@ impl Render<'_> {
         let mut instance = (registration.new)();
         let mut cx = self.cx(&memo, registration);
         cx.page_mount = item.page.is_some();
+        let lazy = lazy_mode(&mut item.props, item.page, registration.lazy);
+        #[cfg(feature = "testing")]
+        let lazy = lazy.filter(|_| self.request.extensions.get::<crate::test::Eager>().is_none());
         if let Some(reference) = item.props.shift_remove("wire:ref") {
             memo.extra.insert("ref".into(), reference);
         }
@@ -1012,7 +1033,34 @@ impl Render<'_> {
             memo.extra
                 .insert("generatedAttributes".into(), Value::Object(generated));
         }
-        {
+        let placeholder = if let Some((defer, isolated)) = lazy {
+            let params = Props::from_iter([
+                ("props".into(), Value::Object(item.props.clone())),
+                ("page".into(), json!(cx.page_mount)),
+            ]);
+            let container = self
+                .runtime
+                .keys()?
+                .sign_lazy(&memo.id, &memo.name, &params)
+                .map_err(protocol)?;
+            let argument = STANDARD.encode(container);
+            let expression = format!("$wire.__lazyLoad('{argument}')");
+            memo.extra.insert("lazyLoaded".into(), json!(false));
+            memo.extra.insert("lazyIsolated".into(), json!(isolated));
+            instance.apply_mount_props(&cx, &item.props)?;
+            cx.skip_render();
+            let known = instance.state()?;
+            item.props.retain(|name, _| {
+                known.get(name).is_none() && !(registration.mount_args)().contains(&name.as_str())
+            });
+            Some(
+                splice_root(
+                    (registration.placeholder)(),
+                    &[(if defer { "x-init" } else { "x-intersect" }, &expression)],
+                )
+                .map_err(protocol)?,
+            )
+        } else {
             let _permit = self
                 .budget
                 .semaphore
@@ -1020,12 +1068,16 @@ impl Render<'_> {
                 .await
                 .map_err(|_| protocol(Error::Limit))?;
             instance.mount(&mut cx, &mut item.props).await?;
-        }
+            None
+        };
         memo.props = registration
             .reactive
             .iter()
             .map(|name| (*name).to_owned())
             .collect();
+        if placeholder.is_some() {
+            cx.reactive_values = reactive_values(instance.as_ref(), &memo.props)?;
+        }
         item.props.retain(|name, value| {
             if value.is_object() || value.is_array() {
                 cx.view_attributes.insert(name.clone(), value.clone());
@@ -1043,7 +1095,9 @@ impl Render<'_> {
         if !slot_memo.is_empty() {
             memo.extra.insert("slots".into(), json!(slot_memo));
         }
-        let mounting_html = if cx.skip_render {
+        let mounting_html = if let Some(markup) = placeholder {
+            (markup, Vec::new(), instance, LayoutSlots::new())
+        } else if cx.skip_render {
             ("<div></div>".to_owned(), Vec::new(), instance, LayoutSlots::new())
         } else {
             self.component_view(registration, instance, &mut cx, &memo)
@@ -1070,7 +1124,14 @@ impl Render<'_> {
             let for_hook = generated_attributes(for_hook, &memo)?;
             instance.hook(Lifecycle::Rendered(&for_hook), &mut cx).await?;
         }
-        dehydrate(registration, instance.as_mut(), &mut cx, &mut memo, true).await?;
+        dehydrate(
+            registration,
+            instance.as_mut(),
+            &mut cx,
+            &mut memo,
+            lazy.is_none(),
+        )
+        .await?;
         if !cx.is_update()
             && let Some(target) = &cx.effects.redirect
         {
@@ -1082,7 +1143,11 @@ impl Render<'_> {
             .sign(&memo, &hints, &instance.dehydrate()?)
             .map_err(protocol)?;
         let rendered = mount_html(&html, &snapshot, cx.effects(), &memo.id, &memo.name).map_err(protocol)?;
-        let rendered = generated_attributes(rendered, &memo)?;
+        let rendered = if lazy.is_some() {
+            rendered
+        } else {
+            generated_attributes(rendered, &memo)?
+        };
         // The implicit key is just as much a part of the child identity as
         // an explicit key. Use the same HTML key on the first mount and stub.
         let markup = match memo
@@ -1120,6 +1185,7 @@ impl Render<'_> {
         cx: &mut Cx,
         memo: &mut Memo,
         retained: &Kids,
+        send_listeners: bool,
     ) -> Result<(Option<String>, Hints, Box<dyn Instance>)> {
         let (html, hints, mut instance) = if cx.skip_render {
             let hints = retained
@@ -1150,7 +1216,7 @@ impl Render<'_> {
             instance.hook(Lifecycle::Rendered(&html), cx).await?;
             (Some(html), hints, instance)
         };
-        dehydrate(registration, instance.as_mut(), cx, memo, false).await?;
+        dehydrate(registration, instance.as_mut(), cx, memo, send_listeners).await?;
         Ok((html, hints, instance))
     }
 
@@ -1571,4 +1637,29 @@ fn forwarded_attributes(attributes: &Props) -> String {
         let _ = write!(html, "{name}=\"{}\"", escape_attribute(&value));
     }
     html
+}
+
+// Livewire v4.4.11, SupportLazyLoading::mount (MIT).
+fn lazy_mode(props: &mut Props, page: Option<PageLoad>, default_lazy: bool) -> Option<(bool, bool)> {
+    let lazy = props.shift_remove("lazy");
+    let deferred = props.shift_remove("defer");
+    let lazy_bundle = props.shift_remove("lazy.bundle");
+    let defer_bundle = props.shift_remove("defer.bundle");
+    let enabled = |value: &Option<Value>| {
+        value
+            .as_ref()
+            .is_some_and(|v| !v.is_null() && v != &Value::Bool(false))
+    };
+    let bundled = enabled(&lazy_bundle) || enabled(&defer_bundle);
+    let load_now = matches!(page, Some(PageLoad::Defer))
+        || enabled(&deferred)
+        || enabled(&defer_bundle)
+        || lazy.as_ref().and_then(Value::as_str) == Some("on-load")
+        || lazy_bundle.as_ref().and_then(Value::as_str) == Some("on-load");
+    (load_now
+        || matches!(page, Some(PageLoad::Lazy))
+        || enabled(&lazy)
+        || bundled
+        || default_lazy && lazy != Some(Value::Bool(false)))
+    .then_some((load_now, !bundled))
 }

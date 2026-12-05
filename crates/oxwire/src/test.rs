@@ -37,6 +37,9 @@ use tower::ServiceExt as _;
 
 use crate::{Component, Cx, Memo, OxwireConfig, OxwireServiceProvider, Path, Result, component::Props};
 
+#[derive(Clone)]
+pub(crate) struct Eager;
+
 pub(crate) const PAGE: &str = "/_oxwire/testing";
 const SNAPSHOT: &str = "wire:snapshot";
 const EFFECTS: &str = "wire:effects";
@@ -138,6 +141,7 @@ pub fn test<T: Component>(app: &Application) -> TestBuilder<T> {
         headers: HeaderMap::new(),
         cookies: BTreeMap::new(),
         login: None,
+        eager: false,
         component: PhantomData,
     }
 }
@@ -151,6 +155,7 @@ pub struct TestBuilder<T> {
     headers: HeaderMap,
     cookies: BTreeMap<String, String>,
     login: Option<Login>,
+    eager: bool,
     component: PhantomData<T>,
 }
 
@@ -215,9 +220,10 @@ impl<T: Component> TestBuilder<T> {
         self
     }
 
-    /// Mount eagerly. Currently all Oxwire mounts are eager.
+    /// Mount the test component and its children eagerly.
     /// For example, `.without_lazy_loading().mount(()).await`.
-    pub fn without_lazy_loading(self) -> Self {
+    pub fn without_lazy_loading(mut self) -> Self {
+        self.eager = true;
         self
     }
 
@@ -292,6 +298,9 @@ impl<T: Component> TestBuilder<T> {
             }
         }
         let mut extensions = Extensions::new();
+        if self.eager {
+            extensions.insert(Eager);
+        }
         extensions.insert(Mount {
             name: T::NAME,
             props: object(encode(props)),

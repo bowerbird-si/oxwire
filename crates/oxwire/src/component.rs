@@ -330,6 +330,16 @@ impl Cx {
         self.request.extension::<Session>().cloned()
     }
 
+    pub(crate) fn bind_mount_route(&mut self, route: laravel::routing::CurrentRoute) {
+        let request = std::mem::replace(
+            &mut self.request,
+            Request::from_http(axum::http::Request::new(Body::empty())),
+        );
+        let mut http = request.into_http();
+        http.extensions_mut().insert(route);
+        self.request = Request::from_http(http);
+    }
+
     pub(crate) fn is_update(&self) -> bool {
         self.is_update
     }
@@ -402,6 +412,25 @@ pub trait Component: Wire + Default + Send + 'static {
     const LAYOUT: Option<&'static str> = None;
     /// Optional full-page document title.
     const TITLE: Option<&'static str> = None;
+    /// Wait for viewport intersection before mounting this component.
+    const LAZY: bool = false;
+
+    /// Argument names accepted by the user mount method.
+    fn mount_args() -> &'static [&'static str] {
+        &[]
+    }
+
+    /// One-element HTML skeleton for deferred and lazy mounts.
+    fn placeholder() -> &'static str {
+        "<div></div>"
+    }
+
+    /// Initialize view properties from authenticated mount parameters.
+    /// The component macro implements this without running mount hooks.
+    fn apply_mount_props(&mut self, _: &Cx, _: &Props) -> Result<()> {
+        Ok(())
+    }
+
     /// State fields supplied by the rendered parent, e.g. `&["total"]`.
     const REACTIVE: &'static [&'static str] = &[];
     /// State field declared as the target of an outer `wire:model`, e.g. `Some("value")`.
@@ -517,6 +546,14 @@ pub trait Defaults: Sized + 'static {
         Props::new()
     }
 
+    /// Argument names accepted without a declared mount method.
+    const __OXWIRE_MOUNT_ARGS: &'static [&'static str] = &[];
+
+    /// Default lazy markup when no placeholder is declared.
+    fn __oxwire_placeholder() -> &'static str {
+        "<div></div>"
+    }
+
     /// Default mount when the component does not declare one.
     fn __oxwire_mount<'a>(&'a mut self, _: &'a mut Cx, _: &'a mut Props) -> ActionFuture<'a> {
         Box::pin(async { Ok(Value::Null) })
@@ -619,6 +656,7 @@ pub fn protocol(error: Error) -> laravel::Error {
 pub(crate) trait Instance: Send {
     #[cfg(feature = "testing")]
     fn into_any(self: Box<Self>) -> Box<dyn std::any::Any + Send>;
+    fn apply_mount_props(&mut self, cx: &Cx, props: &Props) -> Result<()>;
     fn mount<'a>(&'a mut self, cx: &'a mut Cx, props: &'a mut Props) -> ActionFuture<'a>;
     fn call<'a>(&'a mut self, cx: &'a mut Cx, call: Call) -> ActionFuture<'a>;
     fn set(&mut self, path: &crate::Path<'_>, value: Value) -> std::result::Result<(), crate::PathError>;
@@ -637,6 +675,10 @@ pub(crate) trait Instance: Send {
 }
 
 impl<T: Component> Instance for T {
+    fn apply_mount_props(&mut self, cx: &Cx, props: &Props) -> Result<()> {
+        T::apply_mount_props(self, cx, props)
+    }
+
     #[cfg(feature = "testing")]
     fn into_any(self: Box<Self>) -> Box<dyn std::any::Any + Send> {
         self
@@ -802,6 +844,9 @@ pub struct Registration {
     pub(crate) files: &'static [(&'static str, &'static [u8])],
     pub(crate) release: &'static str,
     pub(crate) isolate: bool,
+    pub(crate) lazy: bool,
+    pub(crate) mount_args: fn() -> &'static [&'static str],
+    pub(crate) placeholder: fn() -> &'static str,
     pub(crate) reactive: &'static [&'static str],
     pub(crate) modelable: Option<&'static str>,
     pub(crate) methods: fn() -> &'static [MethodSpec],
@@ -819,6 +864,9 @@ impl Registration {
             files,
             release: T::RELEASE,
             isolate: T::ISOLATE,
+            lazy: T::LAZY,
+            mount_args: T::mount_args,
+            placeholder: T::placeholder,
             reactive: T::REACTIVE,
             modelable: T::MODELABLE,
             methods: T::__methods,

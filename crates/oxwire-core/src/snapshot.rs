@@ -175,6 +175,53 @@ impl SnapshotKeys {
         let memo = serde_json::from_value(Value::Object(memo)).map_err(|_| Error::Snapshot)?;
         Ok(VerifiedSnapshot { memo, children, data })
     }
+    /// Sign a throwaway lazy-mount container for one target instance and type.
+    ///
+    /// ```
+    /// let keys = oxwire_core::SnapshotKeys::new(&[1; 32], &[])?;
+    /// let token = keys.sign_lazy("instance", "widget", &Default::default())?;
+    /// assert!(keys.verify_lazy(&token, "instance", "widget").is_ok());
+    /// # Ok::<(), oxwire_core::Error>(())
+    /// ```
+    pub fn sign_lazy(&self, id: &str, name: &str, params: &Map<String, Value>) -> Result<String, Error> {
+        // Livewire v4.4.11, SupportLazyLoading (MIT). Oxwire uses a
+        // separate key and binds the container to the exact instance.
+        let body = write_json(&serde_json::json!({"id": id, "name": name, "params": params}))?;
+        let mut mac = lazy_mac(&self.current)?;
+        mac.update(body.as_bytes());
+        Ok(format!("{body}.{}", hex(&mac.finalize().into_bytes())))
+    }
+
+    /// Verify a lazy container against the target ID and registered type.
+    ///
+    /// Callers must also verify the component snapshot and check that its
+    /// signed `lazyLoaded` field is still false.
+    pub fn verify_lazy(&self, container: &str, id: &str, name: &str) -> Result<Map<String, Value>, Error> {
+        let (body, tag) = container.rsplit_once('.').ok_or(Error::Checksum)?;
+        let tag = decode_tag(tag).ok_or(Error::Checksum)?;
+        let valid = std::iter::once(&self.current).chain(&self.previous).any(|keys| {
+            let Ok(mut mac) = lazy_mac(keys) else {
+                return false;
+            };
+            mac.update(body.as_bytes());
+            mac.verify_slice(&tag).is_ok()
+        });
+        if !valid {
+            return Err(Error::Checksum);
+        }
+        let Value::Object(mut payload) = json::parse(body.as_bytes()).map_err(|_| Error::Snapshot)? else {
+            return Err(Error::Snapshot);
+        };
+        if payload.shift_remove("id").as_ref().and_then(Value::as_str) != Some(id)
+            || payload.shift_remove("name").as_ref().and_then(Value::as_str) != Some(name)
+        {
+            return Err(Error::Snapshot);
+        }
+        match payload.shift_remove("params") {
+            Some(Value::Object(params)) if payload.is_empty() => Ok(params),
+            _ => Err(Error::Snapshot),
+        }
+    }
 }
 
 fn write_json(value: &impl serde::Serialize) -> Result<String, Error> {
@@ -183,6 +230,10 @@ fn write_json(value: &impl serde::Serialize) -> Result<String, Error> {
 
 fn mac(key: &DerivedKeys) -> Result<Mac, Error> {
     Mac::new_from_slice(key.get(KeyPurpose::Snapshot)).map_err(|_| Error::Dehydrate)
+}
+
+fn lazy_mac(key: &DerivedKeys) -> Result<Mac, Error> {
+    Mac::new_from_slice(key.get(KeyPurpose::Lazy)).map_err(|_| Error::Dehydrate)
 }
 
 fn decode_tag(input: &str) -> Option<[u8; 32]> {

@@ -111,6 +111,26 @@ struct BundleChild {
     count: i32,
 }
 
+#[oxwire::component(lazy, template = "<section>{{ amount }}</section>")]
+#[derive(Serialize, Deserialize, Default)]
+struct LazyPanel {
+    amount: i32,
+}
+
+#[oxwire::actions]
+impl LazyPanel {
+    fn placeholder() -> &'static str {
+        "<section>Loading</section>"
+    }
+
+    fn mount(&mut self, amount: i32) {
+        self.amount = amount;
+    }
+
+    #[on("lazy-notice")]
+    fn received(&mut self) {}
+}
+
 #[oxwire::actions]
 impl BundleChild {
     pub fn increment(&mut self) {
@@ -278,6 +298,16 @@ async fn router(policy: Option<Policy>, static_route: bool, use_directive: bool)
                 routes.get("/bundle", || async {
                     laravel::view::view("oxwire-test::bundle", ())
                 });
+                routes.get("/lazy-pair", || async {
+                    laravel::view::view("oxwire-test::lazy-pair", ())
+                });
+                routes.get(
+                    "/lazy-page/{amount}",
+                    oxwire::page::<LazyPanel>()
+                        .layout("oxwire-test::lazy-layout")
+                        .defer()
+                        .handler(),
+                );
                 routes.get("/stored", || async {
                     laravel::view::view("oxwire-test::stored", ())
                 });
@@ -377,6 +407,69 @@ async fn update(router: &axum::Router, page: &Page, components: Vec<Value>) -> T
     let bytes = to_bytes(response.into_body(), 2_000_000).await?;
     assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&bytes));
     Ok(serde_json::from_slice(&bytes)?)
+}
+
+fn lazy_argument(html: &str, directive: &str) -> TestResult<String> {
+    let value = attribute(html, directive)?;
+    Ok(value
+        .strip_prefix("$wire.__lazyLoad('")
+        .and_then(|value| value.strip_suffix("')"))
+        .ok_or("missing lazy argument")?
+        .to_owned())
+}
+
+#[tokio::test]
+async fn lazy_containers_bind_to_each_instance_and_page_mounts_restore_the_route() -> TestResult {
+    let router = router(None, false, false).await?;
+    let response = router
+        .clone()
+        .oneshot(HttpRequest::get(format!("{ORIGIN}/lazy-pair")).body(Body::empty())?)
+        .await?;
+    assert_eq!(response.status(), 200);
+    let cookies = response_cookies(&response);
+    let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
+    let (a, b) = html.split_once("</section>").ok_or("missing first placeholder")?;
+    let first = Page {
+        token: attribute(&html, "data-csrf")?,
+        snapshot: attribute(a, "wire:snapshot")?,
+        cookies,
+    };
+    let second: Value = serde_json::from_str(&attribute(b, "wire:snapshot")?)?;
+    let first_memo: Value = serde_json::from_str(&first.snapshot)?;
+    assert_eq!(first_memo["memo"]["lazyIsolated"], true);
+    assert_eq!(second["memo"]["lazyIsolated"], false);
+    let spoofed = component(
+        &first,
+        json!({}),
+        json!([action("__lazyLoad", json!([lazy_argument(b, "x-init")?]))]),
+    );
+    assert_eq!(
+        send(&router, &first, &first.token, vec![spoofed]).await?.status(),
+        419
+    );
+
+    let response = router
+        .clone()
+        .oneshot(HttpRequest::get(format!("{ORIGIN}/lazy-page/12")).body(Body::empty())?)
+        .await?;
+    assert_eq!(response.status(), 200);
+    let cookies = response_cookies(&response);
+    let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
+    let page = Page {
+        token: attribute(&html, "data-csrf")?,
+        snapshot: attribute(&html, "wire:snapshot")?,
+        cookies,
+    };
+    let resume = action("__lazyLoad", json!([lazy_argument(&html, "x-init")?]));
+    let loaded = update(&router, &page, vec![component(&page, json!({}), json!([resume]))]).await?;
+    let loaded = &loaded["components"][0];
+    let snapshot: Value =
+        serde_json::from_str(loaded["snapshot"].as_str().ok_or("missing loaded snapshot")?)?;
+    assert_eq!(snapshot["memo"]["lazyLoaded"], true);
+    assert!(snapshot["memo"].get("lazyIsolated").is_none());
+    assert_eq!(snapshot["data"]["amount"], 12);
+    assert_eq!(loaded["effects"]["listeners"], json!(["lazy-notice"]));
+    Ok(())
 }
 
 #[tokio::test]

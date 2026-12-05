@@ -274,9 +274,20 @@ async function record(bundle) {
   if (scenario.negative) {
     for (const name of scenario.negative.checks) {
       negative[name] = await fixturePage(bundle, async ({ page, idle }) => {
-        await page.locator(scenario.negative.trigger).click();
+        if (scenario.negative.trigger) await page.locator(scenario.negative.trigger).click();
         const [exchange] = await idle(1);
         assert.equal(new URL(exchange.url).origin, base.origin, 'invalid-input check must remain on the fixture origin');
+        if (name === 'lazy-checksum') {
+          const payload = structuredClone(exchange.request.body);
+          const [component] = payload.components;
+          const [call] = component.calls;
+          assert.equal(call.method, '__lazyLoad');
+          const text = Buffer.from(call.params[0], 'base64').toString('utf8');
+          const altered = text.replace(/[0-9a-f](?="}$|$)/, last => last === '0' ? '1' : '0');
+          assert.notEqual(altered, text, 'lazy container has a trailing checksum');
+          call.params[0] = Buffer.from(altered).toString('base64');
+          return negativeResult(name, await post(page, exchange, JSON.stringify(payload)));
+        }
         const payload = structuredClone(exchange.request.body);
         const first = payload.components[0];
         first.snapshot = exchange.response.body.components[0].snapshot;
