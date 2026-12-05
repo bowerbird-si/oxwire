@@ -561,7 +561,10 @@ impl Counter {
   `isolate`, `guard = …`, `validate_on_update`. Components can't be generic in v0.1, and the macro says so.
 - **Component-local script and style** (Livewire 4's single- and multi-file components): a root-level
   `<script>` and `<style>` (or `<style global>`) in the component's view, or `script.js` and `style.css` next
-  to it, are extracted when the view is compiled. They are served as modules at `/oxwire/js/{name}.js` and
+  to it, are extracted at compile time from `template = "..."` or `template_file = "..."`. The latter
+  takes a crate-relative file path and finds `script.js`, `style.css` and `style.global.css` next to it.
+  The `script`, `style` and `global_style` options accept explicit crate-relative companion paths.
+  They are served as modules at `/oxwire/js/{name}.js` and
   `/oxwire/css/{name}.css` and announced with the `scriptModule` and `styleModule` effects. The component's Rust
   code stays in Rust. `oxwire:make counter` generates the struct, the view and a test; `oxwire:convert` switches
   between the inline-template and separate-file layouts.

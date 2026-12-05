@@ -30,6 +30,10 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
     let mut name: Option<LitStr> = None;
     let mut view: Option<LitStr> = None;
     let mut template: Option<LitStr> = None;
+    let mut template_file: Option<LitStr> = None;
+    let mut script: Option<LitStr> = None;
+    let mut style: Option<LitStr> = None;
+    let mut global_style: Option<LitStr> = None;
     let mut release: Option<LitStr> = None;
     let mut isolate = false;
     let mut lazy = false;
@@ -86,6 +90,14 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
             &mut view
         } else if meta.path.is_ident("template") {
             &mut template
+        } else if meta.path.is_ident("template_file") {
+            &mut template_file
+        } else if meta.path.is_ident("script") {
+            &mut script
+        } else if meta.path.is_ident("style") {
+            &mut style
+        } else if meta.path.is_ident("global_style") {
+            &mut global_style
         } else if meta.path.is_ident("release") {
             &mut release
         } else if meta.path.is_ident("layout") {
@@ -102,19 +114,55 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
         Ok(())
     })
     .parse2(args)?;
-    if let (Some(_), Some(template)) = (&view, &template) {
-        return Err(syn::Error::new(template.span(), "choose either view or template"));
+    if [&view, &template, &template_file]
+        .into_iter()
+        .filter(|option| option.is_some())
+        .count()
+        > 1
+    {
+        return Err(syn::Error::new(
+            input.ident.span(),
+            "choose one of view, template or template_file",
+        ));
     }
     let ident = &input.ident;
     let name = name.unwrap_or_else(|| LitStr::new(&ident.to_string().to_kebab_case(), ident.span()));
-    if !name.value().split('-').all(|segment| {
-        !segment.is_empty()
-            && segment
-                .bytes()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
-    }) {
-        return Err(syn::Error::new(name.span(), "component name must be kebab-case"));
+    if !super::modules::valid_name(&name.value()) {
+        return Err(syn::Error::new(
+            name.span(),
+            "component name must consist of kebab-case segments",
+        ));
     }
+    let mut assets = super::modules::Assets::default();
+    let mut dependencies = Vec::new();
+    if let Some(path) = template_file {
+        let (source, dependency) = super::modules::file(&path)?;
+        template = Some(LitStr::new(&source, path.span()));
+        dependencies.push(dependency);
+        for (target, filename) in [
+            (&mut script, "script.js"),
+            (&mut style, "style.css"),
+            (&mut global_style, "style.global.css"),
+        ] {
+            if target.is_none() {
+                let name = std::path::Path::new(&path.value()).with_file_name(filename);
+                if let Some(base) = std::env::var_os("CARGO_MANIFEST_DIR")
+                    && std::path::Path::new(&base).join(&name).is_file()
+                {
+                    *target = Some(LitStr::new(&name.to_string_lossy(), path.span()));
+                }
+            }
+        }
+    }
+    let template = template
+        .map(|source| super::modules::extract(&source, &mut assets))
+        .transpose()?;
+    for (kind, path) in [script, style, global_style].into_iter().enumerate() {
+        if let Some(path) = path {
+            dependencies.push(super::modules::separate(&mut assets, kind, &path)?);
+        }
+    }
+    let modules = assets.tokens();
     let option = |value: Option<LitStr>| match value {
         Some(value) => quote!(Some(#value)),
         None => quote!(None),
@@ -282,6 +330,8 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
     let capture_reactive =
         (!reactive.is_empty()).then(|| quote!(#core::__adapter::capture_reactive(self, cx)?;));
     Ok(quote! {
+        #(#dependencies)*
+
         #[derive(#core::Wire)]
         #input
 
@@ -437,7 +487,7 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
         }
 
         #core::__adapter::inventory::submit! {
-            #core::__adapter::Registration::new::<#ident>(#files).with_uploads(&[#(#uploads),*])
+            #core::__adapter::Registration::new::<#ident>(#files).with_uploads(&[#(#uploads),*]).with_modules(#modules)
         }
     })
 }

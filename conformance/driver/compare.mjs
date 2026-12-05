@@ -150,6 +150,14 @@ function normalizeRun(run, { backend, origin }) {
     return Array.isArray(value) ? value : mapValues(value, (entry, key) => {
       if (key === 'html') return markup(entry);
       if (key === 'slotFragments') return entry.map(markup);
+      if (['scriptModule', 'styleModule', 'globalStyleModule'].includes(key)) {
+        assert.ok(Number.isInteger(entry) && entry > 0, 'module version must be a positive integer');
+        return '<content-version>';
+      }
+      if (key === 'childScriptModules') return entry.map(module => {
+        assert.ok(Number.isInteger(module.hash) && module.hash > 0);
+        return { ...module, hash: '<content-version>' };
+      });
       if (key === 'dispatches') return entry.map(event => {
         switch (event.name) {
           case 'upload:finished':

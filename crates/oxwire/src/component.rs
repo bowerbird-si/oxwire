@@ -886,6 +886,7 @@ pub struct Registration {
     pub(crate) reactive: &'static [&'static str],
     pub(crate) modelable: Option<&'static str>,
     pub(crate) uploads: &'static [crate::upload::UploadField],
+    pub(crate) modules: [Option<&'static str>; 3],
     pub(crate) methods: fn() -> &'static [MethodSpec],
     pub(crate) computed: fn() -> Vec<crate::__adapter::ComputedSpec>,
     pub(crate) new: fn() -> Box<dyn Instance>,
@@ -908,6 +909,7 @@ impl Registration {
             reactive: T::REACTIVE,
             modelable: T::MODELABLE,
             uploads: &[],
+            modules: [None; 3],
             methods: T::__methods,
             computed: || T::__computed().iter().map(|(spec, _)| *spec).collect(),
             new: || Box::new(T::default()),
@@ -917,6 +919,11 @@ impl Registration {
     /// Register the fields that accept temporary uploads.
     pub const fn with_uploads(mut self, uploads: &'static [crate::upload::UploadField]) -> Self {
         self.uploads = uploads;
+        self
+    }
+    /// Add the compile-time JavaScript, scoped CSS and global CSS assets in that order.
+    pub const fn with_modules(mut self, modules: [Option<&'static str>; 3]) -> Self {
+        self.modules = modules;
         self
     }
 }

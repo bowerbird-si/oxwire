@@ -202,7 +202,7 @@ impl Middleware for PageRender {
         };
         let render = Render {
             runtime,
-            budget,
+            budget: budget.clone(),
             request: &parts,
         };
         let rendered = render.page_document(html, frame, &memo).await;
@@ -234,6 +234,14 @@ impl Middleware for PageRender {
                     &assets::scripts(&runtime.config, &memo.origin, &frame.token, Scripts::Tag),
                 );
             }
+        }
+        if let Some(head) = closing_tag(&html, "</head>") {
+            let links = budget
+                .take_modules()?
+                .into_iter()
+                .map(|(name, hash)| crate::modules::preload(&runtime.config.path, &memo.origin, name, hash))
+                .collect::<String>();
+            html.insert_str(head, &links);
         }
         if html.len() > runtime.config.max_output_bytes {
             return Err(protocol(Error::Limit));
@@ -345,6 +353,7 @@ impl PageFacts {
 
 pub(crate) struct Budget {
     nonce: String,
+    modules: std::sync::Mutex<BTreeMap<&'static str, u32>>,
     count: AtomicUsize,
     output: AtomicUsize,
     exceeded: AtomicBool,
@@ -370,7 +379,23 @@ impl Budget {
             exceeded: AtomicBool::new(false),
             semaphore: Semaphore::new(config.concurrent_mounts),
             seeds: Default::default(),
+            modules: Default::default(),
         }
+    }
+
+    fn module(&self, entry: &Registration, include: bool) -> Result<()> {
+        if include && let Some(source) = entry.modules[0] {
+            self.modules
+                .lock()
+                .map_err(|_| protocol(Error::Dehydrate))?
+                .insert(entry.name, crate::modules::version(source));
+        }
+        Ok(())
+    }
+
+    fn take_modules(&self) -> Result<BTreeMap<&'static str, u32>> {
+        let mut modules = self.modules.lock().map_err(|_| protocol(Error::Dehydrate))?;
+        Ok(std::mem::take(&mut *modules))
     }
 
     pub(crate) fn take_seed(&self, id: &str) -> Result<Option<ChildSeed>> {
@@ -1187,6 +1212,9 @@ impl Render<'_> {
         {
             return Err(laravel::Error::new(302, MountRedirect(target.clone())));
         }
+        crate::modules::effects(&mut cx, registration, lazy.is_none(), true);
+        self.budget
+            .module(registration, !cx.is_update() || lazy.is_none())?;
         let snapshot = self
             .runtime
             .keys()?
@@ -1267,6 +1295,19 @@ impl Render<'_> {
             (Some(html), hints, instance)
         };
         dehydrate(registration, instance.as_mut(), cx, memo, send_listeners).await?;
+        crate::modules::effects(cx, registration, send_listeners, false);
+        let modules = self.budget.take_modules()?;
+        if !modules.is_empty() {
+            cx.effects.extra.insert(
+                "childScriptModules".into(),
+                Value::Array(
+                    modules
+                        .into_iter()
+                        .map(|(name, hash)| json!({ "name": name, "hash": hash }))
+                        .collect(),
+                ),
+            );
+        }
         Ok((html, hints, instance))
     }
 

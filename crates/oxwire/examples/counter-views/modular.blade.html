@@ -1,0 +1,17 @@
+<div>
+    <button id="increment" wire:click="increment">Increment</button>
+    <output id="count">{{ count }}</output>
+    <span id="module-result">waiting</span>
+    <!--[if BLOCK]><![endif]-->@if(show)<x-oxwire-dynamic-component is="fixture::late-panel" wire:key="late-fixture" />@endif<!--[if ENDBLOCK]><![endif]--></div>
+
+<script>
+    this.$el.querySelector('#module-result').textContent = 'ready-' + this.count;
+</script>
+
+<style>
+    output { color: rgb(1, 2, 3); }
+</style>
+
+<style global>
+    #module-outside { color: rgb(4, 5, 6); }
+</style>

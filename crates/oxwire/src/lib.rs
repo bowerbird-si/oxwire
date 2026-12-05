@@ -58,6 +58,7 @@ mod effects;
 mod legacy;
 mod lifecycle;
 mod model;
+mod modules;
 mod properties;
 mod session;
 mod stream;

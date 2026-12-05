@@ -16,6 +16,8 @@ mod lifecycle;
 mod model_fixture;
 #[path = "counter-fixtures/modelable.rs"]
 mod modelable;
+#[path = "counter-fixtures/modules.rs"]
+mod modules;
 #[path = "counter-fixtures/nesting.rs"]
 mod nesting;
 #[path = "counter-fixtures/page-context.rs"]
@@ -126,6 +128,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
                     ("/modelable", "counter-fixture::modelable-page"),
                     ("/action-effects", "counter-fixture::action-effects-page"),
                     ("/uploads", "counter-fixture::uploads-page"),
+                    ("/modules", "counter-fixture::modules-page"),
                     ("/streaming", "counter-fixture::streaming-page"),
                     ("/counter", "counter-fixture::page"),
                     ("/cart", "counter-fixture::cart-page"),

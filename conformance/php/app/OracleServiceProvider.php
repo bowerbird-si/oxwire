@@ -34,6 +34,12 @@ final class OracleServiceProvider extends ServiceProvider
             $mount = request()->query('reload', '');
             $suffix = is_string($mount) && $mount !== '' ? '-'.$mount : '';
 
+            // The late module mounts on an update request, which starts a
+            // fresh sequence. Keep its ID distinct from the original root.
+            if (getenv('OXWIRE_ORACLE_CASE') === 'modules' && request()->hasHeader('X-Livewire')) {
+                $suffix .= '-update';
+            }
+
             return substr(hash('sha256', 'component-'.++$sequence.$suffix), 0, $length);
         });
 
@@ -41,6 +47,7 @@ final class OracleServiceProvider extends ServiceProvider
         \Illuminate\Support\Facades\Gate::define('fixture-denied', static fn ($user = null) => \Illuminate\Auth\Access\Response::deny('JSON fixture denial'));
         \Illuminate\Support\Facades\Gate::define('fixture-denied-action', static fn ($user = null) => false);
         Livewire::component('action-effects', ActionEffects::class);
+        Livewire::addNamespace('fixture', resource_path('views/modules'));
         Livewire::component('uploads', Uploads::class);
         Livewire::component('streaming', Streaming::class);
         if (getenv('OXWIRE_ORACLE_CASE') === 'uploads') {

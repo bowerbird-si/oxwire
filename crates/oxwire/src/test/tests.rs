@@ -726,3 +726,37 @@ async fn streaming_persists_session_and_only_trusted_content_reaches_the_frame()
         .assert_set("result", "");
     Ok(())
 }
+
+#[crate::component(
+    name = "test::scoped-style",
+    template = "<div>Panel</div><style>div { color: red; }</style>"
+)]
+#[derive(Default, Serialize, Deserialize)]
+struct ScopedStyle {}
+
+#[tokio::test]
+async fn module_routes_only_serve_the_manifest_entry_and_kind() -> Result<()> {
+    let mut panel = test::<ScopedStyle>(&app()).mount(()).await;
+    panel.assert_ok();
+    assert!(panel.effects["styleModule"].is_u64());
+    assert!(panel.effects["scriptModule"].is_null());
+    for (route, expect) in [
+        ("css/test---scoped-style.css", StatusCode::OK),
+        ("css/test---scoped-style.global.css", StatusCode::NOT_FOUND),
+        ("js/test---scoped-style.js", StatusCode::NOT_FOUND),
+        ("css/test---unknown.css", StatusCode::NOT_FOUND),
+        ("css/test%2Fscoped-style.css", StatusCode::NOT_FOUND),
+    ] {
+        let request = Request::get(format!("https://test.example/oxwire/{route}")).body(Body::empty())?;
+        let response = panel.browser.send(request).await;
+        assert_eq!(response.status(), expect, "{route}");
+        if expect == StatusCode::OK {
+            assert_eq!(
+                response.headers()[header::CONTENT_TYPE],
+                "text/css; charset=utf-8"
+            );
+            assert!(response.body().contains(r#"[wire\:name="test::scoped-style"]"#));
+        }
+    }
+    Ok(())
+}

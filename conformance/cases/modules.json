@@ -1,0 +1,38 @@
+{
+  "id": "modules",
+  "path": "/modules",
+  "steps": [
+    {
+      "text": "#module-result",
+      "equals": "ready-0"
+    },
+    {
+      "css": "#count",
+      "property": "color",
+      "equals": "rgb(1, 2, 3)"
+    },
+    {
+      "css": "#module-outside",
+      "property": "color",
+      "equals": "rgb(4, 5, 6)"
+    },
+    {
+      "modulePreload": "fixture---module-panel.js"
+    },
+    {
+      "click": "#increment"
+    },
+    {
+      "idle": true,
+      "updates": 1
+    },
+    {
+      "text": "#count",
+      "equals": "1"
+    },
+    {
+      "text": "#late",
+      "equals": "late-module-ready"
+    }
+  ]
+}

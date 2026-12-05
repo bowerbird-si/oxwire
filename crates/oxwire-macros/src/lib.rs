@@ -10,6 +10,7 @@ use syn::{
 };
 
 mod model;
+mod modules;
 
 /// Restore framework models by their database key. The default field is
 /// `id`; use `#[wire_model(key = field)]` for another primary key.

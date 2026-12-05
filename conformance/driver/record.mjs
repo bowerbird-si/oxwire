@@ -292,6 +292,21 @@ async function record(bundle) {
           }
         }, step);
         assert.deepEqual(rejected, step.equals);
+      } else if ('css' in step) {
+        await page.waitForFunction(({ css, property, equals }) => {
+          const el = document.querySelector(css);
+          return el && getComputedStyle(el).getPropertyValue(property) === equals;
+        }, step);
+      } else if ('modulePreload' in step) {
+        const hrefs = await page.locator('head link[rel="modulepreload"]').evaluateAll(els => els.map(el => el.href));
+        assert.ok(hrefs.some(href => new URL(href).pathname.endsWith('/' + step.modulePreload)));
+        const asset = hrefs.find(href => new URL(href).pathname.endsWith('/' + step.modulePreload));
+        assert.equal((await page.request.get(asset)).status(), 200);
+        const unknown = new URL(asset);
+        unknown.pathname = unknown.pathname.replace(step.modulePreload, 'missing-module.js');
+        assert.equal((await page.request.get(unknown.href)).status(), 404);
+        unknown.pathname = unknown.pathname.replace('missing-module.js', 'test%2Fsecret.js');
+        assert.equal((await page.request.get(unknown.href)).status(), 404);
       } else if ('title' in step) {
         assert.equal(await page.title(), step.title);
       } else if ('error' in step) {

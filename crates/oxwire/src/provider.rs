@@ -123,6 +123,8 @@ impl ServiceProvider for OxwireServiceProvider {
 
     fn register(&self, app: &mut Registrar) {
         let config = app.config().section::<OxwireConfig>().clone();
+        let js_path = format!("{}/js/{{filename}}", config.path);
+        let css_path = format!("{}/css/{{filename}}", config.path);
         let update_path = config.update_path();
         let max_body = config.payload.max_body_bytes;
         let mut components = HashMap::new();
@@ -160,6 +162,8 @@ impl ServiceProvider for OxwireServiceProvider {
                 .post(&upload_path, crate::upload::upload)
                 .middleware(upload_guard);
             route.get(&preview_path, crate::upload::preview);
+            route.get(&js_path, crate::modules::javascript);
+            route.get(&css_path, crate::modules::stylesheet);
             route
                 .post(&update_path, update)
                 .middleware(LimitBody::bytes(max_body));
