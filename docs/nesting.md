@@ -22,7 +22,7 @@ prints `{{ slot }}` or `{{ slot_caption }}`. Slot content is rendered
 in the parent's scope. Only unclaimed scalar attributes go in the signed
 attribute bag. Known fields and mount parameters are consumed as props.
 Use `<section {{ attributes }}>` to print the bag, or use
-`{{ oxwireAttributes(['class' => 'card']) }}` to merge defaults.
+`{{ oxwireAttributes({ class: 'card' }) }}` to merge defaults.
 A supplied value wins over an ordinary default. Classes and styles
 are appended. False and null attributes do not render.
 
