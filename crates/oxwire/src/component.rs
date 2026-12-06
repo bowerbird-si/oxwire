@@ -814,12 +814,17 @@ impl InvalidArguments {
 pub struct Arguments {
     values: CallParams,
     index: usize,
+    models: crate::model::Batches,
 }
 
 impl Arguments {
     /// Begin binding the client arguments.
     pub fn new(values: CallParams) -> Self {
-        Self { values, index: 0 }
+        Self {
+            values,
+            index: 0,
+            models: Default::default(),
+        }
     }
 
     /// Decode the next argument into its declared type.
@@ -839,7 +844,11 @@ impl Arguments {
 
     /// Reject extra positional or named arguments.
     pub fn finish(self) -> Result<()> {
-        let extra = match self.values {
+        self.check_finished()
+    }
+
+    fn check_finished(&self) -> Result<()> {
+        let extra = match &self.values {
             CallParams::Positional(values) => values.len() > self.index,
             CallParams::Named(values) => !values.is_empty(),
         };
@@ -848,6 +857,48 @@ impl Arguments {
         } else {
             Ok(())
         }
+    }
+
+    /// Validate the complete call before invoking any model loader.
+    pub async fn resolve(self) -> Result<()> {
+        self.check_finished()?;
+        self.models.restore().await
+    }
+}
+
+/// Select typed model binding without interpreting type names in the macro.
+pub struct Argument<T>(std::marker::PhantomData<T>);
+
+impl<T> Argument<T> {
+    /// A marker for the action parameter type.
+    pub const TYPE: Self = Self(std::marker::PhantomData);
+}
+
+/// Fallback binding for ordinary deserializable parameters.
+pub trait DecodeArgument<T> {
+    /// Decode the positional or named argument without loading a model.
+    fn decode(self, args: &mut Arguments, name: &str, optional: bool) -> Result<T>;
+}
+
+impl<T: DeserializeOwned> DecodeArgument<T> for Argument<T> {
+    fn decode(self, args: &mut Arguments, name: &str, optional: bool) -> Result<T> {
+        args.take(name, optional)
+    }
+}
+
+impl<T: crate::WireModel> Argument<crate::Model<T>> {
+    /// Bind a required key and queue its loader.
+    pub fn decode(self, args: &mut Arguments, name: &str, _: bool) -> Result<crate::Model<T>> {
+        let key = args.take::<T::Key>(name, false)?;
+        Ok(crate::Model::action_argument(key, &mut args.models))
+    }
+}
+
+impl<T: crate::WireModel> Argument<Option<crate::Model<T>>> {
+    /// Queue the loader when a non-null key was supplied.
+    pub fn decode(self, args: &mut Arguments, name: &str, _: bool) -> Result<Option<crate::Model<T>>> {
+        let key = args.take::<Option<T::Key>>(name, true)?;
+        Ok(key.map(|key| crate::Model::action_argument(key, &mut args.models)))
     }
 }
 

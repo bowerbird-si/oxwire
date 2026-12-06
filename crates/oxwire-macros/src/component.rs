@@ -1057,7 +1057,11 @@ fn shim(method: &mut ImplItemFn, core: &Tokens, mount: bool, options: &MethodOpt
                         None => #core::__adapter::mount_arg(props, #name, #kebab, #optional)?,
                     })
                 }
-                None => quote!(args.take(#name, #optional)?),
+                None => quote!({
+                    #[allow(unused_imports)]
+                    use #core::__adapter::DecodeArgument as _;
+                    #core::__adapter::Argument::<#ty>::TYPE.decode(&mut args, #name, #optional)?
+                }),
             };
             bind.push(quote_spanned! {ty.span()=> let #variable: #ty = #source; });
             policy_arguments.insert(pat.ident.to_string(), variable.clone());
@@ -1068,7 +1072,7 @@ fn shim(method: &mut ImplItemFn, core: &Tokens, mount: bool, options: &MethodOpt
     let ident = &sig.ident;
     let await_ = sig.asyncness.map(|_| quote!(.await));
     let args = (!mount).then(|| quote!(let mut args = #core::__adapter::Arguments::new(params);));
-    let finish = (!mount).then(|| quote!(args.finish()?;));
+    let finish = (!mount).then(|| quote!(args.resolve().await?;));
     let state = if mount { quote!(self) } else { quote!(state) };
     let expression = quote!(#state.#ident(#(#pass),*) #await_);
     let mut early_policies = Vec::new();

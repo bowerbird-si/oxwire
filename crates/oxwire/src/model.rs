@@ -101,6 +101,10 @@ type Cell<T> = Arc<OnceLock<Arc<T>>>;
 
 /// A key-only, locked wire property holding a request-local model.
 ///
+/// A direct `Model<T>` or `Option<Model<T>>` action parameter instead takes
+/// a browser-supplied key. Authorize the current user against the loaded row
+/// before reading or mutating it on their behalf.
+///
 /// Use `Option<Model<Post>>` in a component with a derived `Default`. Set it
 /// from a loaded row in `mount`, for example `self.post = Some(Model::new(post))`.
 pub struct Model<T: WireModel> {
@@ -129,6 +133,11 @@ impl<T: WireModel> Model<T> {
         Self { key, cell }
     }
 
+    pub(crate) fn action_argument(key: T::Key, batches: &mut Batches) -> Self {
+        let cell = batches.register::<T>(&key, true, LoadPolicy::default());
+        Self { key, cell }
+    }
+
     pub(crate) fn is_loaded(&self) -> bool {
         self.cell.get().is_some()
     }
@@ -139,7 +148,8 @@ impl<T: WireModel> Model<T> {
     }
 
     /// Borrow the row, e.g. `post.get()?.title`. Update hydration resolves
-    /// every model before entering application hooks or actions.
+    /// model properties before hooks run. Action binding resolves model
+    /// arguments before typed authorization policies and the action body.
     pub fn get(&self) -> Result<&T> {
         self.cell
             .get()
@@ -377,7 +387,7 @@ struct Batch {
 type Cells<T> = HashMap<<T as WireModel>::Key, (Cell<T>, bool)>;
 
 #[derive(Default)]
-struct Batches {
+pub(crate) struct Batches {
     by_type: HashMap<(TypeId, LoadPolicy), Batch>,
     after: Vec<Box<dyn FnOnce() + Send>>,
 }
@@ -402,7 +412,7 @@ impl Batches {
             .unwrap_or_default()
     }
 
-    async fn restore(self) -> Result<()> {
+    pub(crate) async fn restore(self) -> Result<()> {
         for ((_, policy), batch) in self.by_type {
             (batch.restore)(batch.cells, policy).await?;
         }

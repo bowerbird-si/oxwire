@@ -104,8 +104,9 @@ pub mod prelude {
 #[doc(hidden)]
 pub mod __adapter {
     pub use crate::component::{
-        Action, ActionFuture, Arguments, Defaults, HookFuture, MethodSpec, Props, Registration, action_value,
-        authorize_decision, capture_reactive, mount_arg, prop, protocol, unknown_action,
+        Action, ActionFuture, Argument, Arguments, DecodeArgument, Defaults, HookFuture, MethodSpec, Props,
+        Registration, action_value, authorize_decision, capture_reactive, mount_arg, prop, protocol,
+        unknown_action,
     };
     pub use crate::computed::{Compute, ComputedScope, ComputedSpec, PersistedComputed};
     pub use crate::effects::{Return, SerializeReturn};
