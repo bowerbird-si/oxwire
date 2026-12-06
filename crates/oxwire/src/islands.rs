@@ -1,7 +1,10 @@
 //! Livewire island regions, wire markers and authenticated mount bindings.
 use std::{
-    collections::{HashMap, VecDeque},
-    sync::{Arc, Mutex},
+    collections::{BTreeSet, HashMap, VecDeque},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -15,6 +18,7 @@ use oxblade::{
     value::{Value as BladeValue, ValueMap},
 };
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::{Call, CallParams, Error, Memo, SnapshotKeys};
 
@@ -28,21 +32,62 @@ const REGISTRATION: Registration = Registration::new("oxwire.island", "1");
 pub(super) struct Inline {
     pub(super) mounting: bool,
     pub(super) site: Option<String>,
+    pub(super) child_scope: String,
+    pub(super) parents: Vec<String>,
+    visits: HashMap<(String, String, String), u32>,
     mounted: Vec<Mounted>,
+}
+
+impl Inline {
+    pub(super) fn visit(&mut self, token: &str, name: &str) -> String {
+        let visit = self
+            .visits
+            .entry((self.child_scope.clone(), token.to_owned(), name.to_owned()))
+            .or_default();
+        let scope = format!(
+            "{:x}",
+            Sha256::digest(format!("{}:{token}:{visit}:{name}", self.child_scope))
+        );
+        *visit += 1;
+        scope
+    }
 }
 
 struct Mounted {
     name: String,
     token: String,
-    lazy: bool,
-    binding: Option<Binding>,
+    id: String,
+    binding: Arc<Binding>,
 }
 
-#[derive(Clone)]
 pub(super) struct Binding {
     pub selection: RegionSelection,
     pub source: Option<Arc<str>>,
-    pub lazy: bool,
+    pub child_scope: String,
+    pub parents: Vec<String>,
+    pending: Option<AtomicBool>,
+}
+
+/// Engine selections pinned for the whole bundle, independently of eviction.
+#[derive(Default)]
+pub(crate) struct Resolved {
+    bindings: HashMap<String, Arc<Binding>>,
+    claims: BTreeSet<String>,
+}
+
+impl Resolved {
+    pub(super) fn get(&self, id: &str) -> Result<Arc<Binding>, Error> {
+        self.bindings.get(id).cloned().ok_or(Error::Snapshot)
+    }
+}
+
+pub(super) fn binding_id(memo: &Memo, index: usize) -> Result<&str, Error> {
+    memo.extra
+        .get(BINDINGS)
+        .and_then(|ids| ids.get(index))
+        .and_then(Value::as_str)
+        .filter(|id| valid_id(id))
+        .ok_or(Error::Snapshot)
 }
 
 #[derive(Default)]
@@ -50,13 +95,13 @@ pub(super) struct Bindings(Mutex<BindingCache>);
 
 #[derive(Default)]
 struct BindingCache {
-    entries: HashMap<String, Binding>,
+    entries: HashMap<String, Arc<Binding>>,
     order: VecDeque<String>,
     bytes: usize,
 }
 
 impl Bindings {
-    fn insert(&self, binding: Binding) -> Result<String, Error> {
+    fn insert(&self, id: String, binding: Arc<Binding>) -> Result<(), Error> {
         // Selections are engine-local. Bound the mount registry even when clients
         // discard their pages without ever issuing another request.
         const MAX_ENTRIES: usize = 16_384;
@@ -73,22 +118,87 @@ impl Bindings {
                 cache.bytes -= old.source.as_ref().map_or(0, |source| source.len());
             }
         }
-        let id = crate::page::random_id(32);
         cache.entries.insert(id.clone(), binding);
-        cache.order.push_back(id.clone());
+        cache.order.push_back(id);
         cache.bytes += size;
-        Ok(id)
+        Ok(())
     }
 
-    pub(super) fn get(&self, memo: &Memo, index: usize) -> Result<Binding, Error> {
-        let id = memo
-            .extra
-            .get(BINDINGS)
-            .and_then(|ids| ids.get(index))
-            .and_then(Value::as_str)
-            .ok_or(Error::Snapshot)?;
-        let cache = self.0.lock().map_err(|_| Error::Dehydrate)?;
-        cache.entries.get(id).cloned().ok_or(Error::Snapshot)
+    pub(super) fn preflight(
+        &self,
+        resolved: &mut Resolved,
+        keys: &SnapshotKeys,
+        memo: &Memo,
+        calls: &[Call],
+        json_method: impl Fn(&str) -> bool,
+    ) -> Result<HashMap<String, BTreeSet<String>>, Error> {
+        // Pin every available binding too, so server-chosen renders on a warm
+        // worker need not consult the cache again after the action starts.
+        {
+            let cache = self.0.lock().map_err(|_| Error::Dehydrate)?;
+            for index in 0..memo.islands.len() {
+                if let Ok(id) = binding_id(memo, index)
+                    && let Some(binding) = cache.entries.get(id)
+                {
+                    resolved.bindings.insert(id.to_owned(), binding.clone());
+                }
+            }
+        }
+        let mut loads = HashMap::new();
+        for call in calls {
+            let lazy = call.method == "__lazyLoadIsland";
+            let name = if lazy {
+                load_target(call)?
+            } else if call.metadata.get("renderless") == Some(&Value::Bool(true)) || json_method(&call.method)
+            {
+                continue;
+            } else if let Some((name, _)) = target_name_mode(call) {
+                name
+            } else {
+                continue;
+            };
+            for (index, occurrence) in memo.islands.iter().enumerate() {
+                if occurrence["name"].as_str() == Some(name) {
+                    resolved.get(binding_id(memo, index)?)?;
+                }
+            }
+            if lazy && !loads.contains_key(name) {
+                let ids = validate_load(keys, memo, name, resolved)?;
+                if call.metadata.get("renderless") != Some(&Value::Bool(true)) {
+                    resolved.claims.extend(ids.iter().cloned());
+                }
+                loads.insert(name.to_owned(), ids);
+            } else if lazy && call.metadata.get("renderless") != Some(&Value::Bool(true)) {
+                resolved.claims.extend(loads[name].iter().cloned());
+            }
+        }
+        Ok(loads)
+    }
+
+    #[cfg(all(test, feature = "testing"))]
+    pub(crate) fn clear_for_test(&self) {
+        *self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = BindingCache::default();
+    }
+
+    pub(super) fn claim_loads(&self, resolved: &Resolved) -> Result<(), Error> {
+        if resolved.claims.is_empty() {
+            return Ok(());
+        }
+        // Check the whole bundle before claiming any occurrence. The lock also
+        // serializes claims made through pins whose cache entries were evicted.
+        let _cache = self.0.lock().map_err(|_| Error::Dehydrate)?;
+        let pending = resolved
+            .claims
+            .iter()
+            .map(|id| resolved.bindings[id].pending.as_ref().ok_or(Error::Checksum))
+            .collect::<Result<Vec<_>, _>>()?;
+        if pending.iter().any(|flag| !flag.load(Ordering::Relaxed)) {
+            return Err(Error::Checksum);
+        }
+        for flag in pending {
+            flag.store(false, Ordering::Relaxed);
+        }
+        Ok(())
     }
 }
 
@@ -98,6 +208,7 @@ impl Inline {
         memo: &mut Memo,
         keys: &SnapshotKeys,
         bindings: &Bindings,
+        mut resolved: Option<&mut Resolved>,
     ) -> Result<(), Error> {
         if self.mounted.is_empty() {
             return Ok(());
@@ -115,20 +226,28 @@ impl Inline {
         for Mounted {
             name,
             token,
-            lazy,
+            id,
             binding,
         } in self.mounted
         {
-            if lazy {
-                grants.push(Value::String(sign_load(keys, memo, &name, &token)?));
+            if binding.pending.is_some() {
+                grants.push(Value::String(sign_load(
+                    keys,
+                    memo,
+                    &Grant {
+                        name: name.clone(),
+                        token: token.clone(),
+                        id: id.clone(),
+                        parents: binding.parents.clone(),
+                    },
+                )?));
             }
             memo.islands.push(json!({ "name": name, "token": token }));
-            ids.push(
-                binding
-                    .map(|b| bindings.insert(b))
-                    .transpose()?
-                    .map_or(Value::Null, Value::String),
-            );
+            bindings.insert(id.clone(), binding.clone())?;
+            if let Some(resolved) = resolved.as_deref_mut() {
+                resolved.bindings.insert(id.clone(), binding);
+            }
+            ids.push(Value::String(id));
         }
         memo.extra.insert(BINDINGS.to_owned(), Value::Array(ids));
         if !grants.is_empty() {
@@ -174,7 +293,7 @@ pub struct Island {
     pub(super) mode: IslandMode,
     pub(super) content: Option<oxblade::Html>,
     pub(super) data: crate::component::Props,
-    pub(super) mount: bool,
+    pub(super) mounts: BTreeSet<String>,
     pub(super) stream: bool,
 }
 
@@ -190,7 +309,7 @@ impl Island {
             mode: IslandMode::Morph,
             content: None,
             data: Default::default(),
-            mount: false,
+            mounts: BTreeSet::new(),
             stream: false,
         }
     }
@@ -251,14 +370,21 @@ impl crate::Cx {
     }
 }
 
-pub(super) fn consume_load(keys: &SnapshotKeys, memo: &mut Memo, name: &str) -> Result<(), Error> {
+pub(super) fn consume_loads(
+    keys: &SnapshotKeys,
+    memo: &mut Memo,
+    ids: &BTreeSet<String>,
+) -> Result<(), Error> {
+    if ids.is_empty() {
+        return Ok(());
+    }
     let Some(Value::Array(grants)) = memo.extra.shift_remove(GRANTS) else {
         return Err(Error::Checksum);
     };
     let mut remaining = Vec::new();
     for grant in grants {
-        let (target, _) = decode_load(keys, memo, grant.as_str().ok_or(Error::Checksum)?)?;
-        if target != name {
+        let target = decode_load(keys, memo, grant.as_str().ok_or(Error::Checksum)?)?;
+        if !ids.contains(&target.id) {
             remaining.push(grant);
         }
     }
@@ -268,7 +394,7 @@ pub(super) fn consume_load(keys: &SnapshotKeys, memo: &mut Memo, name: &str) -> 
     Ok(())
 }
 
-pub(super) fn target(call: &Call, memo: &Memo) -> Option<Island> {
+fn target_name_mode(call: &Call) -> Option<(&str, IslandMode)> {
     let target = call.metadata.get("island")?;
     let name = target.get("name")?.as_str()?;
     let mode = match target.get("mode")?.as_str()? {
@@ -277,16 +403,15 @@ pub(super) fn target(call: &Call, memo: &Memo) -> Option<Island> {
         "prepend" => IslandMode::Prepend,
         _ => return None,
     };
-    if !memo
-        .islands
+    Some((name, mode))
+}
+
+pub(super) fn target(call: &Call, memo: &Memo) -> Option<Island> {
+    let (name, mode) = target_name_mode(call)?;
+    memo.islands
         .iter()
         .any(|entry| entry["name"].as_str() == Some(name))
-    {
-        return None;
-    }
-    let mut island = Island::new(name).mode(mode);
-    island.mount = call.method == "__lazyLoadIsland";
-    Some(island)
+        .then(|| Island::new(name).mode(mode))
 }
 
 struct Placeholder {
@@ -475,7 +600,7 @@ fn inline(region: &mut Region<'_, '_>) -> BladeResult<()> {
         let body = body(region, false, options.data.clone())?;
         // Selected rendering enters only the body. The caller wraps it with
         // the authenticated mount's name and wire token.
-        return region.out().raw(body.html().as_str().trim_start());
+        return region.out().raw(body.html().as_str());
     }
     let Some((token, mounting)) = crate::page::take_island_site()? else {
         return Ok(());
@@ -485,27 +610,48 @@ fn inline(region: &mut Region<'_, '_>) -> BladeResult<()> {
     if !valid_name(name) {
         return Err(blade_error("invalid @island name for fragment metadata"));
     }
+    // A skipped visit still occupies its position at this declaration site.
+    let scope = crate::page::with_islands(|islands| islands.visit(&token, name))?;
     if !mounting && !options.always {
         return fragment(region, name, &token, "skip", None);
     }
     let lazy = mounting && !options.skip && (options.lazy || options.defer);
     let placeholder = mounting && (options.skip || lazy);
-    if mounting {
-        let binding = region.bound_selection().cloned().map(|selection| Binding {
-            selection,
-            source: crate::page::island_source(),
-            lazy,
-        });
-        crate::page::mount_island(|islands| {
+    let id = if mounting {
+        let selection = region
+            .bound_selection()
+            .cloned()
+            .ok_or_else(|| blade_error("mounting @island requires a registered defining Blade view"))?;
+        let source = crate::page::island_source();
+        let id = crate::page::random_id(32);
+        crate::page::with_islands(|islands| {
             islands.mounted.push(Mounted {
                 name: name.to_owned(),
                 token: token.clone(),
-                lazy,
-                binding,
+                id: id.clone(),
+                binding: Arc::new(Binding {
+                    selection,
+                    source,
+                    child_scope: scope.clone(),
+                    parents: islands.parents.clone(),
+                    pending: lazy.then(|| AtomicBool::new(true)),
+                }),
             });
+            islands.parents.push(id.clone());
         })?;
-    }
-    let body = body(region, placeholder, crate::component::Props::new())?;
+        Some(id)
+    } else {
+        None
+    };
+    let previous = crate::page::with_islands(|islands| std::mem::replace(&mut islands.child_scope, scope))?;
+    let rendered = body(region, placeholder, crate::component::Props::new());
+    crate::page::with_islands(|islands| {
+        islands.child_scope = previous;
+        if id.is_some() {
+            islands.parents.pop();
+        }
+    })?;
+    let body = rendered?;
     if lazy {
         let attribute = if options.lazy {
             "wire:intersect.once"
@@ -537,7 +683,9 @@ fn body(
     region.render_body(scope, |cx| {
         let (_, bindings) = arguments(cx.eval_opener()?.args())?;
         cx.overlay(bindings)?;
-        if let Some(runtime) = cx.get("__runtimeWith") {
+        if let Some(runtime @ (BladeValue::Map(_) | BladeValue::Json(Value::Object(_)))) =
+            cx.get("__runtimeWith")
+        {
             cx.overlay(overlay(&runtime)?)?;
         }
         let placeholder = cx
@@ -630,46 +778,54 @@ fn valid_token(token: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-pub(crate) fn sign_load(keys: &SnapshotKeys, memo: &Memo, name: &str, token: &str) -> Result<String, Error> {
-    if !valid_name(name) || !valid_token(token) {
+fn valid_id(id: &str) -> bool {
+    id.len() == 32 && id.bytes().all(|byte| byte.is_ascii_alphanumeric())
+}
+
+#[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Grant {
+    pub name: String,
+    pub token: String,
+    pub id: String,
+    pub parents: Vec<String>,
+}
+
+pub(crate) fn sign_load(keys: &SnapshotKeys, memo: &Memo, grant: &Grant) -> Result<String, Error> {
+    if !grant.valid() {
         return Err(Error::Snapshot);
     }
-    let payload = serde_json::Map::from_iter([
-        ("kind".into(), json!(PURPOSE)),
-        ("name".into(), json!(name)),
-        ("token".into(), json!(token)),
-    ]);
+    let Value::Object(mut payload) = serde_json::to_value(grant).map_err(|_| Error::Snapshot)? else {
+        return Err(Error::Snapshot);
+    };
+    payload.insert("kind".into(), json!(PURPOSE));
     Ok(STANDARD.encode(keys.sign_lazy(&memo.id, &memo.name, &payload)?))
 }
 
-pub(crate) fn decode_load(
-    keys: &SnapshotKeys,
-    memo: &Memo,
-    encoded: &str,
-) -> Result<(String, String), Error> {
+impl Grant {
+    fn valid(&self) -> bool {
+        valid_name(&self.name)
+            && valid_token(&self.token)
+            && valid_id(&self.id)
+            && self.parents.iter().all(|id| valid_id(id) && id != &self.id)
+    }
+}
+
+pub(crate) fn decode_load(keys: &SnapshotKeys, memo: &Memo, encoded: &str) -> Result<Grant, Error> {
     let bytes = STANDARD.decode(encoded).map_err(|_| Error::Checksum)?;
     let raw = std::str::from_utf8(&bytes).map_err(|_| Error::Checksum)?;
     let mut fields = keys.verify_lazy(raw, &memo.id, &memo.name)?;
-    if fields.len() != 3 || fields.shift_remove("kind").as_ref().and_then(Value::as_str) != Some(PURPOSE) {
+    if fields.shift_remove("kind").as_ref().and_then(Value::as_str) != Some(PURPOSE) {
         return Err(Error::Snapshot);
     }
-    match (fields.shift_remove("name"), fields.shift_remove("token")) {
-        (Some(Value::String(name)), Some(Value::String(token)))
-            if valid_name(&name) && valid_token(&token) =>
-        {
-            Ok((name, token))
-        }
-        _ => Err(Error::Snapshot),
-    }
+    let grant: Grant = serde_json::from_value(Value::Object(fields)).map_err(|_| Error::Snapshot)?;
+    grant.valid().then_some(grant).ok_or(Error::Snapshot)
 }
 
 // The unchanged browser sends only name and mode for __lazyLoadIsland.
 // Read grants exclusively from the verified snapshot, never call metadata.
-pub(super) fn validate_load<'a>(keys: &SnapshotKeys, memo: &Memo, call: &'a Call) -> Result<&'a str, Error> {
-    let CallParams::Positional(params) = &call.params else {
-        return Err(Error::Checksum);
-    };
-    if !params.is_empty() {
+fn load_target(call: &Call) -> Result<&str, Error> {
+    if !matches!(&call.params, CallParams::Positional(params) if params.is_empty()) {
         return Err(Error::Checksum);
     }
     let target = call
@@ -677,28 +833,51 @@ pub(super) fn validate_load<'a>(keys: &SnapshotKeys, memo: &Memo, call: &'a Call
         .get("island")
         .and_then(Value::as_object)
         .ok_or(Error::Checksum)?;
-    let name = target
-        .get("name")
-        .and_then(Value::as_str)
-        .ok_or(Error::Checksum)?;
     if target.len() != 2 || target.get("mode").and_then(Value::as_str) != Some("morph") {
         return Err(Error::Checksum);
     }
+    target.get("name").and_then(Value::as_str).ok_or(Error::Checksum)
+}
+
+fn validate_load(
+    keys: &SnapshotKeys,
+    memo: &Memo,
+    name: &str,
+    resolved: &Resolved,
+) -> Result<BTreeSet<String>, Error> {
     let grants = memo
         .extra
         .get(GRANTS)
         .and_then(Value::as_array)
         .ok_or(Error::Checksum)?;
-    let mut matched = false;
+    let mut matched = BTreeSet::new();
     for grant in grants {
-        let (granted_name, token) = decode_load(keys, memo, grant.as_str().ok_or(Error::Checksum)?)?;
-        matched |= name == granted_name
-            && memo.islands.iter().any(|island| {
-                island.get("name").and_then(Value::as_str) == Some(name)
-                    && island.get("token").and_then(Value::as_str) == Some(&token)
-            });
+        let grant = decode_load(keys, memo, grant.as_str().ok_or(Error::Checksum)?)?;
+        if grant.name != name {
+            continue;
+        }
+        let belongs = memo.islands.iter().enumerate().any(|(index, occurrence)| {
+            binding_id(memo, index).ok() == Some(grant.id.as_str())
+                && occurrence["name"].as_str() == Some(name)
+                && occurrence["token"].as_str() == Some(&grant.token)
+        });
+        let binding = resolved.get(&grant.id)?;
+        if !belongs
+            || grant.parents != binding.parents
+            || !binding
+                .pending
+                .as_ref()
+                .is_some_and(|flag| flag.load(Ordering::Relaxed))
+            || !matched.insert(grant.id)
+        {
+            return Err(Error::Checksum);
+        }
     }
-    matched.then_some(name).ok_or(Error::Checksum)
+    if matched.is_empty() {
+        Err(Error::Checksum)
+    } else {
+        Ok(matched)
+    }
 }
 
 #[cfg(test)]
@@ -706,58 +885,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_signed_mounted_grant_authorizes_an_island_resume() -> Result<(), Error> {
+    fn grant_round_trip_binds_the_occurrence_chain_and_component() -> Result<(), Error> {
         let keys = SnapshotKeys::new(&[1; 32], &[])?;
         let mut memo = Memo {
             id: "original".into(),
             name: "panel".into(),
             ..Memo::default()
         };
-        let state = Inline {
-            mounting: true,
-            site: None,
-            mounted: vec![
-                Mounted {
-                    name: "lazy".into(),
-                    token: "site-1".into(),
-                    lazy: true,
-                    binding: None,
-                },
-                Mounted {
-                    name: "eager".into(),
-                    token: "site-2".into(),
-                    lazy: false,
-                    binding: None,
-                },
-            ],
+        let grant = Grant {
+            name: "lazy".into(),
+            token: "site-1".into(),
+            id: "a".repeat(32),
+            parents: vec!["b".repeat(32), "c".repeat(32)],
         };
-        state.finish(&mut memo, &keys, &Bindings::default())?;
-        let call = |name: &str, mode: &str| Call {
-            method: "__lazyLoadIsland".into(),
-            params: CallParams::Positional(vec![]),
-            metadata: serde_json::Map::from_iter([("island".into(), json!({"name": name, "mode": mode}))]),
-        };
-        let load = call("lazy", "morph");
-        assert!(validate_load(&keys, &memo, &load).is_ok());
-        for invalid in [
-            call("lazy", "append"),
-            call("eager", "morph"),
-            call("missing", "morph"),
-        ] {
-            assert!(validate_load(&keys, &memo, &invalid).is_err());
-        }
-        let mut copy = memo.clone();
-        copy.islands.clear();
-        assert!(validate_load(&keys, &copy, &load).is_err());
-        let mut copy = memo.clone();
-        copy.id = "different-instance".into();
-        assert!(validate_load(&keys, &copy, &load).is_err());
-        let mut copy = memo.clone();
-        copy.name = "different-component".into();
-        assert!(validate_load(&keys, &copy, &load).is_err());
-        let mut copy = memo.clone();
-        copy.extra.insert(GRANTS.into(), json!(["forged"]));
-        assert!(validate_load(&keys, &copy, &load).is_err());
+        let encoded = sign_load(&keys, &memo, &grant)?;
+        assert_eq!(decode_load(&keys, &memo, &encoded)?, grant);
+        assert!(decode_load(&keys, &memo, "forged").is_err());
+        memo.id = "different-instance".into();
+        assert!(decode_load(&keys, &memo, &encoded).is_err());
+        memo.id = "original".into();
+        memo.name = "different-component".into();
+        assert!(decode_load(&keys, &memo, &encoded).is_err());
         Ok(())
     }
 

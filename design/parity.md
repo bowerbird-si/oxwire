@@ -216,8 +216,8 @@ records both hook arguments, including their PHP types.
 - **Engine affinity.** Livewire can regenerate extracted island views on
   another worker. Oxblade 0.3.4 requires a process-local
   `Region::bound_selection()` from the exact live engine/finder. A miss in
-  the bounded Oxwire registry returns HTTP 419, without an action or full
-  view render on a lazy resume. If an old selection is passed to the
+  the bounded Oxwire registry returns HTTP 419 for incoming targets,
+  before component actions and without a full view fallback. If an old selection is passed to the
   rebuilt adapter, it rejects it with a Blade load error, `missing or stale
   region selection`. A compile-only operation to re-mint from an
   authenticated source identity, full revision, kind and entry is needed
@@ -234,10 +234,12 @@ records both hook arguments, including their PHP types.
   or timing between enqueueing and action completion, nor their order
   relative to ordinary stream calls made during that action.
 - **Nested components.** Nested island declarations are supported.
-  Ownership and deletion of independently mounted child components
-  across root skips or selected morphs are not yet tracked per region.
+  Child keys inside islands are scoped to each declaration occurrence to
+  keep reactive props and slots from crossing into a sibling. Root skips
+  preserve these identities. Deletion of independently mounted children
+  after selected morphs is not yet tracked per region.
 - **Lazy authorization.** Oxwire requires an independently signed
-  occurrence grant, consumes it in the returned snapshot, and does not
-  turn eager same-name occurrences into mounts. Livewire relies on the
-  authenticated mounted-name list. Both protocols can replay an older
-  valid snapshot under their normal snapshot rules.
+  occurrence grant, claims it once on the mounting worker, and does not
+  turn previously consumed or eager same-name occurrences into mounts.
+  Livewire relies on the authenticated mounted-name list. Ordinary
+  snapshot replay rules are unchanged.

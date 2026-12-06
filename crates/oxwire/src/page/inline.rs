@@ -5,6 +5,7 @@ use oxblade::engine::{RenderBudget, RenderState};
 use oxblade_laravel::{RenderedView, render_view_with_request};
 
 use super::*;
+use crate::islands::{Binding, Resolved};
 
 struct RequestState {
     runtime: Arc<Runtime>,
@@ -36,7 +37,7 @@ pub(super) struct Children {
     pub(super) kids: Kids,
     pub(super) hints: Hints,
     pub(super) fragments: Vec<String>,
-    occurrences: BTreeMap<String, u32>,
+    occurrences: BTreeMap<(String, String), u32>,
 }
 
 pub(super) struct FrameState {
@@ -46,6 +47,8 @@ pub(super) struct FrameState {
     parent: Option<Arc<Parent>>,
     children: Children,
     error: Option<laravel::Error>,
+    selected: Option<(Arc<Binding>, crate::Island)>,
+    selected_html: Option<Result<Html>>,
 }
 
 impl FrameState {
@@ -57,6 +60,8 @@ impl FrameState {
             parent: parent.map(Arc::new),
             children: Children::default(),
             error: None,
+            selected: None,
+            selected_html: None,
         }
     }
 }
@@ -201,6 +206,38 @@ pub(super) fn page(
     })
 }
 
+fn is_island_child(key: &str) -> bool {
+    key.starts_with("oxwire-island:")
+}
+
+const FACTS_VIEW: &str = "oxwire-inline::island-request";
+
+// Enter a package-owned, output-free view through Laravel so the adapter
+// builds its current request facts exactly as it does for a root render.
+pub(super) fn selected_region(request: &RequestContext<'_>) -> oxblade::error::Result<()> {
+    let (binding, island) = FRAME
+        .try_with(|frame| {
+            frame
+                .borrow_mut()
+                .dispatch
+                .as_mut()
+                .and_then(|state| state.selected.take())
+        })
+        .ok()
+        .flatten()
+        .ok_or_else(|| blade_error("selected island entry requires an active selection"))?;
+    let selected = oxblade::region::RegionState::new(crate::islands::Selected(island));
+    let rendered = oxblade_laravel::render_region_with_request(&binding.selection, &selected, request)
+        .map_err(blade_failure)
+        .and_then(html);
+    FRAME.with(|frame| {
+        if let Some(state) = frame.borrow_mut().dispatch.as_mut() {
+            state.selected_html = Some(rendered);
+        }
+    });
+    Ok(())
+}
+
 pub(super) fn tag(
     name: String,
     mut props: Props,
@@ -231,6 +268,7 @@ pub(super) fn tag(
                 return Err(blade_error("Oxwire effect bodies cannot contain component tags"));
             }
             let slots = tag_slots(&frame, slot)?;
+            let scope = frame.islands.child_scope.clone();
             let state = frame
                 .dispatch
                 .as_mut()
@@ -238,15 +276,25 @@ pub(super) fn tag(
             if state.error.is_some() {
                 return Err(blade_error("Oxwire cannot mount after an earlier child failed"));
             }
-            let encoded = key.as_deref().map_or_else(
-                || {
-                    let index = state.children.occurrences.entry(name.clone()).or_default();
-                    let key = crate::encode_child_key(&format!("{}-{index}", name));
-                    *index += 1;
-                    key
-                },
-                crate::encode_child_key,
-            );
+            let key = key.clone().unwrap_or_else(|| {
+                let index = state
+                    .children
+                    .occurrences
+                    .entry((scope.clone(), name.clone()))
+                    .or_default();
+                let key = format!("{name}-{index}");
+                *index += 1;
+                key
+            });
+            let encoded = if scope.is_empty() {
+                if is_island_child(&key) {
+                    crate::encode_child_key(&format!("\0{key}"))
+                } else {
+                    crate::encode_child_key(&key)
+                }
+            } else {
+                format!("oxwire-island:{scope}:{}", crate::encode_child_key(&key))
+            };
             if state.parent.is_some() && state.children.kids.contains_key(&encoded) {
                 return Err(blade_error("duplicate Oxwire child key"));
             }
@@ -465,6 +513,7 @@ impl Render<'_> {
         cx: &mut Cx,
         memo: &mut Memo,
         retained: &mut Kids,
+        resolved: &mut Resolved,
         islands: impl IntoIterator<Item = crate::Island>,
     ) -> Result<Box<dyn Instance>> {
         in_place(|| {
@@ -477,6 +526,7 @@ impl Render<'_> {
                 cx,
                 memo,
                 retained,
+                resolved,
                 islands,
                 &request,
             )
@@ -492,14 +542,13 @@ impl Render<'_> {
         cx: &mut Cx,
         memo: &mut Memo,
         retained: &mut Kids,
+        resolved: &mut Resolved,
         islands: impl IntoIterator<Item = crate::Island>,
         request: &RequestContext<'_>,
     ) -> Result<Box<dyn Instance>> {
         for island in islands {
             let occurrences = memo.islands.clone();
-            if island.mount {
-                crate::islands::consume_load(self.runtime.keys()?, memo, &island.name).map_err(protocol)?;
-            }
+            crate::islands::consume_loads(self.runtime.keys()?, memo, &island.mounts).map_err(protocol)?;
             for (index, occurrence) in occurrences.iter().enumerate() {
                 if occurrence["name"].as_str() != Some(&island.name) {
                     continue;
@@ -511,7 +560,8 @@ impl Render<'_> {
                 let html = if let Some(content) = &island.content {
                     content.as_str().to_owned()
                 } else {
-                    let binding = self.runtime.islands.get(memo, index).map_err(protocol)?;
+                    let id = crate::islands::binding_id(memo, index).map_err(protocol)?;
+                    let binding = resolved.get(id).map_err(protocol)?;
                     let fields = instance.view_fields()?;
                     let parent = Parent {
                         id: memo.id.clone(),
@@ -520,23 +570,28 @@ impl Render<'_> {
                     };
                     let mut frame =
                         Frame::new(self.budget.clone(), memo.origin.clone(), String::new(), false);
-                    frame.inline = binding.source;
+                    frame.inline = binding.source.clone();
                     frame.island_markup = component_markup(memo);
                     frame.computed = Some(Self::render_values(instance, cx, memo, fields)?);
                     self.park_island_cx(&mut frame, cx, memo, registration);
-                    frame.islands.mounting = island.mount && binding.lazy;
-                    frame.dispatch = Some(FrameState::new(state.clone(), memo, 1, Some(parent)));
-                    let selected =
-                        oxblade::region::RegionState::new(crate::islands::Selected(island.clone()));
-                    let (rendered, mut frame) = sync_scoped(frame, || {
-                        oxblade_laravel::render_region_with_request(&binding.selection, &selected, request)
-                            .map_err(blade_failure)
-                            .and_then(html)
-                    });
+                    frame.islands.mounting = island.mounts.contains(id);
+                    frame.islands.child_scope.clone_from(&binding.child_scope);
+                    frame.islands.parents.clone_from(&binding.parents);
+                    frame.islands.parents.push(id.to_owned());
+                    let mut dispatch = FrameState::new(state.clone(), memo, 1, Some(parent));
+                    dispatch.selected = Some((binding, island.clone()));
+                    frame.dispatch = Some(dispatch);
+                    let (bridge, mut frame) =
+                        render_view(&laravel::view::view(FACTS_VIEW, ()), request, frame);
                     frame.restore_island_cx(cx)?;
-                    if let Some(error) = frame.dispatch.as_mut().and_then(|state| state.error.take()) {
-                        return Err(error);
-                    }
+                    let _ = bridge?;
+                    let rendered = frame
+                        .dispatch
+                        .as_mut()
+                        .and_then(|state| state.selected_html.take())
+                        .ok_or_else(|| {
+                            laravel::abort_with(500, "Oxwire island request view did not dispatch")
+                        })?;
                     let mut values = frame.computed.ok_or_else(|| protocol(Error::Dehydrate))?;
                     if let Some(error) = values.error.take() {
                         return Err(error);
@@ -544,7 +599,7 @@ impl Render<'_> {
                     let mut rendered = rendered?.into_string();
                     frame
                         .islands
-                        .finish(memo, self.runtime.keys()?, &self.runtime.islands)
+                        .finish(memo, self.runtime.keys()?, &self.runtime.islands, Some(resolved))
                         .map_err(protocol)?;
                     self.budget.effects.component(
                         &self.budget.nonce,
@@ -598,6 +653,7 @@ impl Render<'_> {
         memo: &mut Memo,
         mut retained: Kids,
         send_listeners: bool,
+        resolved: &mut Resolved,
         morphs: impl IntoIterator<Item = crate::Island>,
     ) -> Result<(Option<String>, Hints, Box<dyn Instance>)> {
         in_place(|| {
@@ -607,7 +663,7 @@ impl Render<'_> {
             let (html, mut hints, instance) = if cx.skip_render {
                 self.skipped_update(instance, cx, memo, &retained)?
             } else {
-                let (view, children) = component_view(
+                let (view, mut children) = component_view(
                     &state,
                     self,
                     registration,
@@ -618,6 +674,13 @@ impl Render<'_> {
                     1,
                     &request,
                 )?;
+                // Root renders can skip island bodies without visiting their
+                // children. Keep those live identities for later selections.
+                for (key, child) in &retained {
+                    if is_island_child(key) {
+                        children.kids.entry(key.clone()).or_insert_with(|| child.clone());
+                    }
+                }
                 self.budget.charge(view.html.len())?;
                 wait(self.finish_updated_view(view, cx, memo, children))?
             };
@@ -628,6 +691,7 @@ impl Render<'_> {
                 cx,
                 memo,
                 &mut retained,
+                resolved,
                 morphs,
                 &request,
             )?;

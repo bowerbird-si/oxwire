@@ -882,7 +882,9 @@ pub(super) fn island_source() -> Option<Arc<str>> {
         .flatten()
 }
 
-pub(super) fn mount_island(record: impl FnOnce(&mut crate::islands::Inline)) -> oxblade::error::Result<()> {
+pub(super) fn with_islands<T>(
+    record: impl FnOnce(&mut crate::islands::Inline) -> T,
+) -> oxblade::error::Result<T> {
     FRAME
         .try_with(|frame| record(&mut frame.borrow_mut().islands))
         .map_err(|_| blade_error("missing @island component context"))
@@ -1115,7 +1117,9 @@ fn try_extensions(
             })
             .unwrap_or_else(|_| source.to_owned())
     });
-    builder = crate::islands::register(builder)?;
+    builder = crate::islands::register(builder)?.directive_fn("oxwireSelectedRegion", |_, _, cx| {
+        inline::selected_region(cx.request())
+    })?;
     let view_path = &config.section::<OxwireConfig>().view_path;
     for entry in inventory::iter::<Registration> {
         builder = builder.region_view(
@@ -1865,7 +1869,7 @@ impl Render<'_> {
         let html = rendered?.into_string();
         frame
             .islands
-            .finish(memo, self.runtime.keys()?, &self.runtime.islands)
+            .finish(memo, self.runtime.keys()?, &self.runtime.islands, None)
             .map_err(protocol)?;
         cx.computed_state = values.state;
         Ok(ComponentView {
@@ -2185,7 +2189,14 @@ fn slot_fragment(name: &str, id: &str, parent: Option<&str>, content: Option<&st
 
 fn finish_slots(memo: &mut Memo, cx: &mut Cx, fragments: Vec<String>) {
     if !fragments.is_empty() {
-        cx.effects.extra.insert("slotFragments".into(), json!(fragments));
+        let fragments_out = cx
+            .effects
+            .extra
+            .entry("slotFragments")
+            .or_insert_with(|| json!([]));
+        if let Some(output) = fragments_out.as_array_mut() {
+            output.extend(fragments.into_iter().map(Value::String));
+        }
     }
     if !cx.skip_render {
         strip_slot_content(memo);

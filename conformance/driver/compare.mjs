@@ -105,15 +105,16 @@ function normalizeRun(run, { backend, origin, s3Origin, compareLimits }) {
     if (backend === 'oxwire') {
       delete rest.bind;
       delete rest.kids;
-      if (rest.oxwireIslandBindingIds !== undefined) {
-        assert.equal(rest.oxwireIslandBindingIds.length, rest.islands.length);
-        const ids = rest.oxwireIslandBindingIds.filter(id => id !== null);
-        for (const id of ids) assert.match(id, /^[0-9A-Za-z]{32}$/);
-        assert.equal(new Set(ids).size, ids.length, 'each mounted occurrence must have its own binding');
-        delete rest.oxwireIslandBindingIds;
-      }
+      const entries = rest.islands ?? [];
+      const ids = rest.oxwireIslandBindingIds ?? [];
+      assert.ok(Array.isArray(ids), 'mounted island binding IDs must be an array');
+      assert.equal(ids.length, entries.length, 'each mounted occurrence must have a binding');
+      for (const id of ids) assert.match(id, /^[0-9A-Za-z]{32}$/);
+      assert.equal(new Set(ids).size, ids.length, 'each mounted occurrence must have its own binding');
+      delete rest.oxwireIslandBindingIds;
       if (rest.oxwireIslandLoads !== undefined) {
         assert.ok(Array.isArray(rest.oxwireIslandLoads));
+        const granted = new Set();
         for (const grant of rest.oxwireIslandLoads) {
           const raw = Buffer.from(grant, 'base64').toString('utf8');
           const macAt = raw.lastIndexOf('.');
@@ -122,8 +123,19 @@ function normalizeRun(run, { backend, origin, s3Origin, compareLimits }) {
           assert.equal(id, memo.id, 'island grant component instance');
           assert.equal(name, memo.name, 'island grant component name');
           assert.equal(params.kind, 'island-load');
-          assert.ok(memo.islands.some(entry => entry.name === params.name && entry.token === params.token),
-            'grant must belong to a mounted island');
+          const index = ids.indexOf(params.id);
+          assert.ok(index >= 0, 'grant must belong to a mounted occurrence');
+          assert.equal(entries[index].name, params.name);
+          assert.equal(entries[index].token, params.token);
+          assert.ok(!granted.has(params.id), 'at most one grant per occurrence');
+          granted.add(params.id);
+          assert.ok(Array.isArray(params.parents), 'grant must have a parent chain');
+          let previous = -1;
+          for (const parent of params.parents) {
+            const position = ids.indexOf(parent);
+            assert.ok(position > previous && position < index, 'grant ancestors must precede it in mount order');
+            previous = position;
+          }
         }
         delete rest.oxwireIslandLoads;
       }

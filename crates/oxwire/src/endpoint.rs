@@ -319,22 +319,26 @@ async fn process_update(
         lazy_mounts.push(lazy.map(|(props, _)| (props, original_route)));
     }
     validate_bundle(&verified).map_err(protocol)?;
+    // Resolve every incoming implicit target before bundle lifecycle or
+    // actions. Keep the resolved engine bindings alive through rendering.
+    let mut resolved = crate::islands::Resolved::default();
+    let keys = runtime.keys()?;
+    let loads = verified
+        .iter()
+        .zip(&input.components)
+        .zip(&registry)
+        .map(|((snapshot, update), entry)| {
+            runtime
+                .islands
+                .preflight(&mut resolved, keys, snapshot.memo(), &update.calls, |method| {
+                    (entry.methods)()
+                        .iter()
+                        .any(|spec| spec.json && spec.name == method)
+                })
+        })
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(protocol)?;
     let order = render_order(&verified)?;
-    // Reserve the protocol method now. Never call application actions or fall back
-    // to a full component render for an authenticated selected-region request.
-    for (snapshot, update) in verified.iter().zip(&input.components) {
-        for call in &update.calls {
-            if call.method == "__lazyLoadIsland" {
-                let memo = snapshot.memo();
-                let target = crate::islands::validate_load(runtime.keys()?, memo, call).map_err(protocol)?;
-                for (index, occurrence) in memo.islands.iter().enumerate() {
-                    if occurrence["name"].as_str() == Some(target) {
-                        runtime.islands.get(memo, index).map_err(protocol)?;
-                    }
-                }
-            }
-        }
-    }
     // No earlier entry may run a guard before every entry's actual and replayed
     // identities, lazy envelope and bundle relationships have been checked.
     for ((snapshot, entry), security) in verified.iter().zip(&registry).zip(&security) {
@@ -370,6 +374,7 @@ async fn process_update(
             validate_update_inputs(entry, &component.updates, runtime)
         })?;
     }
+    runtime.islands.claim_loads(&resolved).map_err(protocol)?;
     let mut prepared = crate::model::hydrate(|| {
         verified
             .iter()
@@ -384,6 +389,7 @@ async fn process_update(
     let mut removed = BTreeSet::new();
     let mut redirected = false;
     for index in order {
+        let island_loads = &loads[index];
         let snapshot = &verified[index];
         let entry = registry[index];
         let (mut instance, mut component) = prepared[index].take().ok_or_else(|| protocol(Error::Child))?;
@@ -553,7 +559,8 @@ async fn process_update(
                 .and_then(serde_json::Value::as_bool)
                 == Some(true);
             let target = crate::islands::target(&call, &memo);
-            let is_json = call.method != "__lazyLoadIsland"
+            let call_is_lazy = call.method == "__lazyLoadIsland";
+            let is_json = !call_is_lazy
                 && (entry.methods)()
                     .iter()
                     .any(|spec| spec.json && spec.name == call.method);
@@ -624,12 +631,18 @@ async fn process_update(
             all_renderless &= cx.call_renderless;
             returns.push(result);
             let mut islands = std::mem::take(&mut cx.island_calls);
-            if let Some(target) = target.filter(|_| !cx.call_renderless && !is_json) {
+            if let Some(mut target) = target.filter(|_| !cx.call_renderless && !is_json) {
+                if call_is_lazy {
+                    target.mounts = island_loads
+                        .get(&target.name)
+                        .cloned()
+                        .ok_or_else(|| protocol(Error::Checksum))?;
+                }
                 cx.skip_render();
                 if target.mode == crate::IslandMode::Morph {
                     morphs
                         .entry(target.name.clone())
-                        .and_modify(|saved| saved.mount |= target.mount)
+                        .and_modify(|saved| saved.mounts.append(&mut target.mounts))
                         .or_insert(target);
                 } else {
                     islands.push(target);
@@ -643,6 +656,7 @@ async fn process_update(
                     &mut cx,
                     &mut memo,
                     &mut retained,
+                    &mut resolved,
                     islands,
                 )?;
             }
@@ -656,6 +670,7 @@ async fn process_update(
                 &mut cx,
                 &mut memo,
                 &mut retained,
+                &mut resolved,
                 islands,
             )?;
         }
@@ -673,6 +688,7 @@ async fn process_update(
             &mut memo,
             retained,
             lazy_mounted,
+            &mut resolved,
             morphs.into_values(),
         )?;
         if html.is_some() {
