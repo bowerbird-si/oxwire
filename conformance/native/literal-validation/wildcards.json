@@ -1,0 +1,222 @@
+{
+    "provenance": {
+        "laravel": "v13.39.0",
+        "livewire": "v4.4.11"
+    },
+    "invalid": {
+        "validated": {},
+        "rules": [
+            [
+                "account",
+                "main",
+                {
+                    "items": {
+                        "a.b": {
+                            "name": "abc",
+                            "password": "abc",
+                            "extra": true
+                        },
+                        "plain": {
+                            "name": "abc",
+                            "password": "abc",
+                            "extra": true
+                        }
+                    },
+                    "account": "main"
+                }
+            ],
+            [
+                "items.a.b.name",
+                "abc",
+                {
+                    "items": {
+                        "a.b": {
+                            "name": "abc",
+                            "password": "abc",
+                            "extra": true
+                        },
+                        "plain": {
+                            "name": "abc",
+                            "password": "abc",
+                            "extra": true
+                        }
+                    },
+                    "account": "main"
+                }
+            ],
+            [
+                "items.plain.name",
+                "abc",
+                {
+                    "items": {
+                        "a.b": {
+                            "name": "abc",
+                            "password": "abc",
+                            "extra": true
+                        },
+                        "plain": {
+                            "name": "abc",
+                            "password": "abc",
+                            "extra": true
+                        }
+                    },
+                    "account": "main"
+                }
+            ]
+        ],
+        "hook": [
+            {
+                "items": {
+                    "a.b": {
+                        "name": "abc",
+                        "password": "abc",
+                        "extra": true
+                    },
+                    "plain": {
+                        "name": "abc",
+                        "password": "abc",
+                        "extra": true
+                    }
+                },
+                "account": "main"
+            },
+            {
+                "items.a.b.name": [
+                    "Check items.a.b.name.",
+                    "The items.a.b.name field must be at least 5 characters.",
+                    "Shorten items.a.b.name to 2 characters."
+                ],
+                "items.plain.name": [
+                    "Check item name.",
+                    "The item name field must be at least 5 characters.",
+                    "Shorten item name to 2 characters."
+                ],
+                "items.a.b.password": [
+                    "The items.a.b.password field must be at least 8 characters.",
+                    "The items.a.b.password field must contain at least one symbol.",
+                    "The items.a.b.password field must contain at least one number."
+                ],
+                "items.plain.password": [
+                    "The item password field must be at least 8 characters.",
+                    "The item password field must contain at least one symbol.",
+                    "The item password field must contain at least one number."
+                ]
+            }
+        ],
+        "errors": {
+            "items.a.b.name": [
+                "Check items.a.b.name.",
+                "The items.a.b.name field must be at least 5 characters.",
+                "Shorten items.a.b.name to 2 characters."
+            ],
+            "items.plain.name": [
+                "Check item name.",
+                "The item name field must be at least 5 characters.",
+                "Shorten item name to 2 characters."
+            ],
+            "items.a.b.password": [
+                "The items.a.b.password field must be at least 8 characters.",
+                "The items.a.b.password field must contain at least one symbol.",
+                "The items.a.b.password field must contain at least one number."
+            ],
+            "items.plain.password": [
+                "The item password field must be at least 8 characters.",
+                "The item password field must contain at least one symbol.",
+                "The item password field must contain at least one number."
+            ]
+        }
+    },
+    "valid": {
+        "validated": {
+            "account": "main",
+            "items": {
+                "a.b": {
+                    "name": "valid",
+                    "password": "Good123!"
+                },
+                "plain": {
+                    "name": "valid",
+                    "password": "Good123!"
+                }
+            }
+        },
+        "rules": [
+            [
+                "account",
+                "main",
+                {
+                    "items": {
+                        "a.b": {
+                            "name": "valid",
+                            "password": "Good123!",
+                            "extra": true
+                        },
+                        "plain": {
+                            "name": "valid",
+                            "password": "Good123!",
+                            "extra": true
+                        }
+                    },
+                    "account": "main"
+                }
+            ],
+            [
+                "items.a.b.name",
+                "valid",
+                {
+                    "items": {
+                        "a.b": {
+                            "name": "valid",
+                            "password": "Good123!",
+                            "extra": true
+                        },
+                        "plain": {
+                            "name": "valid",
+                            "password": "Good123!",
+                            "extra": true
+                        }
+                    },
+                    "account": "main"
+                }
+            ],
+            [
+                "items.plain.name",
+                "valid",
+                {
+                    "items": {
+                        "a.b": {
+                            "name": "valid",
+                            "password": "Good123!",
+                            "extra": true
+                        },
+                        "plain": {
+                            "name": "valid",
+                            "password": "Good123!",
+                            "extra": true
+                        }
+                    },
+                    "account": "main"
+                }
+            ]
+        ],
+        "hook": [
+            {
+                "items": {
+                    "a.b": {
+                        "name": "valid",
+                        "password": "Good123!",
+                        "extra": true
+                    },
+                    "plain": {
+                        "name": "valid",
+                        "password": "Good123!",
+                        "extra": true
+                    }
+                },
+                "account": "main"
+            },
+            {}
+        ],
+        "errors": {}
+    }
+}
