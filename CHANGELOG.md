@@ -16,6 +16,11 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ### Added
 
+- Validate components and their forms together, or validate one wildcard
+  path with runtime rules, message and label overrides, and after callbacks.
+- Declare runtime event listeners and merge component attributes with
+  `oxwireAttributes(defaults)`.
+
 - Add the opt-in `oxwire.work_limit` and `oxwire::render_hook_view` for Blade views
   rendered inside lifecycle hooks and actions.
 - Configure request-wide Blade iteration and collection expansion limits with
@@ -64,6 +69,14 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   opt-in `testing` feature.
 
 ### Changed
+
+- **Breaking:** Awaiting `Cx::validate` or `Cx::validate_only` now returns
+  a map of validated values. Use `.await.map(|_| ())` if returning directly
+  from an action that still returns `Result<()>`.
+- **Breaking:** `ValidationErrors` is insertion-ordered. Construct it with
+  `ValidationErrors::from([...])` or convert an existing map with
+  `into_iter().collect()`. Errors without a component property no longer
+  survive into the next snapshot.
 
 - **Breaking:** Blade limits now span the entire update bundle instead of resetting
   for each root. Before the response is committed, Blade limit errors return 413
