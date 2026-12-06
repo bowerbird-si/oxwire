@@ -149,4 +149,105 @@ foreach (['invalid' => false, 'valid' => true] as $case => $valid) {
     $result[$case] = $livewire;
 }
 
+// Validator-aware custom rules read through the very same root lookup as
+// dependent rules. A missing NUL key must stay missing.
+final class ObserveLookups implements \Illuminate\Contracts\Validation\ValidationRule, \Illuminate\Contracts\Validation\ValidatorAwareRule
+{
+    private \Illuminate\Validation\Validator $validator;
+
+    public function __construct(private stdClass $trace) {}
+
+    public function setValidator(\Illuminate\Validation\Validator $validator): static
+    {
+        $this->validator = $validator;
+
+        return $this;
+    }
+
+    public function validate(string $attribute, mixed $value, Closure $fail): void
+    {
+        $this->trace->lookups[] = [
+            $attribute,
+            $value,
+            $this->validator->getValue('account'),
+            $this->validator->getValue('items.a.b.flag'),
+            $this->validator->getValue("\0"),
+        ];
+    }
+}
+
+$data = [
+    'account' => 'main',
+    'confirm' => 'wrong',
+    'items' => [
+        'a.b' => ['name' => 'abc', 'flag' => 'go'],
+        'a' => ['b' => ['name' => 'z', 'flag' => 'nested']],
+    ],
+    'groups' => [
+        'north.east.zone' => ['items' => ['a.b.c' => ['flag' => 'go'], 'plain' => ['flag' => 'go']]],
+        'plain' => ['items' => ['x.y' => ['flag' => 'go']]],
+    ],
+];
+$trace = (object) ['lookups' => []];
+$rules = [
+    'account' => ['required'],
+    'items.*.name' => ['min:4', new ObserveLookups($trace)],
+    'items.a.b.name' => ['max:0', 'required_with:items.a\.b.flag'],
+    'items.a.b.literal_required' => ['required_if:items.a\.b.flag,go'],
+    'items.a\.b.nested_required' => ['required_with:items.a.b.flag'],
+    'confirm' => ['same:account'],
+    'groups.*.items.*.name' => ['required_if:account,main'],
+    'groups.*.items.*.details' => ['required_with:groups.*.items.*.flag'],
+    'groups.*.items.*.flag' => [new ObserveLookups($trace)],
+];
+$messages = [
+    'items.a.b.literal_required.required_if' => ':attribute depends on :other.',
+    'items.a.b.nested_required.required_with' => ':attribute depends on :values.',
+    'confirm.same' => ':attribute must match :other.',
+    'required_if' => ':attribute is required when :other is :value.',
+    'required_with' => ':attribute is required with :values.',
+];
+$attributes = [
+    'account' => 'Account code',
+    'items.a.b.flag' => 'Item flag',
+    'items.a.b.name' => 'Item name',
+    'items.a.b.literal_required' => 'Nested name',
+    'items.a.b.nested_required' => 'Literal name',
+    'groups.north.east.zone.items.a.b.c.name' => 'Dotted name',
+    'groups.*.items.*.name' => 'Group item name',
+];
+$validator = Validator::make($data, $rules, $messages, $attributes);
+$validator->fails();
+$result['dependencies'] = [
+    'lookups' => $trace->lookups,
+    // Preserve key order in the fixture, independent of JSON object comparison.
+    'errors' => array_map(null, array_keys($validator->errors()->toArray()), array_values($validator->errors()->toArray())),
+];
+
+$explicit = ['items.plain' => ['max:2']];
+$wildcard = ['items.*' => ['min:4']];
+foreach (['wildcard_first' => $wildcard + $explicit, 'explicit_first' => $explicit + $wildcard] as $case => $rules) {
+    $validator = Validator::make(['items' => ['plain' => 'abc', 'a.b' => 'abc']], $rules, [
+        'items.*.min' => 'First wildcard message for :attribute.',
+        'items.plain.min' => 'Later message for :attribute.',
+        'items.a.b.min' => 'Literal message for :attribute.',
+    ], [
+        'items.*' => 'Wildcard label',
+        'items.plain' => 'Exact label',
+    ]);
+    $validator->fails();
+    $result['same_encoded_path'][$case] = $validator->errors()->toArray();
+}
+
+$many = [];
+for ($i = 0; $i < 512; $i++) {
+    $many['group.'.$i] = ['item.'.$i.'.leaf' => ['name' => 'valid', 'extra' => true]];
+}
+$validator = Validator::make(['groups' => $many], [
+    'groups' => ['array'],
+    'groups.*.*.name' => ['min:4'],
+]);
+$projected = $validator->validate()['groups'];
+$result['many'] = [count($projected), $projected['group.0'], $projected['group.511']];
+
 echo json_encode($result, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR), "\n";

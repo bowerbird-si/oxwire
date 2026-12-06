@@ -218,5 +218,132 @@
             {}
         ],
         "errors": {}
-    }
+    },
+    "dependencies": {
+        "lookups": [
+            [
+                "items.a.b.name",
+                "abc",
+                "main",
+                "nested",
+                null
+            ],
+            [
+                "groups.north.east.zone.items.a.b.c.flag",
+                "go",
+                "main",
+                "nested",
+                null
+            ],
+            [
+                "groups.north.east.zone.items.plain.flag",
+                "go",
+                "main",
+                "nested",
+                null
+            ],
+            [
+                "groups.plain.items.x.y.flag",
+                "go",
+                "main",
+                "nested",
+                null
+            ]
+        ],
+        "errors": [
+            [
+                "items.a.b.name",
+                [
+                    "The Item name field must not be greater than 0 characters.",
+                    "The Item name field must be at least 4 characters."
+                ]
+            ],
+            [
+                "items.a.b.literal_required",
+                [
+                    "Nested name depends on Item flag."
+                ]
+            ],
+            [
+                "items.a.b.nested_required",
+                [
+                    "Literal name depends on Item flag."
+                ]
+            ],
+            [
+                "confirm",
+                [
+                    "confirm must match Account code."
+                ]
+            ],
+            [
+                "groups.north.east.zone.items.a.b.c.name",
+                [
+                    "Dotted name is required when Account code is main."
+                ]
+            ],
+            [
+                "groups.north.east.zone.items.plain.name",
+                [
+                    "groups.north.east.zone.items.plain.name is required when Account code is main."
+                ]
+            ],
+            [
+                "groups.plain.items.x.y.name",
+                [
+                    "groups.plain.items.x.y.name is required when Account code is main."
+                ]
+            ],
+            [
+                "groups.north.east.zone.items.a.b.c.details",
+                [
+                    "groups.north.east.zone.items.a.b.c.details is required with groups.north.east.zone.items.a.b.c.flag."
+                ]
+            ],
+            [
+                "groups.north.east.zone.items.plain.details",
+                [
+                    "groups.north.east.zone.items.plain.details is required with groups.north.east.zone.items.plain.flag."
+                ]
+            ],
+            [
+                "groups.plain.items.x.y.details",
+                [
+                    "groups.plain.items.x.y.details is required with groups.plain.items.x.y.flag."
+                ]
+            ]
+        ]
+    },
+    "same_encoded_path": {
+        "wildcard_first": {
+            "items.plain": [
+                "The Exact label field must not be greater than 2 characters."
+            ],
+            "items.a.b": [
+                "Literal message for items.a.b."
+            ]
+        },
+        "explicit_first": {
+            "items.plain": [
+                "The Exact label field must not be greater than 2 characters.",
+                "First wildcard message for Exact label."
+            ],
+            "items.a.b": [
+                "Literal message for items.a.b."
+            ]
+        }
+    },
+    "many": [
+        512,
+        {
+            "item.0.leaf": {
+                "name": "valid"
+            }
+        },
+        {
+            "item.511.leaf": {
+                "name": "valid"
+            }
+        }
+    ]
 }
