@@ -447,11 +447,12 @@ fn mount(
             Children::default(),
         )
     } else {
+        let prepared = wait(Render::prepare_component_view(instance, &mut mounted.cx))?;
         component_view(
             state,
             &render,
             mounted.registration,
-            instance,
+            prepared,
             &mut mounted.cx,
             &mut mounted.memo,
             Kids::new(),
@@ -468,14 +469,27 @@ fn component_view(
     state: &Arc<RequestState>,
     render: &Render<'_>,
     registration: &Registration,
-    instance: Box<dyn Instance>,
+    prepared: PreparedView,
     cx: &mut Cx,
     memo: &mut Memo,
     retained: Kids,
     depth: usize,
     request: &RequestContext<'_>,
 ) -> Result<(ComponentView, Children)> {
-    let inputs = wait(Render::prepare_component_view(instance, cx, memo))?;
+    let PreparedView {
+        selection,
+        data,
+        fields,
+        instance,
+    } = prepared;
+    let inputs = wait(async {
+        cx.computed_state.prefetch().await;
+        Ok(ViewInputs {
+            selection,
+            data,
+            values: Render::render_values(instance, cx, memo, fields)?,
+        })
+    })?;
     let parent = Parent {
         id: memo.id.clone(),
         retained,
@@ -719,11 +733,27 @@ impl Render<'_> {
             let (html, mut hints, instance) = if cx.skip_render {
                 self.skipped_update(instance, cx, memo, &retained)?
             } else {
+                // In Livewire 4.4.11, rendering runs before Blade and
+                // rendered before dehydrate. Both can explicitly render
+                // or stream islands, independent of the implicit morphs.
+                let mut prepared = wait(Self::prepare_component_view(instance, cx))?;
+                let islands = std::mem::take(&mut cx.island_calls);
+                prepared.instance = self.islands_sync(
+                    &state,
+                    registration,
+                    prepared.instance,
+                    cx,
+                    memo,
+                    &mut retained,
+                    resolved,
+                    islands,
+                    &request,
+                )?;
                 let (view, children) = component_view(
                     &state,
                     self,
                     registration,
-                    instance,
+                    prepared,
                     cx,
                     memo,
                     retained.clone(),
@@ -735,6 +765,7 @@ impl Render<'_> {
                 retained.retain(|key, child| memo.kids.get(key) == Some(child));
                 result
             };
+            let islands = std::mem::take(&mut cx.island_calls);
             let mut instance = self.islands_sync(
                 &state,
                 registration,
@@ -743,7 +774,7 @@ impl Render<'_> {
                 memo,
                 &mut retained,
                 resolved,
-                morphs,
+                islands.into_iter().chain(morphs),
                 &request,
             )?;
             hints.extend(

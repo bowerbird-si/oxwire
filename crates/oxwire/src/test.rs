@@ -377,7 +377,22 @@ struct Browser {
 }
 
 impl Browser {
-    async fn send(&mut self, mut request: Request<Body>) -> Response {
+    async fn send(&mut self, request: Request<Body>) -> Response {
+        let (parts, body) = self.send_http(request).await.into_parts();
+        // The JSON envelope can be larger than its component HTML due to
+        // escaping, snapshots and effects.
+        let limit = self.output_limit.saturating_mul(8).max(1024 * 1024);
+        let body = to_bytes(body, limit)
+            .await
+            .unwrap_or_else(|error| panic!("could not read Oxwire test response: {error}"));
+        Response {
+            status: parts.status,
+            headers: parts.headers,
+            body: String::from_utf8_lossy(&body).into_owned(),
+        }
+    }
+
+    async fn send_http(&mut self, mut request: Request<Body>) -> axum::http::Response<Body> {
         let uri = request.uri().clone();
         let host = uri.host().unwrap_or_default();
         let path = uri.path();
@@ -462,17 +477,7 @@ impl Browser {
                 self.jar.insert(key, cookie);
             }
         }
-        // The JSON envelope can be larger than its component HTML due to
-        // escaping, snapshots and effects.
-        let limit = self.output_limit.saturating_mul(8).max(1024 * 1024);
-        let body = to_bytes(body, limit)
-            .await
-            .unwrap_or_else(|error| panic!("could not read Oxwire test response: {error}"));
-        Response {
-            status: parts.status,
-            headers: parts.headers,
-            body: String::from_utf8_lossy(&body).into_owned(),
-        }
+        axum::http::Response::from_parts(parts, body)
     }
 }
 

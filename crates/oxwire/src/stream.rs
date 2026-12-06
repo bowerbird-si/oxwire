@@ -6,10 +6,11 @@ use std::{
     },
 };
 
-use axum::body::to_bytes;
+use axum::body::{Body, to_bytes};
+use futures_util::{StreamExt, stream};
 use laravel::http::{HeaderValue, Response, Sender, Streamed};
 use serde_json::json;
-use tokio::sync::oneshot;
+use tokio::sync::{Notify, oneshot};
 
 use crate::{Cx, Error, Result, component::protocol};
 
@@ -20,9 +21,14 @@ pub(crate) struct Writer {
     sender: Sender,
     choice: Arc<Mutex<Option<Choice>>>,
     remaining: Arc<AtomicUsize>,
+    pinned: Arc<Notify>,
 }
 
 impl Writer {
+    pub(crate) fn cancel_with_island_pins(&self) {
+        self.pinned.notify_one();
+    }
+
     fn choice(&self) -> Option<Choice> {
         self.choice
             .lock()
@@ -63,15 +69,26 @@ where
     F: Future<Output = Result<Response>> + Send + 'static,
 {
     let (choice, chosen) = oneshot::channel();
+    let (body_alive, disconnected) = oneshot::channel::<()>();
     let streamed = Streamed::channel(move |sender| {
         let writer = Writer {
             sender,
             choice: Arc::new(Mutex::new(Some(choice))),
             remaining: Arc::new(AtomicUsize::new(limit)),
+            pinned: Arc::new(Notify::new()),
         };
         let result = produce(writer.clone());
         async move {
-            let response = result.await;
+            // A committed response with island pins owns the update's lifetime.
+            // Dropping the future here happens between polls, never inside Blade.
+            let response = tokio::select! {
+                biased;
+                () = async {
+                    writer.pinned.notified().await;
+                    let _ = disconnected.await;
+                } => return Ok(()),
+                response = result => response,
+            };
             if let Some(choice) = writer.choice() {
                 let _ = choice.send(Some(response));
                 return Ok(());
@@ -92,10 +109,20 @@ where
         .headers_mut()
         .insert("x-livewire-stream", HeaderValue::from_static("1"));
     crate::page::cache_headers(&mut response);
-    chosen
-        .await
-        .map_err(|_| laravel::abort(500))?
-        .unwrap_or(Ok(response))
+    if let Some(response) = chosen.await.map_err(|_| laravel::abort(500))? {
+        return response;
+    }
+    let (parts, body) = response.into_http().into_parts();
+    // Keep the signal in the committed body, including while its next chunk
+    // is pending. Dropping it also drops the framework's channel receiver.
+    let chunks = stream::unfold(
+        (body.into_data_stream(), body_alive),
+        |(mut body, alive)| async move { body.next().await.map(|chunk| (chunk, (body, alive))) },
+    );
+    Ok(Response::from_http(axum::http::Response::from_parts(
+        parts,
+        Body::from_stream(chunks),
+    )))
 }
 
 async fn finish(response: Result<Response>, limit: usize) -> Result<String> {

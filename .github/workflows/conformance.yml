@@ -53,6 +53,7 @@ jobs:
       - run: npm test --prefix conformance/driver
       - run: node conformance/driver/surface.mjs --check
       - run: composer install --working-dir=conformance/php --no-interaction --no-progress --prefer-dist
+      - run: php conformance/php/island-render-hooks-oracle.php
       - name: Record and compare native PHP value codecs
         run: |
           for fixture in conformance/native/*.json; do

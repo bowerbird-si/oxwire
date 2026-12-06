@@ -1131,3 +1131,167 @@ fn typed_writes_and_action_binding_follow_livewire_component_order() -> Result<(
         Ok(())
     })
 }
+
+#[crate::component(template = r#"<div>@island(name: 'summary')<b>First frame</b>@endisland</div>"#)]
+#[derive(Default, Serialize, Deserialize)]
+struct IslandDisconnect {}
+
+static ISLAND_ACTION_SUSPENDED: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+#[crate::actions]
+impl IslandDisconnect {
+    pub async fn evict_and_stream(&mut self, #[cx] cx: &mut Cx) -> Result<()> {
+        laravel::resolve::<Arc<crate::provider::Runtime>>()
+            .await?
+            .islands
+            .clear_for_test();
+        cx.stream_island(crate::Island::new("summary"));
+        Ok(())
+    }
+
+    pub async fn suspend(&mut self) {
+        ISLAND_ACTION_SUSPENDED.notify_one();
+        std::future::pending::<()>().await;
+    }
+}
+
+#[test]
+fn island_disconnect_releases_evicted_pins_before_the_deadline() -> Result<()> {
+    run(async {
+        use std::time::Duration;
+
+        use futures_util::StreamExt as _;
+
+        let app = app();
+        let mut panel = test::<IslandDisconnect>(&app).mount(()).await;
+        panel.assert_status(200);
+        let runtime = app.resolve::<Arc<crate::provider::Runtime>>().await;
+        let pins = runtime.islands.pins_for_test();
+        assert_eq!(pins.len(), 1);
+        let payload = json!({
+            "_token": panel.csrf,
+            "components": [{
+                "snapshot": panel.raw_snapshot,
+                "updates": {},
+                "calls": [
+                    {"method": "evict_and_stream", "params": []},
+                    {"method": "suspend", "params": []},
+                ],
+            }],
+        });
+        let request = Request::post(&panel.update)
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::REFERER, &panel.page)
+            .header("x-livewire", "1")
+            .body(Body::from(payload.to_string()))?;
+        let short = Duration::from_secs(3);
+        let response = tokio::time::timeout(short, panel.browser.send_http(request))
+            .await
+            .expect("update never committed a stream");
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(response.headers().contains_key("x-livewire-stream"));
+        let mut body = response.into_body().into_data_stream();
+        let first = tokio::time::timeout(short, body.next())
+            .await
+            .expect("first frame timed out")
+            .expect("stream ended before first frame")?;
+        assert!(std::str::from_utf8(&first)?.contains("First frame"));
+        tokio::time::timeout(short, ISLAND_ACTION_SUSPENDED.notified())
+            .await
+            .expect("the next action did not suspend");
+        assert!(
+            runtime.islands.pins_for_test().is_empty(),
+            "the cache still owns the binding"
+        );
+        assert_eq!(
+            pins[0].strong_count(),
+            1,
+            "the admitted bundle should still hold its pin"
+        );
+
+        drop(body);
+        tokio::time::timeout(short, async {
+            while pins[0].strong_count() != 0 {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .expect("the disconnect left an evicted island pinned by the suspended update");
+        Ok(())
+    })
+}
+
+#[crate::component(
+    template = r#"<div>@island(name: 'summary', with: {label: 'initial'})<b>{{ label }}</b>@endisland</div>"#
+)]
+#[derive(Default, Serialize, Deserialize)]
+struct IslandRenderHooks {
+    early_stream: bool,
+}
+
+impl crate::Hooks for IslandRenderHooks {
+    fn rendering(&mut self, cx: &mut Cx) {
+        if cx.is_update() {
+            let island = crate::Island::new("summary").with("label", json!("from rendering"));
+            if self.early_stream {
+                cx.stream_island(island);
+            } else {
+                cx.render_island(island);
+            }
+        }
+    }
+
+    fn rendered(&mut self, html: &str, cx: &mut Cx) {
+        if cx.is_update() {
+            assert!(html.contains("mode=skip"), "the root did not render normally");
+            let island = crate::Island::new("summary").with("label", json!("from rendered"));
+            if self.early_stream {
+                cx.render_island(island);
+            } else {
+                cx.stream_island(island);
+            }
+        }
+    }
+}
+
+#[test]
+fn island_render_hooks_deliver_fragments_and_streams_without_skipping_the_root() -> Result<()> {
+    run(async {
+        let app = app();
+        for (early_stream, streamed, fragment) in [
+            (true, "from rendering", "from rendered"),
+            (false, "from rendered", "from rendering"),
+        ] {
+            let mut panel = test::<IslandRenderHooks>(&app).mount(()).await;
+            panel.assert_status(200);
+            panel
+                .commit_batch(json!({"early_stream": early_stream}), json!([]))
+                .await
+                .assert_status(200);
+            let response = panel.response();
+            assert!(response.headers.contains_key("x-livewire-stream"));
+            let mut lines = response.body.lines();
+            let frame = decode(lines.next().expect("missing island stream"));
+            assert_eq!(frame["body"]["type"], "island");
+            assert!(
+                frame["body"]["islandFragment"]
+                    .as_str()
+                    .is_some_and(|html| html.contains(streamed))
+            );
+            let payload = decode(lines.next().expect("missing final update"));
+            assert!(lines.next().is_none());
+            let effects = &payload["components"][0]["effects"];
+            assert!(
+                effects["html"]
+                    .as_str()
+                    .is_some_and(|html| html.contains("mode=skip"))
+            );
+            assert!(
+                effects["islandFragments"][0]
+                    .as_str()
+                    .is_some_and(|html| html.contains(fragment))
+            );
+        }
+        Ok(())
+    })
+}

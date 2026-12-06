@@ -1738,21 +1738,16 @@ impl Render<'_> {
         Ok(inline::html(rendered?)?.into_string())
     }
 
-    async fn prepare_component_view(
-        mut instance: Box<dyn Instance>,
-        cx: &mut Cx,
-        memo: &Memo,
-    ) -> Result<ViewInputs> {
+    async fn prepare_component_view(mut instance: Box<dyn Instance>, cx: &mut Cx) -> Result<PreparedView> {
         let fields = instance.view_fields()?;
         let data = instance.view_data(cx, fields.clone()).await?;
         let selection = cx.selected_view.take();
         instance.hook(Lifecycle::Rendering, cx).await?;
-        cx.computed_state.prefetch().await;
-        let values = Self::render_values(instance, cx, memo, fields)?;
-        Ok(ViewInputs {
+        Ok(PreparedView {
             selection,
             data,
-            values,
+            fields,
+            instance,
         })
     }
 
@@ -1892,6 +1887,13 @@ struct Mounted {
     cx: Cx,
     placeholder: Option<(bool, String, Props)>,
     key: Option<String>,
+}
+
+struct PreparedView {
+    selection: Option<crate::RenderView>,
+    data: Value,
+    fields: Props,
+    instance: Box<dyn Instance>,
 }
 
 struct ViewInputs {

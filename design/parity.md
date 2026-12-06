@@ -263,7 +263,10 @@ records both hook arguments, including their PHP types.
   planned for 0.3.5) will replace the temporary no-output region entry.
   Hooks, features and actions can choose a target at runtime. A selected
   render or stream uses the bundle’s pins even if the registry evicts the
-  entries after preflight.
+  entries after preflight. If a committed streamed response is dropped,
+  an island update suspended between polls is cancelled and releases its
+  pins. Synchronous Blade work is not interrupted. A failed island stream
+  write ends the update at that boundary.
 - **View scope and sources.** Register named defining keys for partials,
   Blade component views and runtime-selected named sources. Framework
   view-shared data does not enter the standalone region scope. Directive
@@ -275,11 +278,17 @@ records both hook arguments, including their PHP types.
   capture keys are Oxblade site keys, not PHP path hashes. Oxwire protects
   authored text in `@verbatim`, while Livewire rewrites the text of island
   directives there.
-- **Server actions.** Rust queues explicit island renders and streams at
-  the end of the current action. Livewire renders or streams at the point
-  of the call. Rust preserves their relative order, but not state changes
-  or timing between enqueueing and action completion, nor their order
-  relative to ordinary stream calls made during that action.
+- **Server callbacks.** Livewire renders or streams at the point of the
+  call. Oxwire queues explicit island requests until the end of the action
+  or render hook. During an update, requests from `rendering` run before the
+  root view and those from `rendered` run after it, before implicit morphs
+  and dehydration. Explicit requests do not suppress the root render.
+  Within a callback Oxwire preserves their relative queue order, but not
+  intermediate state changes or their order relative to ordinary stream
+  writes. Dehydration is past the queue cutoff. Livewire also collects
+  fragment effects before the component's `dehydrate` hook, but can still
+  write a stream directly there. Oxwire does not flush island requests
+  from that hook.
 - **Nested components.** Nested island declarations are supported.
   Child keys inside islands are scoped to each declaration occurrence to
   keep reactive props and slots from crossing into a sibling. Root skips

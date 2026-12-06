@@ -287,6 +287,17 @@ impl Bindings {
         *self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = BindingCache::default();
     }
 
+    #[cfg(all(test, feature = "testing"))]
+    pub(crate) fn pins_for_test(&self) -> Vec<std::sync::Weak<Binding>> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entries
+            .values()
+            .map(Arc::downgrade)
+            .collect()
+    }
+
     pub(super) fn reserve_loads(&self, resolved: &mut Resolved) -> Result<(), Error> {
         if resolved.claims.is_empty() {
             return Ok(());
@@ -466,7 +477,7 @@ impl Island {
 }
 
 impl crate::Cx {
-    /// Render a mounted island after the current action, without suppressing the root by itself.
+    /// Render a mounted island after the current action or update render hook, without suppressing the root.
     ///
     /// ```
     /// fn refresh(cx: &mut oxwire::Cx) {
@@ -477,7 +488,7 @@ impl crate::Cx {
         self.island_calls.push(island);
     }
 
-    /// Emit an island stream frame after the current action, before its final update response.
+    /// Emit an island stream frame after the current action or update render hook, before the final response.
     ///
     /// ```
     /// fn refresh(cx: &mut oxwire::Cx) {
