@@ -109,7 +109,7 @@ impl RenderView {
 pub struct Cx {
     request: Request,
     page_url: String,
-    mount_query: std::cell::OnceCell<Props>,
+    mount_query: std::sync::OnceLock<Props>,
     pub(crate) effects: crate::Effects,
     pub(crate) max_download_bytes: usize,
     pub(crate) stream_writer: Option<crate::stream::Writer>,

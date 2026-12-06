@@ -239,14 +239,16 @@ async fn serve() -> std::result::Result<(), Box<dyn std::error::Error>> {
                 if request_followups {
                     routes.get("/{tenant}/request-followups", request_followups::page);
                 }
-                routes
-                    .get(
-                        "/page-context/{entry}/{amount}",
-                        oxwire::page::<page_context::PageContext>().handler(),
-                    )
-                    .middleware(page_context::PageLocale(csp))
-                    .middleware(page_context::OriginalRoute::<1>)
-                    .middleware(page_context::OriginalRoute::<2>);
+                if page_context {
+                    routes
+                        .get(
+                            "/page-context/{entry}/{amount}",
+                            oxwire::page::<page_context::PageContext>().handler(),
+                        )
+                        .middleware(page_context::PageLocale(csp))
+                        .middleware(page_context::OriginalRoute::<1>)
+                        .middleware(page_context::OriginalRoute::<2>);
+                }
                 for (path, template) in [
                     ("/events", "counter-fixture::events-page"),
                     ("/blade-effects", "counter-fixture::blade-effects-page"),

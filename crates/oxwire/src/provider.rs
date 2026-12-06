@@ -16,7 +16,7 @@ use crate::{
     BindMode, BindingScope, GuardCx, GuardFuture, OxwireConfig, PersistentMiddleware, Result, SnapshotKeys,
     binding,
     component::{Registration, protocol},
-    endpoint::{Ingress, update},
+    endpoint::{Ingress, ReplayIngress, update},
     finder::{Catalogue, Found, MissingResolver},
     guard,
     page::{PageRender, extensions},
@@ -313,7 +313,8 @@ impl OxwireServiceProvider {
     pub async fn router(app: Application) -> Result<axum::Router> {
         app.boot().await?;
         let runtime = app.resolve::<Arc<Runtime>>().await;
-        Ok(routes::Replay::new(app, &runtime.persistent, &runtime.scopes)?.router())
+        Ok(routes::Replay::new(app, &runtime.persistent, &runtime.scopes)?
+            .router(runtime.config.max_output_bytes))
     }
 }
 
@@ -434,9 +435,10 @@ impl ServiceProvider for OxwireServiceProvider {
         #[cfg(feature = "s3")]
         app.commands().add::<crate::upload::s3::ConfigureCleanup>();
         app.instance(runtime.clone());
-        app.middleware().prepend(Ingress(runtime.clone()));
+        app.middleware().prepend(ReplayIngress);
         let upload_guard = crate::upload::Guard(runtime.clone());
         app.middleware().web(|web| {
+            web.prepend(Ingress(runtime.clone()));
             web.append(PageRender(runtime));
         });
         let upload_path = format!("{}/upload", app.config().section::<OxwireConfig>().path);

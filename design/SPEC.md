@@ -1042,8 +1042,9 @@ impl Users {
 - **Streaming.** `cx.stream("answer").append(chunk).await?` switches the response to Livewire's streamed format
   through the framework's `Streamed::channel`. That producer must be owned (`Send + 'static`), so a request with
   a streaming action moves the whole update run (state, `Cx`, the remaining calls, the render) into the
-  producer. Oxwire runs the web middleware inside the producer, so the framework writes the session once
-  after the update, before the final JSON payload. Streaming starts sending bytes before that save. With the
+  producer. Oxwire runs the whole Laravel request pipeline inside the producer, including global middleware
+  that establishes task-local state. The framework writes the session once after the update, before the final
+  JSON payload. Streaming starts sending bytes before that save. With the
   cookie driver the new session payload cannot reach the client, because the headers are already sent.
   Streamed actions also cannot send a regenerated session cookie or other late response headers.
 

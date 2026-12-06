@@ -570,8 +570,39 @@ impl Replay {
         self.matcher.matches_update(self.update, host, path)
     }
 
-    pub(crate) fn router(self) -> axum::Router {
-        self.real.clone().layer(axum::Extension(Arc::new(self)))
+    pub(crate) fn router(self, output_limit: usize) -> axum::Router {
+        let replay = Arc::new(self);
+        let real = replay.real.clone();
+        real.layer(axum::middleware::from_fn(
+            move |mut request: axum::extract::Request, next: axum::middleware::Next| {
+                let replay = replay.clone();
+                async move {
+                    let path = request.uri().path();
+                    // Before the Laravel kernel, proxy and route metadata are
+                    // unavailable. This generic-host check only chooses where
+                    // to start the producer. Web ingress checks the actual
+                    // handler before consuming any bytes or exposing a writer.
+                    let candidate = request.method() == Method::POST
+                        && replay.matcher.matches_update(replay.update, "", path);
+                    request.extensions_mut().insert(replay);
+                    if !candidate {
+                        return next.run(request).await;
+                    }
+                    // Start the whole kernel in the producer, including app
+                    // middleware explicitly prepended ahead of our provider.
+                    // Session finalization still runs before the last frame.
+                    crate::stream::run(output_limit, move |writer| async move {
+                        request.extensions_mut().insert(writer);
+                        Ok(Response::from_http(next.run(request).await))
+                    })
+                    .await
+                    .map_or_else(
+                        |error| axum::response::IntoResponse::into_response(error.status()),
+                        Response::into_http,
+                    )
+                }
+            },
+        ))
     }
 
     pub(crate) async fn authorize(

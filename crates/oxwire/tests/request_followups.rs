@@ -173,7 +173,8 @@ impl Picker {
 }
 
 #[test]
-fn action_models_load_only_for_well_formed_calls_and_require_separate_authorization() {
+fn action_models_load_only_for_well_formed_calls_and_require_separate_authorization()
+-> std::result::Result<(), serde_json::Error> {
     oxwire::test::run(async {
         let app = app(None);
         let mut picker = oxwire::test::<Picker>(&app)
@@ -261,12 +262,13 @@ fn action_models_load_only_for_well_formed_calls_and_require_separate_authorizat
             .await
             .assert_ok()
             .assert_returned(Value::Null);
-        let response: Value = serde_json::from_str(picker.response().body()).unwrap();
+        let response: Value = serde_json::from_str(picker.response().body())?;
         assert_eq!(
             response["components"][0]["effects"]["returnsMeta"],
             json!([{"status": 404}])
         );
-    });
+        Ok(())
+    })
 }
 
 fn app(shadow: Option<laravel::http::Method>) -> Application {
@@ -275,7 +277,7 @@ fn app(shadow: Option<laravel::http::Method>) -> Application {
         .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
         .with_env("SESSION_DRIVER", "memory")
         .with_middleware(|global, _| {
-            global.append(GlobalTenant);
+            global.prepend(GlobalTenant);
         })
         .with_providers(|providers| {
             providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));

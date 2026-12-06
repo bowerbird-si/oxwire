@@ -294,7 +294,7 @@ impl<T: Component> TestBuilder<T> {
             crate::config::resolve_endpoint(&parameterized_page(&config.update_path()), |name| {
                 self.route_params.get(name).cloned()
             })
-            .expect("missing or invalid Oxwire test page route parameter")
+            .unwrap_or_else(|| panic!("missing or invalid Oxwire test page route parameter"))
         };
         let page = if query.is_empty() {
             format!("{origin}{path}")
@@ -665,7 +665,7 @@ impl<T: Component> Testable<T> {
                 &self
                     .update
                     .clone()
-                    .expect("Oxwire test page did not resolve an update URL"),
+                    .unwrap_or_else(|| panic!("Oxwire test page did not resolve an update URL")),
                 Some(payload),
                 Extensions::new(),
                 cross_site,

@@ -457,6 +457,7 @@ fn concurrent_first_mounts_share_a_binding_in_both_session_drivers() -> TestResu
     })
 }
 
+static SCOPED_GUARDS: AtomicUsize = AtomicUsize::new(0);
 static SCOPED_BOOTS: AtomicUsize = AtomicUsize::new(0);
 static SCOPED_ACTIONS: AtomicUsize = AtomicUsize::new(0);
 static SCOPED_LOADS: AtomicUsize = AtomicUsize::new(0);
@@ -476,7 +477,12 @@ impl WireModel for TenantRecord {
     }
 }
 
-#[oxwire::component(template = "<div>Tenant editor</div>")]
+async fn scoped_guard(_: &mut GuardCx) -> Result<()> {
+    SCOPED_GUARDS.fetch_add(1, Ordering::SeqCst);
+    Ok(())
+}
+
+#[oxwire::component(template = "<div>Tenant editor</div>", guard = scoped_guard)]
 #[derive(Serialize, Deserialize, Default)]
 struct TenantEditor {}
 
@@ -563,7 +569,7 @@ fn strict_dynamic_route_rejects_cross_tenant_posts_and_mixed_bundles_before_load
                     routes.get("/as-one", login_one);
                     routes
                         .get(
-                            "/edit/{tenant}",
+                            "/pages/edit/{tenant}",
                             oxwire::page::<TenantEditor>()
                                 .layout("security::guard-layout")
                                 .handler(),
@@ -572,7 +578,7 @@ fn strict_dynamic_route_rejects_cross_tenant_posts_and_mixed_bundles_before_load
                         .middleware(TenantCanEdit);
                     routes
                         .get(
-                            "/read/{tenant}",
+                            "/pages/read/{tenant}",
                             oxwire::page::<Public>()
                                 .layout("security::guard-layout")
                                 .handler(),
@@ -585,14 +591,16 @@ fn strict_dynamic_route_rejects_cross_tenant_posts_and_mixed_bundles_before_load
         let (200, cookie, csrf) = get(&router, "/as-one", "").await? else {
             return Err("login failed".into());
         };
-        let (200, _, editor) = get(&router, "/edit/orchard", &cookie).await? else {
+        let (200, _, editor) = get(&router, "/pages/edit/orchard", &cookie).await? else {
             return Err("editor mount failed".into());
         };
-        assert_eq!(get(&router, "/edit/grove", &cookie).await?.0, 403);
-        let (200, _, reader) = get(&router, "/read/grove", &cookie).await? else {
+        assert_eq!(get(&router, "/pages/edit/grove", &cookie).await?.0, 403);
+        let (200, _, reader) = get(&router, "/pages/read/grove", &cookie).await? else {
             return Err("reader mount failed".into());
         };
         let mounted = SCOPED_BOOTS.load(Ordering::SeqCst);
+        let guarded = SCOPED_GUARDS.load(Ordering::SeqCst);
+        assert!(guarded > 0);
         assert!(mounted > 0);
         let editor = json!({
             "snapshot": attribute(&editor, "wire:snapshot")?, "updates": {},
@@ -625,11 +633,13 @@ fn strict_dynamic_route_rejects_cross_tenant_posts_and_mixed_bundles_before_load
                 let body: Value = serde_json::from_slice(&to_bytes(response.into_body(), 2_000_000).await?)?;
                 assert_eq!(body["components"][0]["effects"]["returns"], json!(["orchard:42"]));
             } else {
+                assert_eq!(SCOPED_GUARDS.load(Ordering::SeqCst), guarded);
                 assert_eq!(SCOPED_BOOTS.load(Ordering::SeqCst), mounted);
                 assert_eq!(SCOPED_ACTIONS.load(Ordering::SeqCst), 0);
                 assert_eq!(SCOPED_LOADS.load(Ordering::SeqCst), 0);
             }
         }
+        assert_eq!(SCOPED_GUARDS.load(Ordering::SeqCst), guarded + 1);
         assert!(SCOPED_BOOTS.load(Ordering::SeqCst) > mounted);
         assert_eq!(SCOPED_ACTIONS.load(Ordering::SeqCst), 1);
         assert_eq!(SCOPED_LOADS.load(Ordering::SeqCst), 1);
