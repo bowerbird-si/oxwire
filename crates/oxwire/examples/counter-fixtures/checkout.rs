@@ -118,7 +118,9 @@ impl Checkout {
     }
 
     pub async fn pick(&mut self, #[cx] cx: &mut Cx) -> Result<serde_json::Value> {
-        let overrides = [("items".into(), json!([{"name": ""}, {"name": "  Override  "}]))].into();
+        let overrides = [("items".into(), json!([{"name": ""}, {"name": "  Override  "}]))]
+            .into_iter()
+            .collect();
         let data = cx
             .validate_component_only("form.items.1.name", self)
             .data_overrides(overrides)

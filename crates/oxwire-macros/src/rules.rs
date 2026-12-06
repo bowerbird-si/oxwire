@@ -19,14 +19,18 @@ pub(super) fn expand(input: DeriveInput) -> Result<Tokens> {
     let mut clauses = Vec::new();
     for field in &fields.named {
         let Some(ident) = &field.ident else { continue };
-        let raw = ident.to_string();
-        let field_name = serde_names(&field.attrs, true, false)?
-            .unwrap_or_else(|| apply_case(raw.trim_start_matches("r#"), serde_rename.as_deref()));
-        for attr in field
+        let mut attributes = field
             .attrs
             .iter()
             .filter(|a| a.path().is_ident("rules") || a.path().is_ident("validate"))
-        {
+            .peekable();
+        if attributes.peek().is_none() {
+            continue;
+        }
+        let raw = ident.to_string();
+        let field_name = serde_names(&field.attrs, true, false)?
+            .unwrap_or_else(|| apply_case(raw.trim_start_matches("r#"), serde_rename.as_deref()));
+        for attr in attributes {
             if has_serde_skip(&field.attrs)? {
                 return Err(syn::Error::new(
                     attr.span(),
