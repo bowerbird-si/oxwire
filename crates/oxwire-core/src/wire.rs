@@ -344,20 +344,32 @@ impl Shape {
         }
     }
 
-    /// Omit protected members from a validated hook argument.
+    /// Strip protected echoes to determine whether there is a writable change.
     pub fn without_echoes(self, value: Value) -> Option<Value> {
-        self.project_write(value, false, false)
+        self.project_write(value, false, false, &|_| false, &mut Vec::new())
     }
 
-    /// Keep writable data and the selectors needed for a validated live edit.
+    /// Keep writable data and verified selectors for post-hook assignment.
     pub fn writable_value(self, value: Value, keep_id: bool) -> Option<Value> {
-        self.project_write(value, true, keep_id)
+        self.project_write(value, true, keep_id, &|_| true, &mut Vec::new())
     }
 
-    fn project_write(self, value: Value, for_commit: bool, keep_id: bool) -> Option<Value> {
+    /// Deliver selectors for collection entries and newly created named rows.
+    pub fn hook_value(self, value: Value, is_new: impl Fn(&[String]) -> bool) -> Option<Value> {
+        self.project_write(value, true, is_new(&[]), &is_new, &mut Vec::new())
+    }
+
+    fn project_write(
+        self,
+        value: Value,
+        collection_ids: bool,
+        keep_id: bool,
+        named_id: &impl Fn(&[String]) -> bool,
+        path: &mut Vec<String>,
+    ) -> Option<Value> {
         match (self, value) {
             (Self::Option(inner) | Self::Tagged { inner, .. }, value) => {
-                inner().project_write(value, for_commit, keep_id)
+                inner().project_write(value, collection_ids, keep_id, named_id, path)
             }
             (Self::Struct { fields, key, .. }, Value::Object(mut object)) => {
                 let was_empty = object.is_empty();
@@ -367,12 +379,16 @@ impl Shape {
                     };
                     let shape = (field.shape)();
                     if key == Some(name.as_str()) {
-                        return keep_id;
+                        return keep_id || (!path.is_empty() && named_id(path));
                     }
                     if field.locked || protected_echo(shape) {
                         return false;
                     }
-                    if let Some(child) = shape.project_write(std::mem::take(value), for_commit, false) {
+                    path.push(name.clone());
+                    let child =
+                        shape.project_write(std::mem::take(value), collection_ids, false, named_id, path);
+                    path.pop();
+                    if let Some(child) = child {
                         *value = child;
                         true
                     } else {
@@ -385,8 +401,12 @@ impl Shape {
                 let mut visible = values.is_empty();
                 let values = values
                     .into_iter()
-                    .map(|value| {
-                        let child = inner().project_write(value, for_commit, for_commit);
+                    .enumerate()
+                    .map(|(index, value)| {
+                        path.push(index.to_string());
+                        let child =
+                            inner().project_write(value, collection_ids, collection_ids, named_id, path);
+                        path.pop();
                         visible |= child.is_some();
                         child.unwrap_or_default()
                     })
@@ -399,8 +419,17 @@ impl Shape {
             ) => {
                 let ordered = matches!(self, Self::Ordered(_, _) | Self::OrderedMap(_));
                 let mut visible = values.is_empty();
-                values.retain(|_, value| {
-                    match inner().project_write(std::mem::take(value), for_commit, for_commit) {
+                values.retain(|key, value| {
+                    path.push(key.clone());
+                    let child = inner().project_write(
+                        std::mem::take(value),
+                        collection_ids,
+                        collection_ids,
+                        named_id,
+                        path,
+                    );
+                    path.pop();
+                    match child {
                         Some(child) => {
                             *value = child;
                             visible = true;
@@ -467,6 +496,22 @@ impl Shape {
         }
     }
 
+    /// Ignore nullable and declared synthesizer wrappers when inspecting a path.
+    pub fn unwrapped(mut self) -> Self {
+        while let Self::Option(inner) | Self::Tagged { inner, .. } = self {
+            self = inner();
+        }
+        self
+    }
+
+    /// Whether this whole-value edit could relax keyed collection membership.
+    pub fn guards_collection_members(self) -> bool {
+        match self.unwrapped() {
+            Self::List(element) | Self::Ordered(_, element) => element().protects_membership(),
+            _ => false,
+        }
+    }
+
     /// Hydrate a typed numeric hook argument before PHP's weak assignment.
     pub fn hook_argument(self, value: Value) -> Value {
         match self {
@@ -482,7 +527,13 @@ impl Shape {
                 Value::Bool(_) => coerce(leaf, value),
                 _ => value,
             },
-            Self::Leaf(leaf @ (Leaf::Float | Leaf::Float32)) => coerce(leaf, value),
+            Self::Leaf(leaf @ (Leaf::Float | Leaf::Float32)) => {
+                let value = coerce(leaf, value);
+                value
+                    .as_f64()
+                    .and_then(Number::from_f64)
+                    .map_or(value, Value::Number)
+            }
             _ => value,
         }
     }

@@ -131,16 +131,17 @@ a changed one is rejected. Livewire's locked update hook rejects direct
 writes unconditionally. Literal strings in a consolidated form value are
 not dotted removal operations.
 
-Protected descendant edits are checked for the whole update bundle before
-application hooks run. Locked float echoes use browser numeric
-equality and are discarded without writing. A numeric string is not a
-numeric echo.
+Locked float echoes use browser numeric equality and are discarded
+without writing. A numeric string is not a numeric echo.
 
 ### Sequential property updates
 
 Oxwire validates request grammar, types and bounds before lifecycle hooks.
 Each write checks locks against the current live path before its own
 updating hook, then writes by path. Updated hooks run in order after all
-writes, as in Livewire 4.4.11. An individual denied write never reaches
-its updating hook or state. Earlier allowed writes and hooks can run even
-if a later update fails, in which case no snapshot is returned.
+writes succeed, as in Livewire 4.4.11. A write denied by its lock check
+never reaches its updating hook or state. Earlier allowed hooks can run
+before a later denial. A setter can also fail after its own hook changes
+the target. For example, a protected collection approval cannot follow a
+position to a different keyed owner. Either failure returns no snapshot
+and skips the deferred updated hooks.

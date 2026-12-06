@@ -728,11 +728,19 @@ mod adapter {
         nested: DefaultedRow,
     }
 
+    #[derive(Serialize, Deserialize, Wire, Default)]
+    struct OptionalRowWrapper {
+        nested: Option<DefaultedRow>,
+    }
+
     #[oxwire::component(template = "<div>round six</div>")]
     #[derive(Serialize, Deserialize)]
     struct RoundSix {
         wrapper: RowWrapper,
         count: i32,
+        weight: f64,
+        numbers: Vec<i32>,
+        optional_wrapper: OptionalRowWrapper,
         rows: Vec<ReplacementRow>,
         entries: Option<RowWrapper>,
         #[locked]
@@ -746,6 +754,9 @@ mod adapter {
             serde_json::from_value(json!({
                 "wrapper":{"nested":{"id":12,"title":"before"}},
                 "count":0,
+                "weight":0.0,
+                "numbers":[0],
+                "optional_wrapper":{"nested":null},
                 "rows":[{"id":1,"title":"one","owner":"first"},{"id":2,"title":"two"}],
                 "entries":{"nested":{"id":12,"title":"before"}},
                 "order":{"first":1,"second":2},
@@ -765,7 +776,12 @@ mod adapter {
             self.argument = value.clone();
             match path.segments() {
                 ["rows"] => {
-                    REORDER_HOOKS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    if value.as_array().is_some_and(|rows| {
+                        rows.iter()
+                            .all(|row| row.as_object().is_some_and(|fields| fields.len() == 1))
+                    }) {
+                        REORDER_HOOKS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    }
                     self.rows.push(ReplacementRow {
                         id: 3,
                         owner: "owned by hook".into(),
@@ -890,6 +906,138 @@ mod adapter {
                 .map(String::as_str)
                 .collect::<Vec<_>>(),
             ["first", "second"]
+        );
+    }
+
+    #[tokio::test]
+    async fn whole_parent_creates_nested_optional_row_with_approved_selector() {
+        let app = application();
+        let oracle = fixture();
+        let native = &oracle["updateArguments"]["nestedOptionalCreation"];
+        let mut mounted = oxwire::test::<RoundSix>(&app).mount(()).await;
+        mounted
+            .set("optional_wrapper", json!({"nested":{"id":7,"title":"new"}}))
+            .await
+            .assert_status(200);
+        assert_eq!(mounted.get("optional_wrapper").as_ref(), Some(&native["value"]));
+        assert_eq!(mounted.get("argument").as_ref(), Some(&native["trace"][1][3]));
+        assert_eq!(mounted.get("finished"), Some(json!(["optional_wrapper"])));
+    }
+
+    #[tokio::test]
+    async fn mixed_reorder_passes_selectors_and_writable_fields_to_hook() {
+        let app = application();
+        let oracle = fixture();
+        let native = &oracle["updateArguments"]["mixedReorder"];
+        let mut mounted = oxwire::test::<RoundSix>(&app).mount(()).await;
+        mounted
+            .set(
+                "rows",
+                json!([{"id":2,"title":"written"},{"id":1,"owner":"first"}]),
+            )
+            .await
+            .assert_status(200);
+        assert_eq!(mounted.get("argument").as_ref(), Some(&native["trace"][1][3]));
+        assert_eq!(mounted.instance().rows[0].title, "written");
+        assert_eq!(mounted.instance().rows[1].owner, "first");
+    }
+
+    #[tokio::test]
+    async fn float_property_and_array_slot_hooks_follow_native_value_types() {
+        let app = application();
+        let oracle = fixture();
+        let cases = &oracle["updateArguments"];
+        let mut mounted = oxwire::test::<RoundSix>(&app).mount(()).await;
+        mounted.set("weight", 42).await.assert_status(200);
+        let argument = mounted.get("argument").unwrap();
+        assert_eq!(cases["floatProperty"]["trace"][1][2], "float");
+        assert!(argument.is_f64());
+        assert_eq!(argument, cases["floatProperty"]["trace"][1][3]);
+        assert_eq!(mounted.instance().weight, 42.0);
+
+        mounted.set("numbers.0", "42").await.assert_status(200);
+        assert_eq!(cases["arrayElement"]["trace"][1][2], "string");
+        assert_eq!(
+            mounted.get("argument").as_ref(),
+            Some(&cases["arrayElement"]["trace"][1][3])
+        );
+        // Rust still applies its declared Vec element type at assignment.
+        assert_eq!(mounted.instance().numbers, [42]);
+        assert_eq!(cases["arrayElement"]["value"], json!(["42"]));
+    }
+
+    #[derive(Serialize, Deserialize, Wire)]
+    #[wire(key = "id")]
+    struct CollectionOwner {
+        id: u32,
+        children: Vec<ReplacementRow>,
+    }
+
+    #[oxwire::component(template = "<div>collection owners</div>")]
+    #[derive(Serialize, Deserialize)]
+    struct OwnerSwap {
+        parents: Vec<CollectionOwner>,
+        #[wire(skip)]
+        swapped: bool,
+    }
+
+    impl Default for OwnerSwap {
+        fn default() -> Self {
+            serde_json::from_value(json!({"parents":[
+                {"id":10,"children":[{"id":1,"owner":"first","title":"one"}]},
+                {"id":20,"children":[{"id":2,"owner":"second","title":"two"}]}
+            ]}))
+            .unwrap()
+        }
+    }
+
+    static REJECTED_PARENTS: std::sync::Mutex<Option<Value>> = std::sync::Mutex::new(None);
+
+    impl Drop for OwnerSwap {
+        fn drop(&mut self) {
+            if self.swapped {
+                // Capture live state after rejection, not the last good
+                // client snapshot retained by the test adapter.
+                *REJECTED_PARENTS.lock().unwrap() = Some(json!(self.parents));
+            }
+        }
+    }
+
+    impl oxwire::Hooks for OwnerSwap {
+        fn updating(&mut self, path: &Path<'_>, _: &Value, _: &mut Cx) -> oxwire::Result<()> {
+            assert_eq!(path.segments(), ["parents", "0", "children"]);
+            self.parents.swap(0, 1);
+            self.swapped = true;
+            Ok(())
+        }
+
+        fn updated(&mut self, _: &Path<'_>, _: &mut Cx) -> oxwire::Result<()> {
+            panic!("a rejected replacement must not reach updated");
+        }
+    }
+
+    #[tokio::test]
+    async fn collection_approval_cannot_move_to_a_different_keyed_owner() {
+        let app = application();
+        let oracle = fixture();
+        let native = &oracle["updateArguments"]["ownerSwap"];
+        assert_eq!(native["value"][0]["id"], 20);
+        assert_eq!(
+            native["value"][0]["children"],
+            json!([{"id":1,"title":"written"}])
+        );
+        assert_eq!(native["trace"][2], json!(["updated", "parents.0.children"]));
+        let mut mounted = oxwire::test::<OwnerSwap>(&app).mount(()).await;
+        mounted
+            .set("parents.0.children", json!([{"id":1,"title":"written"}]))
+            .await
+            .assert_status(419);
+        assert_eq!(
+            REJECTED_PARENTS.lock().unwrap().take(),
+            Some(json!([
+                {"id":20,"children":[{"id":2,"owner":"second","title":"two"}]},
+                {"id":10,"children":[{"id":1,"owner":"first","title":"one"}]}
+            ]))
         );
     }
 

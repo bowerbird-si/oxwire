@@ -225,6 +225,13 @@ class ProbeUpdateArguments extends Component
 {
     public static array $trace = [];
     public int $count = 0;
+    public float $weight = 0;
+    public array $numbers = [0];
+    public array $wrapper = ['nested' => null];
+    public array $parents = [
+        ['id' => 10, 'children' => [['id' => 1, 'title' => 'one']]],
+        ['id' => 20, 'children' => [['id' => 2, 'title' => 'two']]],
+    ];
     public array $rows = [['id' => 1], ['id' => 2]];
     public array $entries = ['target' => ['title' => 'before']];
     public ProbeRequiredPair $pair;
@@ -237,6 +244,7 @@ class ProbeUpdateArguments extends Component
     {
         self::$trace[] = ['updating', $path, get_debug_type($value), $value];
         if ($path === 'rows') { $this->rows[] = ['id' => 3]; }
+        if ($path === 'parents.0.children') { $this->parents = array_reverse($this->parents); }
         if ($path === 'entries.target.title') { $this->entries['target'] = 'no longer an array'; }
     }
 
@@ -248,6 +256,11 @@ class ProbeUpdateArguments extends Component
 $updateArguments = [];
 foreach ([
     'integer' => [['count' => '42'], 'count'],
+    'floatProperty' => [['weight' => 42], 'weight'],
+    'arrayElement' => [['numbers.0' => '42'], 'numbers'],
+    'nestedOptionalCreation' => [['wrapper' => ['nested' => ['id' => 7, 'title' => 'new']]], 'wrapper'],
+    'mixedReorder' => [['rows' => [['id' => 2, 'title' => 'written'], ['id' => 1]]], 'rows'],
+    'ownerSwap' => [['parents.0.children' => [['id' => 1, 'title' => 'written']]], 'parents'],
     'fraction' => [['count' => '4.5'], 'count'],
     'reorderWithHookAppend' => [['rows' => [['id' => 2], ['id' => 1]]], 'rows'],
     'incompletePair' => [['count' => '5', 'pair' => ['first' => 'written']], 'pair'],
@@ -278,4 +291,4 @@ $out = [
     'sequential' => $sequential,
     'updateArguments' => $updateArguments,
 ];
-echo json_encode($out, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR).PHP_EOL;
+echo json_encode($out, JSON_PRETTY_PRINT | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR).PHP_EOL;

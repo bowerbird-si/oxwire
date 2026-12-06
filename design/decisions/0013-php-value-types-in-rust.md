@@ -560,15 +560,24 @@ hook. A named struct that contains a keyed descendant merges rather than
 reconstructing that descendant from serde defaults. Protected echoes keep
 their exact stored values and are not passed to hooks. An ordered map must also
 echo its key order. Hook arguments for declared numeric leaves use Livewire's
-numeric hydration before weak assignment. An ID-only reorder delivers
-the collection selectors, not protected field values.
+numeric hydration before weak assignment. A plain array slot has no
+typed numeric property, so its hook receives the submitted scalar even
+when assignment to a Rust container coerces it. Collection replacements
+deliver selectors alongside writable fields and omit protected non-selector
+values. A new named row keeps its approved creation selector through
+both the hook and setter projections.
 
 The setter resolves the writable input against the live path again after
 the hook. Like a native whole-list assignment, an approved collection
 replacement does not retain extra members appended by its own updating hook.
 The pre-hook approval still refuses to omit an existing protected member.
-The setter preserves protected fields of matching rows and can fail if a hook
-makes the path unwritable. Updated callbacks run in input order after all
+This exception is bound to the same uniquely identified collection owner.
+Native PHP assigns at the position left after the hook. Oxwire denies the
+assignment if that position now names a different keyed owner, rather than
+reusing the first owner's approval. When an owner cannot be established,
+the setter uses the strict membership policy. The setter preserves
+protected fields of matching rows and can also fail if the hook makes the
+path unwritable. Updated callbacks run in input order after all
 writes finish.
 
 A denial during approval reaches neither its own updating hook nor the state.

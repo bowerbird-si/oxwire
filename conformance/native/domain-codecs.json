@@ -120,6 +120,148 @@
                 ]
             ]
         },
+        "floatProperty": {
+            "value": 42.0,
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "weight",
+                    "float",
+                    42.0
+                ],
+                [
+                    "updated",
+                    "weight"
+                ]
+            ]
+        },
+        "arrayElement": {
+            "value": [
+                "42"
+            ],
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "numbers.0",
+                    "string",
+                    "42"
+                ],
+                [
+                    "updated",
+                    "numbers.0"
+                ]
+            ]
+        },
+        "nestedOptionalCreation": {
+            "value": {
+                "nested": {
+                    "id": 7,
+                    "title": "new"
+                }
+            },
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "wrapper",
+                    "array",
+                    {
+                        "nested": {
+                            "id": 7,
+                            "title": "new"
+                        }
+                    }
+                ],
+                [
+                    "updated",
+                    "wrapper"
+                ]
+            ]
+        },
+        "mixedReorder": {
+            "value": [
+                {
+                    "id": 2,
+                    "title": "written"
+                },
+                {
+                    "id": 1
+                }
+            ],
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "rows",
+                    "array",
+                    [
+                        {
+                            "id": 2,
+                            "title": "written"
+                        },
+                        {
+                            "id": 1
+                        }
+                    ]
+                ],
+                [
+                    "updated",
+                    "rows"
+                ]
+            ]
+        },
+        "ownerSwap": {
+            "value": [
+                {
+                    "id": 20,
+                    "children": [
+                        {
+                            "id": 1,
+                            "title": "written"
+                        }
+                    ]
+                },
+                {
+                    "id": 10,
+                    "children": [
+                        {
+                            "id": 1,
+                            "title": "one"
+                        }
+                    ]
+                }
+            ],
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "parents.0.children",
+                    "array",
+                    [
+                        {
+                            "id": 1,
+                            "title": "written"
+                        }
+                    ]
+                ],
+                [
+                    "updated",
+                    "parents.0.children"
+                ]
+            ]
+        },
         "fraction": {
             "value": 4,
             "trace": [

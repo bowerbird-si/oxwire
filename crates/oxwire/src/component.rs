@@ -917,6 +917,48 @@ pub(crate) fn property_error(error: crate::PathError) -> laravel::Error {
 pub(crate) struct ApprovedWrite {
     pub(crate) hook_value: Value,
     value: Option<Value>,
+    collection_owners: Option<Vec<Value>>,
+}
+
+// This fingerprint is used only for whole-collection replacements. Named
+// fields are stable; an indexed or mapped slot needs a unique row identity.
+fn collection_owners<T: Wire>(state: &T, path: &[&str]) -> Option<Vec<Value>> {
+    use oxwire_core::__private::Shape;
+
+    let mut owners = Vec::new();
+    let mut parent = T::shape().unwrapped();
+    for (i, segment) in path.iter().enumerate() {
+        let child = parent.shape_at(&[segment])?.unwrapped();
+        let container = matches!(
+            parent,
+            Shape::List(_) | Shape::Map(_) | Shape::OrderedMap(_) | Shape::Ordered(_, _)
+        );
+        if let Shape::Struct { key: Some(key), .. } = child {
+            let mut key_path = path[..=i].to_vec();
+            key_path.push(key);
+            let id = state.read(&key_path).ok()?;
+            if !matches!(id, Value::Number(_) | Value::String(_) | Value::Bool(_)) {
+                return None;
+            }
+            if container {
+                let siblings = state.read(&path[..i]).ok()?;
+                let matches_id = |row: &&Value| row.get(key) == Some(&id);
+                let unique = match &siblings {
+                    Value::Array(rows) => rows.iter().filter(matches_id).take(2).count() == 1,
+                    Value::Object(rows) => rows.values().filter(matches_id).take(2).count() == 1,
+                    _ => false,
+                };
+                if !unique {
+                    return None;
+                }
+            }
+            owners.push(id);
+        } else if container {
+            return None;
+        }
+        parent = child;
+    }
+    Some(owners)
 }
 
 pub(crate) trait Instance: Send {
@@ -1003,7 +1045,16 @@ impl<T: Component> Instance for T {
         path: &crate::Path<'_>,
         write: ApprovedWrite,
     ) -> std::result::Result<(), crate::PathError> {
-        self.edit_after_hook(path.segments(), write.value)?(self);
+        let segments = path.segments();
+        let edit = if let Some(owners) = write.collection_owners {
+            if collection_owners(self, segments).as_ref() != Some(&owners) {
+                return Err(crate::PathError::Protected);
+            }
+            self.edit_after_hook(segments, write.value)?
+        } else {
+            self.edit(segments, write.value)?
+        };
+        edit(self);
         Ok(())
     }
 
@@ -1051,32 +1102,55 @@ impl<T: Component> Instance for T {
             return Ok(Some(ApprovedWrite {
                 hook_value: value.clone(),
                 value: (!remove).then_some(value),
+                collection_owners: None,
             }));
         };
 
-        let mut inner = target;
-        while let Shape::Option(next) | Shape::Tagged { inner: next, .. } = inner {
-            inner = next();
-        }
-        let keep_id = matches!(inner, Shape::Struct { key: Some(_), .. })
-            && self.read(path.segments()).map_or(true, |value| value.is_null());
-        let hook_value = target.without_echoes(value.clone());
-        if hook_value.is_none()
+        let segments = path.segments();
+        if target.without_echoes(value.clone()).is_none()
             && self
-                .read(path.segments())
+                .read(segments)
                 .is_ok_and(|current| target.same_echo_layout(&current, &value))
         {
             return Ok(None);
         }
+
+        let is_new = |relative: &[String]| {
+            let mut full_path: Vec<_> = segments
+                .iter()
+                .copied()
+                .chain(relative.iter().map(String::as_str))
+                .collect();
+            // The projector calls this for keyed structs. Probe just the
+            // key to distinguish creation without projecting the whole row.
+            let Some(Shape::Struct { key: Some(key), .. }) = shape.shape_at(&full_path).map(Shape::unwrapped)
+            else {
+                return false;
+            };
+            full_path.push(key);
+            self.read(&full_path).is_err()
+        };
+        let hook_value = target.hook_value(value.clone(), is_new).unwrap_or_default();
         let value = target
-            .writable_value(value, keep_id)
+            .writable_value(value, is_new(&[]))
             .ok_or_else(|| protocol(Error::Snapshot))?;
-        // An echo-only submission with a changed layout carries just the
-        // selectors from the approved writable projection, never lock echoes.
-        let hook_value = target.hook_argument(hook_value.unwrap_or_else(|| value.clone()));
+        let typed_property = shape
+            .shape_at(&segments[..segments.len() - 1])
+            .is_some_and(|parent| matches!(parent.unwrapped(), Shape::Struct { .. }));
+        let hook_value = if typed_property {
+            target.hook_argument(hook_value)
+        } else {
+            hook_value
+        };
+        let collection_owners = if target.guards_collection_members() {
+            collection_owners(self, segments)
+        } else {
+            None
+        };
         Ok(Some(ApprovedWrite {
             hook_value,
             value: Some(value),
+            collection_owners,
         }))
     }
 

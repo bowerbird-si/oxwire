@@ -26,6 +26,16 @@ bounds still apply. Integers outside JavaScript's safe range require
 `#[wire(as_string)]`. Wrap a number or backed enum in `Option<T>` to let
 a user clear it. Clearing a required numeric field is an error.
 
+## Update order
+
+Oxwire checks the batch's structure, types and size before lifecycle hooks.
+It checks locks against the current state before each individual
+`updating` hook, then assigns that write. A later write can be denied
+after an earlier hook has run. The setter can also fail after its own
+hook changes the target. For example, moving a different keyed row into
+the path does not transfer approval to replace its protected collection.
+The `updated` hooks run only after all assignments succeed.
+
 ## PHP-compatible value types
 
 Use ordinary Rust types for plain values. These types emit Livewire's

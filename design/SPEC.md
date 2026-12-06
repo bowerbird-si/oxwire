@@ -62,7 +62,7 @@ defines that and how each feature is proven.
 | Client | Livewire's prebuilt `livewire.min.js` and `livewire.csp.min.js`, byte for byte, from tag v4.4.11 (commit `53f6c77`, 1 December 2026). No WASM, no fork ([0002](decisions/0002-livewire-js-unchanged.md), [0003](decisions/0003-pin-livewire-4-4-11.md)). |
 | Protocol | Livewire 4's envelope, snapshot, memo, effects, markers and status codes. Oxwire's own checksum, which the client never reads. |
 | State | A plain Rust struct with serde. Types come from the struct, never from the wire. Containers go out in the `[value, {"s":"arr"}]` shape the client expects, with constant meta that Oxwire never reads ([0004](decisions/0004-transport-encoding.md)). |
-| Updates | A derive generates a typed setter and a write policy per field path. Locked, model and upload fields, and the parents that contain them, are protected before any value is decoded. |
+| Updates | A derive generates a typed setter and a write policy per field path. After batch structural validation, each write checks the live path and protected descendants before its own updating hook. |
 | Actions | A compile-time table of the `pub` methods in `#[oxwire::actions]`. Nothing else is callable. |
 | Signing | HMAC-SHA256 over the exact snapshot bytes ([0005](decisions/0005-byte-exact-snapshot-mac.md)), with keys derived from `APP_KEY` by HKDF, one label per purpose. Previous keys accepted, constant-time compare, failures rate-limited. |
 | Binding | Session binding is opt-in (`session`, `strict`) and off by default, for parity ([0006](decisions/0006-session-binding-opt-in.md)). |
