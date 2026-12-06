@@ -233,6 +233,18 @@ impl Admission {
                 ));
             }
         }
+        for (setting, value) in [
+            ("work_limit", config.work_limit),
+            ("max_blade_iterations", Some(config.max_blade_iterations)),
+            ("max_blade_expansions", Some(config.max_blade_expansions)),
+        ] {
+            if value == Some(0) {
+                return Err(laravel::abort_with(
+                    500,
+                    format!("Oxwire {setting} must be greater than zero"),
+                ));
+            }
+        }
         let max_cap = pool.blocking.saturating_sub(pool.workers.saturating_add(1));
         let cap = config
             .render_concurrency
@@ -251,6 +263,8 @@ impl Admission {
             timeout: config.render_timeout,
             blade_limits: Limits {
                 output: config.max_output_bytes,
+                iterations: config.max_blade_iterations,
+                expansion: config.max_blade_expansions,
                 ..Limits::default()
             },
             work_limit: config.work_limit,

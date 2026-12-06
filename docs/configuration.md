@@ -32,8 +32,10 @@ The dotted names below describe fields, not environment variable names.
 | `oxwire.render_concurrency` | Half the runtime's blocking pool, capped by worker headroom | Maximum admitted pages or update bundles. Set an explicit cap with `Some(n)`. |
 | `oxwire.admission_timeout` | 5 seconds | Time a request can wait for admission before returning 503. |
 | `oxwire.render_timeout` | 30 seconds | Deadline from admission. Returns 504, or clean EOF if an update already streamed a frame. |
-| `oxwire.work_limit` | `None` (unlimited) | Optional request-wide limit on Blade evaluation work. |
-| `oxwire.max_output_bytes` | `8388608` (8 MiB) | Aggregate rendered HTML budget and, separately, total encoded stream frame budget. |
+| `oxwire.work_limit` | `None` (unlimited) | Optional request-wide limit on Blade evaluation work. Zero is rejected at boot. |
+| `oxwire.max_output_bytes` | `8388608` (8 MiB) | Request-wide Blade output allowance, including intermediate output. Nested output is charged again at each enclosing level. The same value independently caps final HTML and total encoded stream frames. |
+| `oxwire.max_blade_iterations` | `100000` | Total Blade loop iterations per request. Zero is rejected at boot. |
+| `oxwire.max_blade_expansions` | `100000` | Total Blade collection expansion entries per request. Zero is rejected at boot. |
 | `oxwire.max_download_bytes` | `10485760` (10 MiB) | Maximum unencoded bytes per collected download. Livewire has no equivalent cap. |
 | `oxwire.pagination_theme` | `PaginationTheme::Tailwind` | Selects the view returned by `oxwirePaginationView()` and `oxwirePaginationView(true)`. |
 | `oxwire.payload` | `Limits::default()` | Update envelope limits below. |
@@ -183,12 +185,12 @@ the same output, iteration and collection-expansion allowances. Intermediate
 Blade output counts even if it is later discarded. Oxwire also caps the final
 HTML and encoded stream frames separately.
 
-To opt in, start with 1,073,741,824 work units, the value of Oxblade's
-`oxblade::engine::RECOMMENDED_WORK_LIMIT`.
+To opt in, start with 1,073,741,824 work units, available as
+`oxwire::RECOMMENDED_WORK_LIMIT`.
 
 ```rust
 .with_config(|config, _| {
-    config.section_mut::<OxwireConfig>().work_limit = Some(1_073_741_824);
+    config.section_mut::<OxwireConfig>().work_limit = Some(oxwire::RECOMMENDED_WORK_LIMIT);
 })
 ```
 

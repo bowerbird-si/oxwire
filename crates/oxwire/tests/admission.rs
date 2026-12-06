@@ -159,6 +159,9 @@ fn app(config: OxwireConfig) -> Result<Application> {
                         oxwire::view("admission::budget", serde_json::json!({"mode": mode}))
                     },
                 );
+                routes.get("/outside-admission", || async {
+                    oxwire::render_hook_view(&laravel::view::view("admission::budget-hook", ()))
+                });
                 routes.get("/slow-sync", || async { oxwire::view("admission::slow", ()) });
             });
         })
@@ -290,6 +293,17 @@ impl DeadlineProbe {
 
     pub async fn record(&mut self) {
         ACTIONS.fetch_add(1, SeqCst);
+    }
+
+    pub async fn render_hook(&mut self) -> Result<()> {
+        self.proof =
+            oxwire::render_hook_view(&laravel::view::view("admission::budget-hook", ()))?.to_string();
+        Ok(())
+    }
+
+    pub async fn stream_then_render_hook(&mut self, #[cx] cx: &mut oxwire::Cx) -> Result<()> {
+        cx.stream("status").append("first").await?;
+        self.render_hook().await
     }
 
     pub async fn before_commit(&mut self) {
@@ -759,7 +773,7 @@ fn deferred_view_keeps_response_status_headers_fragment_and_test_metadata() -> R
 }
 
 #[test]
-fn boot_rejects_both_zero_timeouts() -> Result<()> {
+fn boot_rejects_zero_timeouts_and_blade_limits() -> Result<()> {
     oxwire::test::run(bounded(async {
         for (setting, config) in [
             (
@@ -773,6 +787,27 @@ fn boot_rejects_both_zero_timeouts() -> Result<()> {
                 "render_timeout",
                 OxwireConfig {
                     render_timeout: Duration::ZERO,
+                    ..config()
+                },
+            ),
+            (
+                "work_limit",
+                OxwireConfig {
+                    work_limit: Some(0),
+                    ..config()
+                },
+            ),
+            (
+                "max_blade_iterations",
+                OxwireConfig {
+                    max_blade_iterations: 0,
+                    ..config()
+                },
+            ),
+            (
+                "max_blade_expansions",
+                OxwireConfig {
+                    max_blade_expansions: 0,
                     ..config()
                 },
             ),
@@ -944,11 +979,12 @@ fn capture_rejects_new_mounts_and_reused_stubs_but_allows_literal_snapshot_text(
 }
 
 #[oxwire::component(
-    template = r#"<i>@if(heavy)@let(padding = str::repeat('x', 8192)){{ str::repeat('x', 2500) }}@endif</i>"#
+    template = r#"<i>@if(heavy)@let(padding = str::repeat('x', 8192)){{ str::repeat('x', 2500) }}@endif @if(collection)@foreach(item in [1, 2, 3, 4]){{ item }}@endforeach @endif</i>"#
 )]
 #[derive(Default, Serialize, Deserialize)]
 struct BudgetWorker {
     heavy: bool,
+    collection: bool,
 }
 
 #[oxwire::actions]
@@ -957,16 +993,31 @@ impl BudgetWorker {
         self.heavy = heavy.unwrap_or_default();
     }
 
+    pub fn render_collection(&mut self) {
+        self.collection = true;
+    }
+
     pub fn render_heavy(&mut self) {
         self.heavy = true;
     }
 }
 
 #[oxwire::component(
-    template = r#"<section><oxwire:budget-worker key="first" :heavy="true" /><oxwire:budget-worker key="second" :heavy="true" /></section>"#
+    template = r#"<section>@if(first)<oxwire:budget-worker key="first" :heavy="true" />@endif @if(second)<oxwire:budget-worker key="second" :heavy="true" />@endif</section>"#
 )]
 #[derive(Default, Serialize, Deserialize)]
-struct BudgetBranch {}
+struct BudgetBranch {
+    first: bool,
+    second: bool,
+}
+
+#[oxwire::actions]
+impl BudgetBranch {
+    fn mount(&mut self, first: bool, second: bool) {
+        self.first = first;
+        self.second = second;
+    }
+}
 
 #[oxwire::component(template = "<i>@if(heavy){{ str::repeat('x', 1800) }}@endif</i>")]
 #[derive(Default, Serialize, Deserialize)]
@@ -990,12 +1041,15 @@ impl BudgetHook {
 fn parent_and_nested_children_share_output_limit() -> Result<()> {
     oxwire::test::run(async {
         let router = OxwireServiceProvider::router(app(OxwireConfig {
-            max_output_bytes: 9_000,
+            max_output_bytes: 18_000,
             ..config()
         })?)
         .await?;
-        let (status, html) = request(router.clone(), "/budget/one").await;
-        assert_eq!(status, 200, "{html}");
+        for path in ["/budget/one", "/budget/other"] {
+            let (status, html) = request(router.clone(), path).await;
+            assert_eq!(status, 200, "{path} must fit on its own");
+            assert!(html.contains(&"x".repeat(2500)));
+        }
         assert_eq!(request(router, "/budget/two").await.0, 413);
         Ok(())
     })
@@ -1072,4 +1126,112 @@ fn update_roots_share_work_and_each_update_gets_a_fresh_budget() -> Result<()> {
         }
         Ok(())
     })
+}
+
+#[test]
+fn hook_views_require_admission_and_render_from_update_actions() -> Result<()> {
+    oxwire::test::run(bounded(async {
+        let router = OxwireServiceProvider::router(app(config())?).await?;
+        let (status, body) = request(router.clone(), "/outside-admission").await;
+        assert_eq!(status, 500);
+        assert!(body.contains("without admission"));
+        let update = update_request(router.clone(), "render_hook").await;
+        let response = send(router, update).await;
+        assert_eq!(response.status(), 200);
+        let body = to_bytes(response.into_body(), 2_000_000).await?;
+        assert!(String::from_utf8_lossy(&body).contains(&"h".repeat(3500)));
+        Ok(())
+    }))
+}
+
+#[test]
+fn streaming_blade_limit_returns_413_before_commit_and_clean_eof_after_commit() -> Result<()> {
+    oxwire::test::run(bounded(async {
+        let router = OxwireServiceProvider::router(app(OxwireConfig {
+            max_output_bytes: 3000,
+            ..config()
+        })?)
+        .await?;
+        let update = update_request(router.clone(), "render_hook").await;
+        let response = send(router.clone(), update).await;
+        assert_eq!(response.status(), 413);
+        assert!(!response.headers().contains_key("x-livewire-stream"));
+        let update = update_request(router.clone(), "stream_then_render_hook").await;
+        let response = send(router, update).await;
+        assert_eq!(response.status(), 200);
+        assert_eq!(response.headers()["x-livewire-stream"], "1");
+        let body = to_bytes(response.into_body(), 2_000_000).await?;
+        let frame: serde_json::Value = serde_json::from_slice(&body)?;
+        assert_eq!(frame["body"]["content"], "first");
+        assert!(frame.get("components").is_none());
+        Ok(())
+    }))
+}
+
+#[test]
+fn update_roots_share_blade_iterations_and_expansions() -> Result<()> {
+    oxwire::test::run(bounded(async {
+        for (config, limit) in [
+            (
+                OxwireConfig {
+                    max_blade_iterations: 6,
+                    ..config()
+                },
+                "loop iteration",
+            ),
+            (
+                OxwireConfig {
+                    max_blade_expansions: 12,
+                    ..config()
+                },
+                "collection expansion",
+            ),
+        ] {
+            let router = OxwireServiceProvider::router(app(config)?).await?;
+            let initial = send(
+                router.clone(),
+                Request::get("http://app.test/budget/bundle").body(Body::empty())?,
+            )
+            .await;
+            assert_eq!(initial.status(), 200);
+            let (parts, body) = initial.into_parts();
+            let body = to_bytes(body, 2_000_000).await?;
+            let html = std::str::from_utf8(&body)?;
+            let single = payload_request(html, &parts.headers, "render_collection");
+            let response = send(router.clone(), single).await;
+            assert_eq!(response.status(), 200, "one root must fit the {limit} cap");
+
+            let bundle = bundle_request(html, &parts.headers, "render_collection", 2);
+            let response = send(router, bundle).await;
+            assert_eq!(response.status(), 413, "expected the {limit} cap to be shared");
+        }
+        Ok(())
+    }))
+}
+
+#[test]
+fn lazy_placeholders_share_the_page_blade_allowance() -> Result<()> {
+    oxwire::test::run(bounded(async {
+        let router = OxwireServiceProvider::router(app(OxwireConfig {
+            max_blade_iterations: 6,
+            component_placeholder: Some("admission::budget-placeholder".into()),
+            ..config()
+        })?)
+        .await?;
+        let (status, html) = request(router.clone(), "/budget/lazy-one").await;
+        assert_eq!(status, 200, "{html}");
+        assert!(html.contains("__lazyLoad"));
+        assert!(html.contains("pending 1234"));
+        let (status, body) = request(router, "/budget/lazy-two").await;
+        assert_eq!(
+            status,
+            413,
+            "{}",
+            body.split("<title>")
+                .nth(1)
+                .and_then(|title| title.split("</title>").next())
+                .unwrap_or("")
+        );
+        Ok(())
+    }))
 }

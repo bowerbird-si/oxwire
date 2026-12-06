@@ -56,11 +56,11 @@ pub struct OxwireConfig {
     pub admission_timeout: std::time::Duration,
     /// Maximum elapsed time from admission before returning 504.
     pub render_timeout: std::time::Duration,
-    /// Optional request-wide Blade evaluation work allowance. None is unlimited.
+    /// Optional request-wide Blade work allowance. None is unlimited. Zero is invalid.
     ///
     /// ```
     /// let config = oxwire::OxwireConfig {
-    ///     work_limit: Some(oxblade::engine::RECOMMENDED_WORK_LIMIT),
+    ///     work_limit: Some(oxwire::RECOMMENDED_WORK_LIMIT),
     ///     ..Default::default()
     /// };
     /// assert_eq!(config.work_limit, Some(1_073_741_824));
@@ -74,8 +74,24 @@ pub struct OxwireConfig {
     pub max_download_bytes: usize,
     /// Render a component before delivering its redirect (off by default).
     pub render_on_redirect: bool,
-    /// Maximum aggregate rendered bytes, including final response HTML.
+    /// Byte cap applied independently to shared Blade output, final HTML and encoded stream frames.
     pub max_output_bytes: usize,
+
+    /// Total Blade loop iterations across an admitted request. Must be nonzero.
+    ///
+    /// ```
+    /// let config = oxwire::OxwireConfig { max_blade_iterations: 50_000, ..Default::default() };
+    /// assert_eq!(config.max_blade_iterations, 50_000);
+    /// ```
+    pub max_blade_iterations: usize,
+
+    /// Total Blade collection expansion entries across an admitted request. Must be nonzero.
+    ///
+    /// ```
+    /// let config = oxwire::OxwireConfig { max_blade_expansions: 50_000, ..Default::default() };
+    /// assert_eq!(config.max_blade_expansions, 50_000);
+    /// ```
+    pub max_blade_expansions: usize,
 }
 
 impl Default for OxwireConfig {
@@ -115,6 +131,8 @@ impl Default for OxwireConfig {
             max_download_bytes: 10 * 1024 * 1024,
             render_on_redirect: false,
             max_output_bytes: 8 * 1024 * 1024,
+            max_blade_iterations: oxblade::engine::Limits::default().iterations,
+            max_blade_expansions: oxblade::engine::Limits::default().expansion,
         }
     }
 }

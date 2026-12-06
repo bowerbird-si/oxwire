@@ -147,6 +147,15 @@ pub fn has_livewire_header(request: &laravel::http::Request) -> bool {
 }
 
 pub use config::{BindMode, OxwireConfig};
+/// Recommended starting allowance for opt-in Blade work metering.
+///
+/// ```
+/// let config = oxwire::OxwireConfig {
+///     work_limit: Some(oxwire::RECOMMENDED_WORK_LIMIT),
+///     ..Default::default()
+/// };
+/// ```
+pub use oxblade::engine::RECOMMENDED_WORK_LIMIT;
 pub use page::{Page, PageView, page, page_named, render_hook_view, view};
 pub use pagination::{PaginationTheme, Paginators};
 pub use provider::OxwireServiceProvider;

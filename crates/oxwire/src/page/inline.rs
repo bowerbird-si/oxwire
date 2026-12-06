@@ -106,11 +106,8 @@ pub(super) fn render_blade(view: &View, request: &RequestContext<'_>) -> Result<
 /// ```
 pub fn render_hook_view(view: &View) -> Result<Html> {
     let request = blade_request()?;
-    crate::runtime::sync_lifecycle(|| {
-        check()?;
-        let rendered = render_blade(view, &request).and_then(html);
-        check()?;
-        rendered
+    crate::runtime::in_place(|| {
+        crate::runtime::sync_lifecycle(|| render_blade(view, &request).and_then(html))
     })
 }
 

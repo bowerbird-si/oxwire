@@ -18,10 +18,8 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 - Add the opt-in `oxwire.work_limit` and `oxwire::render_hook_view` for Blade views
   rendered inside lifecycle hooks and actions.
-- Use Oxblade 0.3.3 to share output, iteration, expansion and work allowances
-  across every component in an admitted page or update bundle. Blade budget
-  exhaustion returns 413 before the response is committed.
-
+- Configure request-wide Blade iteration and collection expansion limits with
+  `oxwire.max_blade_iterations` and `oxwire.max_blade_expansions`.
 - Publish the bundled Tailwind and Bootstrap pagination views with
   `oxwire:publish-pagination`. Choose a theme in app config or a view per component.
 - Replace local upload throttling with app middleware and opt into provider preview
@@ -66,6 +64,10 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   opt-in `testing` feature.
 
 ### Changed
+
+- **Breaking:** Blade limits now span the entire update bundle instead of resetting
+  for each root. Before the response is committed, Blade limit errors return 413
+  where they previously returned 500.
 
 - **Breaking:** Exhaustive `OxwireConfig` struct literals must supply `pagination_theme`.
   Add `pagination_theme: PaginationTheme::Tailwind` or use `..Default::default()`.
