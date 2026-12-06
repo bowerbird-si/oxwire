@@ -758,7 +758,18 @@ async fn process_update(
                     // searching its action table.
                     method if lifecycle_method(method) => return Err(laravel::abort(500)),
                     "_startUpload" | "_finishUpload" | "_uploadErrored" | "_removeUpload" => {
-                        crate::upload::call(entry, instance.as_mut(), runtime, &memo, &mut cx, &call).await?
+                        // Keep the storage future out of the update state machine. In
+                        // debug builds the S3 client can overflow a Tokio worker stack
+                        // when its future is nested inline in the update handler.
+                        Box::pin(crate::upload::call(
+                            entry,
+                            instance.as_mut(),
+                            runtime,
+                            &memo,
+                            &mut cx,
+                            &call,
+                        ))
+                        .await?
                     }
                     _ => instance.call(&mut cx, call).await?,
                 }
