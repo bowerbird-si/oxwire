@@ -76,6 +76,16 @@ metadata stays on the response. Full-page routes made with `oxwire::page()`
 already use the inline renderer. An ordinary Laravel view cannot mount an
 Oxwire tag without admission.
 
+Place transaction, tenant, locale, and response-cache middleware that must
+cover rendering in the web group before Oxwire's render middleware.
+Route-level middleware around `oxwire::view()` and `oxwire::page()` sees
+a deferred response and finishes before Blade runs, so it cannot scope
+component mounts or cache the rendered body.
+
+Do not render component tags or Oxwire effect blocks from inside lifecycle
+hooks. Return view data from the hook and put those tags and blocks in the
+component template.
+
 A child mounts and finishes where Blade reaches its tag, before the next
 sibling runs. Templates, creators, and composers run once per view render.
 `rendered` receives the original HTML with the component's `wire:id` and

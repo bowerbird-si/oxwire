@@ -18,7 +18,7 @@ site.
   5. [MAC the exact snapshot bytes](decisions/0005-byte-exact-snapshot-mac.md)
   6. [Session binding is opt-in and off by default](decisions/0006-session-binding-opt-in.md)
   7. [Persistent middleware through route matching](decisions/0007-persistent-middleware-route-matching.md)
-  8. [A two-pass render for async child mounts](decisions/0008-two-pass-render.md)
+  8. [A two-pass render for async child mounts (superseded)](decisions/0008-two-pass-render.md)
   9. [Full Livewire 4 parity in v0.1, as idiomatic Rust](decisions/0009-full-parity-idiomatic-rust.md)
   10. [Core transport and write boundaries](decisions/0010-core-boundaries.md)
   11. [Laravel stack order across async component mounts](decisions/0011-laravel-stack-order.md)

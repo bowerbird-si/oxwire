@@ -667,6 +667,7 @@ struct Frame {
     page: bool,
     inline: Option<Arc<str>>,
     placeholder: bool,
+    capturing_effect: bool,
     capture_security: bool,
     security_request: Option<Parts>,
     layout_slots: Option<LayoutSlots>,
@@ -688,6 +689,7 @@ impl Frame {
             page,
             inline: None,
             placeholder: false,
+            capturing_effect: false,
             capture_security: false,
             security_request: None,
             layout_slots: None,
@@ -1057,20 +1059,25 @@ fn try_extensions(
         .directive_fn("oxwireScriptConfig", move |_, output, _| {
             output.raw(&script_directive(&script_config_options, Scripts::Config)?)
         })?
-        .block_directive_fn("script", "endscript", |args, body, out, context| {
-            out.raw(&capture(Kind::Script, args, body.as_str(), context)?)
+        .block_directive_fn_lazy("script", "endscript", |args, body, out, context| {
+            out.raw(&capture(Kind::Script, args, body, context)?)
         })?
-        .block_directive_fn("assets", "endassets", |args, body, out, context| {
-            out.raw(&capture(Kind::Asset, args, body.as_str(), context)?)
+        .block_directive_fn_lazy("assets", "endassets", |args, body, out, context| {
+            out.raw(&capture(Kind::Asset, args, body, context)?)
         })
 }
 
 fn capture(
     kind: Kind,
     args: DirectiveArgs<'_, '_>,
-    html: &str,
+    body: oxblade::extend::Body<'_>,
     context: &DirectiveContext<'_, '_>,
 ) -> oxblade::error::Result<String> {
+    if crate::runtime::in_lifecycle() {
+        return Err(blade_error(
+            "Oxwire effects cannot render inside a lifecycle hook",
+        ));
+    }
     let key = match args.values() {
         [] => None,
         [_] => Some(args.string(0)?),
@@ -1080,12 +1087,24 @@ fn capture(
             ));
         }
     };
+    FRAME.try_with(|frame| {
+        let mut frame = frame.borrow_mut();
+        if frame.capturing_effect || frame.placeholder {
+            return Err(blade_error("Oxwire effect bodies cannot contain nested effects, and placeholders cannot capture effects"));
+        }
+        if matches!(kind, Kind::Script) && frame.computed.is_none() {
+            return Err(blade_error("@script must be rendered inside an Oxwire component"));
+        }
+        frame.capturing_effect = true;
+        Ok(())
+    }).map_err(|_| blade_error("Oxwire effects must render in its web middleware"))??;
+    let html = body.render();
+    FRAME.with(|frame| frame.borrow_mut().capturing_effect = false);
+    let html = html?;
+    let html = html.as_str();
     FRAME
         .try_with(|frame| {
             let mut frame = frame.borrow_mut();
-            if matches!(kind, Kind::Script) && frame.computed.is_none() {
-                return Err(blade_error("@script must be rendered inside an Oxwire component"));
-            }
             // Block captures are not counted in the rendered document bytes.
             frame
                 .budget
@@ -1094,12 +1113,6 @@ fn capture(
                     frame.budget.exceeded.store(true, Ordering::Relaxed);
                     blade_error("Oxwire request output limit exceeded")
                 })?;
-            let nonce = &frame.budget.nonce;
-            if html.contains(" wire:snapshot=\"") || html.contains(&format!("<!--oxwire-effect:{nonce}:")) {
-                return Err(blade_error(
-                    "Oxwire effect bodies cannot contain mounts or nested effects",
-                ));
-            }
             let (id, marker) = frame.budget.effects.marker(&frame.budget.nonce);
             // The component memo scopes scripts to an instance. A site key
             // stays the same across instances so assets can be shared.

@@ -50,7 +50,7 @@ pub struct OxwireConfig {
     pub max_mounts: usize,
     /// Maximum depth of nested mounts.
     pub max_mount_depth: usize,
-    /// Maximum number of admitted renders. None uses half the runtime's blocking pool.
+    /// Maximum number of admitted renders. None uses half the runtime's blocking pool, capped by worker headroom.
     pub render_concurrency: Option<usize>,
     /// Maximum time to wait for admission before returning 503.
     pub admission_timeout: std::time::Duration,

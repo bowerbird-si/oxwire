@@ -122,15 +122,23 @@ impl Probe {
 
 /// Configure an in-process test for the registered component `T`.
 ///
+/// Stock Tokio and Laravel test runtimes fail on the first render. Use
+/// a plain `#[test]` with [`run`] to exercise the supported request runtime.
+///
 /// ```no_run
 /// # use oxwire::prelude::*;
 /// # #[oxwire::component(template = "<div>{{ count }}</div>")]
 /// # #[derive(Default, Serialize, Deserialize)]
 /// # struct Counter { count: u32 }
-/// # async fn example(app: &laravel::Application) {
-/// oxwire::test::<Counter>(app).mount(()).await
-///     .set("count", 2).await.assert_set("count", 2);
-/// # }
+/// # fn make_test_app() -> laravel::Application { unimplemented!() }
+/// # // In a test file, add #[test] here.
+/// fn changes_count() {
+///     oxwire::test::run(async {
+///         let app = make_test_app();
+///         oxwire::test::<Counter>(&app).mount(()).await
+///             .set("count", 2).await.assert_set("count", 2);
+///     });
+/// }
 /// ```
 pub fn test<T: Component>(app: &Application) -> TestBuilder<T> {
     TestBuilder {

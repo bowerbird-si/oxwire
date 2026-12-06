@@ -29,7 +29,7 @@ The dotted names below describe fields, not environment variable names.
 | `oxwire.render_on_redirect` | `false` | Render before returning a redirect effect. |
 | `oxwire.max_mounts` | `200` | Total mounts in a request, including nested mounts. |
 | `oxwire.max_mount_depth` | `10` | Maximum nested mount depth. |
-| `oxwire.render_concurrency` | Half the runtime's blocking pool | Maximum admitted pages or update bundles. Set an explicit cap with `Some(n)`. |
+| `oxwire.render_concurrency` | Half the runtime's blocking pool, capped by worker headroom | Maximum admitted pages or update bundles. Set an explicit cap with `Some(n)`. |
 | `oxwire.admission_timeout` | 5 seconds | Time a request can wait for admission before returning 503. |
 | `oxwire.render_timeout` | 30 seconds | Deadline from admission. Returns 504, or clean EOF if an update already streamed a frame. |
 | `oxwire.max_output_bytes` | `8388608` (8 MiB) | Aggregate rendered HTML budget and, separately, total encoded stream frame budget. |
@@ -164,6 +164,10 @@ Laravel's `Application::run` and standard serve command use Tokio's default
 to set and register the actual blocking pool size. Enable Tokio's I/O and time
 drivers on the builder. Boot rejects a zero render cap or one that leaves fewer
 than `worker_threads + 1` blocking slots free.
+
+Both timeouts must be positive. Waiting renders are admitted in arrival
+order. Apps on the same runtime share the in-flight render count and
+blocking capacity, even if they configure different admission caps.
 
 Each admitted request holds one permit. Children reuse it. Waiting requests do
 not block a thread, and a 503 from admission means no component code ran. Await

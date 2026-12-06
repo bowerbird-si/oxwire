@@ -13,7 +13,7 @@ bag and the rendered slots, and write raw output.
 
 ## Decision
 
-[Decision 0011](0011-laravel-stack-order.md) supersedes the final placeholder splice for recorded and full-page initial renders. Discovery, updates, and the unrecorded release fallback still use the splice described here.
+The following is historical. [Decision 0011](0011-laravel-stack-order.md) replaces this model on all paths.
 
 Oxwire renders in two passes, with oxblade's current API:
 

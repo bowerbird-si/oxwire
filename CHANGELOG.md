@@ -11,6 +11,8 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   headers, and fragments on that response instead of using `recorded_view`.
   Custom hosts must use `oxwire::build_runtime`. Render admission and deadlines
   replace the old per-mount concurrency and discovery budget settings.
+  Replace `#[tokio::test]` and `#[laravel::test]` with plain `#[test]`
+  and wrap the test body in `oxwire::test::run`.
 
 ### Added
 

@@ -173,6 +173,11 @@ pub(super) fn tag(
     slot: String,
     request: &RequestContext<'_>,
 ) -> oxblade::error::Result<String> {
+    if crate::runtime::in_lifecycle() {
+        return Err(blade_error(
+            "Oxwire component tags cannot render inside a lifecycle hook",
+        ));
+    }
     let key = props
         .shift_remove("wire:key")
         .or_else(|| props.shift_remove("key"))
@@ -188,11 +193,17 @@ pub(super) fn tag(
             if frame.placeholder {
                 return Err(blade_error("Oxwire placeholders cannot mount a component"));
             }
+            if frame.capturing_effect {
+                return Err(blade_error("Oxwire effect bodies cannot contain component tags"));
+            }
             let slots = tag_slots(&frame, slot)?;
             let state = frame
                 .dispatch
                 .as_mut()
                 .ok_or_else(|| blade_error("Oxwire tags require an admitted view or component route"))?;
+            if state.error.is_some() {
+                return Err(blade_error("Oxwire cannot mount after an earlier child failed"));
+            }
             let encoded = key.as_deref().map_or_else(
                 || {
                     let index = state.children.occurrences.entry(name.clone()).or_default();

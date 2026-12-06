@@ -9,7 +9,7 @@ use std::{
 };
 use tokio::{
     runtime::{Builder, Handle, Id, Runtime, RuntimeFlavor},
-    sync::Notify,
+    sync::{Notify, Semaphore},
     time::{Instant, timeout_at},
 };
 
@@ -22,7 +22,7 @@ static POOLS: Mutex<Option<HashMap<Id, Weak<Pool>>>> = Mutex::new(None);
 ///
 /// ```no_run
 /// let mut builder = tokio::runtime::Builder::new_multi_thread();
-/// builder.enable_all();
+/// builder.worker_threads(4).enable_all();
 /// let runtime = oxwire::build_runtime(builder, 64)?;
 /// runtime.block_on(async { /* boot and serve your application here */ });
 /// # Ok::<(), std::io::Error>(())
@@ -80,7 +80,10 @@ struct Pool {
     blocking: usize,
     workers: usize,
     counts: Mutex<Counts>,
-    changed: Notify,
+    render_queue: Semaphore,
+    blocking_queue: Semaphore,
+    render_capacity: Notify,
+    blocking_capacity: Notify,
 }
 
 #[derive(Default)]
@@ -95,7 +98,10 @@ impl Pool {
             blocking,
             workers: handle.metrics().num_workers(),
             counts: Mutex::default(),
-            changed: Notify::new(),
+            render_queue: Semaphore::new(1),
+            blocking_queue: Semaphore::new(1),
+            render_capacity: Notify::new(),
+            blocking_capacity: Notify::new(),
         }
     }
 
@@ -117,7 +123,9 @@ impl Pool {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let used = counts.renders + counts.blocking;
-        // Leave room for scheduler handoffs plus at least one real blocking job.
+        // Deliberately reserve worker headroom again inside the configured
+        // blocking budget, in addition to Tokio's own worker slots. A render
+        // must also leave at least one slot for real blocking work.
         let available = self.blocking.saturating_sub(self.workers);
         match kind {
             Kind::Render if counts.renders < cap && used + 1 < available => counts.renders += 1,
@@ -137,20 +145,36 @@ impl Pool {
                 Kind::Blocking => 504,
             })
         };
+        let (queue, changed) = match kind {
+            Kind::Render => (&self.render_queue, &self.render_capacity),
+            Kind::Blocking => (&self.blocking_queue, &self.blocking_capacity),
+        };
+        // At most the head of each FIFO watches capacity. Blocking work
+        // has its own queue so a render cannot block the jobs it awaits.
+        let (turn, waited) = if let Ok(turn) = queue.try_acquire() {
+            (turn, false)
+        } else {
+            let turn = timeout_at(deadline, queue.acquire())
+                .await
+                .map_err(|_| expired())?
+                .map_err(|_| expired())?;
+            (turn, true)
+        };
+        let _turn = turn;
+        if !waited && let Some(permit) = self.reserve(kind, cap) {
+            return Ok(permit);
+        }
         loop {
-            let changed = self.changed.notified();
-            tokio::pin!(changed);
-            changed.as_mut().enable();
+            let change = changed.notified();
+            tokio::pin!(change);
+            change.as_mut().enable();
             if Instant::now() >= deadline {
                 return Err(expired());
             }
             if let Some(permit) = self.reserve(kind, cap) {
-                if Instant::now() >= deadline {
-                    return Err(expired());
-                }
                 return Ok(permit);
             }
-            timeout_at(deadline, changed).await.map_err(|_| expired())?;
+            timeout_at(deadline, change).await.map_err(|_| expired())?;
         }
     }
 }
@@ -178,7 +202,8 @@ impl Drop for Reservation {
             Kind::Blocking => counts.blocking -= 1,
         }
         drop(counts);
-        self.pool.changed.notify_waiters();
+        self.pool.render_capacity.notify_one();
+        self.pool.blocking_capacity.notify_one();
     }
 }
 
@@ -194,8 +219,22 @@ impl Admission {
     pub(crate) fn boot(config: &OxwireConfig, target: &OnceLock<Self>) -> Result<()> {
         let handle = Handle::current();
         let pool = Pool::current(&handle);
-        let cap = config.render_concurrency.unwrap_or(pool.blocking / 2);
-        if cap == 0 || pool.blocking.saturating_sub(cap) <= pool.workers {
+        for (setting, duration) in [
+            ("admission_timeout", config.admission_timeout),
+            ("render_timeout", config.render_timeout),
+        ] {
+            if duration.is_zero() {
+                return Err(laravel::abort_with(
+                    500,
+                    format!("Oxwire {setting} must be greater than zero"),
+                ));
+            }
+        }
+        let max_cap = pool.blocking.saturating_sub(pool.workers.saturating_add(1));
+        let cap = config
+            .render_concurrency
+            .unwrap_or((pool.blocking / 2).min(max_cap));
+        if cap == 0 || cap > max_cap {
             return Err(laravel::abort_with(
                 500,
                 "Invalid Oxwire render concurrency: leave at least worker_threads + 1 blocking slots free",
@@ -233,6 +272,7 @@ impl Admission {
 tokio::task_local! {
     static ACTIVE: Reservation;
     static DEADLINE: Instant;
+    static LIFECYCLE: ();
 }
 
 fn deadline() -> Result<Instant> {
@@ -257,20 +297,32 @@ async fn stage<T>(future: impl Future<Output = Result<T>>) -> Result<T> {
     result
 }
 
+pub(crate) fn in_lifecycle() -> bool {
+    LIFECYCLE.try_with(|_| ()).is_ok()
+}
+
 pub(crate) fn wait<T>(future: impl Future<Output = Result<T>>) -> Result<T> {
     check()?;
-    Handle::current().block_on(stage(future))
+    Handle::current().block_on(LIFECYCLE.scope((), stage(future)))
 }
 
 pub(crate) fn in_place<T>(run: impl FnOnce() -> Result<T>) -> Result<T> {
     check()?;
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tokio::task::block_in_place(run)))
-        .map_err(|_| {
-            tracing::error!("Oxwire render panicked");
+        .map_err(|panic| {
+            tracing::error!(message = panic_message(panic.as_ref()), "Oxwire render panicked");
             laravel::abort(500)
         })?;
     check()?;
     result
+}
+
+fn panic_message(panic: &(dyn std::any::Any + Send)) -> &str {
+    panic
+        .downcast_ref::<&str>()
+        .copied()
+        .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
+        .unwrap_or("non-string panic payload")
 }
 
 /// Run blocking work from an admitted Oxwire hook without losing track of its

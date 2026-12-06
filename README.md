@@ -64,7 +64,7 @@ Laravel's standard Tokio launcher or a runtime built through
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-155 tests · 10 fuzz targets (counted by `kit readme`)
+157 tests · 10 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 ## Contributing

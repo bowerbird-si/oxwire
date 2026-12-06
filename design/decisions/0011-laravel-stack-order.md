@@ -93,7 +93,7 @@ at 8 stalled on 50 concurrent pages, even with timer-only mounts. The admission 
   - **Custom runtimes** must be built with Oxwire's runtime-builder helper. It **sets** `max_blocking_threads`
     on the Tokio builder and records the same value for admission, so the two can't disagree. A runtime built
     any other way is unsupported.
-  - `oxwire.render_concurrency` defaults to half of the pool, so at least half stays free for replacement
+  - `oxwire.render_concurrency` defaults to half of the pool, capped to leave the worker headroom below, so at least half stays free for replacement
     workers and the mounts' own blocking work.
   - Boot fails with a configuration error if `render_concurrency` is 0, or if it leaves fewer than
     `worker_threads + 1` slots free.
@@ -201,7 +201,7 @@ output.
 ### Sections across components
 
 In Livewire, a section that a child's view captures is visible to a later `@yield` in the parent or layout,
-because all views share one view factory. Oxblade 0.3.3's `RenderState` shares stacks and once keys, but not
+because all views share one view factory. Oxblade 0.3.2's `RenderState` shares stacks and once keys, but not
 sections ([oxblade #86](https://github.com/bowerbird-si/oxblade/issues/86)). Until #86 ships in oxblade 0.3.4:
 - this is a listed difference in the parity doc;
 - Oxwire makes no cross-component section promise.

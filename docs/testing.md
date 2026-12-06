@@ -6,6 +6,22 @@ Enable `testing` on Oxwire only in your dev-dependencies. It adds
 a mount route to the application, so do not enable it in production.
 The client is not a browser engine and does not run JavaScript.
 
+Use plain `#[test]` and run the test body with `oxwire::test::run`.
+The stock `#[tokio::test]` and `#[laravel::test]` runtimes are unsupported
+and get a configuration error on the first render. The helper builds a
+supported runtime and drives the test from a spawned request task.
+
+```rust
+#[test]
+fn increments() {
+    oxwire::test::run(async {
+        let app = make_test_app();
+        oxwire::test::<Counter>(&app).mount(()).await
+            .call("increment", ()).await.assert_set("count", 1);
+    });
+}
+```
+
 Start with `oxwire::test::<Counter>(&app)`, configure the test browser,
 then call `.mount(()).await` or pass serializable props. Call
 `.call("increment", ()).await.assert_set("count", 1)` on the test
