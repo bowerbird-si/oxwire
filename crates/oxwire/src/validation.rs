@@ -376,17 +376,16 @@ fn at<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
 }
 
 fn validated_input(input: &Props, fields: &[String]) -> Props {
-    fn insert(output: &mut Value, input: &Value, mut parts: std::str::Split<'_, char>) {
+    fn insert(output: &mut Value, mut parts: std::str::Split<'_, char>, value: &Value) {
         let Some(part) = parts.next() else {
-            *output = input.clone();
+            *output = value.clone();
             return;
         };
-        let Some(value) = at(input, part) else { return };
         if !output.is_object() {
             *output = Value::Object(Props::new());
         }
         if let Value::Object(output) = output {
-            insert(output.entry(part).or_insert(Value::Null), value, parts);
+            insert(output.entry(part).or_insert(Value::Null), parts, value);
         }
     }
     fn lists(value: Value) -> Value {
@@ -402,8 +401,11 @@ fn validated_input(input: &Props, fields: &[String]) -> Props {
     for field in fields {
         let mut parts = field.split('.');
         let root = parts.next().unwrap_or_default();
-        if let Some(value) = input.get(root) {
-            insert(output.entry(root).or_insert(Value::Null), value, parts);
+        let value = input
+            .get(root)
+            .and_then(|value| parts.clone().try_fold(value, at));
+        if let Some(value) = value {
+            insert(output.entry(root).or_insert(Value::Null), parts, value);
         }
     }
     output
