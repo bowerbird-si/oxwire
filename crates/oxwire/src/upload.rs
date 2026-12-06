@@ -877,7 +877,9 @@ pub(crate) async fn call(
                 let finalized;
                 #[cfg(feature = "s3")]
                 let token = if settings.direct() {
-                    finalized = s3::finalize(runtime, field, &scope, &session, token).await?;
+                    // Keep the storage future out of the update handler's state. In
+                    // unoptimized builds, carrying it inline can exhaust the worker stack.
+                    finalized = Box::pin(s3::finalize(runtime, field, &scope, &session, token)).await?;
                     finalized.as_str()
                 } else {
                     token
