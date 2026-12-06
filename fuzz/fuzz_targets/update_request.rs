@@ -6,20 +6,24 @@
 //! sends one update built from those snapshots: chosen and reordered components, updates, calls, event
 //! dispatches, lazy loads, and tampering with snapshots.
 //!
+//! The application runs on a multi-thread runtime built with `oxwire::build_runtime`, and each request runs on
+//! its own task, as a server runs it: Oxwire renders inline with `block_in_place` under render admission.
+//!
 //! Checks:
 //! - nothing panics, in Oxwire or the framework (any panic aborts the process);
 //! - when any snapshot in a request fails signature verification, no application callback runs (actions,
 //!   listeners, update hooks, lazy mounts) and the request fails;
-//! - returned snapshots never change a locked field and never carry a skipped one.
+//! - returned snapshots never change a locked field and never carry a skipped one;
+//! - every render permit and blocking-capacity token is released when its request finishes.
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::Relaxed};
 
 use arbitrary::Arbitrary;
-use axum::body::{Body, to_bytes};
+use axum::body::{Body, Bytes, to_bytes};
 use axum::extract::ConnectInfo;
-use axum::http::{Request, header};
+use axum::http::{HeaderMap, Request, StatusCode, header};
 use laravel::{Application, config::Env};
 use libfuzzer_sys::fuzz_target;
 use oxblade_laravel::{BladeEngine, BladeServiceProvider};
@@ -148,7 +152,7 @@ impl Lazy {
 }
 
 struct Fixture {
-    runtime: tokio::runtime::Runtime,
+    runtime: oxwire::RenderRuntime,
     router: axum::Router,
     cookies: String,
     token: String,
@@ -168,11 +172,22 @@ fn unescape(value: &str) -> String {
     oxwire_fuzz::unescape(value)
 }
 
+/// Send one request on its own task, as a server does, and read the whole response.
+async fn send(router: &axum::Router, request: Request<Body>, limit: usize) -> (StatusCode, HeaderMap, Bytes) {
+    let router = router.clone();
+    tokio::spawn(async move {
+        let response = router.oneshot(request).await.unwrap();
+        let (parts, body) = response.into_parts();
+        (parts.status, parts.headers, to_bytes(body, limit).await.unwrap())
+    })
+    .await
+    .expect("the request task finished")
+}
+
 static FIXTURE: LazyLock<Fixture> = LazyLock::new(|| {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
+    let mut builder = tokio::runtime::Builder::new_multi_thread();
+    builder.worker_threads(2).enable_all();
+    let runtime = oxwire::build_runtime(builder, 32).unwrap();
     let (router, cookies, html) = runtime.block_on(async {
         let app = Application::configure()
             .replace_env(Env::default())
@@ -189,31 +204,24 @@ static FIXTURE: LazyLock<Fixture> = LazyLock::new(|| {
             })
             .with_routing(|routing, _| {
                 routing.web(|routes| {
-                    routes.get("/page", || async { laravel::view::view("fuzz::page", ()) });
+                    routes.get("/page", || async { oxwire::view("fuzz::page", ()) });
                 });
             })
             .try_create()
             .unwrap();
         let router = OxwireServiceProvider::router(app).await.unwrap();
-        let response = router
-            .clone()
-            .oneshot(
-                Request::get(format!("{ORIGIN}/page"))
-                    .body(Body::empty())
-                    .unwrap(),
-            )
-            .await
+        let page = Request::get(format!("{ORIGIN}/page"))
+            .body(Body::empty())
             .unwrap();
-        assert_eq!(response.status(), 200);
-        let cookies = response
-            .headers()
+        let (status, headers, body) = send(&router, page, 1 << 22).await;
+        let cookies = headers
             .get_all(header::SET_COOKIE)
             .iter()
             .filter_map(|value| value.to_str().ok()?.split(';').next())
             .collect::<Vec<_>>()
             .join("; ");
-        let html =
-            String::from_utf8(to_bytes(response.into_body(), 1 << 22).await.unwrap().to_vec()).unwrap();
+        let html = String::from_utf8(body.to_vec()).unwrap();
+        assert_eq!(status, 200, "{html}");
         (router, cookies, html)
     });
     let snapshots: Vec<String> = attributes(&html, "wire:snapshot")
@@ -478,9 +486,13 @@ fuzz_target!(|input: Input| {
 
     let before = CALLBACKS.load(Relaxed);
     let (status, bytes) = fixture.runtime.block_on(async {
-        let response = fixture.router.clone().oneshot(request).await.unwrap();
-        let status = response.status();
-        (status, to_bytes(response.into_body(), 1 << 24).await.unwrap())
+        let (status, _, bytes) = send(&fixture.router, request, 1 << 24).await;
+        assert_eq!(
+            oxwire::fuzzing::admission_in_use(),
+            Some((0, 0)),
+            "a render permit or blocking token outlived its request (status {status})"
+        );
+        (status, bytes)
     });
     let callbacks = CALLBACKS.load(Relaxed) - before;
 

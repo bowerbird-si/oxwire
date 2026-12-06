@@ -8,6 +8,12 @@ use crate::{CallParams, Memo, Result, SnapshotKeys, StreamTarget, UploadConfig};
 
 pub use crate::component::Arguments;
 
+/// Render permits and blocking-capacity tokens still held on the current Tokio runtime, or `None` when
+/// Oxwire admission never sized it. Both are `0` once every request on it has finished.
+pub fn admission_in_use() -> Option<(usize, usize)> {
+    crate::runtime::in_use()
+}
+
 /// Split a `__dispatch` call into the event name and the listener's arguments.
 pub fn event_params(params: CallParams) -> Result<(String, CallParams)> {
     crate::component::event_params(params)

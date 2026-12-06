@@ -297,6 +297,24 @@ async fn stage<T>(future: impl Future<Output = Result<T>>) -> Result<T> {
     result
 }
 
+/// Render permits and blocking-capacity tokens held on the current runtime,
+/// or `None` when admission never sized it.
+#[cfg(fuzzing)]
+pub(crate) fn in_use() -> Option<(usize, usize)> {
+    let id = Handle::current().id();
+    let pool = POOLS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .as_ref()?
+        .get(&id)?
+        .upgrade()?;
+    let counts = pool
+        .counts
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    Some((counts.renders, counts.blocking))
+}
+
 pub(crate) fn in_lifecycle() -> bool {
     LIFECYCLE.try_with(|_| ()).is_ok()
 }
