@@ -223,7 +223,7 @@ Oxwire's render-limit status (413), distinct from the deadline (504).
 
 In Livewire, a section that a child's view captures is visible to a later `@yield` in the parent or layout,
 because all views share one view factory. Oxblade 0.3.3's `RenderState` shares stacks and once keys, but not
-sections ([oxblade #86](https://github.com/bowerbird-si/oxblade/issues/86)). Until #86 ships in oxblade 0.3.4:
+sections ([oxblade #86](https://github.com/bowerbird-si/oxblade/issues/86)). Until #86 ships in oxblade 0.3.5:
 - this is a listed difference in the parity doc;
 - Oxwire makes no cross-component section promise.
 
