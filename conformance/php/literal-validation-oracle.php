@@ -375,6 +375,38 @@ $result['round9']['parameters']['percent_in_dependency_path'] = recordValidation
     ['required_if' => 'A name is required.'],
 );
 
+// With captures, Laravel formats all dependent parameters after encoding
+// literal dots. Without captures, even a lone percent stays literal.
+foreach ([
+    'integer' => [[7 => [], 8 => []], '07', '%02d'],
+    'string_precision' => [['blue' => [], 'red' => []], 'bl', '%1$.2s'],
+    'ordinary_capture' => [['blue' => [], 'red' => []], 'blue', '%s'],
+    'literal_percent' => [['blue' => [], 'red' => []], '100%', '100%%'],
+    'float' => [[7 => [], 8 => []], '7.00', '%.2f'],
+    'hex' => [[10 => [], 11 => []], '0a', '%02x'],
+    'trailing_percent' => [['blue' => [], 'red' => []], 'sale%', 'sale%'],
+] as $case => [$items, $mode, $parameter]) {
+    try {
+        $result['round10'][$case] = recordValidation(
+            ['items' => $items, 'mode' => $mode],
+            ['items.*.name' => ['required_if:mode,'.$parameter]],
+            ['required_if' => 'A name is required.'],
+        );
+    } catch (ValueError $failure) {
+        $result['round10'][$case] = ['format_error' => $failure->getMessage()];
+    }
+}
+$result['round10']['no_capture'] = recordValidation(
+    ['items' => ['blue' => [], 'red' => []], 'mode' => 'sale%'],
+    ['items.blue.name' => ['required_if:mode,sale%']],
+    ['required_if' => 'A name is required.'],
+);
+$result['round10']['unless'] = recordValidation(
+    ['items' => ['blue' => [], 'red' => []], 'mode' => 'bl'],
+    ['items.*.name' => ['required_unless:mode,%1$.2s']],
+    ['required_unless' => 'A name is required.'],
+);
+
 foreach (['wildcard' => 'items.*.needed', 'escaped' => $only] as $kind => $declaration) {
     $fixture = new EscapedSelectorFixture;
     $fixture->items = ['a.b.c' => ['extra' => true], 'a' => ['b' => ['c' => ['needed' => 'decoy']]]];

@@ -742,5 +742,77 @@
                 }
             }
         }
+    },
+    "round10": {
+        "integer": {
+            "errors": {
+                "items.7.name": [
+                    "A name is required."
+                ]
+            },
+            "validated": {}
+        },
+        "string_precision": {
+            "errors": {
+                "items.blue.name": [
+                    "A name is required."
+                ]
+            },
+            "validated": {}
+        },
+        "ordinary_capture": {
+            "errors": {
+                "items.blue.name": [
+                    "A name is required."
+                ]
+            },
+            "validated": {}
+        },
+        "literal_percent": {
+            "errors": {
+                "items.blue.name": [
+                    "A name is required."
+                ],
+                "items.red.name": [
+                    "A name is required."
+                ]
+            },
+            "validated": {}
+        },
+        "float": {
+            "errors": {
+                "items.7.name": [
+                    "A name is required."
+                ]
+            },
+            "validated": {}
+        },
+        "hex": {
+            "errors": {
+                "items.10.name": [
+                    "A name is required."
+                ]
+            },
+            "validated": {}
+        },
+        "trailing_percent": {
+            "format_error": "Missing format specifier at end of string"
+        },
+        "no_capture": {
+            "errors": {
+                "items.blue.name": [
+                    "A name is required."
+                ]
+            },
+            "validated": {}
+        },
+        "unless": {
+            "errors": {
+                "items.red.name": [
+                    "A name is required."
+                ]
+            },
+            "validated": {}
+        }
     }
 }

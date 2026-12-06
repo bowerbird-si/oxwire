@@ -1,5 +1,5 @@
 use super::*;
-use laravel::validation::{Field, PasswordRule, RuleError, ValidationRule};
+use laravel::validation::{Field, InputValue, PasswordRule, RuleError, RuleValue, ValidationRule};
 use serde_json::json;
 use std::sync::{Arc, Mutex};
 
@@ -304,6 +304,14 @@ async fn dependent_parameter_representations_match_laravel() {
     let fixture = fixture();
     let oracle = &fixture["round9"]["parameters"];
 
+    #[derive(Clone)]
+    struct AppValue(&'static str);
+    impl From<AppValue> for RuleValue {
+        fn from(value: AppValue) -> Self {
+            value.0.into()
+        }
+    }
+
     macro_rules! compare {
         ($case:literal, $parameter:expr, $mode:expr, $path:literal, $other:literal, $items:expr) => {{
             #[derive(Serialize, crate::Rules)]
@@ -337,6 +345,9 @@ async fn dependent_parameter_representations_match_laravel() {
     compare!("wildcard", &json!("*"), "blue");
     compare!("wildcard", InputValue::String("*".into()), "blue");
     compare!("wildcard", Some(InputValue::String("*".into())), "blue");
+    compare!("wildcard", RuleValue::from("*"), "blue");
+    compare!("wildcard", AppValue("*"), "blue");
+    compare!("wildcard", Some(&AppValue("*")), "blue");
     compare!("number", 42, 42);
     compare!("number", 42_u128, 42);
     compare!("number", Some(json!(42)), 42);
@@ -363,6 +374,137 @@ async fn dependent_parameter_representations_match_laravel() {
         "items.*.100%%",
         json!({"blue":{"100%":"go"},"red":{"100%":"stop"}})
     );
+}
+
+#[test]
+fn both_conditional_derives_accept_the_framework_conversion_contract() {
+    // All From implementations in laravel-rust-http 0.2.0, plus identity,
+    // a downstream conversion, and the same conversion inside containers.
+    #[derive(Clone)]
+    struct ApplicationValue;
+    impl From<ApplicationValue> for RuleValue {
+        fn from(_: ApplicationValue) -> Self {
+            "ship".into()
+        }
+    }
+
+    #[derive(Serialize, crate::Rules)]
+    struct Generic<T: Into<RuleValue> + Serialize> {
+        #[rules(required_if("mode", None::<T>), required_unless("mode", None::<T>))]
+        field: T,
+    }
+    let _ = Generic::<String>::rules();
+
+    macro_rules! accepts {
+        ($($value:expr),+ $(,)?) => {$({
+            #[derive(Serialize, crate::Rules)]
+            struct Conditional {
+                #[rules(required_if("mode", $value))]
+                first: String,
+                #[rules(required_unless("mode", $value))]
+                second: String,
+            }
+            let _ = Conditional::rules();
+        })+};
+    }
+    accepts!(
+        (),
+        true,
+        1_i8,
+        1_i16,
+        1_i32,
+        1_i64,
+        1_i128,
+        1_isize,
+        1_u8,
+        1_u16,
+        1_u32,
+        1_u64,
+        1_u128,
+        1_usize,
+        1_f32,
+        1_f64,
+        "ship",
+        String::from("ship"),
+        Cow::Borrowed("ship"),
+        json!("ship"),
+        serde_json::Number::from(1),
+        serde_json::Map::<String, Value>::new(),
+        InputValue::Null,
+        &String::from("ship"),
+        RuleValue::from("ship"),
+        &RuleValue::from("ship"),
+        ApplicationValue,
+        &ApplicationValue,
+        [ApplicationValue],
+        vec![ApplicationValue],
+        &[ApplicationValue][..],
+        Some(Some(ApplicationValue)),
+        None::<ApplicationValue>,
+    );
+}
+
+#[tokio::test]
+async fn literal_wildcard_validation_matches_laravel_for_printf_parameters() {
+    let fixture = fixture();
+    let oracle = &fixture["round10"];
+
+    macro_rules! compare {
+        ($case:literal, $kind:ident, $parameter:literal, $mode:literal, $items:expr, $path:literal) => {{
+            #[derive(Serialize, crate::Rules)]
+            struct Comparison {
+                #[rules(path($path), message($kind("mode", $parameter), "A name is required."))]
+                items: Value,
+                mode: &'static str,
+            }
+            let mut cx = context();
+            let result = cx
+                .validate(&Comparison {
+                    items: $items,
+                    mode: $mode,
+                })
+                .await;
+            if let Some(message) = oracle[$case]["format_error"].as_str() {
+                let error = result
+                    .err()
+                    .unwrap_or_else(|| panic!("{} was accepted", $parameter));
+                assert_eq!(error.status().as_u16(), 500);
+                assert!(
+                    error
+                        .to_string()
+                        .to_lowercase()
+                        .contains("missing format specifier"),
+                    "{error}"
+                );
+                assert!(message.starts_with("Missing format specifier"));
+                assert!(cx.get_error_bag().is_empty());
+            } else {
+                assert!(result.is_err(), "{}", $case);
+                assert_eq!(observed(&cx, result), oracle[$case], "{}", $case);
+            }
+        }};
+        ($case:literal, $kind:ident, $parameter:literal, $mode:literal, $items:expr) => {
+            compare!($case, $kind, $parameter, $mode, $items, "items.*.name")
+        };
+    }
+
+    let words = || json!({"blue":{},"red":{}});
+    compare!("integer", required_if, "%02d", "07", json!({"7":{},"8":{}}));
+    compare!("string_precision", required_if, "%1$.2s", "bl", words());
+    compare!("ordinary_capture", required_if, "%s", "blue", words());
+    compare!("literal_percent", required_if, "100%%", "100%", words());
+    compare!("float", required_if, "%.2f", "7.00", json!({"7":{},"8":{}}));
+    compare!("hex", required_if, "%02x", "0a", json!({"10":{},"11":{}}));
+    compare!("trailing_percent", required_if, "sale%", "sale%", words());
+    compare!(
+        "no_capture",
+        required_if,
+        "sale%",
+        "sale%",
+        words(),
+        "items.blue.name"
+    );
+    compare!("unless", required_unless, "%1$.2s", "bl", words());
 }
 
 #[tokio::test]

@@ -5,13 +5,15 @@ use std::{
     pin::Pin,
 };
 
-use laravel::validation::{InputValue, Rule, Rules as FrameworkRules, ValidationError};
+use laravel::validation::{Rule, RuleValue, Rules as FrameworkRules, ValidationError};
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::{__adapter::Props, Cx, Result};
 
 use self::literal::ParsedData;
+
+mod parameter;
 
 /// Field errors in the component's default validation bag.
 ///
@@ -155,111 +157,19 @@ impl<T> NoValidationHooks for ValidationTarget<'_, T> {
     fn prepare(self, _: &mut Props) {}
 }
 
-// Normalize the argument before resolving any dependent parameter text. In
-// particular, Some, JSON and InputValue must not bypass string substitution.
-// Keep non-text Rust values typed for the native validator.
+// Use the framework's conversion before inspecting the effective scalar, so
+// options, JSON, native values and application-defined conversions work alike.
 #[doc(hidden)]
-pub trait DependentParameter {
-    fn into_input(self) -> InputValue;
-}
-
-#[doc(hidden)]
-pub fn resolve_dependent_value(
-    value: impl DependentParameter,
-    resolve: &dyn Fn(&str) -> String,
-) -> InputValue {
-    let value = value.into_input();
-    let parameter: &str = match &value {
-        InputValue::String(text) => text,
-        InputValue::Number(number) => number.as_str(),
-        InputValue::Bool(true) => "true",
-        InputValue::Bool(false) => "false",
-        InputValue::Null => "null",
-        // Compound Rust comparisons have no scalar rule parameter.
-        _ => return value,
-    };
-    let resolved = resolve(parameter);
-    if resolved == parameter {
-        value
-    } else {
-        InputValue::String(resolved)
-    }
-}
-
-impl DependentParameter for InputValue {
-    fn into_input(self) -> InputValue {
-        self
-    }
-}
-
-impl<T: DependentParameter> DependentParameter for Option<T> {
-    fn into_input(self) -> InputValue {
-        self.map_or(InputValue::Null, DependentParameter::into_input)
-    }
-}
-
-impl<T: Clone + DependentParameter> DependentParameter for &T {
-    fn into_input(self) -> InputValue {
-        self.clone().into_input()
-    }
-}
-
-impl<T: DependentParameter> DependentParameter for Vec<T> {
-    fn into_input(self) -> InputValue {
-        InputValue::Array(self.into_iter().map(DependentParameter::into_input).collect())
-    }
-}
-
-impl<T: DependentParameter, const N: usize> DependentParameter for [T; N] {
-    fn into_input(self) -> InputValue {
-        InputValue::Array(self.into_iter().map(DependentParameter::into_input).collect())
-    }
-}
-
-impl<T: Clone + DependentParameter> DependentParameter for &[T] {
-    fn into_input(self) -> InputValue {
-        InputValue::Array(self.iter().map(DependentParameter::into_input).collect())
-    }
-}
-
-impl DependentParameter for &str {
-    fn into_input(self) -> InputValue {
-        self.into()
-    }
-}
-
-impl DependentParameter for Cow<'_, str> {
-    fn into_input(self) -> InputValue {
-        self.into_owned().into()
-    }
-}
-
-macro_rules! json_parameters {
-    ($($ty:ty),+ $(,)?) => {$(
-        impl DependentParameter for $ty {
-            fn into_input(self) -> InputValue {
-                Value::from(self).into()
-            }
+pub fn resolve_dependent_value(value: impl Into<RuleValue>, resolve: &dyn Fn(&str) -> String) -> RuleValue {
+    let value = value.into();
+    if let Some(text) = parameter::comparison_text(&value) {
+        let resolved = resolve(&text);
+        if resolved != text {
+            return resolved.into();
         }
-    )+};
+    }
+    value
 }
-
-json_parameters!(
-    (), bool, i8, i16, i32, i64, isize, u8, u16, u32, u64, usize, f32, f64,
-    String, Value, serde_json::Number, serde_json::Map<String, Value>,
-);
-
-macro_rules! wide_integer_parameters {
-    ($($ty:ty),+) => {$(
-        impl DependentParameter for $ty {
-            fn into_input(self) -> InputValue {
-                InputValue::Number(self.into())
-            }
-        }
-    )+};
-}
-
-wide_integer_parameters!(i128, u128);
 
 type PathRule = Box<dyn Fn(&dyn Fn(&str) -> String) -> Rule + Send + Sync>;
 
@@ -476,8 +386,16 @@ impl ValidationRules {
                     let entry = rules.fields.entry(segments.clone()).or_default();
                     for (name, declared) in &field.rules {
                         let dependency = std::cell::OnceCell::new();
+                        let invalid_format = std::cell::OnceCell::new();
                         let resolve = |parameter: &str| {
-                            let concrete = expand_dependent_parameter(data.rule_path(parameter), &captures);
+                            let concrete = data.rule_path(parameter);
+                            let concrete = match parameter::expand(concrete, &captures) {
+                                Ok(concrete) => concrete,
+                                Err(reason) => {
+                                    invalid_format.get_or_init(|| reason);
+                                    return String::new();
+                                }
+                            };
                             let public = data.public(&concrete);
                             if let Some(label) = lookup_pattern(&self.attributes, &public) {
                                 referenced_labels
@@ -495,6 +413,13 @@ impl ValidationRules {
                             DeclaredRule::Ready(rule) => rule.clone(),
                             DeclaredRule::Dependent(build) => build(&resolve),
                         };
+                        if let Some(reason) = invalid_format.into_inner() {
+                            rules.parameter_error.get_or_insert_with(|| {
+                                laravel::Error::msg(format!(
+                                    "Invalid dependent parameter format for [{path}.{name}]: {reason}"
+                                ))
+                            });
+                        }
                         let message = if tagged {
                             Some(name.as_str())
                         } else {
@@ -601,41 +526,6 @@ impl ValidationRules {
     fn has_rules(&self) -> bool {
         self.fields.iter().any(|(_, field)| !field.rules.is_empty())
     }
-}
-
-// Laravel applies vsprintf(str_replace('*', '%s', parameter), captures)
-// after encoding escaped dots, and only when there are wildcard captures.
-fn expand_dependent_parameter(parameter: String, captures: &[&String]) -> String {
-    if captures.is_empty() || !parameter.contains(['*', '%']) {
-        return parameter;
-    }
-
-    let format = parameter.replace('*', "%s");
-    let mut remaining = format.as_str();
-    let mut output = String::new();
-    let mut sequential = 0;
-    while let Some((text, specifier)) = remaining.split_once('%') {
-        output.push_str(text);
-        if let Some(tail) = specifier.strip_prefix('%') {
-            output.push('%');
-            remaining = tail;
-        } else if let Some(tail) = specifier.strip_prefix('s') {
-            output.push_str(captures.get(sequential).map_or("*", |key| key.as_str()));
-            sequential += 1;
-            remaining = tail;
-        } else if let Some((position, tail)) = specifier.split_once("$s")
-            && let Ok(position) = position.parse::<usize>()
-            && let Some(key) = position.checked_sub(1).and_then(|index| captures.get(index))
-        {
-            output.push_str(key);
-            remaining = tail;
-        } else {
-            output.push('%');
-            remaining = specifier;
-        }
-    }
-    output.push_str(remaining);
-    output
 }
 
 fn lookup_pattern<'a>(map: &'a indexmap::IndexMap<String, String>, key: &str) -> Option<&'a str> {
@@ -845,6 +735,7 @@ impl ConcreteRules {
 
 #[derive(Default)]
 struct CompiledRules {
+    parameter_error: Option<laravel::Error>,
     fields: indexmap::IndexMap<Vec<String>, ConcreteRules>,
     labels: Vec<(String, String)>,
 }
@@ -870,6 +761,9 @@ impl CompiledRules {
     }
 
     async fn validate(mut self, data: &ParsedData<'_>) -> Result<ValidationErrors> {
+        if let Some(error) = self.parameter_error.take() {
+            return Err(error);
+        }
         let mut display_values = std::collections::HashMap::new();
         for (path, field) in &mut self.fields {
             data.public_rules(path, &mut field.rules);
