@@ -1,0 +1,8 @@
+<main>
+@if(mode == 'fail')
+@swallow<oxwire:review-hook-child :mode="mode" />@endswallow
+<oxwire:review-leaf />
+@else
+<oxwire:review-hook-child :mode="mode" />
+@endif
+</main>

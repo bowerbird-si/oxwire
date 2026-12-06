@@ -129,3 +129,4 @@ jobs:
           cargo test --locked -p oxwire --features testing --test admission --no-run --message-format=json > "$RUNNER_TEMP/oxwire-admission-build.json"
           binary=$(jq -er 'select(.reason == "compiler-artifact" and .target.name == "admission") | .executable' "$RUNNER_TEMP/oxwire-admission-build.json")
           timeout -k 2 60 "$binary" --exact cap8_acceptance_fifty_three_level_timer_pages --nocapture
+          timeout -k 2 90 "$binary" --skip cap8_acceptance_fifty_three_level_timer_pages

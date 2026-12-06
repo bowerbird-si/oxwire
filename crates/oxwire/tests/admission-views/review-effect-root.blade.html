@@ -1,0 +1,10 @@
+<main>
+@if(bad)
+@script
+<oxwire:review-leaf key="kept" />
+@endscript
+@else
+<oxwire:review-leaf key="kept" />
+@script<script>const text = ' wire:snapshot="';</script>@endscript
+@endif
+</main>

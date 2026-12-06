@@ -59,6 +59,12 @@ impl AdmissionLeaf {
     }
 }
 
+async fn bounded<T>(scenario: impl Future<Output = T>) -> T {
+    tokio::time::timeout(Duration::from_secs(10), scenario)
+        .await
+        .unwrap_or_else(|_| panic!("admission scenario exceeded its outer timeout"))
+}
+
 async fn timer() {
     // All three synchronous view frames share the one admission reservation.
     MOUNTS.fetch_add(1, SeqCst);
@@ -86,6 +92,11 @@ fn app(config: OxwireConfig) -> Result<Application> {
                             COMPOSED.fetch_add(1, SeqCst);
                             serde_json::json!({})
                         })
+                        .block_directive_fn_lazy("swallow", "endswallow", |_, body, _, _| {
+                            let _ = body.render();
+                            Ok(())
+                        })
+                        .unwrap_or_else(|error| panic!("{error}"))
                         .helper(
                             "slow",
                             std::sync::Arc::new(|_| {
@@ -127,6 +138,11 @@ fn app(config: OxwireConfig) -> Result<Application> {
                 });
                 routes.get("/db-holder", oxwire::page::<DeadlineProbe>().handler());
                 routes.get("/probe/{mode}", oxwire::page::<DeadlineProbe>().handler());
+                routes.get("/review-hook/{mode}", oxwire::page::<ReviewHookRoot>().handler());
+                routes.get(
+                    "/review-effect/{mode}",
+                    oxwire::page::<ReviewEffectRoot>().handler(),
+                );
                 routes.get("/slow-sync", || async { oxwire::view("admission::slow", ()) });
             });
         })
@@ -163,7 +179,7 @@ fn cap8_acceptance_fifty_three_level_timer_pages() -> Result<()> {
     let mut builder = tokio::runtime::Builder::new_multi_thread();
     builder.worker_threads(2).enable_all();
     let runtime = oxwire::build_runtime(builder, 8).map_err(|error| laravel::Error::new(500, error))?;
-    runtime.block_on(async {
+    runtime.block_on(bounded(async {
         let router = OxwireServiceProvider::router(app(config())?).await?;
         let barrier = std::sync::Arc::new(tokio::sync::Barrier::new(50));
         let start = Instant::now();
@@ -194,7 +210,7 @@ fn cap8_acceptance_fifty_three_level_timer_pages() -> Result<()> {
             times[47].as_secs_f64() * 1000.0
         );
         Ok(())
-    })
+    }))
 }
 
 #[oxwire::component(template = "<i>{{ proof }}</i>")]
@@ -349,7 +365,7 @@ fn update_refused_at_admission_runs_no_action() -> Result<()> {
     let _scenario = SCENARIOS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    oxwire::test::run(async {
+    oxwire::test::run(bounded(async {
         let router = OxwireServiceProvider::router(app(limited())?).await?;
         let update = update_request(router.clone(), "record").await;
         let gates = Gates::default();
@@ -364,7 +380,7 @@ fn update_refused_at_admission_runs_no_action() -> Result<()> {
         assert_eq!(send(router, update).await.status(), 200);
         assert_eq!(ACTIONS.load(SeqCst), 1);
         Ok(())
-    })
+    }))
 }
 
 #[test]
@@ -375,11 +391,13 @@ fn current_thread_returns_configuration_error() -> Result<()> {
     let mut builder = tokio::runtime::Builder::new_current_thread();
     builder.enable_all();
     let runtime = oxwire::build_runtime(builder, 8).map_err(|error| laravel::Error::new(500, error))?;
-    runtime.block_on(async {
+    runtime.block_on(bounded(async {
         let router = OxwireServiceProvider::router(app(config())?).await?;
-        assert_eq!(request(router, "/probe").await.0, 500);
+        let (status, body) = request(router, "/probe").await;
+        assert_eq!(status, 500);
+        assert!(body.contains("multi-thread Tokio runtime"), "{body}");
         Ok(())
-    })
+    }))
 }
 
 #[test]
@@ -390,7 +408,7 @@ fn boot_rejects_zero_and_insufficient_headroom() -> Result<()> {
     let mut builder = tokio::runtime::Builder::new_multi_thread();
     builder.worker_threads(2).enable_all();
     let runtime = oxwire::build_runtime(builder, 8).map_err(|error| laravel::Error::new(500, error))?;
-    runtime.block_on(async {
+    runtime.block_on(bounded(async {
         for cap in [0, 6, 9] {
             let config = OxwireConfig {
                 render_concurrency: Some(cap),
@@ -402,8 +420,16 @@ fn boot_rejects_zero_and_insufficient_headroom() -> Result<()> {
             };
             assert!(error.to_string().contains("render concurrency"), "{error}");
         }
+        for cap in [1, 5] {
+            app(OxwireConfig {
+                render_concurrency: Some(cap),
+                ..config()
+            })?
+            .boot()
+            .await?;
+        }
         Ok(())
-    })
+    }))
 }
 
 #[test]
@@ -414,7 +440,7 @@ fn tracked_blocking_jobs_hold_capacity_until_they_exit() -> Result<()> {
     let mut builder = tokio::runtime::Builder::new_multi_thread();
     builder.worker_threads(2).enable_all();
     let runtime = oxwire::build_runtime(builder, 5).map_err(|error| laravel::Error::new(500, error))?;
-    runtime.block_on(async {
+    runtime.block_on(bounded(async {
         let config = OxwireConfig {
             render_concurrency: Some(2),
             ..limited()
@@ -433,12 +459,20 @@ fn tracked_blocking_jobs_hold_capacity_until_they_exit() -> Result<()> {
         for _ in 0..3 {
             assert_eq!(request("/probe").await.map_err(join)?, 503);
         }
-        for gates in exits {
-            gates.release.notify_one();
-        }
+        exits[0].release.notify_one();
+        let held = Gates::default();
+        let held_request = tokio::spawn(get_with(router.clone(), "/probe/queued", held.clone()));
+        held.entered.notified().await;
+        // The first job freed room for this page. The second job still
+        // prevents admitting another page until its own token drops.
+        assert_eq!(request("/probe").await.map_err(join)?, 503);
+        exits[1].release.notify_one();
+        assert_eq!(request("/probe").await.map_err(join)?, 200);
+        held.release.notify_one();
+        assert_eq!(held_request.await.map_err(join)?, 200);
         assert_eq!(request("/probe/pool").await.map_err(join)?, 200);
         Ok(())
-    })
+    }))
 }
 
 #[test]
@@ -446,7 +480,7 @@ fn no_timeout_dependency_releases_permit_after_disconnect() -> Result<()> {
     let _scenario = SCENARIOS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    oxwire::test::run(async {
+    oxwire::test::run(bounded(async {
         let router = OxwireServiceProvider::router(app(limited())?).await?;
         let gates = Gates::default();
         let render = tokio::spawn(get_with(router.clone(), "/probe/disconnect", gates.clone()));
@@ -456,7 +490,7 @@ fn no_timeout_dependency_releases_permit_after_disconnect() -> Result<()> {
         let _ = render.await;
         assert_eq!(request(router, "/probe").await.0, 200);
         Ok(())
-    })
+    }))
 }
 
 #[test]
@@ -464,13 +498,13 @@ fn panicking_mount_releases_permit_and_sync_work_cannot_return_late_success() ->
     let _scenario = SCENARIOS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    oxwire::test::run(async {
+    oxwire::test::run(bounded(async {
         let router = OxwireServiceProvider::router(app(limited())?).await?;
         assert_eq!(request(router.clone(), "/probe/panic").await.0, 500);
         assert_eq!(request(router.clone(), "/slow-sync").await.0, 504);
         assert_eq!(request(router, "/probe").await.0, 200);
         Ok(())
-    })
+    }))
 }
 
 #[test]
@@ -478,7 +512,7 @@ fn streaming_deadline_returns_504_before_commit_and_clean_eof_after_commit() -> 
     let _scenario = SCENARIOS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    oxwire::test::run(async {
+    oxwire::test::run(bounded(async {
         let router = OxwireServiceProvider::router(app(limited())?).await?;
         let update = update_request(router.clone(), "before_commit").await;
         assert_eq!(send(router.clone(), update).await.status(), 504);
@@ -492,7 +526,7 @@ fn streaming_deadline_returns_504_before_commit_and_clean_eof_after_commit() -> 
         assert!(frame.get("components").is_none());
         assert_eq!(request(router, "/probe").await.0, 200);
         Ok(())
-    })
+    }))
 }
 
 tokio::task_local! { static TRANSACTION_OWNER: tokio::task::Id; }
@@ -545,7 +579,7 @@ fn queued_request_holding_connection_does_not_deadlock_admitted_mount() -> Resul
     let _scenario = SCENARIOS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    oxwire::test::run(async {
+    oxwire::test::run(bounded(async {
         let config = OxwireConfig {
             admission_timeout: Duration::from_secs(5),
             ..limited()
@@ -565,7 +599,7 @@ fn queued_request_holding_connection_does_not_deadlock_admitted_mount() -> Resul
         assert!(start.elapsed() < Duration::from_secs(4));
         assert_eq!(db_owner.await.map_err(join)?, 200);
         Ok(())
-    })
+    }))
 }
 
 #[test]
@@ -573,7 +607,7 @@ fn dropping_queued_request_consumes_no_permit() -> Result<()> {
     let _scenario = SCENARIOS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    oxwire::test::run(async {
+    oxwire::test::run(bounded(async {
         let config = OxwireConfig {
             admission_timeout: Duration::from_secs(5),
             ..limited()
@@ -595,7 +629,7 @@ fn dropping_queued_request_consumes_no_permit() -> Result<()> {
         assert_eq!(request(router, "/probe").await.0, 200);
         assert!(queued.entered.notified().now_or_never().is_none());
         Ok(())
-    })
+    }))
 }
 
 #[test]
@@ -603,7 +637,7 @@ fn disconnect_during_timer_mount_finishes_before_next_request() -> Result<()> {
     let _scenario = SCENARIOS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    oxwire::test::run(async {
+    oxwire::test::run(bounded(async {
         let router = OxwireServiceProvider::router(app(limited())?).await?;
         let gates = Gates::default();
         let render = tokio::spawn(get_with(router.clone(), "/probe/queued", gates.clone()));
@@ -613,7 +647,7 @@ fn disconnect_during_timer_mount_finishes_before_next_request() -> Result<()> {
         let _ = render.await;
         assert_eq!(request(router, "/probe").await.0, 200);
         Ok(())
-    })
+    }))
 }
 
 #[test]
@@ -621,7 +655,7 @@ fn real_application_serve_mount_joins_middleware_transaction() -> Result<()> {
     let _scenario = SCENARIOS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    oxwire::test::run(async {
+    oxwire::test::run(bounded(async {
         use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
         let address = std::net::TcpListener::bind("127.0.0.1:0")?.local_addr()?;
         let server = tokio::spawn(app(config())?.serve(address));
@@ -646,7 +680,7 @@ fn real_application_serve_mount_joins_middleware_transaction() -> Result<()> {
         assert!(response.starts_with("HTTP/1.1 200"), "{response}");
         assert!(response.contains("uncommitted-row|same-task=true"), "{response}");
         Ok(())
-    })
+    }))
 }
 
 #[test]
@@ -654,7 +688,7 @@ fn deferred_view_keeps_response_status_headers_fragment_and_test_metadata() -> R
     let _scenario = SCENARIOS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    oxwire::test::run(async {
+    oxwire::test::run(bounded(async {
         let router = OxwireServiceProvider::router(app(config())?).await?;
         let response = send(
             router,
@@ -689,5 +723,190 @@ fn deferred_view_keeps_response_status_headers_fragment_and_test_metadata() -> R
         assert_eq!(CREATED.load(SeqCst), 1);
         assert_eq!(COMPOSED.load(SeqCst), 1);
         Ok(())
-    })
+    }))
+}
+
+#[test]
+fn boot_rejects_both_zero_timeouts() -> Result<()> {
+    oxwire::test::run(bounded(async {
+        for (setting, config) in [
+            (
+                "admission_timeout",
+                OxwireConfig {
+                    admission_timeout: Duration::ZERO,
+                    ..config()
+                },
+            ),
+            (
+                "render_timeout",
+                OxwireConfig {
+                    render_timeout: Duration::ZERO,
+                    ..config()
+                },
+            ),
+        ] {
+            let app = app(config)?;
+            let Err(error) = app.boot().await else {
+                panic!("boot accepted zero {setting}")
+            };
+            assert!(
+                error
+                    .to_string()
+                    .contains(&format!("{setting} must be greater than zero")),
+                "{error}"
+            );
+        }
+        Ok(())
+    }))
+}
+
+#[test]
+fn default_render_cap_respects_worker_headroom() -> Result<()> {
+    let mut builder = tokio::runtime::Builder::new_multi_thread();
+    builder.worker_threads(2).enable_all();
+    let runtime = oxwire::build_runtime(builder, 4).map_err(|error| laravel::Error::new(500, error))?;
+    runtime.block_on(bounded(async {
+        let router = OxwireServiceProvider::router(app(config())?).await?;
+        let status = tokio::spawn(async move { request(router, "/probe/pool").await.0 })
+            .await
+            .map_err(|error| laravel::Error::new(500, error))?;
+        assert_eq!(status, 200);
+        Ok(())
+    }))
+}
+
+#[oxwire::component(view = "admission::review-hook-root")]
+#[derive(Default, Serialize, Deserialize)]
+struct ReviewHookRoot {
+    mode: String,
+}
+
+#[oxwire::actions]
+impl ReviewHookRoot {
+    fn mount(&mut self, mode: String) {
+        self.mode = mode;
+    }
+}
+
+#[oxwire::component(template = "<i>hook child</i>")]
+#[derive(Default, Serialize, Deserialize)]
+struct ReviewHookChild {}
+
+#[oxwire::actions]
+impl ReviewHookChild {
+    fn mount(&mut self, mode: String) -> Result<()> {
+        let view = match mode.as_str() {
+            "tag" => "admission::review-hook-tag",
+            "assets" => "admission::review-hook-assets",
+            "script" => "admission::review-hook-script",
+            _ => return Err(laravel::abort_with(422, "first child failed")),
+        };
+        let _ = laravel::view::view(view, ()).render()?;
+        Ok(())
+    }
+}
+
+#[oxwire::component(view = "admission::review-effect-root")]
+#[derive(Default, Serialize, Deserialize)]
+struct ReviewEffectRoot {
+    bad: bool,
+}
+
+#[oxwire::actions]
+impl ReviewEffectRoot {
+    fn mount(&mut self, mode: String) {
+        self.bad = mode == "bad";
+    }
+    pub fn poison(&mut self) {
+        self.bad = true;
+    }
+}
+
+static REVIEW_LEAVES: AtomicUsize = AtomicUsize::new(0);
+
+#[oxwire::component(template = "<i>review leaf</i>")]
+#[derive(Default, Serialize, Deserialize)]
+struct ReviewLeaf {}
+
+#[oxwire::actions]
+impl ReviewLeaf {
+    fn mount(&mut self) {
+        REVIEW_LEAVES.fetch_add(1, SeqCst);
+    }
+}
+
+#[test]
+fn hook_views_reject_tags_and_effects_before_reentering_the_renderer() -> Result<()> {
+    let _scenario = SCENARIOS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    oxwire::test::run(bounded(async {
+        let router = OxwireServiceProvider::router(app(config())?).await?;
+        let before = REVIEW_LEAVES.load(SeqCst);
+        for (mode, diagnostic) in [
+            (
+                "tag",
+                "Oxwire component tags cannot render inside a lifecycle hook",
+            ),
+            ("assets", "Oxwire effects cannot render inside a lifecycle hook"),
+            ("script", "Oxwire effects cannot render inside a lifecycle hook"),
+        ] {
+            let (status, body) = request(router.clone(), &format!("/review-hook/{mode}")).await;
+            assert_eq!(status, 500);
+            assert!(body.contains(diagnostic), "missing {diagnostic}");
+        }
+        assert_eq!(REVIEW_LEAVES.load(SeqCst), before);
+        Ok(())
+    }))
+}
+
+#[test]
+fn swallowed_child_error_still_stops_the_next_mount() -> Result<()> {
+    let _scenario = SCENARIOS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    oxwire::test::run(bounded(async {
+        let router = OxwireServiceProvider::router(app(config())?).await?;
+        let before = REVIEW_LEAVES.load(SeqCst);
+        let (status, _) = request(router, "/review-hook/fail").await;
+        // The original child's status survives the discarded Blade-body error.
+        assert_eq!(status, 422);
+        assert_eq!(REVIEW_LEAVES.load(SeqCst), before);
+        Ok(())
+    }))
+}
+
+#[test]
+fn capture_rejects_new_mounts_and_reused_stubs_but_allows_literal_snapshot_text() -> Result<()> {
+    let _scenario = SCENARIOS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    oxwire::test::run(bounded(async {
+        let router = OxwireServiceProvider::router(app(config())?).await?;
+        let before = REVIEW_LEAVES.load(SeqCst);
+        let (status, body) = request(router.clone(), "/review-effect/bad").await;
+        assert_eq!(status, 500);
+        assert!(body.contains("Oxwire effect bodies cannot contain component tags"));
+        assert_eq!(REVIEW_LEAVES.load(SeqCst), before);
+        let response = send(
+            router.clone(),
+            Request::get("http://app.test/review-effect/good").body(Body::empty())?,
+        )
+        .await;
+        assert_eq!(response.status(), 200);
+        let (parts, body) = response.into_parts();
+        let body = to_bytes(body, 2_000_000).await?;
+        // Effects retain the authored string, not an Oxwire snapshot attribute.
+        assert!(String::from_utf8_lossy(&body).contains("const text ="));
+        assert_eq!(REVIEW_LEAVES.load(SeqCst), before + 1);
+        let update = payload_request(&String::from_utf8_lossy(&body), &parts.headers, "poison");
+        let response = send(router, update).await;
+        assert_eq!(response.status(), 500);
+        let body = to_bytes(response.into_body(), 2_000_000).await?;
+        assert!(
+            String::from_utf8_lossy(&body).contains("Oxwire effect bodies cannot contain component tags")
+        );
+        assert_eq!(REVIEW_LEAVES.load(SeqCst), before + 1);
+        Ok(())
+    }))
 }

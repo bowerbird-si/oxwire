@@ -394,3 +394,58 @@ where
         }
     })
 }
+
+#[cfg(test)]
+mod review_tests {
+    use super::*;
+
+    #[test]
+    fn idle_admission_tries_capacity_before_checking_deadline() -> Result<()> {
+        run_test(async {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                let pool = Arc::new(Pool::new(&Handle::current(), 8));
+                let expired = Instant::now() - Duration::from_secs(1);
+                let held = pool.acquire(Kind::Render, 1, expired).await?;
+                let rejected = pool.acquire(Kind::Render, 1, expired).await;
+                assert!(matches!(rejected, Err(error) if error.status() == 503));
+                drop(held);
+                assert!(pool.acquire(Kind::Render, 1, expired).await.is_ok());
+                Ok(())
+            })
+            .await
+            .unwrap_or_else(|_| panic!("admission scenario exceeded its outer timeout"))
+        })
+    }
+
+    #[test]
+    fn waiters_are_admitted_in_arrival_order_even_when_polled_backwards() -> Result<()> {
+        run_test(async {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                let pool = Arc::new(Pool::new(&Handle::current(), 8));
+                let limit = Instant::now() + Duration::from_secs(5);
+                let held = pool.acquire(Kind::Render, 1, limit).await?;
+                let first = pool.acquire(Kind::Render, 1, limit);
+                let second = pool.acquire(Kind::Render, 1, limit);
+                tokio::pin!(first, second);
+                assert!(futures_util::poll!(&mut first).is_pending());
+                assert!(futures_util::poll!(&mut second).is_pending());
+                drop(held);
+                assert!(futures_util::poll!(&mut second).is_pending());
+                let first = first.await?;
+                assert!(futures_util::poll!(&mut second).is_pending());
+                drop(first);
+                second.await?;
+                Ok(())
+            })
+            .await
+            .unwrap_or_else(|_| panic!("admission scenario exceeded its outer timeout"))
+        })
+    }
+
+    #[test]
+    fn panic_diagnostics_preserve_string_payloads() {
+        assert_eq!(panic_message(&"fixture panic"), "fixture panic");
+        assert_eq!(panic_message(&String::from("owned panic")), "owned panic");
+        assert_eq!(panic_message(&42), "non-string panic payload");
+    }
+}
