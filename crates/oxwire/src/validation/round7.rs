@@ -20,12 +20,11 @@ fn context() -> Cx {
     Cx::new(request, String::new(), false)
 }
 
-fn oracle() -> Value {
-    let fixture: Value = serde_json::from_str(include_str!(
+fn fixture() -> Value {
+    serde_json::from_str(include_str!(
         "../../../../conformance/native/literal-validation/wildcards.json"
     ))
-    .unwrap_or_else(|error| panic!("{error}"));
-    fixture["round7"].clone()
+    .unwrap_or_else(|error| panic!("{error}"))
 }
 
 fn observed(cx: &Cx, result: Result<Props>) -> Value {
@@ -39,7 +38,8 @@ fn observed(cx: &Cx, result: Result<Props>) -> Value {
 
 #[tokio::test]
 async fn literal_wildcard_validation_matches_laravel_for_attributes_and_escaped_selectors() {
-    let oracle = oracle();
+    let fixture = fixture();
+    let oracle = &fixture["round7"];
     let mut state = State {
         items: json!({"a.b.c":{"flag":"go"}, "a":{"b":{"c":{"flag":"stop"}}}, "blue":{}, "red":{}}),
         mode: "blue",
@@ -61,12 +61,17 @@ async fn literal_wildcard_validation_matches_laravel_for_attributes_and_escaped_
     assert!(result.is_ok());
     assert_eq!(observed(&cx, result), oracle["only"]["valid"]);
 
-    // Scope a wildcard declaration against the same escaped selector, with a
-    // decoy and other wildcard matches still in the submitted collection.
-    let rules = ValidationRules::new().field("items.*.needed", [("required", Rule::required())]);
-    let result = cx.validate_only_with(only, &state, rules).prefix("form").await;
-    assert!(result.is_ok());
-    assert_eq!(observed(&cx, result), oracle["only"]["valid"]);
+    for (case, item) in [
+        ("invalid", json!({"extra":true})),
+        ("valid", json!({"needed":"ok","extra":true})),
+    ] {
+        state.items["a.b.c"] = item;
+        let mut cx = context();
+        let rules = ValidationRules::new().field("items.*.needed", [("required", Rule::required())]);
+        let result = cx.validate_only_with(only, &state, rules).prefix("form").await;
+        assert!(result.is_ok());
+        assert_eq!(observed(&cx, result), fixture["round8"]["wildcard_only"][case]);
+    }
 }
 
 #[derive(Serialize, crate::Rules)]
@@ -80,7 +85,8 @@ struct Input {
 
 #[tokio::test]
 async fn literal_wildcard_validation_matches_laravel_for_rule_dispatch_and_presentation() {
-    let oracle = oracle();
+    let fixture = fixture();
+    let oracle = &fixture["round7"];
     let input = Input {
         items: json!({"a.b.c":{"flag":"go","pass":"abc"}, "a":{"b":{"c":{"flag":"stop"}}}}),
         group: json!({"camelCase.x":"x"}),
@@ -161,7 +167,8 @@ impl ValidationRule for Observe {
 
 #[tokio::test]
 async fn literal_wildcard_validation_matches_laravel_when_custom_rule_uses_native_tag() {
-    let oracle = oracle();
+    let fixture = fixture();
+    let oracle = &fixture["round7"];
     let item = json!({"name":"valid","password":"Good123!","extra":true});
     let state = State {
         items: json!({"a.b":item, "plain":item}),
@@ -201,5 +208,92 @@ async fn literal_wildcard_validation_matches_laravel_when_custom_rule_uses_nativ
             expected,
             "{tag}"
         );
+    }
+}
+
+#[derive(Serialize, crate::Rules)]
+struct WildcardDate {
+    #[rules(path("items.*.a"), message(date_equals("items.*.b"), "Dates must match."))]
+    items: Value,
+}
+
+#[derive(Serialize, crate::Rules)]
+struct ConcreteDate {
+    #[rules(path("items.*.a"), message(date_equals("items.blue.b"), "Dates must match."))]
+    items: Value,
+}
+
+#[derive(Serialize, crate::Rules)]
+struct JsonComparison {
+    #[rules(path("items.*.name"), required_if("mode", serde_json::json!("*")))]
+    items: Value,
+    mode: &'static str,
+}
+
+#[tokio::test]
+async fn literal_wildcard_validation_matches_laravel_for_date_and_json_parameters() {
+    let fixture = fixture();
+    let oracle = &fixture["round8"];
+    let items = json!({"blue":{"a":"2025-01-02","b":"2025-01-02"}});
+    let mut cx = context();
+    let result = cx
+        .validate(&WildcardDate { items: items.clone() })
+        .prefix("form")
+        .await;
+    assert!(result.is_err());
+    assert_eq!(observed(&cx, result), oracle["date_equals"]["wildcard"]);
+
+    let mut cx = context();
+    let result = cx.validate(&ConcreteDate { items }).prefix("form").await;
+    assert!(result.is_ok());
+    assert_eq!(observed(&cx, result), oracle["date_equals"]["concrete"]);
+
+    let state = JsonComparison {
+        items: json!({"blue":{},"red":{}}),
+        mode: "blue",
+    };
+    let mut cx = context();
+    let result = cx.validate(&state).prefix("form").await;
+    assert!(result.is_err());
+    assert_eq!(observed(&cx, result), oracle["json_comparison"]);
+}
+
+#[tokio::test]
+async fn literal_wildcard_validation_matches_laravel_for_conditional_value_templates() {
+    let fixture = fixture();
+    let oracle = &fixture["round8"]["display"];
+    let template = "Seen \":value\".\n";
+    for (case, decoy) in [
+        ("string", json!("stop")),
+        ("integral_float", json!(1.0)),
+        ("scientific", json!(1.0e-5)),
+    ] {
+        let state = State {
+            items: json!({"a.b.c":{"flag":"go"}, "a":{"b":{"c":{"flag":decoy}}}}),
+            mode: "blue",
+        };
+        for rule_template in [false, true] {
+            let rules = ValidationRules::new().field_with_paths("items.*.name", "required_if", move |p| {
+                let rule = Rule::required_if(p("items.*.flag"), "go");
+                if rule_template {
+                    rule.message(template)
+                } else {
+                    rule
+                }
+            });
+            let rules = if rule_template {
+                rules
+            } else {
+                rules.message("required_if", template)
+            };
+            let mut cx = context();
+            let result = cx.validate_with(&state, rules).prefix("form").await;
+            assert!(result.is_err());
+            assert_eq!(
+                observed(&cx, result),
+                oracle[case],
+                "{case}, rule template: {rule_template}"
+            );
+        }
     }
 }

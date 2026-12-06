@@ -187,6 +187,8 @@ fn constructor(input: ParseStream<'_>, ident: syn::Ident, core: &Tokens) -> Resu
         };
         return Err(syn::Error::new(ident.span(), message));
     }
+    // Illuminate's dependent-rule list omits date_equals, even when its
+    // argument looks like a field path.
     let dependent = matches!(
         key.as_str(),
         "same"
@@ -199,7 +201,6 @@ fn constructor(input: ParseStream<'_>, ident: syn::Ident, core: &Tokens) -> Resu
             | "after_or_equal"
             | "before"
             | "before_or_equal"
-            | "date_equals"
             | "required_if"
             | "required_unless"
             | "required_with"

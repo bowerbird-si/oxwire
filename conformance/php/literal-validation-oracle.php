@@ -278,18 +278,22 @@ final class EscapedSelectorFixture extends Component
 }
 
 $only = 'items.a\.b\.c.needed';
+$selectorResults = [];
 foreach (['invalid' => [], 'valid' => ['needed' => 'ok']] as $case => $value) {
-    $fixture = new EscapedSelectorFixture;
-    $fixture->items = ['a.b.c' => $value + ['extra' => true], 'a' => ['b' => ['c' => ['needed' => 'decoy']]]];
-    $errors = [];
-    try {
-        $validated = $fixture->validateOnly($only, [$only => ['required']]);
-    } catch (ValidationException $failure) {
-        $validated = [];
-        $errors = $failure->validator->errors()->toArray();
+    foreach ([$only, 'items.*.needed'] as $declaration) {
+        $fixture = new EscapedSelectorFixture;
+        $fixture->items = ['a.b.c' => $value + ['extra' => true], 'a' => ['b' => ['c' => ['needed' => 'decoy']]]];
+        $errors = [];
+        try {
+            $validated = $fixture->validateOnly($only, [$declaration => ['required']]);
+        } catch (ValidationException $failure) {
+            $validated = [];
+            $errors = $failure->validator->errors()->toArray();
+        }
+        $selectorResults[$declaration][$case] = ['errors' => (object) $errors, 'validated' => (object) $validated];
     }
-    $result['round7']['only'][$case] = ['errors' => (object) $errors, 'validated' => (object) $validated];
 }
+$result['round7']['only'] = $selectorResults[$only];
 
 $result['round7']['implicit'] = recordValidation(['empty' => [], 'unrelated.key' => 'x'], [
     'empty' => ['filled', 'min:2'],
@@ -319,5 +323,27 @@ $result['round7']['value'] = recordValidation(
     ['items.*.name' => ['required_if:items.*.flag,go']],
     ['required_if' => ':attribute depends on :other being :value.'],
 );
+
+$dates = ['items' => ['blue' => ['a' => '2025-01-02', 'b' => '2025-01-02']]];
+foreach (['wildcard' => 'items.*.b', 'concrete' => 'items.blue.b'] as $case => $parameter) {
+    $result['round8']['date_equals'][$case] = recordValidation(
+        $dates,
+        ['items.*.a' => ['date_equals:'.$parameter]],
+        ['date_equals' => 'Dates must match.'],
+    );
+}
+$result['round8']['json_comparison'] = recordValidation(
+    ['items' => ['blue' => [], 'red' => []], 'mode' => 'blue'],
+    ['items.*.name' => ['required_if:mode,*']],
+);
+$result['round8']['wildcard_only'] = $selectorResults['items.*.needed'];
+
+foreach (['string' => 'stop', 'integral_float' => 1.0, 'scientific' => 1.0e-5] as $case => $decoy) {
+    $result['round8']['display'][$case] = recordValidation(
+        ['items' => ['a.b.c' => ['flag' => 'go'], 'a' => ['b' => ['c' => ['flag' => $decoy]]]]],
+        ['items.*.name' => ['required_if:items.*.flag,go']],
+        ['required_if' => "Seen \":value\".\n"],
+    );
+}
 
 echo json_encode($result, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR), "\n";

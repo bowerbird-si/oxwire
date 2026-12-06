@@ -1,4 +1,5 @@
 use std::{
+    borrow::Cow,
     collections::BTreeMap,
     future::{Future, IntoFuture},
     pin::Pin,
@@ -186,6 +187,21 @@ macro_rules! dependent_string {
 
 dependent_string!(&str, String, &String, std::borrow::Cow<'_, str>);
 
+impl DependentValue<Value> {
+    pub fn resolve(self, resolve: &dyn Fn(&str) -> String) -> Value {
+        match self.0 {
+            Value::String(value) => Value::String(resolve(&value)),
+            value => value,
+        }
+    }
+}
+
+impl DependentValue<&Value> {
+    pub fn resolve(self, resolve: &dyn Fn(&str) -> String) -> Value {
+        DependentValue::<Value>(self.0.clone()).resolve(resolve)
+    }
+}
+
 type PathRule = Box<dyn Fn(&dyn Fn(&str) -> String) -> Rule + Send + Sync>;
 
 enum DeclaredRule {
@@ -346,17 +362,16 @@ impl ValidationRules {
         let mut rules = CompiledRules::default();
         let mut fields = ProjectedFields::new();
         let referenced_labels = std::cell::RefCell::new(BTreeMap::new());
-        let only = only.map(|path| data.rule_path(path));
         let expanded: Vec<_> = self
             .fields
             .iter()
-            .filter_map(|(pattern, field)| {
+            .filter(|(pattern, field)| {
+                !field.rules.is_empty() && only.is_none_or(|path| matches_selector(pattern, path))
+            })
+            .map(|(pattern, field)| {
                 let pattern = data.rule_path(pattern);
-                (!field.rules.is_empty() && only.as_deref().is_none_or(|path| matches_path(&pattern, path)))
-                    .then(|| {
-                        let paths = concrete_fields(&data.input, &pattern);
-                        (pattern, field, paths)
-                    })
+                let paths = concrete_fields(&data.input, &pattern);
+                (pattern, field, paths)
             })
             .collect();
         // getPrimaryAttribute uses the first wildcard declaration that
@@ -383,13 +398,10 @@ impl ValidationRules {
                     continue;
                 }
                 for segments in paths {
-                    if only
-                        .as_deref()
-                        .is_some_and(|only| !matches_segments(only, segments))
-                        || wildcard
-                            && explicit
-                                .get(segments.as_slice())
-                                .is_some_and(|&other| other > index)
+                    if wildcard
+                        && explicit
+                            .get(segments.as_slice())
+                            .is_some_and(|&other| other > index)
                     {
                         continue;
                     }
@@ -444,12 +456,11 @@ impl ValidationRules {
                         if let Some(display) = display
                             && let Some(default) = conditional_template(&rule)
                         {
-                            // A template configured through ValidationRules takes
-                            // priority. Without one, do not overwrite a message
-                            // attached directly to the framework Rule.
-                            let template =
-                                message.or_else(|| literal::uses_default_message(&rule).then_some(default));
-                            if let Some(template) = template.filter(|template| template.contains(":value")) {
+                            let template = message
+                                .map(Cow::Borrowed)
+                                .or_else(|| literal::rule_message(&rule).map(Cow::Owned))
+                                .unwrap_or(Cow::Borrowed(default));
+                            if template.contains(":value") {
                                 // Render all framework placeholders before inserting the
                                 // submitted display value, which can itself contain a colon.
                                 let marker = data.value_marker(entry.display_values.len());
@@ -608,19 +619,50 @@ fn display_value(input: &Props, path: &str) -> String {
         None | Some(Value::Null) => "empty".to_owned(),
         Some(Value::Object(_) | Value::Array(_)) => "array".to_owned(),
         Some(Value::String(value)) => value.clone(),
-        Some(value) => value.to_string(),
+        Some(Value::Number(value)) => php_number_text(value),
+        Some(Value::Bool(value)) => value.to_string(),
     }
 }
 
-fn matches_path(pattern: &str, path: &str) -> bool {
-    matches_keys(pattern, path.split('.'))
+// Laravel's displayable value casts numbers to strings. PHP keeps integer
+// digits and prints doubles with its default precision of 14 significant
+// digits (including at least one decimal digit in scientific notation).
+fn php_number_text(number: &serde_json::Number) -> String {
+    if let Some(value) = number.as_i64() {
+        return value.to_string();
+    }
+    let Ok(value) = number.as_str().parse::<f64>() else {
+        return number.to_string();
+    };
+    if !value.is_finite() {
+        return if value.is_sign_negative() { "-INF" } else { "INF" }.to_owned();
+    }
+    let scientific = format!("{value:.13e}");
+    let Some((mantissa, exponent)) = scientific.split_once('e') else {
+        return scientific;
+    };
+    let Ok(exponent) = exponent.parse::<i32>() else {
+        return scientific;
+    };
+    if (-4..14).contains(&exponent) {
+        let places = (13 - exponent) as usize;
+        if places == 0 {
+            return format!("{value:.0}");
+        }
+        return format!("{value:.places$}")
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .to_owned();
+    }
+    let mantissa = mantissa.trim_end_matches('0').trim_end_matches('.');
+    let fraction = if mantissa.contains('.') { "" } else { ".0" };
+    format!("{mantissa}{fraction}E{exponent:+}")
 }
 
-fn matches_segments(pattern: &str, path: &[String]) -> bool {
-    matches_keys(pattern, path.iter().map(String::as_str))
-}
-
-fn matches_keys<'a>(pattern: &str, mut keys: impl Iterator<Item = &'a str>) -> bool {
+// Livewire selects rules on the unencoded strings, even splitting at dots
+// preceded by a backslash. Laravel encodes the selected rule paths afterward.
+fn matches_selector(pattern: &str, path: &str) -> bool {
+    let mut keys = path.split('.');
     pattern
         .split('.')
         .all(|segment| keys.next().is_some_and(|key| segment == "*" || segment == key))
@@ -840,13 +882,7 @@ fn scoped_input(input: Props, pattern: &str, only: &str) -> Props {
         }
     }
 
-    let rule = literal::path_keys(pattern);
-    let selected = literal::path_keys(only);
-    let path: Vec<_> = rule
-        .iter()
-        .map(String::as_str)
-        .zip(selected.iter().map(String::as_str))
-        .collect();
+    let path: Vec<_> = pattern.split('.').zip(only.split('.')).collect();
     let mut value = Value::Object(input);
     scope(&mut value, &path);
     match value {
@@ -1186,10 +1222,11 @@ impl ValidationPlan {
 
     async fn run(mut self, cx: &mut Cx, prefix: &str, validator: &mut Validator) -> Result<(bool, Props)> {
         if let Some(only) = self.only.as_deref()
-            && let Some((pattern, _)) =
-                self.rules.fields.iter().find(|(pattern, field)| {
-                    !field.rules.is_empty() && literal::matches_selector(pattern, only)
-                })
+            && let Some((pattern, _)) = self
+                .rules
+                .fields
+                .iter()
+                .find(|(pattern, field)| !field.rules.is_empty() && matches_selector(pattern, only))
         {
             self.input = scoped_input(self.input, pattern, only);
         }

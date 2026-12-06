@@ -139,9 +139,18 @@ pub(super) fn rule_kind(rule: &Rule) -> String {
     prefix.0
 }
 
-// Only queried when a dependent rule needs a different default replacement.
-pub(super) fn uses_default_message(rule: &Rule) -> bool {
-    format!("{rule:?}").ends_with(", message: None }")
+// Like rule_kind, this reads the pinned Rule's derived Debug because the
+// framework has no accessor. Parse the final quoted Rust string, not its
+// escaped spelling (or a "message: Some" substring in user input).
+pub(super) fn rule_message(rule: &Rule) -> Option<String> {
+    let debug = format!("{rule:?}");
+    let (prefix, _) = debug.rsplit_once(", message: Some(\"")?;
+    let quoted = debug
+        .get(prefix.len() + ", message: Some(".len()..)?
+        .strip_suffix(") }")?;
+    syn::parse_str::<syn::LitStr>(quoted)
+        .ok()
+        .map(|message| message.value())
 }
 
 pub(super) fn root_property(path: &str) -> String {
@@ -150,34 +159,6 @@ pub(super) fn root_property(path: &str) -> String {
         .find(|(index, _)| !path[..*index].ends_with('\\'))
         .map_or(path.len(), |(index, _)| index);
     path[..end].replace("\\.", ".")
-}
-
-pub(super) fn path_keys(path: &str) -> Vec<String> {
-    let mut keys = Vec::new();
-    let mut key = String::new();
-    let mut pieces = path.split('.').peekable();
-    while let Some(piece) = pieces.next() {
-        if pieces.peek().is_some()
-            && let Some(prefix) = piece.strip_suffix('\\')
-        {
-            key.push_str(prefix);
-            key.push('.');
-        } else {
-            key.push_str(piece);
-            keys.push(std::mem::take(&mut key));
-        }
-    }
-    keys
-}
-
-pub(super) fn matches_selector(pattern: &str, selector: &str) -> bool {
-    let pattern = path_keys(pattern);
-    let selector = path_keys(selector);
-    pattern.len() == selector.len()
-        && pattern
-            .iter()
-            .zip(selector)
-            .all(|(rule, key)| rule == "*" || *rule == key)
 }
 
 fn map_keys(object: Props, key: &impl Fn(String) -> String) -> Props {

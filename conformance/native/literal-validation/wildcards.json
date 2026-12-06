@@ -484,5 +484,71 @@
             },
             "validated": {}
         }
+    },
+    "round8": {
+        "date_equals": {
+            "wildcard": {
+                "errors": {
+                    "items.blue.a": [
+                        "Dates must match."
+                    ]
+                },
+                "validated": {}
+            },
+            "concrete": {
+                "errors": {},
+                "validated": {
+                    "items": {
+                        "blue": {
+                            "a": "2025-01-02"
+                        }
+                    }
+                }
+            }
+        },
+        "json_comparison": {
+            "errors": {
+                "items.blue.name": [
+                    "The items.blue.name field is required when mode is blue."
+                ]
+            },
+            "validated": {}
+        },
+        "wildcard_only": {
+            "invalid": {
+                "errors": {},
+                "validated": {}
+            },
+            "valid": {
+                "errors": {},
+                "validated": {}
+            }
+        },
+        "display": {
+            "string": {
+                "errors": {
+                    "items.a.b.c.name": [
+                        "Seen \"stop\".\n"
+                    ]
+                },
+                "validated": {}
+            },
+            "integral_float": {
+                "errors": {
+                    "items.a.b.c.name": [
+                        "Seen \"1\".\n"
+                    ]
+                },
+                "validated": {}
+            },
+            "scientific": {
+                "errors": {
+                    "items.a.b.c.name": [
+                        "Seen \"1.0E-5\".\n"
+                    ]
+                },
+                "validated": {}
+            }
+        }
     }
 }
