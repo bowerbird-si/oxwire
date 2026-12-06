@@ -215,10 +215,10 @@ markers and smart wire keys are not configurable.
 
 ## Tokio runtime and render capacity
 
-Laravel's `Application::run` and standard serve command use Tokio's default
-512 blocking threads. On custom multi-thread runtimes, including when calling
-`Application::serve` directly, use `oxwire::build_runtime(builder, max_blocking_threads)`
-to set and register the actual blocking pool size. Enable Tokio's I/O and time
+Serve `OxwireServiceProvider::router(app)` through Axum so mounts can check the
+update route. If you configure a custom multi-thread Tokio runtime, use
+`oxwire::build_runtime(builder, max_blocking_threads)` to set and register the
+actual blocking pool size. Tokio defaults to 512 blocking threads. Enable Tokio's I/O and time
 drivers on the builder. Boot rejects a zero render cap or one that leaves fewer
 than `worker_threads + 1` blocking slots free.
 

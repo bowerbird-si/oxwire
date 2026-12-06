@@ -277,7 +277,7 @@ headers, fragments and view-test metadata.
   - An update rejected by admission (503) leaves an action counter untouched, and nothing ran.
 - **Runtime tests:**
   - a current-thread runtime gets the configuration error, not a panic;
-  - the real-server test through `Application::serve` and Axum still passes;
+  - the real-server test serves the Oxwire router through Axum over TCP;
   - a mount joins the middleware's open transaction.
 - **Cancellation tests:**
   - a client disconnects while a render is blocked: the render completes, the permit count returns to its

@@ -697,14 +697,16 @@ fn disconnect_during_timer_mount_finishes_before_next_request() -> Result<()> {
 }
 
 #[test]
-fn real_application_serve_mount_joins_middleware_transaction() -> Result<()> {
+fn real_server_mount_joins_middleware_transaction() -> Result<()> {
     let _scenario = SCENARIOS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     oxwire::test::run(bounded(async {
         use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-        let address = std::net::TcpListener::bind("127.0.0.1:0")?.local_addr()?;
-        let server = tokio::spawn(app(config())?.serve(address));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let address = listener.local_addr()?;
+        let router = OxwireServiceProvider::router(app(config())?).await?;
+        let server = tokio::spawn(async move { axum::serve(listener, router).await });
         let response = tokio::time::timeout(Duration::from_secs(4), async {
             let mut client = loop {
                 match tokio::net::TcpStream::connect(address).await {

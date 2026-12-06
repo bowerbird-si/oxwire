@@ -128,10 +128,13 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
     rate_limit::check(&quota_key, quota).await??;
     let input = parse_update(&raw, &runtime.config)?;
     let admission = runtime.admission.get().ok_or_else(|| laravel::abort(500))?;
+    // Keep the update future out of the admission, timeout and task-local
+    // wrappers' inline state. The S3 upload path needs that stack space in
+    // unoptimized builds. Polling still happens in the same middleware scope.
     admission
-        .run(process_update(
+        .run(Box::pin(process_update(
             &runtime, request, origin, client, raw, input, &quota_key, quota,
-        ))
+        )))
         .await
 }
 
