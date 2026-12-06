@@ -11,7 +11,8 @@ The dotted names below describe fields, not environment variable names.
 | Field | Default | Use |
 | --- | --- | --- |
 | `oxwire.path` | `"/oxwire"` | Default update, upload, preview and component module endpoint prefix. |
-| `oxwire.update_uri` | `None` | Optional literal update path, such as `Some("/account/actions".into())`. |
+| `oxwire.update_uri` | `None` | Update route override, for example `/{tenant}/actions`. |
+| `oxwire.script_uri` | `None` | Literal path for the pinned Livewire JavaScript, for example `/assets/wire.js`. |
 | `oxwire.view_path` | `"oxwire"` | Default component view prefix. |
 | `oxwire.component_locations` | `resources/views/components`, `resources/views/livewire` | Ordered roots for the view-first component catalogue. |
 | `oxwire.component_namespaces` | `layouts`, `pages` under `resources/views` | Roots for named catalogues, such as `pages::inbox`. |
@@ -41,14 +42,57 @@ The dotted names below describe fields, not environment variable names.
 | `oxwire.payload` | `Limits::default()` | Update envelope limits below. |
 | `oxwire.temporary_file_upload` | `UploadConfig::default()` | Temporary file settings below. |
 
-With a custom `update_uri`, only that path handles updates. Oxwire advertises
-it in both its script tag and script config. Add route-specific middleware
-with `OxwireServiceProvider::update_middleware`. The update route still uses
-the web group and requires the Livewire header and a JSON media type.
+Only the configured update route handles updates. It keeps the web group
+and the Livewire header, JSON media type and CSRF checks. Append
+route-specific middleware with `OxwireServiceProvider::update_middleware`.
 
-Use `OxwireConfig::update_path()` to read the resolved path and
-`is_update_route(request)` to check the method and path. The
-`oxwire::has_livewire_header(request)` helper checks header presence separately.
+A custom update route accepts required, whole-segment parameters such as
+`/{tenant}/actions`. Supply a value for each name when rendering a page.
+Like Laravel URL defaults, this is explicit. Livewire's JavaScript reads
+the rendered URL as-is and does not infer a tenant from the browser's
+location. To copy same-named parameters from the page route, register:
+
+```rust
+let provider = OxwireServiceProvider::default()
+    .update_route_parameter(|request, name| request.route(name).map(str::to_owned));
+```
+
+The callback can also read a trusted tenant or locale from earlier web
+middleware. It gets the page request, not the later update request. Both
+`@oxwireScripts` and `@oxwireScriptConfig` advertise the resolved URI.
+Rendering either fails if a required value is missing or is not a valid
+single path segment.
+
+Laravel selects a path within each domain before checking its methods.
+A GET-only literal route such as `/reports/actions` can hide the update
+POST in the domain-free route group. In a named domain, a more specific
+GET-only route can stop a broader POST from taking over the update. Laravel
+does not retry the broader path in that domain.
+
+Oxwire refuses to start when an app route could hide the update. The
+framework does not yet expose its matcher or distinguish ordinary routes
+from fallbacks in the public route list, so an ambiguous route that
+could hide the update still blocks startup. Oxwire also checks the
+concrete host and POST path before advertising the URL.
+
+Update-route parameters are routing inputs, not proof of access. Strict
+binding signs the exact update path and its decoded route parameters.
+A mismatch in any snapshot rejects the whole bundle with 419 before
+component guards run. Still validate the tenant
+in middleware and authorize the component and the records it acts on.
+
+`OxwireConfig::update_path()` returns the configured pattern.
+`is_update_route(request)` checks the method and matched route when
+available, or the path pattern before routing.
+`oxwire::has_livewire_header(request)` checks the header separately.
+
+Setting `script_uri` replaces the default Oxwire bundle route. Add
+middleware with `OxwireServiceProvider::script_middleware`. The custom GET
+route runs global and supplied middleware, without the web group. It
+serves the embedded normal or CSP bundle selected by config, keeps the
+script's SRI and CSP nonce, and uses private revalidation so cached
+responses cannot bypass route middleware. Published files do not
+override the custom endpoint.
 
 ## Component lookup
 
@@ -104,7 +148,10 @@ stable tenant identifier read from trusted request state. Return an error if
 a required tenant is missing. For route-level authentication or tenancy,
 register those middleware for replay and capture their extensions on mount
 as described in [security](security.md#persistent-middleware-and-component-guards).
-Changing modes expires snapshots issued in a different mode.
+Also make the same identity available on the actual POST, for example through
+`update_middleware`. A shared update URL still requires the correct trusted
+tenant. Changing modes expires snapshots issued in a different mode.
+Strict snapshots issued before update parameters were signed also expire.
 
 An app-wide component guard is optional and independent of binding.
 Register it on the provider with `default_guard(|cx| Box::pin(check(cx)))`,

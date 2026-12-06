@@ -35,6 +35,63 @@ The browser handles magic actions such as `$set`, `$toggle`, `$sync`,
 These names do not give the client access to private Rust methods or
 locked properties.
 
+## Bind a model argument
+
+Declare an action parameter as `Model<T>` (or `Option<Model<T>>`) to resolve
+a browser-supplied key using that model's `WireModel` loader. For example,
+`wire:click="delete(42)"` passes the key for `Model<Post>`. Named arguments
+also work. A key with no matching row returns 404 before the action runs.
+`Option<Model<T>>` accepts a missing or null argument, but a supplied key
+must still resolve. A `#[json]` action reports a missing row as a call-local
+404 instead of failing the whole request.
+
+**Loading is not authorization.** A browser can supply any key, including
+a key for someone else's record (IDOR). Authorize the current user against
+the loaded record before reading or mutating it on their behalf. In this
+example `User` and `Post` are app types and the deletion policy checks the
+post's owner.
+
+```rust
+#[oxwire::actions]
+impl Posts {
+    pub async fn delete(&mut self, post: Model<Post>, #[cx] cx: &mut Cx) -> Result<()> {
+        let post = post.get()?;
+        cx.authorize(|user: &User, owner_id: i64| user.id == owner_id, post.owner_id)
+            .await?;
+        // The framework's delete method consumes the model.
+        (*post).clone().delete().await?;
+        Ok(())
+    }
+}
+```
+
+Model parameters use the declared `WireModel::Key` and loader, not the
+snapshot's model metadata or the page route's binding key. The browser
+cannot select a model type. Service dependencies still use `#[inject]`.
+Arguments that live across a model load must be `Send`. Ordinary
+synchronous actions can still consume thread-local values without awaiting.
+
+Action binding calls `WireModel::load_many`, even for one key. The default
+implementation calls `load` for each key. The framework model derive uses
+a primary-key `find_many` query, not your route model resolver. If tenancy
+or soft deletion limits which records are visible, enforce those rules
+in the loader. If you override `load_many`, apply the same filters there
+even if `load` already applies them. Use trusted server-side tenant state
+resolved for the update, not an action argument as the scope.
+
+For example, a batched loader for tenant-owned posts should select only
+rows whose primary key is in the supplied set, whose tenant matches the
+current verified tenant and whose deletion timestamp is null. Return only
+the rows that satisfy all three conditions. The same loader also restores
+model properties, so use a separate `WireModel` type if those lookups
+need a different visibility policy.
+
+Prefer Laravel's native 404 behavior for a scoped-out record. If the
+loader returns a record and a policy then denies the action with 403,
+the caller can distinguish that record from a missing key (404). Return
+403 for a record the caller is allowed to know about but not allowed to
+act on.
+
 See [security](security.md) before taking an ID or invoking a protected
 operation from a client action. The action-effects example in the
 repository shows `#[json]`, `#[renderless]` and `#[authorize]` together.

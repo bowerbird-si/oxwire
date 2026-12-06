@@ -139,7 +139,8 @@ function normalizeRun(run, { backend, origin, s3Origin, compareLimits }) {
     Reflect.deleteProperty(props, 'lazy.bundle');
     Reflect.deleteProperty(props, 'defer.bundle');
     if (target) assert.equal(envelope.data.forComponent, target.name);
-    return { name: envelope.data.forComponent, props };
+    // PHP's empty associative argument bag serializes as an empty list.
+    return { name: envelope.data.forComponent, props: Array.isArray(props) && props.length === 0 ? {} : props };
   }
 
   function markup(value) {
@@ -276,7 +277,10 @@ function normalizeRun(run, { backend, origin, s3Origin, compareLimits }) {
   // Raw limit outcomes are pinned for a backend. The boundary recorder
   // checks each backend's different status/frame budget before comparison.
   const boundaries = run.boundaries && { ...run.boundaries };
-  if (boundaries && !compareLimits) delete boundaries.limits;
+  if (boundaries && !compareLimits) {
+    delete boundaries.limits;
+    delete boundaries.transport;
+  }
   return { assetSha384: run.assetSha384, initial, updates, boundaries, negative: statusClasses(run.negative) };
 }
 

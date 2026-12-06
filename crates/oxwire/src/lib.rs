@@ -104,11 +104,12 @@ pub mod prelude {
 #[doc(hidden)]
 pub mod __adapter {
     pub use crate::component::{
-        Action, ActionFuture, Arguments, Defaults, HookFuture, MethodSpec, Props, Registration, action_value,
-        authorize_decision, capture_reactive, mount_arg, prop, protocol, unknown_action,
+        Action, ActionFuture, Argument, Arguments, BoundArguments, DecodeArgument, Defaults, HookFuture,
+        InvokeLocal, MethodSpec, Props, Registration, action_value, authorize_decision, capture_reactive,
+        mount_arg, prop, protocol, unknown_action,
     };
     pub use crate::computed::{Compute, ComputedScope, ComputedSpec, PersistedComputed};
-    pub use crate::effects::{Return, SerializeReturn};
+    pub use crate::effects::{ActionReturn, Return, SerializeReturn};
     pub use crate::form::{FormTarget, NoFormHooks};
     pub use crate::lifecycle::{HookTarget, NoHooks, recover};
     pub use crate::pagination::{NoPagination, PaginationTarget};

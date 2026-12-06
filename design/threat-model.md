@@ -125,24 +125,22 @@ that untrusted input can't reach application code; it is a claim that it can't c
 **Drop-in first.** Hardening may only reject input that Livewire would also treat as forged, stale or malformed.
 Anything a normal page does (log in on the page, regenerate the session, keep working) behaves as in Livewire.
 
-**Session binding (designed, opt-in, not built yet).** Livewire's snapshots are bound to nothing but the key.
+**Session binding (opt-in).** Livewire's snapshots are bound to nothing but the key.
 CSRF is checked per request, so a current token, or the framework's same-origin Fetch Metadata check, can carry an
 older snapshot. Any default binding creates at least one observable difference: a 419 after logout, even on a
-public page. So the default is off ([decision 0006](decisions/0006-session-binding-opt-in.md)).
-
-**Status in v0.1:** there is no `oxwire.bind` setting yet. Snapshots are not bound, exactly as in Livewire, and the
-update endpoint refuses any memo that carries `bind` (419, `crates/oxwire/src/endpoint.rs`, `update`), so a
-snapshot signed by a later, binding release is never accepted unbound. The two planned modes are:
+public page. The default is off ([decision 0006](decisions/0006-session-binding-opt-in.md)).
+An unbound app rejects snapshots carrying binding tags rather than accepting them unbound.
 
 - **`oxwire.bind = "session"`** adds `memo.bind = HMAC(bind key, per-session secret)`. The secret
-  (`_oxwire_bind`) is created under the session's own write and survives `regenerate()`, so logging in on the
-  page keeps working. It is dropped by `invalidate()`, which logout calls. A snapshot from another session, or
-  from before a logout, is a 419.
-- **`"strict"`** also binds the user and the configured tenant. The comparison runs after the framework has
-  resolved authentication and tenancy, and before any component hook.
+  (`_oxwire_bind`) survives session regeneration but is dropped by invalidation. A snapshot from another
+  session or from before logout is a 419.
+- **`"strict"`** also binds the user and configured tenant, checked in the authorized original page context.
+  The memo separately signs the resolved update path. All snapshots in the bundle must match the actual POST
+  path before any component guard, model loader or lifecycle hook runs. Without both checks, a user with
+  different roles in two tenants could authorize in one and execute in the other.
 
-When they ship, the security docs recommend `session`, and both modes are tested for login, logout, a tenant
-switch, and two pages mounting at once (so that one page can't be stranded with a discarded secret).
+The security docs recommend `session` for apps that opt in. Tests cover login, logout, a tenant switch, a
+cross-tenant POST, a bundle with mixed update paths, and two pages mounting at once.
 
 **Persistent middleware, as in Livewire** ([decision 0007](decisions/0007-persistent-middleware-route-matching.md)).
 Livewire re-runs the original page route's middleware on every update. It first checks that the signed origin
@@ -173,6 +171,15 @@ redirects, and a bundled request whose components come from different original r
 **Per-action policies.** `#[authorize(policy)]` on an action runs the policy before the action's arguments are
 bound or its body runs; a denial is a 403 (`crates/oxwire-macros/src/component.rs`, `shim`). A component-wide
 guard on every update is not built; put such checks in persistent middleware.
+
+**Action models.** A browser-supplied action key is not a signed model
+identity. Only a declared `Model<T>` or optional equivalent invokes a
+loader, and only after the whole argument envelope decodes. Context-only
+authorization runs first. Authorize the current user against each loaded
+row with a typed policy or inside the action before exposing or changing it.
+A dynamic update path selects a route, not a grant of access. The original signed route and configured security
+checks still apply. The model loader must enforce tenant and soft-delete visibility. Treat scoped-out records as
+missing (404) to avoid disclosing their existence through a later 403.
 
 ## Locked state, children and lazy containers
 
@@ -317,9 +324,8 @@ What Oxwire doesn't solve, and the docs say so:
   session. An attacker who kept an earlier snapshot can send it again with fresh updates and calls. Authorize the
   current principal in every action, never trust component state for authority, and make one-shot side effects
   idempotent.
-- **No session binding in v0.1.** A snapshot stays valid across sessions and after logout, as in Livewire, until
-  `memo.bind` ships (decision 0006). Even then, in `session` mode a guest's snapshot stays valid after that guest
-  logs in, as in Livewire.
+- **No session binding by default.** A snapshot stays valid across sessions and after logout in the default
+  mode, as in Livewire. In `session` mode a guest's snapshot stays valid after that guest logs in.
 - **The cookie session driver** (the framework's default) keeps the whole session in the browser. Revocation is
   weak: a copy of an old session cookie still works after logout, and any session-based binding would inherit
   that. Streamed runs can't persist session writes with it, because the headers are already sent. Use a

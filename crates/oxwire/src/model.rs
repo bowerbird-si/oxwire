@@ -64,7 +64,13 @@ pub trait WireModel: Sized + Send + Sync + 'static {
     /// Restore one model, returning `None` if its row no longer exists.
     fn load(key: Self::Key) -> impl Future<Output = Result<Option<Self>>> + Send;
 
-    /// Restore a batch. For framework models the derive uses a single query.
+    /// Restore a batch. The default calls `load`. The framework model derive
+    /// uses a primary-key query, not route model binding.
+    ///
+    /// Both snapshot restoration and action binding use this method. If you
+    /// override it, enforce applicable tenant and soft-delete visibility
+    /// filters here too. Omit scoped-out rows so action binding treats them as
+    /// missing (404), rather than revealing their existence with a later 403.
     fn load_many(keys: Vec<Self::Key>) -> impl Future<Output = Result<Vec<Self>>> + Send {
         async move {
             let mut rows = Vec::with_capacity(keys.len());
@@ -101,6 +107,10 @@ type Cell<T> = Arc<OnceLock<Arc<T>>>;
 
 /// A key-only, locked wire property holding a request-local model.
 ///
+/// A direct `Model<T>` or `Option<Model<T>>` action parameter instead takes
+/// a browser-supplied key. Authorize the current user against the loaded row
+/// before reading or mutating it on their behalf.
+///
 /// Use `Option<Model<Post>>` in a component with a derived `Default`. Set it
 /// from a loaded row in `mount`, for example `self.post = Some(Model::new(post))`.
 pub struct Model<T: WireModel> {
@@ -129,6 +139,11 @@ impl<T: WireModel> Model<T> {
         Self { key, cell }
     }
 
+    pub(crate) fn action_argument(key: T::Key, batches: &mut Batches) -> Self {
+        let cell = batches.register::<T>(&key, true, LoadPolicy::default());
+        Self { key, cell }
+    }
+
     pub(crate) fn is_loaded(&self) -> bool {
         self.cell.get().is_some()
     }
@@ -139,7 +154,8 @@ impl<T: WireModel> Model<T> {
     }
 
     /// Borrow the row, e.g. `post.get()?.title`. Update hydration resolves
-    /// every model before entering application hooks or actions.
+    /// model properties before hooks run. Action binding resolves model
+    /// arguments before typed authorization policies and the action body.
     pub fn get(&self) -> Result<&T> {
         self.cell
             .get()
@@ -377,12 +393,16 @@ struct Batch {
 type Cells<T> = HashMap<<T as WireModel>::Key, (Cell<T>, bool)>;
 
 #[derive(Default)]
-struct Batches {
+pub(crate) struct Batches {
     by_type: HashMap<(TypeId, LoadPolicy), Batch>,
     after: Vec<Box<dyn FnOnce() + Send>>,
 }
 
 impl Batches {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.by_type.is_empty() && self.after.is_empty()
+    }
+
     fn register<T: WireModel>(&mut self, key: &T::Key, required: bool, policy: LoadPolicy) -> Cell<T> {
         let batch = self
             .by_type
@@ -402,7 +422,7 @@ impl Batches {
             .unwrap_or_default()
     }
 
-    async fn restore(self) -> Result<()> {
+    pub(crate) async fn restore(self) -> Result<()> {
         for ((_, policy), batch) in self.by_type {
             (batch.restore)(batch.cells, policy).await?;
         }

@@ -126,7 +126,8 @@ snapshots and effects. The only transformations are:
   before replacing its backend-specific token. Compare the remaining slot
   markup, content and mode. Retain the component ID on skipped responses.
 - Decode lazy mount containers to compare the target component name and mount
-  props. PHP and Oxwire sign different container envelopes. The comparator
+  props. PHP and Oxwire sign different container envelopes and encode an
+  empty prop bag as `[]` and `{}`, respectively. The comparator
   checks the Oxwire target ID against the pending snapshot on the request.
 - Ignore the opaque snapshot `checksum` and `memo.release`. Normalize
   empty `memo.children` as `{}` or `[]`, but compare nonempty child maps.
@@ -176,6 +177,15 @@ request with 403, while a JSON call missing a required argument returns HTTP
 200 with a null result and a call-local 500 status, without an HTML effect.
 A JSON action that aborts with 404 also returns HTTP 200 but reports 404 for
 that call. The recorder checks those JSON effects before comparing the HTTP reaction class.
+
+The `request-followups` fixture sets Laravel URL defaults from the fixture's
+current tenant and compares the advertised and requested update URLs. It
+also loads both pinned bundles through a custom script route with middleware
+and a CSP nonce. After lazy resume it binds a model argument from a browser
+key and records the exact 404 for a missing row without recording the error
+page. It also checks the same custom URL with only `livewireScriptConfig.uri`
+and probes missing models before and after the first frame. The recorder tracks
+the late stream ending separately from HTTP status.
 
 The `lazy-bundle` fixture also checks that PHP-falsy bound loading flags leave
 an ordinary component eager without adding a resume request.

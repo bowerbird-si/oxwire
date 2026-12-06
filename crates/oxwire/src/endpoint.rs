@@ -19,7 +19,10 @@ use crate::{
     UpdateRequest, VerifiedSnapshot,
     component::{Denied, Instance, InvalidArguments, protocol},
     guard::{GuardInput, bodyless, scoped},
-    page::{Budget, Render, cache_headers, reactive_values, restore_locale},
+    page::{
+        Budget, Render, SIGNED_UPDATE_PARAMS, SIGNED_UPDATE_PATH, cache_headers, reactive_values,
+        restore_locale,
+    },
     provider::Runtime,
     routes::{Reenter, Replay, ReplayOutcome},
     validate_bundle,
@@ -51,9 +54,20 @@ fn render_order(snapshots: &[VerifiedSnapshot]) -> Result<Vec<usize>> {
     Ok(order)
 }
 
-/// Catch update requests before the web group reads the body for CSRF. The
-/// framework's TrimStrings and ConvertEmptyStringsToNull normalize only
-/// parsed input, not these raw bytes (nor the reconstituted HTTP body).
+/// Enter the handler-free replay router without re-running the web group.
+#[derive(Clone, Copy)]
+pub(crate) struct ReplayIngress;
+
+impl Middleware for ReplayIngress {
+    async fn handle(&self, request: Request, next: Next) -> Result<Response> {
+        if let Some(replay) = request.extension::<Reenter>().cloned() {
+            return replay.dispatch(request).await;
+        }
+        Ok(next.run(request).await)
+    }
+}
+
+/// Read the matched update's unchanged bytes before the web group runs CSRF.
 #[derive(Clone)]
 pub(crate) struct Ingress(pub Arc<Runtime>);
 
@@ -62,11 +76,14 @@ struct RawUpdate(Bytes);
 
 impl Middleware for Ingress {
     async fn handle(&self, request: Request, next: Next) -> Result<Response> {
-        if let Some(replay) = request.extension::<Reenter>().cloned() {
-            return replay.dispatch(request).await;
-        }
-        if !self.0.config.is_update_route(&request) {
+        if !request.route_is(update) {
             return Ok(next.run(request).await);
+        }
+        if request.extension::<crate::stream::Writer>().is_none() {
+            return Err(laravel::abort_with(
+                500,
+                "serve the application with OxwireServiceProvider::router",
+            ));
         }
         let is_json = request
             .header(header::CONTENT_TYPE)
@@ -80,24 +97,16 @@ impl Middleware for Ingress {
             .await
             .map_err(|_| protocol(Error::Limit))?;
         parts.extensions.insert(RawUpdate(bytes.clone()));
-        // Dispatch the stream outside the web group. StartSession can then
-        // persist the session once, after the update and before the final
-        // frame, while earlier frames are already being sent.
-        let check_json = bytes.clone();
-        let mut response = crate::stream::run(self.0.config.max_output_bytes, move |writer| async move {
-            parts.extensions.insert(writer);
-            Ok(next
-                .run(Request::from_http(axum::http::Request::from_parts(
-                    parts,
-                    Body::from(bytes),
-                )))
-                .await)
-        })
-        .await?;
+        let mut response = next
+            .run(Request::from_http(axum::http::Request::from_parts(
+                parts,
+                Body::from(bytes.clone()),
+            )))
+            .await;
         // The framework's stock CSRF middleware can reject invalid JSON with
         // 400 before the handler sees it. Only translate invalid JSON here.
         // Leave application or middleware errors at their own status.
-        if response.status() == 400 && serde_json::from_slice::<serde::de::IgnoredAny>(&check_json).is_err() {
+        if response.status() == 400 && serde_json::from_slice::<serde::de::IgnoredAny>(&bytes).is_err() {
             // This branch is finalized after CSRF so 419 never becomes 404.
             *response.status_mut() = laravel::http::StatusCode::NOT_FOUND;
         }
@@ -157,8 +166,16 @@ async fn process_update(
 
     // Authenticate every snapshot before authorizing routes or running any
     // application action. Never inspect a release token from unauthenticated data.
+    let update_params = if runtime.config.bind == BindMode::Strict {
+        let route = request
+            .current_route()
+            .filter(|route| route.is(update))
+            .ok_or_else(|| protocol(Error::Snapshot))?;
+        Some(serde_json::to_value(route.params()).map_err(|_| protocol(Error::Snapshot))?)
+    } else {
+        None
+    };
     let mut verified = Vec::with_capacity(input.components.len());
-    let mut registry = Vec::with_capacity(input.components.len());
     for component in &input.components {
         let snapshot = match runtime.keys()?.verify(&component.snapshot) {
             Ok(snapshot) => snapshot,
@@ -170,6 +187,23 @@ async fn process_update(
             Err(error) => return Err(protocol(error)),
         };
         let memo = snapshot.memo();
+        // Authenticate the actual action endpoint for the whole bundle before
+        // replay, guards or hydration can enter any component code.
+        if let Some(params) = &update_params
+            && (memo.extra.get(SIGNED_UPDATE_PATH).and_then(Value::as_str) != Some(request.uri().path())
+                || memo.extra.get(SIGNED_UPDATE_PARAMS) != Some(params))
+        {
+            return Err(protocol(Error::Snapshot));
+        }
+        verified.push(snapshot);
+    }
+
+    if verified.iter().any(|snapshot| snapshot.memo().origin != origin) {
+        return Err(laravel::abort(404));
+    }
+    let mut registry = Vec::with_capacity(verified.len());
+    for snapshot in &verified {
+        let memo = snapshot.memo();
         let entry = runtime
             .component(&memo.name)
             .ok_or_else(|| protocol(Error::Snapshot))?;
@@ -178,7 +212,6 @@ async fn process_update(
         {
             return Err(protocol(Error::Snapshot));
         }
-        verified.push(snapshot);
         registry.push(entry);
     }
 
@@ -192,18 +225,20 @@ async fn process_update(
     let mut security = Vec::with_capacity(verified.len());
     let mut last_security = None;
     let mut bindings = Vec::with_capacity(verified.len());
-    for ((snapshot, entry), update) in verified.iter().zip(&registry).zip(&input.components) {
-        let memo = snapshot.memo();
-        if memo.origin != origin {
-            return Err(laravel::abort(404));
-        }
-        let mut binding = if runtime.config.bind == BindMode::Session {
-            runtime
-                .check_binding(&bodyless(&parts), memo.bind.as_deref())
-                .await?
-        } else {
+    // Resolve the identity of the actual POST, not only the replay of the
+    // original page. One update URL can serve several trusted tenants.
+    for snapshot in &verified {
+        let binding = if runtime.config.bind == BindMode::Off {
             None
+        } else {
+            runtime
+                .check_binding(&bodyless(&parts), snapshot.memo().bind.as_deref())
+                .await?
         };
+        bindings.push(binding);
+    }
+    for (snapshot, update) in verified.iter().zip(&input.components) {
+        let memo = snapshot.memo();
         let lazy = if memo.extra.get("lazyLoaded") == Some(&Value::Bool(false)) {
             let [call] = update.calls.as_slice() else {
                 return Err(protocol(Error::Snapshot));
@@ -229,7 +264,7 @@ async fn process_update(
                 .authorize(
                     &parts,
                     client,
-                    &runtime.update_path,
+                    parts.uri.path(),
                     memo,
                     capture_route,
                     runtime.capture_security,
@@ -250,19 +285,33 @@ async fn process_update(
         } else {
             last_security.clone()
         };
-        let security_parts = current_security.as_ref().map_or(&parts, |state| &state.parts);
-        scoped(current_security.as_ref().map(|state| &state.context), async {
-            if runtime.config.bind == BindMode::Strict {
-                binding = runtime
-                    .check_binding(&bodyless(security_parts), memo.bind.as_deref())
-                    .await?;
-            }
+        if runtime.config.bind == BindMode::Strict {
+            let state = current_security
+                .as_ref()
+                .ok_or_else(|| protocol(Error::Snapshot))?;
+            scoped(Some(&state.context), async {
+                runtime
+                    .check_binding(&bodyless(&state.parts), memo.bind.as_deref())
+                    .await
+            })
+            .await?;
+        }
+        security.push(current_security);
+        lazy_mounts.push(lazy.map(|(props, _)| (props, original_route)));
+    }
+    validate_bundle(&verified).map_err(protocol)?;
+    let order = render_order(&verified)?;
+    // No earlier entry may run a guard before every entry's actual and replayed
+    // identities, lazy envelope and bundle relationships have been checked.
+    for ((snapshot, entry), security) in verified.iter().zip(&registry).zip(&security) {
+        let security_parts = security.as_ref().map_or(&parts, |state| &state.parts);
+        scoped(security.as_ref().map(|state| &state.context), async {
             runtime
                 .guard(
                     entry,
                     GuardInput {
                         parts: security_parts,
-                        memo,
+                        memo: snapshot.memo(),
                         data: snapshot.encoded_data(),
                         signed: true,
                     },
@@ -270,12 +319,7 @@ async fn process_update(
                 .await
         })
         .await?;
-        security.push(current_security);
-        bindings.push(binding);
-        lazy_mounts.push(lazy.map(|(props, _)| (props, original_route)));
     }
-    validate_bundle(&verified).map_err(protocol)?;
-    let order = render_order(&verified)?;
 
     let render = Render {
         runtime,

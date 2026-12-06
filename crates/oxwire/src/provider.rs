@@ -16,12 +16,14 @@ use crate::{
     BindMode, BindingScope, GuardCx, GuardFuture, OxwireConfig, PersistentMiddleware, Result, SnapshotKeys,
     binding,
     component::{Registration, protocol},
-    endpoint::{Ingress, update},
+    endpoint::{Ingress, ReplayIngress, update},
     finder::{Catalogue, Found, MissingResolver},
     guard,
     page::{PageRender, extensions},
     routes,
 };
+
+type UpdateParameter = Arc<dyn Fn(&laravel::http::Request, &str) -> Option<String> + Send + Sync>;
 
 type RequestHook = Arc<dyn Fn(&[u8], &mut crate::UpdateRequest) -> Result<()> + Send + Sync>;
 type ResponseHook = Arc<dyn Fn(&mut serde_json::Value) -> Result<()> + Send + Sync>;
@@ -45,6 +47,8 @@ pub struct OxwireServiceProvider {
     persistent: HashMap<&'static str, MiddlewareGroup>,
     scopes: routes::Scopes,
     update_middleware: MiddlewareGroup,
+    update_parameter: Option<UpdateParameter>,
+    script_middleware: MiddlewareGroup,
     upload_middleware: Option<MiddlewareGroup>,
     preview_signer: Option<Arc<crate::upload::PreviewSigner>>,
     request_hooks: Vec<RequestHook>,
@@ -61,6 +65,8 @@ impl Default for OxwireServiceProvider {
             persistent: routes::defaults(),
             scopes: routes::Scopes::new(),
             update_middleware: MiddlewareGroup::default(),
+            update_parameter: None,
+            script_middleware: MiddlewareGroup::default(),
             upload_middleware: None,
             preview_signer: None,
             request_hooks: Vec::new(),
@@ -121,6 +127,8 @@ impl OxwireServiceProvider {
     }
 
     /// Read a stable tenant ID from trusted request state in strict mode.
+    /// Resolve the same identity on the actual update POST and on the
+    /// original page, including when its middleware is replayed.
     ///
     /// ```
     /// #[derive(Clone)]
@@ -212,6 +220,33 @@ impl OxwireServiceProvider {
         self
     }
 
+    /// Supply request-local values for named update route segments, like Laravel URL defaults.
+    /// The callback runs before the handler on non-update web requests, once per name in the pattern.
+    ///
+    /// ```
+    /// let provider = oxwire::OxwireServiceProvider::default()
+    ///     .update_route_parameter(|request, name| request.route(name).map(str::to_owned));
+    /// ```
+    pub fn update_route_parameter(
+        mut self,
+        parameter: impl Fn(&laravel::http::Request, &str) -> Option<String> + Send + Sync + 'static,
+    ) -> Self {
+        self.update_parameter = Some(Arc::new(parameter));
+        self
+    }
+
+    /// Append middleware to the custom script route. Set `OxwireConfig::script_uri`
+    /// to enable that route.
+    ///
+    /// ```
+    /// let provider = oxwire::OxwireServiceProvider::default()
+    ///     .script_middleware(laravel::http::middleware::LimitBody::none());
+    /// ```
+    pub fn script_middleware(mut self, middleware: impl IntoMiddleware) -> Self {
+        self.script_middleware.append(middleware);
+        self
+    }
+
     /// Inspect or transform the parsed update envelope before verification.
     /// The hook also receives the untouched request bytes. A transformed
     /// envelope is revalidated and does not bypass authentication or limits.
@@ -280,14 +315,15 @@ impl OxwireServiceProvider {
     pub async fn router(app: Application) -> Result<axum::Router> {
         app.boot().await?;
         let runtime = app.resolve::<Arc<Runtime>>().await;
-        Ok(routes::Replay::new(app, &runtime.persistent, &runtime.scopes)?.router())
+        Ok(routes::Replay::new(app, &runtime.persistent, &runtime.scopes)?
+            .router(runtime.config.max_output_bytes))
     }
 }
 
 pub(crate) struct Runtime {
     pub config: OxwireConfig,
     pub admission: OnceLock<crate::runtime::Admission>,
-    pub update_path: String,
+    pub update_parameter: Option<UpdateParameter>,
     catalogue: std::result::Result<Catalogue, String>,
     scopes: routes::Scopes,
     persistent: HashMap<&'static str, MiddlewareGroup>,
@@ -342,20 +378,6 @@ impl Runtime {
     }
 }
 
-fn valid_update_uri(path: &str) -> bool {
-    path.starts_with('/')
-        && !path.starts_with("//")
-        && path.len() >= 2
-        && !path.ends_with('/')
-        && !path.contains("//")
-        && path.split('/').skip(1).all(|segment| {
-            !matches!(segment, "." | "..")
-                && segment
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte))
-        })
-}
-
 impl ServiceProvider for OxwireServiceProvider {
     fn config(&self, config: &mut Config, _: &Env) {
         config.set(OxwireConfig::default());
@@ -367,6 +389,7 @@ impl ServiceProvider for OxwireServiceProvider {
         let js_path = format!("{}/js/{{filename}}", config.path);
         let css_path = format!("{}/css/{{filename}}", config.path);
         let update_path = config.update_path();
+        let script_path = config.script_uri.clone();
         let max_body = config.payload.max_body_bytes;
         let base = app.config().app.base_path.clone();
         let catalogue = Catalogue::build(
@@ -394,7 +417,7 @@ impl ServiceProvider for OxwireServiceProvider {
         let runtime = Arc::new(Runtime {
             admission: OnceLock::new(),
             config,
-            update_path: update_path.clone(),
+            update_parameter: self.update_parameter.clone(),
             catalogue,
             persistent: self.persistent.clone(),
             keys: OnceLock::new(),
@@ -414,9 +437,10 @@ impl ServiceProvider for OxwireServiceProvider {
         #[cfg(feature = "s3")]
         app.commands().add::<crate::upload::s3::ConfigureCleanup>();
         app.instance(runtime.clone());
-        app.middleware().prepend(Ingress(runtime.clone()));
+        app.middleware().prepend(ReplayIngress);
         let upload_guard = crate::upload::Guard(runtime.clone());
         app.middleware().web(|web| {
+            web.prepend(Ingress(runtime.clone()));
             web.append(PageRender(runtime));
         });
         let upload_path = format!("{}/upload", app.config().section::<OxwireConfig>().path);
@@ -434,7 +458,7 @@ impl ServiceProvider for OxwireServiceProvider {
             route.get(&preview_path, crate::upload::preview);
             route.get(&js_path, crate::modules::javascript);
             route.get(&css_path, crate::modules::stylesheet);
-            if valid_update_uri(&update_path) {
+            if crate::config::valid_endpoint(&update_path, true) {
                 route
                     .post(&update_path, update)
                     .middleware(max_body.map_or_else(LimitBody::none, LimitBody::bytes))
@@ -442,19 +466,44 @@ impl ServiceProvider for OxwireServiceProvider {
             }
         });
         #[cfg(feature = "testing")]
-        app.routing().web(|route| {
-            route.get(crate::test::PAGE, crate::test::mount_page);
-        });
-        app.routing().assets("oxwire", laravel::embed!("assets/livewire"));
+        {
+            let page = crate::test::parameterized_page(&app.config().section::<OxwireConfig>().update_path());
+            app.routing().web(move |route| {
+                route.get(crate::test::PAGE, crate::test::mount_page);
+                if page != crate::test::PAGE {
+                    route.get(&page, crate::test::mount_page);
+                }
+            });
+        }
+        if let Some(path) = script_path {
+            if crate::config::valid_endpoint(&path, false) {
+                let middleware = self.script_middleware.clone();
+                app.routing().routes(move |routes| {
+                    routes.get(&path, crate::assets::script).middleware(middleware);
+                });
+            }
+        } else {
+            app.routing().assets("oxwire", laravel::embed!("assets/livewire"));
+        }
     }
 
     async fn boot(&self, app: &Container) -> Result<()> {
         let runtime = app.resolve::<Arc<Runtime>>().await?;
-        let path = &runtime.update_path;
-        if !valid_update_uri(path) {
+        if !crate::config::valid_endpoint(&runtime.config.update_path(), true) {
             return Err(laravel::abort_with(
                 500,
-                "Oxwire update URI must be a literal root-relative path",
+                "Oxwire update URI must be root-relative and may contain required named segments such as {tenant}",
+            ));
+        }
+        if runtime
+            .config
+            .script_uri
+            .as_deref()
+            .is_some_and(|path| !crate::config::valid_endpoint(path, false))
+        {
+            return Err(laravel::abort_with(
+                500,
+                "Oxwire script URI must be a literal root-relative path",
             ));
         }
         let catalogue = runtime

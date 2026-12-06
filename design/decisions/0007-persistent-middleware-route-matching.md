@@ -37,6 +37,8 @@ Laravel for Rust 0.2 has no public API to match a path to its route and middlewa
 
 - Authorization on updates matches Livewire's.
 - Until the framework's matcher exists, Oxwire keeps a second copy of routing semantics; tests keep it honest.
+  The same matcher checks update-route overlaps at router preparation, validates the generated URL, and selects
+  the stream producer before application globals. Laravel still matches and dispatches the actual handler.
 - Model binding is on demand from a replay check. The listing does not expose typed handler arguments.
 - Replay takes a fresh trip through the application kernel for its request-local auth state and origin.
   The replay branches at Oxwire's global ingress. Application middleware prepended before that ingress

@@ -21,7 +21,9 @@ input Livewire would also treat as forged, stale or malformed.
   session values derive the same secret. A new CSRF token makes an empty session under an old ID
   derive a different secret after server-side invalidation.
 - `"strict"` also binds the user and the configured tenant, compared after the framework resolves
-  authentication and tenancy and before any component hook.
+  authentication and tenancy and before any component hook. Strict mode also signs the page's resolved update
+  path and compares it with the POST path for every component in the bundle before original-route replay.
+  This prevents page authorization in one tenant from being used on an update route for another.
 
 The security docs recommend `"session"`.
 

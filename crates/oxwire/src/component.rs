@@ -109,7 +109,7 @@ impl RenderView {
 pub struct Cx {
     request: Request,
     page_url: String,
-    mount_query: std::cell::OnceCell<Props>,
+    mount_query: std::sync::OnceLock<Props>,
     pub(crate) effects: crate::Effects,
     pub(crate) max_download_bytes: usize,
     pub(crate) stream_writer: Option<crate::stream::Writer>,
@@ -814,12 +814,17 @@ impl InvalidArguments {
 pub struct Arguments {
     values: CallParams,
     index: usize,
+    models: crate::model::Batches,
 }
 
 impl Arguments {
     /// Begin binding the client arguments.
     pub fn new(values: CallParams) -> Self {
-        Self { values, index: 0 }
+        Self {
+            values,
+            index: 0,
+            models: Default::default(),
+        }
     }
 
     /// Decode the next argument into its declared type.
@@ -839,7 +844,22 @@ impl Arguments {
 
     /// Reject extra positional or named arguments.
     pub fn finish(self) -> Result<()> {
-        let extra = match self.values {
+        self.check_finished()
+    }
+
+    fn finish_local(self) -> Result<()> {
+        self.check_finished()?;
+        if !self.models.is_empty() {
+            return Err(laravel::abort_with(
+                500,
+                "Oxwire actions that load model arguments require Send parameters",
+            ));
+        }
+        Ok(())
+    }
+
+    fn check_finished(&self) -> Result<()> {
+        let extra = match &self.values {
             CallParams::Positional(values) => values.len() > self.index,
             CallParams::Named(values) => !values.is_empty(),
         };
@@ -848,6 +868,71 @@ impl Arguments {
         } else {
             Ok(())
         }
+    }
+
+    /// Validate the complete call before invoking any model loader.
+    pub async fn resolve(self) -> Result<()> {
+        self.check_finished()?;
+        self.models.restore().await
+    }
+}
+
+/// Invoke a synchronous action after checking its decoded arguments.
+pub struct BoundArguments<T>(pub T);
+
+impl<T: Send> BoundArguments<T> {
+    /// Resolve queued models before invoking an action with sendable arguments.
+    pub async fn invoke<R>(self, args: Arguments, call: impl FnOnce(T) -> Result<R> + Send) -> Result<R> {
+        args.resolve().await?;
+        call(self.0)
+    }
+}
+
+/// Keep thread-local values out of the action future when no model needs loading.
+pub trait InvokeLocal<T> {
+    /// Invoke synchronously and carry only the prepared result into the future.
+    fn invoke<R>(self, args: Arguments, call: impl FnOnce(T) -> Result<R>) -> std::future::Ready<Result<R>>;
+}
+
+impl<T> InvokeLocal<T> for BoundArguments<T> {
+    fn invoke<R>(self, args: Arguments, call: impl FnOnce(T) -> Result<R>) -> std::future::Ready<Result<R>> {
+        std::future::ready(args.finish_local().and_then(|()| call(self.0)))
+    }
+}
+
+/// Select typed model binding without interpreting type names in the macro.
+pub struct Argument<T>(std::marker::PhantomData<T>);
+
+impl<T> Argument<T> {
+    /// A marker for the action parameter type.
+    pub const TYPE: Self = Self(std::marker::PhantomData);
+}
+
+/// Fallback binding for ordinary deserializable parameters.
+pub trait DecodeArgument<T> {
+    /// Decode the positional or named argument without loading a model.
+    fn decode(self, args: &mut Arguments, name: &str, optional: bool) -> Result<T>;
+}
+
+impl<T: DeserializeOwned> DecodeArgument<T> for Argument<T> {
+    fn decode(self, args: &mut Arguments, name: &str, optional: bool) -> Result<T> {
+        args.take(name, optional)
+    }
+}
+
+impl<T: crate::WireModel> Argument<crate::Model<T>> {
+    /// Bind a required key and queue its loader.
+    pub fn decode(self, args: &mut Arguments, name: &str, _: bool) -> Result<crate::Model<T>> {
+        let key = args.take::<T::Key>(name, false)?;
+        Ok(crate::Model::action_argument(key, &mut args.models))
+    }
+}
+
+impl<T: crate::WireModel> Argument<Option<crate::Model<T>>> {
+    /// Queue the loader when a non-null key was supplied.
+    pub fn decode(self, args: &mut Arguments, name: &str, _: bool) -> Result<Option<crate::Model<T>>> {
+        let key = args.take::<Option<T::Key>>(name, true)?;
+        Ok(key.map(|key| crate::Model::action_argument(key, &mut args.models)))
     }
 }
 

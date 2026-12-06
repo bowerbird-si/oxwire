@@ -1,0 +1,16 @@
+{
+  "id": "request-followups",
+  "path": "/orchard/request-followups",
+  "customUpdate": "/orchard/fixture/actions",
+  "customScript": "/fixture/runtime.js",
+  "scriptNonce": "fixture-runtime",
+  "actionModelBoundaries": true,
+  "steps": [
+    { "idle": true, "updates": 1 },
+    { "text": "#caption", "equals": "None" },
+    { "click": "#select" },
+    { "idle": true, "updates": 2 },
+    { "text": "#caption", "equals": "Second" },
+    { "requestError": "#missing", "status": 404 }
+  ]
+}

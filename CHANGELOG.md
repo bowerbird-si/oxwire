@@ -13,8 +13,16 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   replace the old per-mount concurrency and discovery budget settings.
   Replace `#[tokio::test]` and `#[laravel::test]` with plain `#[test]`
   and wrap the test body in `oxwire::test::run`.
+- **Breaking:** Exhaustive `OxwireConfig` literals must set `script_uri: None`
+  to keep the default asset route, or use `..Default::default()`.
 
 ### Added
+
+- Resolve required segments in a custom update route from request-local defaults.
+  Choose a custom path and middleware for the pinned client bundle.
+- Bind `Model<T>` action arguments from browser-supplied keys with the model's
+  loader. Missing rows return 404 for ordinary actions. Record authorization
+  remains the application's responsibility.
 
 - Add the opt-in `oxwire.work_limit` and `oxwire::render_hook_view` for Blade views
   rendered inside lifecycle hooks and actions.
@@ -65,6 +73,9 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ### Changed
 
+- **Breaking:** Exhaustive `OxwireConfig` struct literals must supply `script_uri`.
+  Add `script_uri: None` to keep the default asset route, or use `..Default::default()`.
+
 - **Breaking:** Blade limits now span the entire update bundle instead of resetting
   for each root. Before the response is committed, Blade limit errors return 413
   where they previously returned 500.
@@ -113,6 +124,11 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   framework cache has no tag support.
 
 ### Fixed
+
+- Strict snapshots bind to the resolved update path, preventing cross-tenant
+  updates even when the same user has access to both tenants.
+- Keep application global middleware in scope throughout ordinary and streamed
+  updates. Refuse update URLs shadowed by application routes.
 
 - Preserve HTTP action error statuses in JSON call metadata and apply
   PHP truthiness to bound lazy and defer flags, matching Livewire 4.4.11.
