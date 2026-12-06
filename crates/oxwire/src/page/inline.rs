@@ -482,7 +482,25 @@ fn component_view(
     let rendered = render.view_sync(registration, inputs, cx, memo, |view, mut frame, memo| {
         frame.dispatch = Some(FrameState::new(state.clone(), memo, depth, Some(parent)));
         let (result, mut frame) = render_view(view, request, frame);
-        if let Some(state) = frame.dispatch.take() {
+        if let Some(mut state) = frame.dispatch.take() {
+            if let Some(parent) = state.parent {
+                for (key, child) in &parent.retained {
+                    if let Some((scope, _)) = key
+                        .strip_prefix("oxwire-island:")
+                        .and_then(|key| key.split_once(':'))
+                        && (frame.islands.skipped.contains(scope)
+                            || scope
+                                .match_indices('.')
+                                .any(|(at, _)| frame.islands.skipped.contains(&scope[..at])))
+                    {
+                        state
+                            .children
+                            .kids
+                            .entry(key.clone())
+                            .or_insert_with(|| child.clone());
+                    }
+                }
+            }
             children = state.children;
         }
         (result, frame)
@@ -492,6 +510,42 @@ fn component_view(
 }
 
 impl Render<'_> {
+    pub(crate) fn check_island_revisions(&self, resolved: &Resolved) -> Result<()> {
+        let mut targets = resolved.targets().peekable();
+        if targets.peek().is_none() {
+            return Ok(());
+        }
+        in_place(|| {
+            let request = blade_request()?;
+            let mut seen = std::collections::HashSet::new();
+            for binding in targets {
+                if !seen.insert(&binding.selection) {
+                    continue;
+                }
+                check()?;
+                let mut frame = Frame::new(self.budget.clone(), String::new(), String::new(), false);
+                frame.inline = binding.source.clone();
+                frame.checking_island = true;
+                let state = oxblade::region::RegionState::new(crate::islands::CheckSelection);
+                let (result, _) = sync_scoped(frame, || {
+                    oxblade_laravel::render_region_with_request(&binding.selection, &state, &request)
+                });
+                result.map_err(|error| {
+                    if error.chain().any(|cause| {
+                        cause
+                            .downcast_ref::<BladeError>()
+                            .is_some_and(|error| error.kind == oxblade::error::ErrorKind::Load)
+                    }) {
+                        protocol(Error::Snapshot)
+                    } else {
+                        blade_failure(error)
+                    }
+                })?;
+            }
+            Ok(())
+        })
+    }
+
     fn request_state(&self, runtime: Arc<Runtime>) -> Arc<RequestState> {
         Arc::new(RequestState {
             runtime,
@@ -546,6 +600,7 @@ impl Render<'_> {
         for island in islands {
             let occurrences = memo.islands.clone();
             crate::islands::consume_loads(self.runtime.keys()?, memo, &island.mounts).map_err(protocol)?;
+            let visited = crate::islands::Inline::visited(memo).map_err(protocol)?;
             for (index, occurrence) in occurrences.iter().enumerate() {
                 if occurrence["name"].as_str() != Some(&island.name) {
                     continue;
@@ -572,6 +627,7 @@ impl Render<'_> {
                     frame.computed = Some(Self::render_values(instance, cx, memo, fields)?);
                     self.park_island_cx(&mut frame, cx, memo, registration);
                     frame.islands.mounting = island.mounts.contains(id);
+                    frame.islands.known = visited.clone();
                     frame.islands.child_scope.clone_from(&binding.child_scope);
                     frame.islands.parents.clone_from(&binding.parents);
                     frame.islands.parents.push(id.to_owned());
@@ -660,7 +716,7 @@ impl Render<'_> {
             let (html, mut hints, instance) = if cx.skip_render {
                 self.skipped_update(instance, cx, memo, &retained)?
             } else {
-                let (view, mut children) = component_view(
+                let (view, children) = component_view(
                     &state,
                     self,
                     registration,
@@ -671,15 +727,10 @@ impl Render<'_> {
                     1,
                     &request,
                 )?;
-                // Root renders can skip island bodies without visiting their
-                // children. Keep those live identities for later selections.
-                for (key, child) in &retained {
-                    if is_island_child(key) {
-                        children.kids.entry(key.clone()).or_insert_with(|| child.clone());
-                    }
-                }
                 self.budget.charge(view.html.len())?;
-                wait(self.finish_updated_view(view, cx, memo, children))?
+                let result = wait(self.finish_updated_view(view, cx, memo, children))?;
+                retained.retain(|key, child| memo.kids.get(key) == Some(child));
+                result
             };
             let mut instance = self.islands_sync(
                 &state,

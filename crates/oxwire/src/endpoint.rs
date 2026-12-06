@@ -289,7 +289,7 @@ async fn process_update(
                 .preflight(&mut resolved, keys, snapshot.memo(), &update.calls, |method| {
                     (entry.methods)()
                         .iter()
-                        .any(|spec| spec.json && spec.name == method)
+                        .any(|spec| (spec.json || spec.renderless) && spec.name == method)
                 })
         })
         .collect::<std::result::Result<Vec<_>, _>>()
@@ -311,6 +311,7 @@ async fn process_update(
             validate_update_inputs(entry, &component.updates, runtime)
         })?;
     }
+    render.check_island_revisions(&resolved)?;
     runtime.islands.claim_loads(&resolved).map_err(protocol)?;
     let mut prepared = crate::model::hydrate(|| {
         verified

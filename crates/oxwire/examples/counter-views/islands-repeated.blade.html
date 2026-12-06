@@ -1,0 +1,9 @@
+<div>
+<button id="root" wire:click="$refresh">Refresh root</button>
+<button id="both" wire:click="increment" wire:island="repeated">Refresh both islands</button>
+@foreach (position in [1, 2])
+<div id="range-{{ position }}">
+@island(name: 'repeated')<b>Count:{{ count }}</b>@endisland
+</div>
+@endforeach
+</div>

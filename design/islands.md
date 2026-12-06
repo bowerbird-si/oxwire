@@ -22,8 +22,9 @@ mounted-entry lookup and request lifecycle.
 Livewire uses a short source-path hash and a one-based island ordinal. Oxwire
 uses the opaque `DirectiveContext::site().key()` of a compiler-inserted
 directive at the island opener. The key is stable per defining source revision
-and position. The unchanged client uses tokens to pair and find DOM markers,
-not to interpret their spelling. Conformance normalizes them consistently.
+and position. The key is the default name. Each wire token adds a suffix
+derived from the parent occurrence and the visit index at the site, so the
+unchanged client can pair and find each DOM range independently. Conformance normalizes them consistently.
 The wire token is never the engine selection.
 
 Oxwire's compatibility pass runs after protecting verbatim and comments.
@@ -34,7 +35,7 @@ Those bytes remain literal in Oxwire.
 
 Outside a Livewire component the directive produces nothing and evaluates nothing. Inside one,
 inline execution evaluates the whole opener in the caller, including `with`. Use the caller-side
-name or default it to the token. On mount, record each reached inline island. On later root renders,
+name or default it to the site key. On mount, record each reached inline island. On later root renders,
 an inline island without `always` emits empty markers with `mode=skip` and never enters its body.
 [Directive guard][guard], [inline render][inline].
 
@@ -111,11 +112,15 @@ chain. Claim all authorized occurrences atomically after preflight and remove th
 from the returned snapshot. Claims are single-use on the mounting worker, even with an older
 valid snapshot. A failed request after the claim requires a new page mount. Only claimed
 occurrences enter the mount path. Other occurrences in the group render normally.
+The signed mounted inventory records visits even after their grants have
+been removed. A retraced placeholder prefix reuses the recorded occurrence
+instead of advertising it again.
 
 Children inside islands use keys scoped to the owning declaration occurrence and its
 ancestor scopes. Inline and selected evaluation share the same scope and local child
 counters, including for authored keys. An island skipped by a root render keeps its child
-identities for later selection.
+identities for later selection, including those in nested skipped scopes.
+Omitted scopes and children that disappear from rendered bodies are not kept.
 
 The defining view selects the source, not the owning component. For an island in a slot, use the
 slot's defining caller source. A Blade component view can define islands of its own. In each

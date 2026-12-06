@@ -692,6 +692,7 @@ struct Frame {
     computed: Option<RenderValues>,
     islands: crate::islands::Inline,
     island_cx: Option<Box<Cx>>,
+    checking_island: bool,
     island_markup: LayoutSlots,
     captures: Captures,
     dispatch: Option<inline::FrameState>,
@@ -722,6 +723,7 @@ impl Frame {
             computed: None,
             islands: Default::default(),
             island_cx: None,
+            checking_island: false,
             island_markup: LayoutSlots::new(),
             captures: Captures::new(),
             dispatch: None,
@@ -1015,7 +1017,7 @@ fn try_extensions(
                 } else {
                     source
                 };
-                if frame.computed.is_some() {
+                if frame.computed.is_some() || frame.checking_island {
                     format!("@inject(this: OxwireComponent){source}")
                 } else {
                     source.to_owned()
@@ -1753,6 +1755,7 @@ impl Render<'_> {
         let mut frame = Frame::new(self.budget.clone(), memo.origin.clone(), String::new(), false);
         frame.inline = inline;
         frame.islands.mounting = cx.island_mount;
+        frame.islands.known = crate::islands::Inline::visited(memo).map_err(protocol)?;
         frame.island_markup = component_markup(memo);
         frame.computed = Some(values);
         frame.layout_slots = (cx.page_mount).then(LayoutSlots::new);
