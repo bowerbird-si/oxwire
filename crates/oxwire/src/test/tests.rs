@@ -860,7 +860,7 @@ fn island_preflight_pins_bindings_and_claims_loads_before_actions() -> Result<()
         let (response, _) = earlier
             .request(
                 Method::POST,
-                &earlier.update.clone(),
+                &earlier.update.clone().expect("missing update URL"),
                 Some(payload),
                 Extensions::new(),
                 false,
@@ -973,7 +973,7 @@ fn island_preflight_pins_targets_chosen_by_updated_hooks_and_features() -> Resul
             let mut target = test::<HookIsland>(&app).mount(()).await;
             first.assert_status(200);
             target.assert_status(200);
-            let update = first.update.clone();
+            let update = first.update.clone().expect("missing update URL");
             let payload = json!({
                 "_token": first.csrf,
                 "components": [
@@ -1087,7 +1087,7 @@ fn typed_writes_and_action_binding_follow_livewire_component_order() -> Result<(
         let good_call = json!({"method": "write", "params": [3]});
         let bad_call = json!({"method": "write", "params": [{}]});
         let unknown_call = json!({"method": "unknown", "params": []});
-        let update = first.update.clone();
+        let update = first.update.clone().expect("missing update URL");
         let take_trace = || std::mem::take(&mut *UPDATE_ORDER.lock().unwrap_or_else(PoisonError::into_inner));
         take_trace();
         for (updates, calls, expected) in [
@@ -1215,7 +1215,7 @@ fn assert_island_disconnect(calls: Value, suspended: &'static tokio::sync::Notif
                 "calls": calls,
             }],
         });
-        let request = Request::post(&panel.update)
+        let request = Request::post(panel.update.as_deref().expect("missing update URL"))
             .header(header::CONTENT_TYPE, "application/json")
             .header(header::REFERER, &panel.page)
             .header("x-livewire", "1")
@@ -1356,18 +1356,7 @@ fn island_rendered_hook_can_target_an_island_first_declared_on_lazy_resume() -> 
         let memo = &decode(&panel.raw_snapshot)["memo"];
         assert_eq!(memo["lazyLoaded"], false);
         assert!(memo["islands"].as_array().is_none_or(Vec::is_empty));
-        let argument = {
-            let placeholder = scraper::Html::parse_fragment(panel.html());
-            placeholder
-                .tree
-                .nodes()
-                .filter_map(scraper::ElementRef::wrap)
-                .find_map(|element| element.attr("x-intersect"))
-                .and_then(|value| value.strip_prefix("$wire.__lazyLoad('"))
-                .and_then(|value| value.strip_suffix("')"))
-                .expect("missing lazy load argument")
-                .to_owned()
-        };
+        let argument = lazy_island_resume_argument(panel.html());
 
         panel
             .commit_batch(json!({}), json!([{"method": "__lazyLoad", "params": [argument]}]))
@@ -1383,6 +1372,108 @@ fn island_rendered_hook_can_target_an_island_first_declared_on_lazy_resume() -> 
                 .as_str()
                 .is_some_and(|html| html.contains("<b>from rendered</b>"))
         );
+        Ok(())
+    })
+}
+
+fn lazy_island_resume_argument(html: &str) -> String {
+    let placeholder = scraper::Html::parse_fragment(html);
+    placeholder
+        .tree
+        .nodes()
+        .filter_map(scraper::ElementRef::wrap)
+        .find_map(|element| element.attr("x-intersect"))
+        .and_then(|value| value.strip_prefix("$wire.__lazyLoad('"))
+        .and_then(|value| value.strip_suffix("')"))
+        .expect("missing lazy load argument")
+        .to_owned()
+}
+
+#[crate::component(
+    lazy,
+    template = r#"<div>@island(name: 'summary')<b>New binding</b>@endisland</div>"#
+)]
+#[derive(Default, Serialize, Deserialize)]
+struct LazyIslandDisconnect {}
+
+static LAZY_ISLAND_VIEW_SUSPENDED: tokio::sync::Notify = tokio::sync::Notify::const_new();
+static LAZY_ISLAND_PIN: Mutex<Option<std::sync::Weak<crate::islands::Binding>>> = Mutex::new(None);
+
+#[crate::actions]
+impl LazyIslandDisconnect {
+    async fn mount(&mut self, #[cx] cx: &mut Cx) -> Result<()> {
+        cx.stream("status").append("First frame").await
+    }
+
+    async fn with(&self) -> Value {
+        // Root view data is prepared before the frame exists. Only suspend
+        // inside the first island, after the frame has staged its binding.
+        if let Ok(Some(pin)) = crate::page::with_islands(|islands| islands.staged_pin_for_test()) {
+            *LAZY_ISLAND_PIN.lock().unwrap_or_else(PoisonError::into_inner) = Some(pin);
+            LAZY_ISLAND_VIEW_SUSPENDED.notify_one();
+            std::future::pending::<()>().await;
+        }
+        json!({})
+    }
+}
+
+#[test]
+fn island_disconnect_releases_first_lazy_resume_pin_during_its_with() -> Result<()> {
+    run(async {
+        use std::time::Duration;
+
+        use futures_util::StreamExt as _;
+
+        let app = app();
+        let mut panel = test::<LazyIslandDisconnect>(&app).mount(()).await;
+        panel.assert_status(200);
+        let memo = &decode(&panel.raw_snapshot)["memo"];
+        assert_eq!(memo["lazyLoaded"], false);
+        assert!(memo["islands"].as_array().is_none_or(Vec::is_empty));
+        let argument = lazy_island_resume_argument(panel.html());
+        let payload = json!({
+            "_token": panel.csrf,
+            "components": [{
+                "snapshot": panel.raw_snapshot,
+                "updates": {},
+                "calls": [{"method": "__lazyLoad", "params": [argument]}],
+            }],
+        });
+        let request = Request::post(panel.update.as_deref().expect("missing update URL"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::REFERER, &panel.page)
+            .header("x-livewire", "1")
+            .body(Body::from(payload.to_string()))?;
+        let short = Duration::from_secs(3);
+        let response = tokio::time::timeout(short, panel.browser.send_http(request))
+            .await
+            .expect("lazy resume never committed a stream");
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(response.headers().contains_key("x-livewire-stream"));
+        let mut body = response.into_body().into_data_stream();
+        let first = tokio::time::timeout(short, body.next())
+            .await
+            .expect("first frame timed out")
+            .expect("stream ended before first frame")?;
+        assert!(std::str::from_utf8(&first)?.contains("First frame"));
+        tokio::time::timeout(short, LAZY_ISLAND_VIEW_SUSPENDED.notified())
+            .await
+            .expect("the first island's with() did not suspend");
+        let pin = LAZY_ISLAND_PIN
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+            .expect("the island did not stage a binding");
+        assert_eq!(pin.strong_count(), 1, "only the active frame owns the binding");
+
+        drop(body);
+        tokio::time::timeout(short, async {
+            while pin.strong_count() != 0 {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .expect("the disconnected lazy resume left its first island pinned");
         Ok(())
     })
 }

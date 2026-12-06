@@ -43,6 +43,13 @@ pub(super) struct Inline {
 }
 
 impl Inline {
+    #[cfg(all(test, feature = "testing"))]
+    pub(crate) fn staged_pin_for_test(&self) -> Option<std::sync::Weak<Binding>> {
+        self.mounted
+            .first()
+            .map(|mounted| Arc::downgrade(&mounted.binding))
+    }
+
     pub(super) fn visited(memo: &Memo) -> Result<Arc<HashMap<String, String>>, Error> {
         // Consuming a grant removes it, but never removes the visited entry.
         memo.islands
@@ -750,6 +757,12 @@ fn inline(region: &mut Region<'_, '_>) -> BladeResult<()> {
         let source = crate::page::island_source();
         let id = crate::page::random_id(32);
         crate::page::with_islands(|islands| {
+            // The frame owns this binding until finish moves it into the
+            // registry and request pins. The island's own with() can suspend
+            // before then, so arm cancellation before staging its binding.
+            if islands.mounted.is_empty() {
+                crate::stream::cancel_with_island_pins();
+            }
             islands.mounted.push(Mounted {
                 name: name.to_owned(),
                 token: token.clone(),

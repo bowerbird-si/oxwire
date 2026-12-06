@@ -274,7 +274,7 @@ async fn preflight(
                 .then(|| previous.routes[index].clone())
                 .filter(|authorized| !capture_route || authorized.is_some())
         });
-        let authorized = if last_route == Some(route) {
+        let authorized = if !capture_route && last_route == Some(route) {
             last_authorized.clone()
         } else if let Some(prior) = prior {
             prior
@@ -301,8 +301,7 @@ async fn preflight(
         }
         let current_security = authorized.as_ref().and_then(|state| state.security.as_ref());
         if runtime.config.bind == BindMode::Strict {
-            let state = current_security
-                .ok_or_else(|| protocol(Error::Snapshot))?;
+            let state = current_security.ok_or_else(|| protocol(Error::Snapshot))?;
             scoped(Some(&state.context), async {
                 runtime
                     .check_binding(&bodyless(&state.parts), memo.bind.as_deref())
@@ -327,28 +326,9 @@ async fn preflight(
     let loads = verified
         .iter()
         .zip(&input.components)
-        .zip(&registry)
-        .map(|((snapshot, update), entry)| {
+        .map(|(snapshot, update)| {
             let memo = snapshot.memo();
             crate::islands::Inline::visited(memo).map_err(protocol)?;
-            let methods = (entry.methods)();
-            for call in &update.calls {
-                if call.method != "__lazyLoadIsland"
-                    && methods.iter().any(|spec| spec.json && spec.name == call.method)
-                    && !["json", "async"].iter().all(|key| {
-                        memo.extra
-                            .get(*key)
-                            .and_then(Value::as_array)
-                            .is_some_and(|names| {
-                                names
-                                    .iter()
-                                    .any(|name| name.as_str() == Some(call.method.as_str()))
-                            })
-                    })
-                {
-                    return Err(protocol(Error::Snapshot));
-                }
-            }
             runtime
                 .islands
                 .preflight(resolved, keys, memo, &update.calls)
@@ -358,9 +338,6 @@ async fn preflight(
     let order = render_order(&verified)?;
 
     render.check_island_revisions(resolved)?;
-    for (entry, component) in registry.iter().zip(&input.components) {
-        validate_update_limits(entry, &component.updates, runtime)?;
-    }
     let memos = verified
         .iter()
         .zip(&loads)
@@ -373,6 +350,32 @@ async fn preflight(
         })
         .collect::<Result<Vec<_>>>()?;
     runtime.islands.reserve_loads(resolved).map_err(protocol)?;
+    for ((snapshot, entry), update) in verified.iter().zip(&registry).zip(&input.components) {
+        let memo = snapshot.memo();
+        let methods = (entry.methods)();
+        for call in &update.calls {
+            if call.method != "__lazyLoadIsland"
+                && methods.iter().any(|spec| spec.json && spec.name == call.method)
+                && !["json", "async"].iter().all(|key| {
+                    memo.extra
+                        .get(*key)
+                        .and_then(Value::as_array)
+                        .is_some_and(|names| {
+                            names
+                                .iter()
+                                .any(|name| name.as_str() == Some(call.method.as_str()))
+                        })
+                })
+            {
+                return Err(protocol(Error::Snapshot));
+            }
+        }
+        for (name, value) in &update.updates {
+            let path = checked_path(name, runtime)?;
+            oxwire_core::__private::check_edit_depth(path.segments().len(), value)
+                .map_err(|error| protocol(error.into()))?;
+        }
+    }
     Ok(std::ops::ControlFlow::Continue(Preflight {
         verified,
         memos,

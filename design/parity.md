@@ -150,17 +150,17 @@ session, lazy component containers, and signed JSON action declarations.
 For islands it pins every signed occurrence by reference and checks defining
 view revisions and lazy grants before request hooks, component guards, decoding,
 hydration or dispatch. If a request hook rewrites the envelope, Oxwire
-checks the final island intent again, reusing
-route replay when its signed origin, method, path and route identity are
-unchanged. As in Livewire, consecutive snapshots on the same authorized
-route share its persistent middleware replay.
+checks the final island intent again. It reuses route replay when the
+signed origin, method, path and route identity are unchanged. As in
+Livewire, consecutive snapshots on the same authorized route share its
+persistent middleware replay.
 
 Livewire 4.4.11's `HandleRequests::handleUpdate` completes each component
 before the next one. Oxwire likewise runs each component's guard, state
 decoding, hydration, property updates and calls in sequence (with parents
-before dependent children). Property types are not collected in a separate
-bundle check. Typed values decode at their individual write after hydration.
-A plain scalar assignment can fail after its updating hook, while a value
+before dependent children). Ordinary property types are not collected in a
+separate bundle check. Typed values decode at their individual write after
+hydration. A plain scalar assignment can fail after its updating hook, while a value
 that fails a custom decoder never reaches that hook. Oxwire also checks
 locks against current live state before each updating hook. Updated hooks
 are deferred until every write for that component succeeds. Ordinary method
@@ -170,8 +170,8 @@ executed, in the same component or a preceding one. A 419 is not a rollback.
 
 ### Hook arguments and collection ownership
 
-A setter can also fail after its own hook changes the target. For example, a protected collection approval cannot follow a
-position to a different keyed owner. This binding covers owner rows
+A protected collection approval cannot follow a position to a different
+keyed owner after an updating hook moves rows. This binding covers owner rows
 only. A hook may move children into the approved collection without
 changing its owner, and the replacement drops omitted children as it
 does in Livewire. If a container on the path has no uniquely keyed owner,
@@ -217,9 +217,9 @@ array elements can also coerce a submitted string at assignment where PHP
 keeps it as text.
 
 The authenticated bundle's range preflight checks raw integer tokens and
-the declared integer positions of built-in opaque types before component
-guards and hooks. This includes integer-typed keys in standard maps of
-built-in types. Numeric-looking text remains valid in string keys and
+declared integer positions after request transformations and before component
+guards and lifecycle hooks. This includes integer-typed keys in standard
+maps of built-in types. Numeric-looking text remains valid in string keys and
 values. If a custom opaque type makes wide decimal text ambiguous, Oxwire
 checks its serde representation after binding, route authorization and
 component guards, but before lifecycle hooks or writes. Opaque types must
