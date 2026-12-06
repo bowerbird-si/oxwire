@@ -22,6 +22,26 @@ node --input-type=module -e 'import assert from "node:assert/strict"; import {re
 cargo test --locked -p oxwire --test view_sources module_bodies_and_mount_delivery_match_php_and_generation_reloads_sidecars
 ```
 
+## Native inline lifecycle oracle
+
+Generate the explicit-key recording in process with PHP 8.5 and the locked
+Composer dependencies:
+
+```sh
+php conformance/php/inline-order-oracle.php > /tmp/oxwire-inline-order.json
+cmp conformance/native/inline-order/explicit-keys.json /tmp/oxwire-inline-order.json
+cargo test --locked -p oxwire --features testing --test inline_order
+```
+
+The test compares the ordered hook trace, including entries in a discarded
+section and a shared once gate. It compares original HTML passed to every
+`rendered` hook and the actual HTML output, including the `wire:ref`
+decoration on output only. It normalizes generated IDs and decodes snapshot
+attributes for comparison of keys, child stubs and memo. The comparison
+also checks the order after reuse, skip, a mount failure and a failing
+`with()`. Automatic smart keys and generated morph markers need the
+unreleased Oxblade WP66 compiler support and are not covered by this recording.
+
 ## Install and record
 
 Use PHP 8.4 with PDO SQLite and the extensions required by Composer, Composer 2 and Node 22

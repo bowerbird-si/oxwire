@@ -114,3 +114,18 @@ jobs:
           export MINIO_BIN="$GOBIN/minio"
           node conformance/driver/record-s3.mjs "$RUNNER_TEMP/oxwire-uploads-s3.json" "$RUNNER_TEMP/oxwire-rust-uploads-s3.json" target/debug/examples/counter target/debug/examples/console
           node conformance/driver/compare.mjs conformance/fixtures/uploads-s3.json "$RUNNER_TEMP/oxwire-uploads-s3.json"
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.5'
+          extensions: pdo_sqlite
+          coverage: none
+      - name: Compare inline lifecycle and HTML against native Livewire
+        run: |
+          php conformance/php/inline-order-oracle.php > "$RUNNER_TEMP/oxwire-inline-order.json"
+          cmp conformance/native/inline-order/explicit-keys.json "$RUNNER_TEMP/oxwire-inline-order.json"
+          cargo test --locked -p oxwire --features testing --test inline_order
+      - name: Watchdog for the cap-8 Oxwire render regression
+        run: |
+          cargo test --locked -p oxwire --features testing --test admission --no-run --message-format=json > "$RUNNER_TEMP/oxwire-admission-build.json"
+          binary=$(jq -er 'select(.reason == "compiler-artifact" and .target.name == "admission") | .executable' "$RUNNER_TEMP/oxwire-admission-build.json")
+          timeout -k 2 60 "$binary" --exact cap8_acceptance_fifty_three_level_timer_pages --nocapture

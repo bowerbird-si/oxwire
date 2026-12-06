@@ -1,0 +1,1 @@
+<article>{{ $label }}:{{ $seen }}@once("inline-order-claim")<b>once</b><livewire:order-leaf key="gate" />@endonce</article>
