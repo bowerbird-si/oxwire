@@ -26,7 +26,10 @@
     { "text": "#count", "equals": "10" },
     { "component": "events", "dispatchEvent": "runtime.7" },
     { "idle": true, "updates": 14 },
-    { "text": "#count", "equals": "11" }
+    { "text": "#count", "equals": "11" },
+    { "invoke": "receive", "args": [2] },
+    { "idle": true, "updates": 15 },
+    { "text": "#count", "equals": "13" }
   ],
   "negative": {
     "trigger": "#ping",

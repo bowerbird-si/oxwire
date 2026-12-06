@@ -469,34 +469,36 @@ impl Cx {
     /// Run explicit typed rules instead of this state's default rules.
     ///
     /// ```
-    /// # async fn save(cx: &mut oxwire::Cx, input: &serde_json::Value) -> oxwire::Result<()> {
+    /// # #[derive(serde::Serialize, oxwire::Rules)] struct Input { title: String }
+    /// # async fn save(cx: &mut oxwire::Cx, input: &Input) -> oxwire::Result<()> {
     /// let rules = oxwire::ValidationRules::new().field("title", [("required", oxwire::Rule::required())]);
     /// let valid = cx.validate_with(input, rules).await?;
     /// # Ok(())
     /// # }
     /// ```
-    pub fn validate_with<T: Serialize>(
-        &mut self,
-        state: &T,
+    pub fn validate_with<'a, T: crate::Rules>(
+        &'a mut self,
+        state: &'a T,
         rules: crate::ValidationRules,
-    ) -> crate::Validate<'_> {
+    ) -> crate::Validate<'a> {
         crate::Validate::explicit(self, state, None, rules)
     }
 
     /// Check only a named path against explicitly supplied rules.
     ///
     /// ```
-    /// # async fn check(cx: &mut oxwire::Cx, input: &serde_json::Value, rules: oxwire::ValidationRules) -> oxwire::Result<()> {
+    /// # #[derive(serde::Serialize, oxwire::Rules)] struct Input { title: String }
+    /// # async fn check(cx: &mut oxwire::Cx, input: &Input, rules: oxwire::ValidationRules) -> oxwire::Result<()> {
     /// let valid = cx.validate_only_with("title", input, rules).await?;
     /// # Ok(())
     /// # }
     /// ```
-    pub fn validate_only_with<T: Serialize>(
-        &mut self,
+    pub fn validate_only_with<'a, T: crate::Rules>(
+        &'a mut self,
         field: &str,
-        state: &T,
+        state: &'a T,
         rules: crate::ValidationRules,
-    ) -> crate::Validate<'_> {
+    ) -> crate::Validate<'a> {
         crate::Validate::explicit(self, state, Some(field), rules)
     }
 
@@ -1225,8 +1227,8 @@ pub(crate) async fn finish_write(
     value: Value,
     cx: &mut Cx,
 ) -> Result<()> {
-    let previous = cx.updated_value.replace(value);
-    let result = instance.hook(Lifecycle::Updated(path), cx).await;
+    let previous = cx.updated_value.replace(value.clone());
+    let result = instance.hook(Lifecycle::Updated(path, &value), cx).await;
     cx.updated_value = previous;
     result
 }
@@ -1545,11 +1547,14 @@ fn resolved_listeners<T: Component>(state: &T) -> Result<Vec<(String, Listener<T
     }
     let mut listeners = indexmap::IndexMap::new();
     for (pattern, listener) in declarations {
-        let mut name = pattern.clone();
-        if let Some((before, after)) = pattern.split_once('{')
-            && let Some((path, tail)) = after.rsplit_once('}')
+        let mut name = String::new();
+        let mut rest = pattern.as_str();
+        // The pinned PHP regex uses the /U (ungreedy) modifier, so each
+        // opening brace pairs with the next closing brace.
+        while let Some((before, after)) = rest.split_once('{')
+            && let Some((path, tail)) = after.split_once('}')
         {
-            name = before.to_owned();
+            name.push_str(before);
             let path: Vec<_> = path.split('.').collect();
             let value = state.read(&path).map_err(|_| protocol(Error::Dehydrate))?;
             match value {
@@ -1559,8 +1564,9 @@ fn resolved_listeners<T: Component>(state: &T) -> Result<Vec<(String, Listener<T
                 Value::Bool(false) | Value::Null => {}
                 _ => return Err(protocol(Error::Dehydrate)),
             }
-            name.push_str(tail);
+            rest = tail;
         }
+        name.push_str(rest);
         listeners.insert(name, listener);
     }
     Ok(listeners.into_iter().collect())

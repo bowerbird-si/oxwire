@@ -88,6 +88,20 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   `into_iter().collect()`. Errors without a component property no longer
   survive into the next snapshot.
 
+- **Breaking:** Manual `Rules` implementations replace `__rules` and
+  `__tagged_rules` with `definitions() -> ValidationRules`. Stored validation
+  builders borrow their input until awaited or dropped. Bind temporary inputs
+  to a local and move state mutations outside that borrow.
+- **Breaking:** Public `#[on]` methods are regular client actions as in
+  Livewire 4.4.11. Remove `pub` from existing listeners that must remain
+  event-only.
+- **Breaking:** Feature hooks that match `Lifecycle::Updated(path)` now
+  match `Lifecycle::Updated(path, value)`. The `Hooks::updated` signature
+  is unchanged. Attributed write hooks can opt into the incoming value and
+  relative key.
+- Restrict `oxwireAttributes` defaults to passive names, and prevent validated
+  list results from retaining unchecked siblings.
+
 - **Breaking:** Blade limits now span the entire update bundle instead of resetting
   for each root. Before the response is committed, Blade limit errors return 413
   where they previously returned 500.

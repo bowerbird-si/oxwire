@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use oxwire::{FormHooks, Rule, ValidationHooks, ValidationRules, prelude::*};
+use oxwire::{FormHooks, Handled, Hooks, Rule, ValidationHooks, ValidationRules, prelude::*};
 
 #[oxwire::form(php_class = "OxwireOracle\\CheckoutForm")]
 #[derive(Serialize, Deserialize, oxwire::Rules)]
@@ -12,7 +12,7 @@ struct CheckoutForm {
         message(same("email"), "The emails must match.")
     )]
     repeat: String,
-    #[validate(path("items.*.name"), required, label("item name"))]
+    #[validate]
     items: Vec<CheckoutItem>,
     boots: u32,
     changed: String,
@@ -39,6 +39,12 @@ impl Default for CheckoutForm {
 }
 
 impl ValidationHooks for CheckoutForm {
+    fn rules(&self) -> ValidationRules {
+        item_rules()
+            .attribute("items.*.name", "item name")
+            .message("items.*.name.required", "Supply an :attribute.")
+    }
+
     fn prepare_for_validation(&self, input: &mut serde_json::Map<String, serde_json::Value>) {
         if let Some(items) = input.get_mut("items").and_then(serde_json::Value::as_array_mut) {
             for item in items {
@@ -64,11 +70,17 @@ impl FormHooks for CheckoutForm {
     }
 }
 
+fn item_rules() -> ValidationRules {
+    ValidationRules::new().field("items.*.name", [("required", Rule::required())])
+}
+
 #[oxwire::component(view = "counter-fixture::checkout")]
 #[derive(Serialize, Deserialize, oxwire::Rules)]
 struct Checkout {
     form: CheckoutForm,
     saved: u32,
+    #[serde(rename = "validationTrace")]
+    validation_trace: String,
     #[validate]
     title: String,
 }
@@ -78,6 +90,7 @@ impl Default for Checkout {
         Self {
             form: CheckoutForm::default(),
             saved: 0,
+            validation_trace: String::new(),
             title: "Starter".into(),
         }
     }
@@ -105,8 +118,34 @@ impl ValidationHooks for Checkout {
     }
 }
 
+impl Hooks for Checkout {
+    fn exception(&mut self, _: &laravel::Error, cx: &mut Cx) -> Handled {
+        if cx.get_error_bag().contains_key("title") {
+            self.validation_trace.push_str("exception;");
+        }
+        Handled::No
+    }
+}
+
 #[oxwire::actions]
 impl Checkout {
+    #[updating(title)]
+    fn clear_trace(&mut self) {
+        self.validation_trace.clear();
+    }
+
+    #[updated(title)]
+    fn record_updated(&mut self) {
+        self.validation_trace.push_str("updated");
+    }
+
+    pub async fn missing(&mut self, #[cx] cx: &mut Cx) -> Result<()> {
+        cx.validate_only_with("items.3.name", &self.form, item_rules())
+            .prefix("form")
+            .await
+            .map(|_| ())
+    }
+
     pub fn clear(&mut self, #[cx] cx: &mut Cx) {
         cx.reset_validation();
     }
@@ -122,7 +161,8 @@ impl Checkout {
             .into_iter()
             .collect();
         let data = cx
-            .validate_component_only("form.items.1.name", self)
+            .validate_only_with("items.1.name", &self.form, item_rules())
+            .prefix("form")
             .data_overrides(overrides)
             .await?;
         Ok(json!(data))
@@ -140,10 +180,9 @@ impl Checkout {
                     .or_default()
                     .push("Not a public property.".into());
             })
-        })
-        .validate_component(self)
-        .await
-        .map(|_| ())
+        });
+        cx.validate_component_only("form.items.1.name", self).await?;
+        cx.validate_component(self).await.map(|_| ())
     }
 
     pub fn set_bag(&mut self, #[cx] cx: &mut Cx) -> String {

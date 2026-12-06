@@ -11,10 +11,14 @@ selector.
 Place `#[on("notice")]` on a method in a `#[oxwire::actions]` block.
 A named payload field `message` maps to a Rust argument of that name.
 The demo targets its notice receiver and changes the rendered text in
-the listener. A listener can be private.
+the listener. In Livewire 4.4.11, a public listener method is also callable by
+method name. Oxwire now matches that behavior for `pub` methods, even if the
+current event subscription does not match. Remove `pub` from existing
+`#[on]` methods that should remain event-only. A private attributed method
+is an Oxwire extension and still checks the current event name.
 
 Use a field in a pattern such as `#[on("notice.{topic}")]` to listen for
-an instance-specific event name. Echo names such as
+an instance-specific event name. A pattern can use more than one placeholder. Echo names such as
 `echo-private:orders,Notice` use the Livewire client's Echo integration.
 Set up Echo and channel authorization separately.
 

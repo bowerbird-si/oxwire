@@ -1,4 +1,5 @@
 use oxwire::{Hooks, Path, prelude::*};
+use serde_json::Value;
 
 #[oxwire::component(view = "counter-fixture::reactivity")]
 #[derive(Serialize, Deserialize, Default)]
@@ -71,8 +72,8 @@ impl ReactivityChild {
             "{phase}:{}:{}:{}:{}",
             path.segments().join("."),
             self.number,
-            self.items[0].name,
-            self.items[1].name
+            self.items.first().map_or("", |row| row.name.as_str()),
+            self.items.get(1).map_or("", |row| row.name.as_str())
         ));
     }
 }
@@ -90,39 +91,27 @@ impl ReactivityChild {
     }
 
     #[updating(items)]
-    fn before_items(&mut self) {
-        let path = self
-            .trace
-            .last()
-            .and_then(|current| current.split(':').nth(1))
-            .unwrap_or_default();
-        self.trace.push(format!(
-            "updating-items:{}",
-            path.strip_prefix("items.").unwrap_or_default()
-        ));
+    fn before_items(&mut self, #[value] value: &Value, #[key] key: Option<&str>) {
+        self.trace
+            .push(format!("updating-items:{}:{value}", key.unwrap_or_default()));
     }
 
     #[updating("items.0.name")]
-    fn before_first(&mut self) {
-        self.trace.push("updating-first:name".into());
+    fn before_first(&mut self, #[value] value: &Value, #[key] key: Option<&str>) {
+        self.trace
+            .push(format!("updating-first:{}:{value}", key.unwrap_or_default()));
     }
 
     #[updated(items)]
-    fn after_items(&mut self) {
-        let path = self
-            .trace
-            .last()
-            .and_then(|current| current.split(':').nth(1))
-            .unwrap_or_default();
-        self.trace.push(format!(
-            "updated-items:{}",
-            path.strip_prefix("items.").unwrap_or_default()
-        ));
+    fn after_items(&mut self, #[value] value: &Value, #[key] key: Option<&str>) {
+        self.trace
+            .push(format!("updated-items:{}:{value}", key.unwrap_or_default()));
     }
 
     #[updated("items.0.name")]
-    fn after_first(&mut self) {
-        self.trace.push("updated-first:name".into());
+    fn after_first(&mut self, #[value] value: &Value, #[key] key: Option<&str>) {
+        self.trace
+            .push(format!("updated-first:{}:{value}", key.unwrap_or_default()));
     }
 
     pub fn own_call(&mut self) {

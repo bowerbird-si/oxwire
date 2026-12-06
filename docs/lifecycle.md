@@ -26,3 +26,11 @@ Hooks are not browser actions. Property hooks run for incoming writes,
 not ordinary assignments in an action. Oxwire applies all writes
 before running the `updated` hooks, then runs the actions. Use an `#[updated(search)]`
 hook to reset pagination after a filter change, as the demo does.
+
+
+Use `#[value] value: &serde_json::Value` and `#[key] key: Option<&str>`
+on attributed updating or updated methods to read the incoming value and key.
+For an `items.0.name` write, `#[updated(items)]` receives `Some("0.name")`
+and `#[updated("items.0.name")]` receives `Some("name")`. A write to
+`items` itself has no key. The value in both phases belongs to that
+particular write, even though updated hooks run after the whole batch.

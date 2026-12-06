@@ -19,32 +19,32 @@ final class ReactivityChild extends \Livewire\Component
 
     public function updating(string $path): void
     {
-        $this->trace[] = 'updating:'.$path.':'.$this->number.':'.$this->items[0]['name'].':'.$this->items[1]['name'];
+        $this->trace[] = 'updating:'.$path.':'.$this->number.':'.($this->items[0]['name'] ?? '').':'.($this->items[1]['name'] ?? '');
     }
 
     public function updated(string $path): void
     {
-        $this->trace[] = 'updated:'.$path.':'.$this->number.':'.$this->items[0]['name'].':'.$this->items[1]['name'];
+        $this->trace[] = 'updated:'.$path.':'.$this->number.':'.($this->items[0]['name'] ?? '').':'.($this->items[1]['name'] ?? '');
     }
 
     public function updatingItems($value, $key): void
     {
-        $this->trace[] = 'updating-items:'.$key;
+        $this->trace[] = 'updating-items:'.$key.':'.json_encode($value);
     }
 
     public function updatingItems0Name($value, $key): void
     {
-        $this->trace[] = 'updating-first:'.$key;
+        $this->trace[] = 'updating-first:'.$key.':'.json_encode($value);
     }
 
     public function updatedItems($value, $key): void
     {
-        $this->trace[] = 'updated-items:'.$key;
+        $this->trace[] = 'updated-items:'.$key.':'.json_encode($value);
     }
 
     public function updatedItems0Name($value, $key): void
     {
-        $this->trace[] = 'updated-first:'.$key;
+        $this->trace[] = 'updated-first:'.$key.':'.json_encode($value);
     }
 
 

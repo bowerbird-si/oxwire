@@ -63,12 +63,40 @@ Implement `ValidationHooks` on a type deriving `Rules` to provide runtime
 `rules`, `messages`, `validation_attributes` or `prepare_for_validation`.
 Rules are typed Laravel for Rust `Rule` values. Key messages by
 `field.rule` and display names by field. Use `validate_with` or
-`validate_only_with` to supply explicit rules instead. For a one-off check,
-`with_validator` can attach an `after` callback to the next validator.
-`data_overrides` overlays temporary inputs without changing component state.
+`validate_only_with` on a type implementing `Rules` to supply explicit
+rules. These methods still prepare the input and use the type's messages and
+labels unless you provide the corresponding map. `data_overrides` overlays
+temporary inputs before preparation without changing component state.
+
+`with_validator` attaches a one-shot callback to the next root validator.
+A delegated form check, including live validation, does not consume it.
+A concrete wildcard check narrows that collection to the requested key and
+keeps other input available for cross-field rules. To save validated rows,
+declare rules for each key you want back. A list rule on the parent does not
+copy unvalidated siblings when there are descendant rules.
 
 Use `cx.add_error` to add an error, `cx.get_error_bag()` to inspect the bag,
 `cx.set_error_bag(bag)` to replace it, and `cx.reset_validation()` to clear
 it. Pass specific paths or wildcard patterns to `cx.reset_error_bag` or
 `cx.reset_validation_fields` to preserve unrelated messages. The client
 exposes persisted property errors through `$wire.$errors`.
+
+
+## Migrate manual rules and stored builders
+
+If you implemented `Rules` by hand, replace the hidden `__rules` and
+`__tagged_rules` methods with `definitions() -> ValidationRules`. Return
+named rules with `ValidationRules::new().field("title", [("required",
+Rule::required())])`. Oxwire selects fields and tags errors from those
+definitions. Types deriving `Rules` need no change.
+
+Validation builders borrow their input until you await or drop them. Bind
+temporary inputs to a local before storing a builder. If you need to modify
+state first, make the change before building the check, or await the check
+before mutating the borrowed value.
+
+```rust,ignore
+let input = make_form();
+let check = cx.validate(&input).prefix("form");
+let validated = check.await?;
+```
