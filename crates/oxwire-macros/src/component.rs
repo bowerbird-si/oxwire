@@ -1116,10 +1116,10 @@ fn shim(method: &mut ImplItemFn, core: &Tokens, mount: bool, options: &MethodOpt
         let prepare = if returns_result(&sig.output) && !options.json {
             quote! {
                 match #expression {
-                    Ok(value) => #core::__adapter::Return(value).prepare(),
-                    Err(error) => {
-                        #core::__adapter::recover(state, cx, Err::<(), _>(error))?;
-                        Ok(#core::__adapter::ActionReturn::Json(#core::__adapter::Value::Null))
+                    ::core::result::Result::Ok(value) => #core::__adapter::Return(value).prepare(),
+                    ::core::result::Result::Err(error) => {
+                        #core::__adapter::recover(state, cx, ::core::result::Result::Err::<(), _>(error))?;
+                        ::core::result::Result::Ok(#core::__adapter::ActionReturn::Json(#core::__adapter::Value::Null))
                     }
                 }
             }
@@ -1139,10 +1139,10 @@ fn shim(method: &mut ImplItemFn, core: &Tokens, mount: bool, options: &MethodOpt
                         #renderless
                         #transition
                         #skip_transition
-                        if let Some(value) =
-                            <Self as #core::Component>::__before_action(state, stringify!(#ident), cx)?
+                        if let ::core::option::Option::Some(value) =
+                            <Self as #core::Component>::__before_action(state, ::core::stringify!(#ident), cx)?
                         {
-                            return Ok(#core::__adapter::ActionReturn::Json(value));
+                            return ::core::result::Result::Ok(#core::__adapter::ActionReturn::Json(value));
                         }
                         #prepare
                     })
