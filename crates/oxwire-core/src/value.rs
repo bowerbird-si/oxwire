@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 
 use crate::{
     PathError, Wire,
-    wire::{Edit, Leaf, Shape, decode_new, identity, leaf_get},
+    wire::{Edit, Leaf, Shape, decode_new, identity, leaf_get, read_row_field},
 };
 
 /// A fixed scalar codec selected by the declared field, not by wire metadata.
@@ -67,7 +67,8 @@ impl ScalarCodec {
         }
         let value = match self {
             Self::EnumInteger(_) => crate::wire::coerce(Leaf::Signed, value),
-            Self::EnumString(_) | Self::Stringable => Value::String(php_string(value)?),
+            Self::EnumString(_) => Value::String(php_enum_string(value)?),
+            Self::Stringable => Value::String(php_string(value)?),
             Self::Date(_) => {
                 return crate::date::edit_date(value.as_str().ok_or(PathError::Date)?).map(Value::String);
             }
@@ -81,6 +82,38 @@ impl ScalarCodec {
         }
         Ok(value)
     }
+}
+
+// Livewire passes the input to BackedEnum::from(string|int) in weak mode.
+// PHP tries the integer arm for bools and floats before the string arm.
+fn php_enum_string(value: Value) -> Result<String, PathError> {
+    Ok(match value {
+        Value::String(value) => value,
+        Value::Bool(value) => u8::from(value).to_string(),
+        Value::Number(number) => match number.as_i64() {
+            Some(value) => value.to_string(),
+            None => {
+                let value = number
+                    .as_f64()
+                    .filter(|n| n.is_finite())
+                    .ok_or(PathError::Value)?;
+                if let Some(integer) = crate::wire::weak_integer(value) {
+                    integer.to_string()
+                } else {
+                    // A float outside PHP's int range falls back to the
+                    // string arm. At this magnitude PHP uses scientific
+                    // notation with its default precision of 14 digits.
+                    let scientific = format!("{value:.13E}");
+                    let (mantissa, exponent) = scientific.split_once('E').ok_or(PathError::Value)?;
+                    let mantissa = mantissa.trim_end_matches('0');
+                    let trailing_zero = if mantissa.ends_with('.') { "0" } else { "" };
+                    let exponent: i32 = exponent.parse().map_err(|_| PathError::Value)?;
+                    format!("{mantissa}{trailing_zero}E{exponent:+}")
+                }
+            }
+        },
+        _ => return Err(PathError::Value),
+    })
 }
 
 fn php_string(value: Value) -> Result<String, PathError> {
@@ -496,6 +529,20 @@ impl<T: Wire> Wire for PhpArray<T> {
         ordered_read(&self.0, path)
     }
 
+    fn read_column(&self, path: &[&str], field: &str) -> Result<Map<String, Value>, PathError> {
+        if let Some((head, tail)) = path.split_first() {
+            return self
+                .0
+                .get(*head)
+                .ok_or(PathError::Unknown)?
+                .read_column(tail, field);
+        }
+        self.0
+            .iter()
+            .map(|(slot, row)| Ok((slot.clone(), read_row_field(row, field)?)))
+            .collect()
+    }
+
     fn edit(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
         let edit = ordered_edit(&self.0, OrderedKind::Array, path, value, false)?;
         Ok(Box::new(move |state| edit(&mut state.0)))
@@ -593,6 +640,10 @@ impl<T: Wire, C: CollectionClass> Wire for Collection<T, C> {
         self.0.read(path)
     }
 
+    fn read_column(&self, path: &[&str], field: &str) -> Result<Map<String, Value>, PathError> {
+        self.0.read_column(path, field)
+    }
+
     fn edit(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
         let edit = ordered_edit(
             &self.0.0,
@@ -675,6 +726,10 @@ impl<T: Wire> Wire for StdObject<T> {
 
     fn read(&self, path: &[&str]) -> Result<Value, PathError> {
         self.0.read(path)
+    }
+
+    fn read_column(&self, path: &[&str], field: &str) -> Result<Map<String, Value>, PathError> {
+        self.0.read_column(path, field)
     }
 
     fn edit(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {

@@ -125,6 +125,26 @@ pub trait Wire: Serialize + DeserializeOwned + 'static {
     fn shape() -> Shape;
     #[doc(hidden)]
     fn read(&self, path: &[&str]) -> Result<Value, PathError>;
+    /// Read one field per collection entry, indexed by its slot.
+    #[doc(hidden)]
+    fn read_column(&self, path: &[&str], field: &str) -> Result<serde_json::Map<String, Value>, PathError> {
+        let mut column = serde_json::Map::new();
+        let mut insert = |slot: String, mut row: Value| {
+            if let Some(value) = row.as_object_mut().and_then(|row| row.shift_remove(field)) {
+                column.insert(slot, value);
+            }
+        };
+        match self.read(path)? {
+            Value::Array(rows) => rows
+                .into_iter()
+                .enumerate()
+                .for_each(|(i, row)| insert(i.to_string(), row)),
+            Value::Object(rows) => rows.into_iter().for_each(|(slot, row)| insert(slot, row)),
+            _ => return Err(PathError::Value),
+        }
+        Ok(column)
+    }
+
     #[doc(hidden)]
     fn edit(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError>;
 
@@ -344,32 +364,89 @@ impl Shape {
         }
     }
 
+    /// Check the PHP integer range of browser writes, except fields explicitly encoded as text.
+    pub fn browser_integers_in_range(self, path: &[&str], value: &Value) -> bool {
+        if let Some((head, tail)) = path.split_first() {
+            return match self {
+                Self::Option(inner) | Self::Tagged { inner, .. } => {
+                    inner().browser_integers_in_range(path, value)
+                }
+                Self::Struct { fields, .. } => field(fields, head).map_or(true, |f| {
+                    f.as_string || (f.shape)().browser_integers_in_range(tail, value)
+                }),
+                Self::List(inner) | Self::Map(inner) | Self::OrderedMap(inner) | Self::Ordered(_, inner) => {
+                    inner().browser_integers_in_range(tail, value)
+                }
+                _ => self.browser_integers_in_range(&[], value),
+            };
+        }
+        match (self, value) {
+            (Self::Option(inner) | Self::Tagged { inner, .. }, _) => {
+                inner().browser_integers_in_range(&[], value)
+            }
+            (Self::Struct { fields, .. }, Value::Object(values)) => values.iter().all(|(name, value)| {
+                field(fields, name).map_or(true, |f| {
+                    f.as_string || (f.shape)().browser_integers_in_range(&[], value)
+                })
+            }),
+            (Self::List(inner) | Self::Ordered(_, inner), Value::Array(values)) => values
+                .iter()
+                .all(|value| inner().browser_integers_in_range(&[], value)),
+            (Self::Map(inner) | Self::OrderedMap(inner) | Self::Ordered(_, inner), Value::Object(values)) => {
+                values
+                    .values()
+                    .all(|value| inner().browser_integers_in_range(&[], value))
+            }
+            (Self::Leaf(Leaf::Signed | Leaf::Unsigned) | Self::Scalar(ScalarCodec::EnumInteger(_)), _) => {
+                match value {
+                    Value::String(s) => integer_text(s)
+                        .map_or_else(|| integer_cast_in_range(s), |text| text.parse::<i64>().is_ok()),
+                    Value::Number(n) if n.as_str().contains(['.', 'e', 'E']) => {
+                        integer_cast_in_range(n.as_str())
+                    }
+                    Value::Number(n) => n.as_i64().is_some(),
+                    _ => true,
+                }
+            }
+            (Self::Leaf(Leaf::Opaque) | Self::Dynamic | Self::LegacyModel | Self::TypedModel(_), _) => {
+                integer_tokens_in_range(value)
+            }
+            _ => true,
+        }
+    }
+
     /// Strip protected echoes to determine whether there is a writable change.
     pub fn without_echoes(self, value: Value) -> Option<Value> {
-        self.project_write(value, false, false, &|_| false, &mut Vec::new())
+        self.project_write(value, false, &Projection::Echo, &mut Vec::new())
     }
 
     /// Keep writable data and verified selectors for post-hook assignment.
     pub fn writable_value(self, value: Value, keep_id: bool) -> Option<Value> {
-        self.project_write(value, true, keep_id, &|_| true, &mut Vec::new())
+        self.project_write(value, keep_id, &Projection::Assignment, &mut Vec::new())
     }
 
     /// Deliver selectors for collection entries and newly created named rows.
-    pub fn hook_value(self, value: Value, is_new: impl Fn(&[String]) -> bool) -> Option<Value> {
-        self.project_write(value, true, is_new(&[]), &is_new, &mut Vec::new())
+    pub fn hook_value<T: Wire>(self, value: Value, state: &T, path: &[&str]) -> Option<Value> {
+        let read = |path: &[&str]| state.read(path).is_ok();
+        let column = |path: &[&str], key: &str| state.read_column(path, key);
+        let mode = Projection::Hook {
+            read: &read,
+            column: &column,
+        };
+        let mut path = path.iter().map(|name| Some((*name).to_owned())).collect();
+        self.project_write(value, false, &mode, &mut path)
     }
 
     fn project_write(
         self,
         value: Value,
-        collection_ids: bool,
         keep_id: bool,
-        named_id: &impl Fn(&[String]) -> bool,
-        path: &mut Vec<String>,
+        mode: &Projection<'_>,
+        path: &mut Vec<Option<String>>,
     ) -> Option<Value> {
         match (self, value) {
             (Self::Option(inner) | Self::Tagged { inner, .. }, value) => {
-                inner().project_write(value, collection_ids, keep_id, named_id, path)
+                inner().project_write(value, keep_id, mode, path)
             }
             (Self::Struct { fields, key, .. }, Value::Object(mut object)) => {
                 let was_empty = object.is_empty();
@@ -378,15 +455,14 @@ impl Shape {
                         return true;
                     };
                     let shape = (field.shape)();
-                    if key == Some(name.as_str()) {
-                        return keep_id || (!path.is_empty() && named_id(path));
+                    if let Some(key) = key.filter(|key| *key == name.as_str()) {
+                        return keep_id || mode.is_new(path, key);
                     }
                     if field.locked || protected_echo(shape) {
                         return false;
                     }
-                    path.push(name.clone());
-                    let child =
-                        shape.project_write(std::mem::take(value), collection_ids, false, named_id, path);
+                    path.push(Some(name.clone()));
+                    let child = shape.project_write(std::mem::take(value), false, mode, path);
                     path.pop();
                     if let Some(child) = child {
                         *value = child;
@@ -399,13 +475,14 @@ impl Shape {
             }
             (Self::List(inner) | Self::Ordered(_, inner), Value::Array(values)) => {
                 let mut visible = values.is_empty();
+                let element = inner();
+                let matched = mode.keyed_slots(path, element);
                 let values = values
                     .into_iter()
                     .enumerate()
                     .map(|(index, value)| {
-                        path.push(index.to_string());
-                        let child =
-                            inner().project_write(value, collection_ids, collection_ids, named_id, path);
+                        path.push(matched_slot(matched.as_ref(), &value, || index.to_string()));
+                        let child = element.project_write(value, mode.collection_ids(), mode, path);
                         path.pop();
                         visible |= child.is_some();
                         child.unwrap_or_default()
@@ -419,15 +496,14 @@ impl Shape {
             ) => {
                 let ordered = matches!(self, Self::Ordered(_, _) | Self::OrderedMap(_));
                 let mut visible = values.is_empty();
+                let element = inner();
+                let matched = matches!(self, Self::Ordered(_, _))
+                    .then(|| mode.keyed_slots(path, element))
+                    .flatten();
                 values.retain(|key, value| {
-                    path.push(key.clone());
-                    let child = inner().project_write(
-                        std::mem::take(value),
-                        collection_ids,
-                        collection_ids,
-                        named_id,
-                        path,
-                    );
+                    path.push(matched_slot(matched.as_ref(), value, || key.clone()));
+                    let child =
+                        element.project_write(std::mem::take(value), mode.collection_ids(), mode, path);
                     path.pop();
                     match child {
                         Some(child) => {
@@ -512,29 +588,66 @@ impl Shape {
         }
     }
 
-    /// Hydrate a typed numeric hook argument before PHP's weak assignment.
+    /// Hydrate a declared update-hook property before PHP's weak assignment.
     pub fn hook_argument(self, value: Value) -> Value {
-        match self {
-            Self::Option(inner) => inner().hook_argument(value),
+        let shape = self.unwrapped();
+        match shape {
             Self::Leaf(Leaf::Signed | Leaf::Unsigned | Leaf::Float | Leaf::Float32)
-                if clears_scalar(self, &value) =>
+                if clears_scalar(shape, &value) =>
             {
                 Value::Null
             }
-            Self::Leaf(leaf @ (Leaf::Signed | Leaf::Unsigned)) => match &value {
-                Value::String(s) if integer_text(s).is_some() => coerce(leaf, value),
-                Value::Number(n) if integer_text(n.as_str()).is_some() => coerce(leaf, value),
-                Value::Bool(_) => coerce(leaf, value),
-                _ => value,
-            },
-            Self::Leaf(leaf @ (Leaf::Float | Leaf::Float32)) => {
-                let value = coerce(leaf, value);
-                value
-                    .as_f64()
-                    .and_then(Number::from_f64)
-                    .map_or(value, Value::Number)
+            Self::Leaf(Leaf::Signed | Leaf::Unsigned) => php_hook_int(&value).map_or(value, Value::from),
+            Self::Leaf(Leaf::Float | Leaf::Float32) => php_hook_float(&value)
+                .and_then(Number::from_f64)
+                .map_or(value, Value::Number),
+            Self::Scalar(ScalarCodec::EnumInteger(_) | ScalarCodec::EnumString(_)) => {
+                shape.enum_hook_argument(value)
             }
             _ => value,
+        }
+    }
+
+    /// Apply authenticated enum metadata to a hook projection, including aggregate edits.
+    pub fn snapshot_enum_hook_argument(self, mut value: Value, snapshot: &Value) -> Value {
+        let Some((payload, meta)) = snapshot_tuple(snapshot) else {
+            return value;
+        };
+        let shape = self.unwrapped();
+        if let Shape::Scalar(codec @ (ScalarCodec::EnumInteger(_) | ScalarCodec::EnumString(_))) = shape
+            && codec.meta().as_ref() == Some(meta)
+        {
+            return shape.enum_hook_argument(value);
+        }
+
+        // Snapshot metadata follows the wire slot, not the identity used to
+        // approve protected Rust fields. The projection preserves wire slots.
+        let visit = |key: &str, child: &mut Value| {
+            if let Some(known) = snapshot_child(payload, key)
+                && let Some(shape) = shape.shape_at(&[key])
+            {
+                *child = shape.snapshot_enum_hook_argument(std::mem::take(child), known);
+            }
+        };
+        match &mut value {
+            Value::Object(object) => object.iter_mut().for_each(|(key, child)| visit(key, child)),
+            Value::Array(array) => array
+                .iter_mut()
+                .enumerate()
+                .for_each(|(i, child)| visit(&i.to_string(), child)),
+            _ => {}
+        }
+        value
+    }
+
+    fn enum_hook_argument(self, value: Value) -> Value {
+        let Self::Scalar(codec) = self.unwrapped() else {
+            return value;
+        };
+        if codec.clears(&value) {
+            Value::Null
+        } else {
+            codec.edit(value.clone()).unwrap_or(value)
         }
     }
 
@@ -561,6 +674,82 @@ impl Shape {
 
 pub fn field<'a>(fields: &'a [Field], name: &str) -> Result<&'a Field, PathError> {
     fields.iter().find(|f| f.name == name).ok_or(PathError::Unknown)
+}
+
+type ReadColumn<'a> = dyn Fn(&[&str], &str) -> Result<serde_json::Map<String, Value>, PathError> + 'a;
+
+enum Projection<'a> {
+    Echo,
+    Assignment,
+    Hook {
+        read: &'a dyn Fn(&[&str]) -> bool,
+        column: &'a ReadColumn<'a>,
+    },
+}
+
+impl Projection<'_> {
+    fn collection_ids(&self) -> bool {
+        !matches!(self, Self::Echo)
+    }
+
+    fn is_new(&self, path: &[Option<String>], key: &str) -> bool {
+        match self {
+            Self::Echo => false,
+            Self::Assignment => !path.is_empty(),
+            Self::Hook { read, .. } => {
+                let Some(mut path) = live_path(path) else {
+                    return true;
+                };
+                path.push(key);
+                !read(&path)
+            }
+        }
+    }
+
+    // Keyed collection setters merge by row identity, not submitted slot.
+    fn keyed_slots(&self, path: &[Option<String>], element: Shape) -> Option<KeyedSlots> {
+        let Self::Hook { column, .. } = self else {
+            return None;
+        };
+        let Shape::Struct { key: Some(key), .. } = element else {
+            return None;
+        };
+        let slots = live_path(path)
+            .and_then(|path| column(&path, key).ok())
+            .into_iter()
+            .flatten()
+            .filter_map(|(slot, value)| Some((identity(&value).ok()?, slot)))
+            .collect();
+        Some((key, slots))
+    }
+}
+
+type KeyedSlots = (&'static str, HashMap<String, String>);
+
+fn matched_slot(
+    matched: Option<&KeyedSlots>,
+    row: &Value,
+    position: impl FnOnce() -> String,
+) -> Option<String> {
+    match matched {
+        Some((key, slots)) => slots.get(&identity(row.get(*key)?).ok()?).cloned(),
+        None => Some(position()),
+    }
+}
+
+fn live_path(path: &[Option<String>]) -> Option<Vec<&str>> {
+    path.iter().map(Option::as_deref).collect()
+}
+
+// Null optional rows have no field, and therefore no matching identity.
+pub(crate) fn read_row_field(row: &impl Wire, field: &str) -> Result<Value, PathError> {
+    row.read(&[field]).or_else(|error| {
+        if error == PathError::Unknown {
+            Ok(Value::Null)
+        } else {
+            Err(error)
+        }
+    })
 }
 
 fn index(part: &str) -> Result<usize, PathError> {
@@ -639,11 +828,83 @@ pub(crate) fn coerce(leaf: Leaf, value: Value) -> Value {
     number.map_or(value, Value::Number)
 }
 
+// Livewire v4.4.11, IntSynth.php and FloatSynth.php (MIT) only replace
+// the input when the cast compares equal. PHP first classifies full numeric
+// strings as signed integers or doubles, then compares in that numeric domain.
+fn php_hook_int(value: &Value) -> Option<i64> {
+    match value {
+        Value::Bool(value) => Some(i64::from(*value)),
+        Value::String(value) => {
+            let text = value.trim_matches(php_space);
+            if let Ok(int) = text.parse::<i64>() {
+                return Some(int);
+            }
+            let float = numeric_float(text)?;
+            // PHP's string-to-int cast clamps a finite double at the bounds.
+            let int = float as i64;
+            (int as f64 == float).then_some(int)
+        }
+        Value::Number(value) => value.as_i64().or_else(|| {
+            let float = value.as_f64()?;
+            // A PHP float-to-int cast does not use string-cast saturation.
+            weak_integer(float).filter(|_| float.fract() == 0.0)?.as_i64()
+        }),
+        _ => None,
+    }
+}
+
+fn php_hook_float(value: &Value) -> Option<f64> {
+    match value {
+        Value::Bool(value) => Some(f64::from(u8::from(*value))),
+        Value::Number(value) => value.as_f64(),
+        Value::String(value) => numeric_float(value.trim_matches(php_space)),
+        _ => None,
+    }
+}
+
+fn numeric_float(text: &str) -> Option<f64> {
+    // Rust accepts named non-finite floats too. Only PHP's decimal numeric
+    // strings are eligible, and Oxwire's values must be representable in JSON.
+    if !text
+        .bytes()
+        .all(|b| matches!(b, b'0'..=b'9' | b'.' | b'+' | b'-' | b'e' | b'E'))
+    {
+        return None;
+    }
+    text.parse::<f64>().ok().filter(|f| f.is_finite())
+}
+
+fn snapshot_tuple(value: &Value) -> Option<(&Value, &serde_json::Map<String, Value>)> {
+    let [payload, meta] = value.as_array()?.as_slice() else {
+        return None;
+    };
+    let meta = meta.as_object()?;
+    meta.get("s")?.as_str()?;
+    Some((payload, meta))
+}
+
+fn snapshot_child<'a>(payload: &'a Value, key: &str) -> Option<&'a Value> {
+    match payload {
+        Value::Array(children) => children.as_slice().get(index(key).ok()?),
+        _ => payload.get(key),
+    }
+}
+
+/// Find the authenticated synth tuple at a property path.
+pub fn snapshot_synth_at<'a>(data: &'a serde_json::Map<String, Value>, path: &[&str]) -> Option<&'a Value> {
+    let (root, path) = path.split_first()?;
+    let value = path.iter().try_fold(data.get(*root)?, |value, key| {
+        snapshot_child(snapshot_tuple(value)?.0, key)
+    })?;
+    snapshot_tuple(value)?;
+    Some(value)
+}
+
 fn php_space(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c')
 }
 
-fn weak_integer(value: f64) -> Option<Number> {
+pub(crate) fn weak_integer(value: f64) -> Option<Number> {
     // Only permit finite values in PHP's cast range, without saturation.
     if value >= i64::MIN as f64 && value < -(i64::MIN as f64) {
         Some(Number::from(value.trunc() as i64))
@@ -662,8 +923,55 @@ fn clears_scalar(shape: Shape, value: &Value) -> bool {
     }
 }
 
-// Use decimal digits, not a floating-point cast, so text updates never round a wide integer.
-fn integer_text(input: &str) -> Option<String> {
+// An opaque value can hide typed integers anywhere in its serde representation.
+fn integer_tokens_in_range(value: &Value) -> bool {
+    match value {
+        Value::Number(n) => n.as_str().contains(['.', 'e', 'E']) || n.as_i64().is_some(),
+        Value::Array(values) => values.iter().all(integer_tokens_in_range),
+        Value::Object(values) => values.values().all(integer_tokens_in_range),
+        _ => true,
+    }
+}
+
+fn integer_cast_in_range(input: &str) -> bool {
+    let Some((negative, whole, fractional, exponent)) = decimal_parts(input) else {
+        // Leave nonnumeric input to the declared type's validator.
+        return true;
+    };
+    let mut significant = whole.bytes().chain(fractional.bytes()).peekable();
+    let mut integral_len = (whole.len() as i64).saturating_add(exponent);
+    while significant.next_if_eq(&b'0').is_some() {
+        integral_len = integral_len.saturating_sub(1);
+    }
+    let bound = if negative {
+        "9223372036854775808"
+    } else {
+        "9223372036854775807"
+    };
+    // Compare the truncated decimal magnitude before any weak PHP float
+    // conversion can round an out-of-range value back into range.
+    if significant.peek().is_some()
+        && (integral_len > 19
+            || integral_len == 19
+                && significant
+                    .chain(std::iter::repeat(b'0'))
+                    .take(19)
+                    .cmp(bound.bytes())
+                    .is_gt())
+    {
+        return false;
+    }
+    // A non-integral numeric string or a JSON float takes PHP's double
+    // path. It must also survive the same weak cast used at assignment.
+    input
+        .trim_matches(php_space)
+        .parse::<f64>()
+        .ok()
+        .and_then(weak_integer)
+        .is_some()
+}
+
+fn decimal_parts(input: &str) -> Option<(bool, &str, &str, i64)> {
     let input = input.trim_matches(php_space);
     let (negative, input) = if let Some(rest) = input.strip_prefix('-') {
         (true, rest)
@@ -671,7 +979,20 @@ fn integer_text(input: &str) -> Option<String> {
         (false, input.strip_prefix('+').unwrap_or(input))
     };
     let (mantissa, exponent) = if let Some((mantissa, power)) = input.split_once(['e', 'E']) {
-        (mantissa, power.parse::<i64>().ok()?)
+        // Overflowing exponents are still numeric. Clamp the exponent,
+        // not the value, so the range check can classify huge and tiny inputs.
+        let magnitude = power.strip_prefix(['+', '-']).unwrap_or(power);
+        if magnitude.is_empty() || !magnitude.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let exponent = power.parse::<i64>().unwrap_or_else(|_| {
+            if power.starts_with('-') {
+                i64::MIN
+            } else {
+                i64::MAX
+            }
+        });
+        (mantissa, exponent)
     } else {
         (input, 0)
     };
@@ -685,6 +1006,12 @@ fn integer_text(input: &str) -> Option<String> {
         return None;
     }
 
+    Some((negative, whole, fractional, exponent))
+}
+
+// Use decimal digits, not a floating-point cast, so text updates never round a wide integer.
+fn integer_text(input: &str) -> Option<String> {
+    let (negative, whole, fractional, exponent) = decimal_parts(input)?;
     let digits = format!("{whole}{fractional}");
     let digits = digits.trim_start_matches('0');
     if digits.is_empty() {
@@ -941,6 +1268,9 @@ impl<T: Wire> Wire for Option<T> {
             None => leaf_get(&(), path),
         }
     }
+    fn read_column(&self, path: &[&str], field: &str) -> Result<serde_json::Map<String, Value>, PathError> {
+        self.as_ref().ok_or(PathError::Unknown)?.read_column(path, field)
+    }
     fn edit(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
         edit_option(self, path, value, false)
     }
@@ -1022,6 +1352,19 @@ impl<T: Wire> Wire for Vec<T> {
                 .collect::<Result<_, _>>()
                 .map(Value::Array)
         }
+    }
+    fn read_column(&self, path: &[&str], field: &str) -> Result<serde_json::Map<String, Value>, PathError> {
+        if let Some((head, tail)) = path.split_first() {
+            return self
+                .as_slice()
+                .get(index(head)?)
+                .ok_or(PathError::Index)?
+                .read_column(tail, field);
+        }
+        self.iter()
+            .enumerate()
+            .map(|(i, row)| Ok((i.to_string(), read_row_field(row, field)?)))
+            .collect()
     }
     fn edit(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
         edit_vec(self, path, value, false)
@@ -1197,6 +1540,12 @@ macro_rules! map {
                     self.iter().map(|(k, v)| Ok((k.clone(), v.read(&[])?))).collect::<Result<_, _>>().map(Value::Object)
                 }
             }
+            fn read_column(&self, path: &[&str], field: &str) -> Result<serde_json::Map<String, Value>, PathError> {
+                if let Some((head, tail)) = path.split_first() {
+                    return self.get(*head).ok_or(PathError::Unknown)?.read_column(tail, field);
+                }
+                self.iter().map(|(slot, row)| Ok((slot.clone(), read_row_field(row, field)?))).collect()
+            }
             fn edit_after_hook(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
                 if let Some((head, tail)) = path.split_first()
                     && !(tail.is_empty() && value.is_none())
@@ -1295,6 +1644,36 @@ mod tests {
             restored.keys().map(String::as_str).collect::<Vec<_>>(),
             ["last", "second"]
         );
+    }
+
+    #[test]
+    fn php_integer_bounds_are_checked_before_destination_coercion() {
+        for leaf in [Leaf::Signed, Leaf::Unsigned] {
+            for text in [
+                " 9223372036854775807 ",
+                "-9223372036854775808",
+                "-1e-9999",
+                "1.25",
+            ] {
+                assert!(
+                    Shape::Leaf(leaf).browser_integers_in_range(&[], &json!(text)),
+                    "{text}"
+                );
+            }
+            for text in [
+                " 9223372036854775808 ",
+                "-9223372036854775809",
+                "-92233720368547758090e-1",
+                "-9223372036854775809.1",
+                "9.22337203685477581e18",
+                "1e999999999999999999999999999",
+            ] {
+                assert!(
+                    !Shape::Leaf(leaf).browser_integers_in_range(&[], &json!(text)),
+                    "{text}"
+                );
+            }
+        }
     }
 
     #[test]

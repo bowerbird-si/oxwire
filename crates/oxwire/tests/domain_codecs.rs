@@ -745,6 +745,8 @@ mod adapter {
         wrapper: RowWrapper,
         count: i32,
         weight: f64,
+        optional_count: Option<i32>,
+        optional_weight: Option<f64>,
         numbers: Vec<i32>,
         optional_wrapper: OptionalRowWrapper,
         rows: Vec<ReplacementRow>,
@@ -761,6 +763,8 @@ mod adapter {
                 "wrapper":{"nested":{"id":12,"title":"before"}},
                 "count":0,
                 "weight":0.0,
+                "optional_count":0,
+                "optional_weight":0.0,
                 "numbers":[0],
                 "optional_wrapper":{"nested":null},
                 "rows":[{"id":1,"title":"one","owner":"first"},{"id":2,"title":"two"}],
@@ -833,15 +837,47 @@ mod adapter {
         oxwire::test::run(async {
             let app = application();
             let oracle = fixture();
-            for (case, input, kind) in [("integer", "42", "int"), ("fraction", "4.5", "string")] {
+            for (case, path, input, kind) in [
+                ("integer", "count", "42", "int"),
+                ("fraction", "count", "4.5", "string"),
+                ("roundedInteger", "count", "1.00000000000000001", "int"),
+                ("exponentInteger", "count", " \t+.5e1\r", "int"),
+                ("underflowInteger", "count", "-1e-9999", "int"),
+                ("clearInteger", "optional_count", "", "null"),
+                ("floatText", "weight", " \t-1.25e1\r", "float"),
+                ("negativeZeroFloat", "weight", "-0", "float"),
+                ("underflowFloat", "weight", "-1e-9999", "float"),
+                ("clearFloat", "optional_weight", "", "null"),
+            ] {
                 let native = &oracle["updateArguments"][case];
                 assert_eq!(native["trace"][1][2], kind);
                 let mut mounted = oxwire::test::<RoundSix>(&app).mount(()).await;
-                mounted.set("count", input).await.assert_status(200);
-                assert_eq!(mounted.get("argument").as_ref(), Some(&native["trace"][1][3]));
-                assert_eq!(mounted.get("count").as_ref(), Some(&native["value"]));
+                mounted.set(path, input).await.assert_status(200);
+                assert_eq!(
+                    mounted.get("argument").as_ref(),
+                    Some(&native["trace"][1][3]),
+                    "{case}"
+                );
+                assert_eq!(mounted.get(path).as_ref(), Some(&native["value"]), "{case}");
             }
         })
+    }
+
+    #[test]
+    fn native_numeric_cast_edges_outside_rust_admission() {
+        use oxwire_core::__private::{Leaf, Shape};
+
+        let native = fixture();
+        for (case, leaf, input, kind) in [
+            ("overflowIntegerText", Leaf::Signed, "9223372036854775808", "int"),
+            ("numericPrefixInteger", Leaf::Signed, "42x", "string"),
+            ("numericPrefixFloat", Leaf::Float, "42x", "string"),
+            ("namedFloat", Leaf::Float, "INF", "string"),
+        ] {
+            let trace = &native["updateArguments"][case]["trace"][1];
+            assert_eq!(trace[2], kind);
+            assert_eq!(Shape::Leaf(leaf).hook_argument(json!(input)), trace[3], "{case}");
+        }
     }
 
     #[test]
@@ -988,6 +1024,393 @@ mod adapter {
         })
     }
 
+    #[derive(Serialize, Deserialize, Wire, Default)]
+    struct NumericRow {
+        count: i32,
+    }
+
+    #[oxwire::form]
+    #[derive(Serialize, Deserialize, Default)]
+    struct NumericForm {
+        count: i32,
+    }
+
+    #[derive(Serialize, Deserialize, Wire, Clone)]
+    struct NumericWireableData {
+        count: i32,
+        untyped: Value,
+        numbers: Vec<i32>,
+    }
+
+    struct NumericWireable(NumericWireableData);
+
+    impl Synth for NumericWireable {
+        type Repr = NumericWireableData;
+        const PHP_CLASS: Option<&'static str> = Some("ProbeNumericWireable");
+
+        fn to_wire(&self) -> std::result::Result<Self::Repr, PathError> {
+            Ok(self.0.clone())
+        }
+
+        fn from_wire(value: Self::Repr) -> std::result::Result<Self, PathError> {
+            Ok(Self(value))
+        }
+    }
+
+    #[derive(oxwire::BackedEnum)]
+    enum ProbeHookPriority {
+        #[wire(value = 1)]
+        Low,
+        #[wire(value = 2)]
+        High,
+    }
+
+    #[derive(oxwire::BackedEnum)]
+    enum ProbeHookLabel {
+        #[wire(value = "0")]
+        Zero,
+        #[wire(value = "1")]
+        One,
+        #[wire(value = "1.5")]
+        Fraction,
+        #[wire(value = "1.2345678901235E+20")]
+        Large,
+    }
+
+    #[oxwire::component(template = "<div>numeric parents</div>")]
+    #[derive(Serialize, Deserialize)]
+    struct NumericParents {
+        wrapper: NumericRow,
+        rows: Vec<NumericRow>,
+        form: Option<NumericForm>,
+        typed: SynthValue<NumericWireable>,
+        priorities: Vec<Option<ProbeHookPriority>>,
+        labels: Vec<ProbeHookLabel>,
+        #[wire(as_string)]
+        wide: u64,
+        priority: Option<ProbeHookPriority>,
+        clear_priority: bool,
+        argument: Value,
+        finished: Vec<Value>,
+    }
+
+    impl Default for NumericParents {
+        fn default() -> Self {
+            Self {
+                wrapper: NumericRow::default(),
+                rows: vec![NumericRow::default()],
+                form: Some(NumericForm::default()),
+                typed: SynthValue::new(NumericWireable(NumericWireableData {
+                    count: 0,
+                    untyped: json!(0),
+                    numbers: vec![0],
+                })),
+                priorities: vec![Some(ProbeHookPriority::Low), None],
+                labels: vec![ProbeHookLabel::Zero],
+                wide: 0,
+                priority: None,
+                clear_priority: false,
+                argument: Value::Null,
+                finished: vec![],
+            }
+        }
+    }
+
+    impl oxwire::Hooks for NumericParents {
+        fn updating(&mut self, path: &Path<'_>, value: &Value, cx: &mut Cx) -> oxwire::Result<()> {
+            assert!(cx.updated_value().is_none());
+            if path.segments() == ["clear_priority"] {
+                self.priorities[0] = None;
+            }
+            self.argument = value.clone();
+            Ok(())
+        }
+
+        fn updated(&mut self, path: &Path<'_>, cx: &mut Cx) -> oxwire::Result<()> {
+            self.finished
+                .push(json!([path.segments().join("."), cx.updated_value().unwrap()]));
+            Ok(())
+        }
+
+        fn rendering(&mut self, cx: &mut Cx) {
+            assert!(cx.updated_value().is_none());
+        }
+    }
+
+    #[test]
+    fn nested_fields_use_the_native_parent_type_and_keep_the_deferred_argument() {
+        oxwire::test::run(async {
+            let app = application();
+            let oracle = fixture();
+            for (case, path, kind, assigned) in [
+                ("arrayField", "wrapper.count", "string", json!(42)),
+                ("arrayRowField", "rows.0.count", "string", json!(42)),
+                ("formField", "form.count", "int", json!(42)),
+                ("wireableField", "typed.count", "int", json!(42)),
+                ("wireableUntypedField", "typed.untyped", "string", json!("42")),
+                ("wireableArraySlot", "typed.numbers.0", "string", json!(42)),
+            ] {
+                let native = &oracle["updateArguments"][case];
+                assert_eq!(native["trace"][1][1], path);
+                assert_eq!(native["trace"][1][2], kind);
+                let mut mounted = oxwire::test::<NumericParents>(&app).mount(()).await;
+                mounted.set(path, "42").await.assert_status(200);
+                assert_eq!(mounted.get("argument").as_ref(), Some(&native["trace"][1][3]));
+                assert_eq!(
+                    mounted.get("finished"),
+                    Some(json!([[path, native["trace"][2][3]]]))
+                );
+                assert_eq!(mounted.get(path), Some(assigned));
+            }
+        })
+    }
+
+    #[test]
+    fn enum_hook_arguments_use_authenticated_metadata_before_the_live_parent() {
+        oxwire::test::run(async {
+            let app = application();
+            let oracle = fixture();
+            for (case, path, value, assigned) in [
+                ("existingEnumSlot", "priorities.0", json!("2"), json!(2)),
+                ("clearEnumSlot", "priorities.0", json!(""), Value::Null),
+                ("nullEnumSlot", "priorities.1", json!("2"), json!(2)),
+                ("enumArray", "priorities", json!(["2", "1"]), json!([2, 1])),
+                ("declaredEnum", "priority", json!("2"), json!(2)),
+                ("stringEnumFloat", "labels.0", json!(1.5), json!("1")),
+                ("stringEnumFalse", "labels.0", json!(false), json!("0")),
+                ("stringEnumText", "labels.0", json!("1.5"), json!("1.5")),
+                (
+                    "stringEnumLargeFloat",
+                    "labels.0",
+                    json!(1.234567890123456e20),
+                    json!("1.2345678901235E+20"),
+                ),
+            ] {
+                let native = &oracle["updateArguments"][case];
+                let mut mounted = oxwire::test::<NumericParents>(&app).mount(()).await;
+                mounted.set(path, value).await.assert_status(200);
+                assert_eq!(
+                    mounted.get("argument").as_ref(),
+                    Some(&native["trace"][1][3]),
+                    "{case}"
+                );
+                assert_eq!(
+                    mounted.get("finished"),
+                    Some(json!([[path, native["trace"][2][3]]])),
+                    "{case}",
+                );
+                assert_eq!(mounted.get(path), Some(assigned), "{case}");
+            }
+
+            // The first hook removes the live enum, but not its signed metadata.
+            let native = &oracle["updateArguments"]["enumFromSnapshot"]["trace"];
+            let mut mounted = oxwire::test::<NumericParents>(&app).mount(()).await;
+            mounted
+                .set_batch(json!({"clear_priority": true, "priorities.0": "2"}))
+                .await
+                .assert_status(200);
+            assert_eq!(mounted.get("argument").as_ref(), Some(&native[2][3]));
+            assert_eq!(
+                mounted.get("finished"),
+                Some(json!([
+                    ["clear_priority", native[3][3]],
+                    ["priorities.0", native[4][3]]
+                ]))
+            );
+        })
+    }
+
+    #[derive(Default, Serialize, Deserialize, Wire)]
+    struct IntegerRow {
+        plain: u64,
+        #[wire(as_string)]
+        text: u64,
+    }
+
+    #[oxwire::component(template = "<div>integer fields</div>")]
+    #[derive(Default, Serialize, Deserialize)]
+    struct IntegerFields {
+        count: u64,
+        row: IntegerRow,
+        rows: Vec<IntegerRow>,
+        #[wire(leaf)]
+        opaque: u64,
+        #[wire(leaf)]
+        opaque_rows: Vec<std::collections::BTreeMap<String, u64>>,
+    }
+
+    static INTEGER_HOOKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    impl oxwire::Hooks for IntegerFields {
+        fn boot(&mut self, _: &mut Cx) -> oxwire::Result<()> {
+            INTEGER_HOOKS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+
+        fn updating(&mut self, _: &Path<'_>, _: &Value, _: &mut Cx) -> oxwire::Result<()> {
+            INTEGER_HOOKS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+
+        fn updated(&mut self, _: &Path<'_>, _: &mut Cx) -> oxwire::Result<()> {
+            INTEGER_HOOKS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn plain_integer_range_is_checked_before_guards_and_component_hooks() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+
+        oxwire::test::run(async {
+            let guards = std::sync::Arc::new(AtomicUsize::new(0));
+            let requests = std::sync::Arc::new(AtomicUsize::new(0));
+            let app = application_with(
+                OxwireServiceProvider::default()
+                    .default_guard({
+                        let guards = guards.clone();
+                        move |_| {
+                            guards.fetch_add(1, SeqCst);
+                            Box::pin(async { Ok(()) })
+                        }
+                    })
+                    .on_request({
+                        let requests = requests.clone();
+                        move |_, input| {
+                            requests.fetch_add(1, SeqCst);
+                            for component in &mut input.components {
+                                if let Some(value) = component.updates.get_mut("count")
+                                    && value.as_str() == Some("rewrite")
+                                {
+                                    *value = json!("-9223372036854775809");
+                                }
+                            }
+                            Ok(())
+                        }
+                    }),
+                "true",
+            );
+            let oracle = fixture();
+            let wide = u64::MAX.to_string();
+            for (case, input) in [
+                ("wideUnsignedIntegerText", json!(wide)),
+                ("wideUnsignedIntegerExponent", json!("18446744073709551615e0")),
+            ] {
+                let native = &oracle["updateArguments"][case];
+                assert_eq!(native["status"], 419);
+                assert_eq!(native["trace"][1][3], input);
+                assert_eq!(native["trace"].as_array().unwrap().len(), 2);
+
+                let mut mounted = oxwire::test::<IntegerFields>(&app).mount(()).await;
+                let hooks = INTEGER_HOOKS.load(SeqCst);
+                mounted.set("count", input).await.assert_status(419);
+                assert_eq!(INTEGER_HOOKS.load(SeqCst), hooks);
+            }
+
+            let mut mounted = oxwire::test::<IntegerFields>(&app).mount(()).await;
+            let hooks = INTEGER_HOOKS.load(SeqCst);
+            let guards_before = guards.load(SeqCst);
+            let requests_before = requests.load(SeqCst);
+            for (path, value) in [
+                ("count", json!(" -9223372036854775809 ")),
+                ("count", json!("9223372036854775808")),
+                ("count", json!(9223372036854775808.0)),
+                ("count", json!("rewrite")),
+                ("opaque", json!(u64::MAX)),
+                ("opaque_rows", json!([{"value": u64::MAX}])),
+                ("row.plain", json!(wide)),
+                ("row", json!({"plain": wide, "text": "0"})),
+                ("rows", json!([{"plain": wide, "text": "0"}])),
+            ] {
+                mounted.set(path, value).await.assert_status(419);
+            }
+            assert_eq!(requests.load(SeqCst) - requests_before, 9);
+            assert_eq!(guards.load(SeqCst), guards_before);
+            assert_eq!(INTEGER_HOOKS.load(SeqCst), hooks);
+            mounted
+                .set("row", json!({"plain": "42", "text": wide}))
+                .await
+                .assert_status(200);
+            assert_eq!(mounted.instance().row.plain, 42);
+            assert_eq!(mounted.instance().row.text, u64::MAX);
+            mounted.assert_snapshot_set_strict("row.text", wide);
+            assert!(guards.load(SeqCst) > guards_before);
+            assert!(INTEGER_HOOKS.load(SeqCst) > hooks);
+        })
+    }
+
+    #[test]
+    fn string_encoded_wide_integers_keep_their_full_rust_range() {
+        oxwire::test::run(async {
+            let native = fixture();
+            let native = &native["updateArguments"]["wideUnsignedIntegerText"];
+            let wide = u64::MAX.to_string();
+            assert_eq!(native["status"], 419);
+            assert_eq!(
+                native["trace"],
+                json!([["boot"], ["updating", "count", "string", wide]])
+            );
+
+            let app = application();
+            let mut mounted = oxwire::test::<NumericParents>(&app).mount(()).await;
+            mounted.set("wide", &wide).await.assert_status(200);
+            assert_eq!(mounted.instance().wide, u64::MAX);
+            mounted.assert_snapshot_set_strict("wide", wide);
+        })
+    }
+
+    #[derive(Serialize, Deserialize, Wire)]
+    #[wire(key = "id")]
+    struct OptionalChildRow {
+        id: u32,
+        nested: Option<DefaultedRow>,
+    }
+
+    #[oxwire::component(template = "<div>reordered rows</div>")]
+    #[derive(Serialize, Deserialize)]
+    struct OptionalChildReorder {
+        rows: Vec<OptionalChildRow>,
+        ordered: PhpArray<OptionalChildRow>,
+        argument: Value,
+    }
+
+    impl Default for OptionalChildReorder {
+        fn default() -> Self {
+            let rows = json!([{"id":1,"nested":{"id":12,"title":"before"}},{"id":2,"nested":null}]);
+            serde_json::from_value(json!({"rows":rows,"ordered":rows,"argument":null})).unwrap()
+        }
+    }
+
+    impl oxwire::Hooks for OptionalChildReorder {
+        fn updating(&mut self, _: &Path<'_>, value: &Value, _: &mut Cx) -> oxwire::Result<()> {
+            self.argument = value.clone();
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn reordered_rows_project_nested_selectors_against_matched_rows() {
+        oxwire::test::run(async {
+            let app = application();
+            let write = json!([
+                {"id":2,"nested":{"id":7,"title":"new"}},
+                {"id":1,"nested":{"id":12,"title":"changed"}}
+            ]);
+            for path in ["rows", "ordered"] {
+                let mut mounted = oxwire::test::<OptionalChildReorder>(&app).mount(()).await;
+                mounted.set(path, write.clone()).await.assert_status(200);
+                assert_eq!(mounted.get(path), Some(write.clone()));
+                assert_eq!(
+                    mounted.get("argument"),
+                    Some(json!([
+                        {"id":2,"nested":{"id":7,"title":"new"}},
+                        {"id":1,"nested":{"title":"changed"}}
+                    ]))
+                );
+            }
+        })
+    }
+
     #[derive(Serialize, Deserialize, Wire)]
     #[wire(key = "id")]
     struct CollectionOwner {
@@ -1049,7 +1472,7 @@ mod adapter {
                 native["value"][0]["children"],
                 json!([{"id":1,"title":"written"}])
             );
-            assert_eq!(native["trace"][2], json!(["updated", "parents.0.children"]));
+            assert_eq!(native["trace"][2][1], "parents.0.children");
             let mut mounted = oxwire::test::<OwnerSwap>(&app).mount(()).await;
             mounted
                 .set("parents.0.children", json!([{"id":1,"title":"written"}]))
@@ -1061,6 +1484,109 @@ mod adapter {
                     {"id":20,"children":[{"id":2,"owner":"second","title":"two"}]},
                     {"id":10,"children":[{"id":1,"owner":"first","title":"one"}]}
                 ]))
+            );
+        })
+    }
+
+    #[derive(Serialize, Deserialize, Wire)]
+    #[wire(key = "id")]
+    struct Grandparent {
+        id: u32,
+        parents: Vec<CollectionOwner>,
+    }
+
+    #[derive(Serialize, Deserialize, Wire)]
+    struct UnkeyedOwner {
+        children: Vec<ReplacementRow>,
+    }
+
+    #[oxwire::component(template = "<div>owner changes</div>")]
+    #[derive(Serialize, Deserialize)]
+    struct OwnerChanges {
+        parents: Vec<CollectionOwner>,
+        grandparents: Vec<Grandparent>,
+        unkeyed: Vec<UnkeyedOwner>,
+        finished: Vec<String>,
+    }
+
+    impl Default for OwnerChanges {
+        fn default() -> Self {
+            let first = json!([{"id":1,"owner":"first","title":"one"}]);
+            let second = json!([{"id":2,"owner":"second","title":"two"}]);
+            serde_json::from_value(json!({
+                "parents":[{"id":10,"children":first},{"id":20,"children":second}],
+                "grandparents":[
+                    {"id":100,"parents":[{"id":10,"children":first}]},
+                    {"id":200,"parents":[{"id":10,"children":second}]}
+                ],
+                "unkeyed":[{"children":first}],
+                "finished":[]
+            }))
+            .unwrap()
+        }
+    }
+
+    static OWNER_CHANGE_HOOKS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+    impl oxwire::Hooks for OwnerChanges {
+        fn updating(&mut self, path: &Path<'_>, _: &Value, _: &mut Cx) -> oxwire::Result<()> {
+            let appended = ReplacementRow {
+                id: 3,
+                owner: "hook".into(),
+                title: "added".into(),
+            };
+            match path.segments() {
+                ["parents", "0", "children"] => self.parents[0].children.push(appended),
+                ["parents", "1", "children"] => self.parents.push(CollectionOwner {
+                    id: self.parents[1].id,
+                    children: vec![appended],
+                }),
+                ["grandparents", "0", "parents", "0", "children"] => self.grandparents.swap(0, 1),
+                ["unkeyed", "0", "children"] => self.unkeyed[0].children.push(appended),
+                _ => panic!("unexpected write"),
+            }
+            OWNER_CHANGE_HOOKS.lock().unwrap().push(path.segments().join("."));
+            Ok(())
+        }
+
+        fn updated(&mut self, path: &Path<'_>, _: &mut Cx) -> oxwire::Result<()> {
+            assert_eq!(path.segments(), ["parents", "0", "children"]);
+            self.finished.push(path.segments().join("."));
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn guarded_collection_replay_requires_unchanged_unique_keyed_ancestors() {
+        oxwire::test::run(async {
+            let app = application();
+            let stable = "parents.0.children";
+            let mut mounted = oxwire::test::<OwnerChanges>(&app).mount(()).await;
+            mounted
+                .set(stable, json!([{"id":1,"title":"written"}]))
+                .await
+                .assert_status(200);
+            assert_eq!(
+                mounted.get(stable),
+                Some(json!([{"id":1,"title":"written","owner":"first"}]))
+            );
+            assert_eq!(mounted.get("finished"), Some(json!([stable])));
+
+            let denied = [
+                ("grandparents.0.parents.0.children", 1),
+                ("unkeyed.0.children", 1),
+                ("parents.1.children", 2),
+            ];
+            for (path, id) in denied {
+                let mut mounted = oxwire::test::<OwnerChanges>(&app).mount(()).await;
+                mounted
+                    .set(path, json!([{"id":id,"title":"written"}]))
+                    .await
+                    .assert_status(419);
+            }
+            assert_eq!(
+                std::mem::take(&mut *OWNER_CHANGE_HOOKS.lock().unwrap()),
+                [stable, denied[0].0, denied[1].0, denied[2].0],
             );
         })
     }
@@ -1183,13 +1709,18 @@ mod adapter {
     }
 
     fn application() -> Application {
+        application_with(OxwireServiceProvider::default(), "false")
+    }
+
+    fn application_with(provider: OxwireServiceProvider, debug: &str) -> Application {
         Application::configure()
             .replace_env(Env::default())
+            .with_env("APP_DEBUG", debug)
             .with_env("APP_URL", "http://app.test")
             .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
             .with_providers(|providers| {
                 providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
-                providers.add(OxwireServiceProvider::default());
+                providers.add(provider);
             })
             .try_create()
             .unwrap()

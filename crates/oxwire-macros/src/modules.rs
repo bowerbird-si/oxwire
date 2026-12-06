@@ -39,8 +39,8 @@ impl Assets {
             *source = format!("{imports}export function run($wire, $js) {{\n{body}}}\n");
         }
         let values = sources.each_ref().map(|value| match value {
-            Some(value) => quote!(Some(#value)),
-            None => quote!(None),
+            Some(value) => quote!(::core::option::Option::Some(#value)),
+            None => quote!(::core::option::Option::None),
         });
         quote!([#(#values),*])
     }
@@ -80,7 +80,8 @@ pub(super) fn file(path: &LitStr) -> Result<(String, TokenStream)> {
     Ok((
         contents,
         quote!(
-            const _: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/", #path));
+            const _: &::core::primitive::str =
+                ::core::include_str!(::core::concat!(::core::env!("CARGO_MANIFEST_DIR"), "/", #path));
         ),
     ))
 }

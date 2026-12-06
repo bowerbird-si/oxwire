@@ -221,22 +221,72 @@ class ProbeRequiredPair implements Wireable
     }
 }
 
+class ProbeNumericForm extends Form
+{
+    public int $count = 0;
+}
+
+class ProbeNumericWireable implements Wireable
+{
+    public int $count = 0;
+    public $untyped = 0;
+    public array $numbers = [0];
+
+    public function toLivewire() { return get_object_vars($this); }
+
+    public static function fromLivewire($value)
+    {
+        $instance = new self;
+        foreach ($value as $key => $child) {
+            $instance->$key = $child;
+        }
+
+        return $instance;
+    }
+}
+
+enum ProbeHookPriority: int
+{
+    case Low = 1;
+    case High = 2;
+}
+
+enum ProbeHookLabel: string
+{
+    case Zero = '0';
+    case One = '1';
+    case Fraction = '1.5';
+    case Large = '1.2345678901235E+20';
+}
+
 class ProbeUpdateArguments extends Component
 {
     public static array $trace = [];
     public int $count = 0;
     public float $weight = 0;
+    public ?int $optionalCount = 0;
+    public ?float $optionalWeight = 0;
     public array $numbers = [0];
-    public array $wrapper = ['nested' => null];
+    public array $wrapper = ['nested' => null, 'count' => 0];
     public array $parents = [
         ['id' => 10, 'children' => [['id' => 1, 'title' => 'one']]],
         ['id' => 20, 'children' => [['id' => 2, 'title' => 'two']]],
     ];
-    public array $rows = [['id' => 1], ['id' => 2]];
+    public array $rows = [['id' => 1, 'count' => 0], ['id' => 2]];
+    public ProbeNumericForm $form;
+    public ProbeNumericWireable $typed;
+    public array $priorities = [ProbeHookPriority::Low, null];
+    public ?ProbeHookPriority $priority = null;
+    public array $labels = [ProbeHookLabel::Zero];
+    public bool $clearPriority = false;
     public array $entries = ['target' => ['title' => 'before']];
     public ProbeRequiredPair $pair;
 
-    public function mount() { $this->pair = new ProbeRequiredPair('first', 'second'); }
+    public function mount()
+    {
+        $this->pair = new ProbeRequiredPair('first', 'second');
+        $this->typed = new ProbeNumericWireable;
+    }
 
     public function boot() { self::$trace[] = ['boot']; }
 
@@ -245,10 +295,11 @@ class ProbeUpdateArguments extends Component
         self::$trace[] = ['updating', $path, get_debug_type($value), $value];
         if ($path === 'rows') { $this->rows[] = ['id' => 3]; }
         if ($path === 'parents.0.children') { $this->parents = array_reverse($this->parents); }
+        if ($path === 'clearPriority') { $this->priorities[0] = null; }
         if ($path === 'entries.target.title') { $this->entries['target'] = 'no longer an array'; }
     }
 
-    public function updated($path) { self::$trace[] = ['updated', $path]; }
+    public function updated($path, $value) { self::$trace[] = ['updated', $path, get_debug_type($value), $value]; }
 
     public function render() { return '<div>update arguments</div>'; }
 }
@@ -256,8 +307,38 @@ class ProbeUpdateArguments extends Component
 $updateArguments = [];
 foreach ([
     'integer' => [['count' => '42'], 'count'],
+    'roundedInteger' => [['count' => '1.00000000000000001'], 'count'],
+    'exponentInteger' => [['count' => " \t+.5e1\r"], 'count'],
+    'underflowInteger' => [['count' => '-1e-9999'], 'count'],
+    'overflowIntegerText' => [['count' => '9223372036854775808'], 'count'],
+    'wideUnsignedIntegerExponent' => [['count' => '18446744073709551615e0'], 'count'],
+    'wideUnsignedIntegerText' => [['count' => '18446744073709551615'], 'count'],
+    'numericPrefixInteger' => [['count' => '42x'], 'count'],
+    'clearInteger' => [['optionalCount' => ''], 'optionalCount'],
     'floatProperty' => [['weight' => 42], 'weight'],
+    'floatText' => [['weight' => " \t-1.25e1\r"], 'weight'],
+    'negativeZeroFloat' => [['weight' => '-0'], 'weight'],
+    'underflowFloat' => [['weight' => '-1e-9999'], 'weight'],
+    'numericPrefixFloat' => [['weight' => '42x'], 'weight'],
+    'namedFloat' => [['weight' => 'INF'], 'weight'],
+    'clearFloat' => [['optionalWeight' => ''], 'optionalWeight'],
     'arrayElement' => [['numbers.0' => '42'], 'numbers'],
+    'arrayField' => [['wrapper.count' => '42'], 'wrapper.count'],
+    'arrayRowField' => [['rows.0.count' => '42'], 'rows.0.count'],
+    'formField' => [['form.count' => '42'], 'form.count'],
+    'wireableField' => [['typed.count' => '42'], 'typed.count'],
+    'wireableUntypedField' => [['typed.untyped' => '42'], 'typed.untyped'],
+    'wireableArraySlot' => [['typed.numbers.0' => '42'], 'typed.numbers'],
+    'existingEnumSlot' => [['priorities.0' => '2'], 'priorities'],
+    'enumFromSnapshot' => [['clearPriority' => true, 'priorities.0' => '2'], 'priorities'],
+    'clearEnumSlot' => [['priorities.0' => ''], 'priorities'],
+    'nullEnumSlot' => [['priorities.1' => '2'], 'priorities'],
+    'enumArray' => [['priorities' => ['2', '1']], 'priorities'],
+    'stringEnumFloat' => [['labels.0' => 1.5], 'labels'],
+    'stringEnumFalse' => [['labels.0' => false], 'labels'],
+    'stringEnumText' => [['labels.0' => '1.5'], 'labels'],
+    'stringEnumLargeFloat' => [['labels.0' => 1.234567890123456e20], 'labels'],
+    'declaredEnum' => [['priority' => '2'], 'priority'],
     'nestedOptionalCreation' => [['wrapper' => ['nested' => ['id' => 7, 'title' => 'new']]], 'wrapper'],
     'mixedReorder' => [['rows' => [['id' => 2, 'title' => 'written'], ['id' => 1]]], 'rows'],
     'ownerSwap' => [['parents.0.children' => [['id' => 1, 'title' => 'written']]], 'parents'],
@@ -270,7 +351,12 @@ foreach ([
     ProbeUpdateArguments::$trace = [];
     try {
         $observed->update([], $updates);
-        $result = ['value' => $observed->get($field)];
+        if (in_array($case, ['wideUnsignedIntegerText', 'wideUnsignedIntegerExponent'], true)) {
+            $status = \Livewire\invade($observed)->lastState->getResponse()->getStatusCode();
+            $result = ['status' => $status];
+        } else {
+            $result = ['value' => data_get($observed->instance(), $field)];
+        }
     } catch (Throwable $e) {
         $result = ['error' => $e::class];
     }

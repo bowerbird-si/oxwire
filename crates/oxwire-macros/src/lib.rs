@@ -199,10 +199,10 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
         return Ok(quote! {
             impl #impl_generics #core::Wire for #name #ty_generics #where_clause {
                 fn shape() -> #p::Shape { #p::Shape::Leaf(#p::Leaf::Opaque) }
-            fn read(&self, path: &[&str]) -> ::core::result::Result<#p::Value, #core::PathError> {
+            fn read(&self, path: &[&::core::primitive::str]) -> ::core::result::Result<#p::Value, #core::PathError> {
                     #p::leaf_get(self, path)
                 }
-                fn edit(&self, path: &[&str], value: Option<#p::Value>) -> ::core::result::Result<#p::Edit<Self>, #core::PathError> {
+                fn edit(&self, path: &[&::core::primitive::str], value: ::core::option::Option<#p::Value>) -> ::core::result::Result<#p::Edit<Self>, #core::PathError> {
                     #p::leaf_edit(path, value, #p::Leaf::Opaque)
                 }
             }
@@ -222,6 +222,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
     let mut descriptors = Vec::new();
     let mut validators = Vec::new();
     let mut readers = Vec::new();
+    let mut columns = Vec::new();
     let mut snapshots = Vec::new();
     let mut path_edits = Vec::new();
     let mut path_replays = Vec::new();
@@ -278,19 +279,19 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
             quote!(#p::Field { name: #label, shape: #shape, locked: #is_locked, as_string: #as_string }),
         );
         let validate = if attrs.skip {
-            quote!(Ok(()))
+            quote!(::core::result::Result::Ok(()))
         } else if attrs.leaf {
             quote! {
-                if !tail.is_empty() { return Err(#core::PathError::Unknown); }
-                value.map_or(Ok(()), |value| #p::leaf_edit::<#ty>(tail, Some(value.clone()), #p::Leaf::Opaque).map(drop))
+                if !tail.is_empty() { return ::core::result::Result::Err(#core::PathError::Unknown); }
+                value.map_or(::core::result::Result::Ok(()), |value| #p::leaf_edit::<#ty>(tail, ::core::option::Option::Some(value.clone()), #p::Leaf::Opaque).map(::core::mem::drop))
             }
         } else {
             quote!(<#ty as #core::Wire>::validate_input(tail, value))
         };
         validators.push(quote!(#label => { #validate }));
         if attrs.skip {
-            readers.push(quote!(#label => Err(#core::PathError::Protected)));
-            guards.push(quote!(#label => return Err(#core::PathError::Protected)));
+            readers.push(quote!(#label => ::core::result::Result::Err(#core::PathError::Protected)));
+            guards.push(quote!(#label => return ::core::result::Result::Err(#core::PathError::Protected)));
             continue;
         }
         let read = if attrs.leaf {
@@ -301,6 +302,9 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
             quote!(<#ty as #core::Wire>::read(&self.#ident, tail))
         };
         readers.push(quote!(#label => #read));
+        if !attrs.leaf && !as_string {
+            columns.push(quote!(#label => <#ty as #core::Wire>::read_column(&self.#ident, tail, field)));
+        }
         let snapshot = if attrs.leaf {
             quote!(#p::snapshot_serde(&self.#ident))
         } else {
@@ -321,28 +325,28 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
             };
             path_replays.push(quote!(#label => {
                 let edit = #replay?;
-                Ok(Box::new(move |state| edit(&mut state.#ident)))
+                ::core::result::Result::Ok(::std::boxed::Box::new(move |state| edit(&mut state.#ident)))
             }));
             path_edits.push(quote!(#label => {
                 let edit = #edit?;
-                Ok(Box::new(move |state| edit(&mut state.#ident)))
+                ::core::result::Result::Ok(::std::boxed::Box::new(move |state| edit(&mut state.#ident)))
             }));
         }
         let is_guarded = quote!(#is_locked || #is_key || #p::protected_echo((#shape)()));
         guards.push(quote!(#label => {
             if #is_guarded {
-                let tail: &[&str] = &[];
+                let tail: &[&::core::primitive::str] = &[];
                 if !(#shape)().same_protected_value(&#read?, incoming) {
-                    return Err(#core::PathError::Protected);
+                    return ::core::result::Result::Err(#core::PathError::Protected);
                 }
             }
         }));
         merge.push(quote!(#label => {
             if !(#is_guarded) {
-                let tail: &[&str] = &[];
-                let value = Some(incoming);
+                let tail: &[&::core::primitive::str] = &[];
+                let value = ::core::option::Option::Some(incoming);
                 let edit = #edit?;
-                edits.push(Box::new(move |state| edit(&mut state.#ident)));
+                edits.push(::std::boxed::Box::new(move |state| edit(&mut state.#ident)));
             }
         }));
     }
@@ -354,9 +358,10 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
             "identity must name a Wire field (after serde renaming)",
         ));
     }
-    let key = opts
-        .key
-        .map_or_else(|| quote!(None::<&str>), |key| quote!(Some(#key)));
+    let key = opts.key.map_or_else(
+        || quote!(::core::option::Option::None::<&::core::primitive::str>),
+        |key| quote!(::core::option::Option::Some(#key)),
+    );
 
     let is_form = opts.form;
     let named_shape = quote!(#p::Shape::named::<Self>(const { &[#(#descriptors),*] }, #key));
@@ -377,69 +382,78 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                 #shape
             }
             fn snapshot_value(&self) -> ::core::result::Result<#p::Value, #core::Error> {
-                Ok(#p::Value::Object([#(#snapshots),*].into_iter().collect()))
+                ::core::result::Result::Ok(#p::Value::Object([#(#snapshots),*].into_iter().collect()))
             }
 
-            fn validate_input(path: &[&str], value: Option<&#p::Value>) -> ::core::result::Result<(), #core::PathError> {
-                let check = |field: &str, tail: &[&str], value: Option<&#p::Value>| match field {
+            fn validate_input(path: &[&::core::primitive::str], value: ::core::option::Option<&#p::Value>) -> ::core::result::Result<(), #core::PathError> {
+                let check = |field: &::core::primitive::str, tail: &[&::core::primitive::str], value: ::core::option::Option<&#p::Value>| match field {
                     #(#validators,)*
-                    _ => Err(#core::PathError::Unknown),
+                    _ => ::core::result::Result::Err(#core::PathError::Unknown),
                 };
-                if let Some((head, tail)) = path.split_first() {
+                if let ::core::option::Option::Some((head, tail)) = path.split_first() {
                     return check(head, tail, value);
                 }
-                let shape = Self::shape();
+                let shape = <Self as #core::Wire>::shape();
                 if !shape.protected() {
-                    return value.map_or(Ok(()), |value| #p::decode_new::<Self>(shape, value.clone()).map(drop));
+                    return value.map_or(::core::result::Result::Ok(()), |value| #p::decode_new::<Self>(shape, value.clone()).map(::core::mem::drop));
                 }
                 match value {
-                    Some(#p::Value::Object(fields)) => fields.iter().try_for_each(|(name, value)| check(name, &[], Some(value))),
-                    None => Ok(()),
-                    _ => Err(#core::PathError::Value),
+                    ::core::option::Option::Some(#p::Value::Object(fields)) => fields.iter().try_for_each(|(name, value)| check(name, &[], ::core::option::Option::Some(value))),
+                    ::core::option::Option::None => ::core::result::Result::Ok(()),
+                    _ => ::core::result::Result::Err(#core::PathError::Value),
                 }
             }
 
-            fn read(&self, path: &[&str]) -> ::core::result::Result<#p::Value, #core::PathError> {
-                if let Some((head, tail)) = path.split_first() {
+            fn read(&self, path: &[&::core::primitive::str]) -> ::core::result::Result<#p::Value, #core::PathError> {
+                if let ::core::option::Option::Some((head, tail)) = path.split_first() {
                     return match *head {
                         #(#readers,)*
-                        _ => Err(#core::PathError::Unknown),
+                        _ => ::core::result::Result::Err(#core::PathError::Unknown),
                     };
                 }
-                let mut value = #p::Value::Object(Default::default());
+                let mut value = #p::Value::Object(::core::default::Default::default());
                 if let #p::Value::Object(object) = &mut value {
-                    for field in Self::shape().fields() {
-                        if !matches!((field.shape)(), #p::Shape::Skip) {
-                            object.insert(field.name.into(), self.read(&[field.name])?);
+                    for field in <Self as #core::Wire>::shape().fields() {
+                        if !::core::matches!((field.shape)(), #p::Shape::Skip) {
+                            object.insert(field.name.into(), <Self as #core::Wire>::read(self, &[field.name])?);
                         }
                     }
                 }
-                Ok(value)
+                ::core::result::Result::Ok(value)
             }
-            fn edit_after_hook(&self, path: &[&str], value: Option<#p::Value>) -> ::core::result::Result<#p::Edit<Self>, #core::PathError> {
-                let Some((head, tail)) = path.split_first() else { return self.edit(path, value); };
-                Self::shape().check_path(path)?;
+            fn read_column(&self, path: &[&::core::primitive::str], field: &::core::primitive::str) -> ::core::result::Result<#p::Map<::std::string::String, #p::Value>, #core::PathError> {
+                match path.split_first() {
+                    ::core::option::Option::Some((head, tail)) => match *head {
+                        #(#columns,)*
+                        _ => ::core::result::Result::Err(#core::PathError::Unknown),
+                    },
+                    ::core::option::Option::None => ::core::result::Result::Err(#core::PathError::Value),
+                }
+            }
+            fn edit_after_hook(&self, path: &[&::core::primitive::str], value: ::core::option::Option<#p::Value>) -> ::core::result::Result<#p::Edit<Self>, #core::PathError> {
+                let ::core::option::Option::Some((head, tail)) = path.split_first() else { return <Self as #core::Wire>::edit(self, path, value); };
+                <Self as #core::Wire>::shape().check_path(path)?;
                 if #is_form && tail.is_empty() && value.is_none() {
-                    return Err(#core::PathError::UnsupportedUnset);
+                    return ::core::result::Result::Err(#core::PathError::UnsupportedUnset);
                 }
                 match *head {
                     #(#path_replays,)*
-                    _ => Err(#core::PathError::Protected),
+                    _ => ::core::result::Result::Err(#core::PathError::Protected),
                 }
             }
 
-            fn edit(&self, path: &[&str], value: Option<#p::Value>) -> ::core::result::Result<#p::Edit<Self>, #core::PathError> {
-                if let Some((head, tail)) = path.split_first() {
-                    Self::shape().check_path(path)?;
+            fn edit(&self, path: &[&::core::primitive::str], value: ::core::option::Option<#p::Value>) -> ::core::result::Result<#p::Edit<Self>, #core::PathError> {
+                if let ::core::option::Option::Some((head, tail)) = path.split_first() {
+                    <Self as #core::Wire>::shape().check_path(path)?;
                     if #is_form && tail.is_empty() && value.is_none() {
-                        return Err(#core::PathError::UnsupportedUnset);
+                        return ::core::result::Result::Err(#core::PathError::UnsupportedUnset);
                     }
                     return match *head {
                         #(#path_edits,)*
-                        _ => Err(#core::PathError::Protected),
+                        _ => ::core::result::Result::Err(#core::PathError::Protected),
                     };
                 }
-                let shape = Self::shape();
+                let shape = <Self as #core::Wire>::shape();
                 let value = value.ok_or(if shape.protected() {
                     #core::PathError::Protected
                 } else {
@@ -447,23 +461,23 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                 })?;
                 if !shape.protected() {
                     let next = #p::decode_new(shape, value)?;
-                    return Ok(Box::new(move |state| *state = next));
+                    return ::core::result::Result::Ok(::std::boxed::Box::new(move |state| *state = next));
                 }
-                let #p::Value::Object(object) = value else { return Err(#core::PathError::Protected); };
+                let #p::Value::Object(object) = value else { return ::core::result::Result::Err(#core::PathError::Protected); };
                 for (field_name, incoming) in &object {
                     match field_name.as_str() {
                         #(#guards,)*
-                        _ => return Err(#core::PathError::Unknown),
+                        _ => return ::core::result::Result::Err(#core::PathError::Unknown),
                     }
                 }
-                let mut edits: Vec<#p::Edit<Self>> = Vec::new();
+                let mut edits: ::std::vec::Vec<#p::Edit<Self>> = ::std::vec::Vec::new();
                 for (field_name, incoming) in object {
                     match field_name.as_str() {
                         #(#merge,)*
-                        _ => return Err(#core::PathError::Unknown),
+                        _ => return ::core::result::Result::Err(#core::PathError::Unknown),
                     }
                 }
-                Ok(Box::new(move |state| { for edit in edits { edit(state); } }))
+                ::core::result::Result::Ok(::std::boxed::Box::new(move |state| { for edit in edits { edit(state); } }))
             }
         }
     })

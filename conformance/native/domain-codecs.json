@@ -116,7 +116,151 @@
                 ],
                 [
                     "updated",
-                    "count"
+                    "count",
+                    "int",
+                    42
+                ]
+            ]
+        },
+        "roundedInteger": {
+            "value": 1,
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "count",
+                    "int",
+                    1
+                ],
+                [
+                    "updated",
+                    "count",
+                    "int",
+                    1
+                ]
+            ]
+        },
+        "exponentInteger": {
+            "value": 5,
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "count",
+                    "int",
+                    5
+                ],
+                [
+                    "updated",
+                    "count",
+                    "int",
+                    5
+                ]
+            ]
+        },
+        "underflowInteger": {
+            "value": 0,
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "count",
+                    "int",
+                    0
+                ],
+                [
+                    "updated",
+                    "count",
+                    "int",
+                    0
+                ]
+            ]
+        },
+        "overflowIntegerText": {
+            "value": 9223372036854775807,
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "count",
+                    "int",
+                    9223372036854775807
+                ],
+                [
+                    "updated",
+                    "count",
+                    "int",
+                    9223372036854775807
+                ]
+            ]
+        },
+        "wideUnsignedIntegerExponent": {
+            "status": 419,
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "count",
+                    "string",
+                    "18446744073709551615e0"
+                ]
+            ]
+        },
+        "wideUnsignedIntegerText": {
+            "status": 419,
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "count",
+                    "string",
+                    "18446744073709551615"
+                ]
+            ]
+        },
+        "numericPrefixInteger": {
+            "value": null,
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "count",
+                    "string",
+                    "42x"
+                ]
+            ]
+        },
+        "clearInteger": {
+            "value": null,
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "optionalCount",
+                    "null",
+                    null
+                ],
+                [
+                    "updated",
+                    "optionalCount",
+                    "null",
+                    null
                 ]
             ]
         },
@@ -134,7 +278,117 @@
                 ],
                 [
                     "updated",
-                    "weight"
+                    "weight",
+                    "float",
+                    42.0
+                ]
+            ]
+        },
+        "floatText": {
+            "value": -12.5,
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "weight",
+                    "float",
+                    -12.5
+                ],
+                [
+                    "updated",
+                    "weight",
+                    "float",
+                    -12.5
+                ]
+            ]
+        },
+        "negativeZeroFloat": {
+            "value": -0.0,
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "weight",
+                    "float",
+                    -0.0
+                ],
+                [
+                    "updated",
+                    "weight",
+                    "float",
+                    -0.0
+                ]
+            ]
+        },
+        "underflowFloat": {
+            "value": -0.0,
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "weight",
+                    "float",
+                    -0.0
+                ],
+                [
+                    "updated",
+                    "weight",
+                    "float",
+                    -0.0
+                ]
+            ]
+        },
+        "numericPrefixFloat": {
+            "value": null,
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "weight",
+                    "string",
+                    "42x"
+                ]
+            ]
+        },
+        "namedFloat": {
+            "value": null,
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "weight",
+                    "string",
+                    "INF"
+                ]
+            ]
+        },
+        "clearFloat": {
+            "value": null,
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "optionalWeight",
+                    "null",
+                    null
+                ],
+                [
+                    "updated",
+                    "optionalWeight",
+                    "null",
+                    null
                 ]
             ]
         },
@@ -154,7 +408,372 @@
                 ],
                 [
                     "updated",
-                    "numbers.0"
+                    "numbers.0",
+                    "string",
+                    "42"
+                ]
+            ]
+        },
+        "arrayField": {
+            "value": "42",
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "wrapper.count",
+                    "string",
+                    "42"
+                ],
+                [
+                    "updated",
+                    "wrapper.count",
+                    "string",
+                    "42"
+                ]
+            ]
+        },
+        "arrayRowField": {
+            "value": "42",
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "rows.0.count",
+                    "string",
+                    "42"
+                ],
+                [
+                    "updated",
+                    "rows.0.count",
+                    "string",
+                    "42"
+                ]
+            ]
+        },
+        "formField": {
+            "value": 42,
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "form.count",
+                    "int",
+                    42
+                ],
+                [
+                    "updated",
+                    "form.count",
+                    "int",
+                    42
+                ]
+            ]
+        },
+        "wireableField": {
+            "value": 42,
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "typed.count",
+                    "int",
+                    42
+                ],
+                [
+                    "updated",
+                    "typed.count",
+                    "int",
+                    42
+                ]
+            ]
+        },
+        "wireableUntypedField": {
+            "value": "42",
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "typed.untyped",
+                    "string",
+                    "42"
+                ],
+                [
+                    "updated",
+                    "typed.untyped",
+                    "string",
+                    "42"
+                ]
+            ]
+        },
+        "wireableArraySlot": {
+            "value": [
+                "42"
+            ],
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "typed.numbers.0",
+                    "string",
+                    "42"
+                ],
+                [
+                    "updated",
+                    "typed.numbers.0",
+                    "string",
+                    "42"
+                ]
+            ]
+        },
+        "existingEnumSlot": {
+            "value": [
+                2,
+                null
+            ],
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "priorities.0",
+                    "ProbeHookPriority",
+                    2
+                ],
+                [
+                    "updated",
+                    "priorities.0",
+                    "ProbeHookPriority",
+                    2
+                ]
+            ]
+        },
+        "enumFromSnapshot": {
+            "value": [
+                2,
+                null
+            ],
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "clearPriority",
+                    "bool",
+                    true
+                ],
+                [
+                    "updating",
+                    "priorities.0",
+                    "ProbeHookPriority",
+                    2
+                ],
+                [
+                    "updated",
+                    "clearPriority",
+                    "bool",
+                    true
+                ],
+                [
+                    "updated",
+                    "priorities.0",
+                    "ProbeHookPriority",
+                    2
+                ]
+            ]
+        },
+        "clearEnumSlot": {
+            "value": [
+                null,
+                null
+            ],
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "priorities.0",
+                    "null",
+                    null
+                ],
+                [
+                    "updated",
+                    "priorities.0",
+                    "null",
+                    null
+                ]
+            ]
+        },
+        "nullEnumSlot": {
+            "value": [
+                1,
+                "2"
+            ],
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "priorities.1",
+                    "string",
+                    "2"
+                ],
+                [
+                    "updated",
+                    "priorities.1",
+                    "string",
+                    "2"
+                ]
+            ]
+        },
+        "enumArray": {
+            "value": [
+                2,
+                "1"
+            ],
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "priorities",
+                    "array",
+                    [
+                        2,
+                        "1"
+                    ]
+                ],
+                [
+                    "updated",
+                    "priorities",
+                    "array",
+                    [
+                        2,
+                        "1"
+                    ]
+                ]
+            ]
+        },
+        "stringEnumFloat": {
+            "value": [
+                "1"
+            ],
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "labels.0",
+                    "ProbeHookLabel",
+                    "1"
+                ],
+                [
+                    "updated",
+                    "labels.0",
+                    "ProbeHookLabel",
+                    "1"
+                ]
+            ]
+        },
+        "stringEnumFalse": {
+            "value": [
+                "0"
+            ],
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "labels.0",
+                    "ProbeHookLabel",
+                    "0"
+                ],
+                [
+                    "updated",
+                    "labels.0",
+                    "ProbeHookLabel",
+                    "0"
+                ]
+            ]
+        },
+        "stringEnumText": {
+            "value": [
+                "1.5"
+            ],
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "labels.0",
+                    "ProbeHookLabel",
+                    "1.5"
+                ],
+                [
+                    "updated",
+                    "labels.0",
+                    "ProbeHookLabel",
+                    "1.5"
+                ]
+            ]
+        },
+        "stringEnumLargeFloat": {
+            "value": [
+                "1.2345678901235E+20"
+            ],
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "labels.0",
+                    "ProbeHookLabel",
+                    "1.2345678901235E+20"
+                ],
+                [
+                    "updated",
+                    "labels.0",
+                    "ProbeHookLabel",
+                    "1.2345678901235E+20"
+                ]
+            ]
+        },
+        "declaredEnum": {
+            "value": 2,
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "priority",
+                    "ProbeHookPriority",
+                    2
+                ],
+                [
+                    "updated",
+                    "priority",
+                    "ProbeHookPriority",
+                    2
                 ]
             ]
         },
@@ -182,7 +801,14 @@
                 ],
                 [
                     "updated",
-                    "wrapper"
+                    "wrapper",
+                    "array",
+                    {
+                        "nested": {
+                            "id": 7,
+                            "title": "new"
+                        }
+                    }
                 ]
             ]
         },
@@ -216,7 +842,17 @@
                 ],
                 [
                     "updated",
-                    "rows"
+                    "rows",
+                    "array",
+                    [
+                        {
+                            "id": 2,
+                            "title": "written"
+                        },
+                        {
+                            "id": 1
+                        }
+                    ]
                 ]
             ]
         },
@@ -258,7 +894,14 @@
                 ],
                 [
                     "updated",
-                    "parents.0.children"
+                    "parents.0.children",
+                    "array",
+                    [
+                        {
+                            "id": 1,
+                            "title": "written"
+                        }
+                    ]
                 ]
             ]
         },
@@ -276,7 +919,9 @@
                 ],
                 [
                     "updated",
-                    "count"
+                    "count",
+                    "string",
+                    "4.5"
                 ]
             ]
         },
@@ -308,7 +953,16 @@
                 ],
                 [
                     "updated",
-                    "rows"
+                    "rows",
+                    "array",
+                    [
+                        {
+                            "id": 2
+                        },
+                        {
+                            "id": 1
+                        }
+                    ]
                 ]
             ]
         },

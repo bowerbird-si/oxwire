@@ -105,7 +105,10 @@ pub(super) fn take(method: &mut ImplItemFn, core: &Tokens) -> Result<Option<Toke
     } else {
         quote!(Request)
     };
-    let key = key.map_or_else(|| quote!(None), |key| quote!(Some(#key)));
+    let key = key.map_or_else(
+        || quote!(::core::option::Option::None),
+        |key| quote!(::core::option::Option::Some(#key)),
+    );
     let seconds = seconds.unwrap_or(3600);
     let returned_result = super::component::returns_result(&sig.output);
     let fallible = returned_result.then(|| quote!(?));
@@ -140,9 +143,9 @@ pub(super) fn take(method: &mut ImplItemFn, core: &Tokens) -> Result<Option<Toke
                 "persisted computed methods need a concrete serde result type",
             ));
         }
-        quote!(Some(#core::__adapter::PersistedComputed::of::<#ty>()))
+        quote!(::core::option::Option::Some(#core::__adapter::PersistedComputed::of::<#ty>()))
     } else {
-        quote!(None)
+        quote!(::core::option::Option::None)
     };
     let cfg = method.attrs.iter().filter(|a| a.path().is_ident("cfg"));
     Ok(Some(quote! {

@@ -111,18 +111,18 @@ pub(super) fn expand(input: DeriveInput) -> Result<Tokens> {
     Ok(quote! {
         impl #impl_generics #core::Rules for #name #ty_generics #where_clause {
             fn __rules(
-                only: Option<&str>, live_only: bool,
-            ) -> (#core::__adapter::FrameworkRules, Vec<&'static str>) {
+                only: ::core::option::Option<&::core::primitive::str>, live_only: ::core::primitive::bool,
+            ) -> (#core::__adapter::FrameworkRules, ::std::vec::Vec<&'static ::core::primitive::str>) {
                 let mut rules = #core::__adapter::FrameworkRules::new();
-                let mut fields = Vec::new();
+                let mut fields = ::std::vec::Vec::new();
                 #(#clauses)*
                 (rules, fields)
             }
 
-            fn __tagged_rules(only: Option<&str>, live_only: bool) -> Option<#core::__adapter::FrameworkRules> {
+            fn __tagged_rules(only: ::core::option::Option<&::core::primitive::str>, live_only: ::core::primitive::bool) -> ::core::option::Option<#core::__adapter::FrameworkRules> {
                 let mut rules = #core::__adapter::FrameworkRules::new();
                 #(#tagged_clauses)*
-                Some(rules)
+                ::core::option::Option::Some(rules)
             }
         }
     })

@@ -145,5 +145,53 @@ writes succeed, as in Livewire 4.4.11. A write denied by its lock check
 never reaches its updating hook or state. Earlier allowed hooks can run
 before a later denial. A setter can also fail after its own hook changes
 the target. For example, a protected collection approval cannot follow a
-position to a different keyed owner. Either failure returns no snapshot
-and skips the deferred updated hooks.
+position to a different keyed owner. This binding covers owner rows
+only. A hook may move children into the approved collection without
+changing its owner, and the replacement drops omitted children as it
+does in Livewire. If a container on the path has no uniquely keyed owner,
+Oxwire enforces membership again after the hook. An append by the hook
+then fails the replacement if the write omits the appended row, whereas
+Livewire would drop that row. Either failure returns no snapshot and
+skips the deferred updated hooks.
+
+Livewire 4.4.11 hydrates an incoming hook argument from authenticated
+snapshot metadata first. Without metadata, it looks for a declared type
+on an existing PHP object property. Plain PHP array slots (including
+plain nested Wire structs) therefore receive submitted numeric text.
+Direct numeric properties of the component, a form or a struct-backed
+Wireable receive the typed hook value. For a struct-backed custom synth,
+Oxwire assumes its typed representation fields correspond to declared
+PHP properties. Use an opaque field such as `serde_json::Value` for an
+untyped PHP projection. Children of array fields inside a Wireable still
+have array semantics.
+
+A declared backed enum, or an array slot with enum metadata in the signed
+snapshot, is exposed to hooks as its JSON backing value rather than as
+a PHP enum object. PHP's weak enum conversion applies to the submitted
+value. For example, the number `1.5` selects string backing `"1"`,
+while the string `"1.5"` keeps that exact backing and `false` selects
+`"0"`. Clearing a nullable enum in either case passes null.
+A plain array slot with a previous null and no enum metadata still
+receives the submitted value. A whole array replacement uses the prior
+metadata by wire slot, not by keyed Rust row identity.
+
+For admitted typed numeric updates, hook hydration follows Livewire's
+numeric string comparison, including the double rounding of decimal and
+exponent text. Admission and storage still use Rust's declared types
+and snapshot limits. Oxwire can reject malformed, out-of-range or
+non-finite values before hooks that PHP would reach. Integer assignment
+keeps Rust's exact decimal decoding for wide values. In particular,
+a browser update of `"18446744073709551615"` to a
+`#[wire(as_string)] u64` succeeds and the snapshot carries the same text.
+A native PHP `int` property rejects that update with 419 in production.
+Oxwire retains this extension so explicitly string-encoded fields can
+round-trip the full Rust integer range without JavaScript number
+rounding. Finite `f32` assignments round to single precision. Typed Rust
+array elements can also coerce a submitted string at assignment where PHP
+keeps it as text.
+
+The generic `updated` signature stays path-only. During that callback,
+`Cx::updated_value()` exposes the same incoming JSON value that the
+generic `updating` hook received. It is not a read of the property after
+assignment or of the final state after the batch. The native oracle
+records both hook arguments, including their PHP types.

@@ -122,7 +122,7 @@ pub(super) fn expand(input: DeriveInput) -> Result<TokenStream> {
         (
             quote!(EnumInteger),
             quote!(serialize_i64),
-            quote!(i64),
+            quote!(::core::primitive::i64),
             quote!(value),
         )
     } else {
@@ -138,7 +138,7 @@ pub(super) fn expand(input: DeriveInput) -> Result<TokenStream> {
         .map(|(case, value)| quote!(Self::#case => serializer.#serializer(#value)));
     let deserialize = variants
         .iter()
-        .map(|(case, value)| quote!(#value => Ok(Self::#case)));
+        .map(|(case, value)| quote!(#value => ::core::result::Result::Ok(Self::#case)));
     Ok(quote! {
         impl #p::serde::Serialize for #name {
             fn serialize<S: #p::serde::Serializer>(&self, serializer: S) -> ::core::result::Result<S::Ok, S::Error> {
@@ -151,7 +151,7 @@ pub(super) fn expand(input: DeriveInput) -> Result<TokenStream> {
                 let value = <#deserialize_ty as #p::serde::Deserialize>::deserialize(deserializer)?;
                 match #compare {
                     #(#deserialize,)*
-                    _ => Err(<D::Error as #p::serde::de::Error>::custom("unknown backed enum value")),
+                    _ => ::core::result::Result::Err(<D::Error as #p::serde::de::Error>::custom("unknown backed enum value")),
                 }
             }
         }
@@ -159,10 +159,10 @@ pub(super) fn expand(input: DeriveInput) -> Result<TokenStream> {
             fn shape() -> #p::Shape {
                 #p::Shape::Scalar(#p::ScalarCodec::#codec(#class))
             }
-            fn read(&self, path: &[&str]) -> ::core::result::Result<#p::Value, #core::PathError> {
+            fn read(&self, path: &[&::core::primitive::str]) -> ::core::result::Result<#p::Value, #core::PathError> {
                 #p::leaf_get(self, path)
             }
-            fn edit(&self, path: &[&str], value: Option<#p::Value>)
+            fn edit(&self, path: &[&::core::primitive::str], value: ::core::option::Option<#p::Value>)
             -> ::core::result::Result<#p::Edit<Self>, #core::PathError> {
                 #p::scalar_edit(path, value)
             }

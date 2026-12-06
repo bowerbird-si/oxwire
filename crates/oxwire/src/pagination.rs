@@ -365,10 +365,10 @@ pub(crate) async fn call(
     // paginator-wide and per-name hooks observe the old and then new value.
     instance.hook(Lifecycle::Updating(&path, &value), cx).await?;
     if let Some(state) = instance.paginators() {
-        let position = serde_json::from_value(value).map_err(|_| laravel::abort(404))?;
+        let position = serde_json::from_value(value.clone()).map_err(|_| laravel::abort(404))?;
         state.set(name, position);
     }
-    instance.hook(Lifecycle::Updated(&path), cx).await?;
+    crate::component::finish_write(instance, &path, value, cx).await?;
     Ok(Some(Value::Null))
 }
 
