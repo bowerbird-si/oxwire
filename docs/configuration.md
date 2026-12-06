@@ -185,9 +185,12 @@ Oxwire stops reading and returns 413. Other Livewire limit violations
 return 500.
 
 `OxwireServiceProvider::on_request` can observe the raw request or transform
-the decoded envelope. Oxwire validates the transformed envelope again
-before verification. `on_response` can transform a successful update payload,
-including its effects. Both run their callbacks in registration order.
+the decoded envelope. Oxwire first verifies the incoming bundle, including
+any mounted island selections it needs. If a hook changes the envelope,
+Oxwire verifies it again before component guards or dispatch. A rewrite that
+fails a snapshot or island expiry check is a server error, not a stale-page
+response. `on_response` can transform a successful update payload, including
+its effects. Both run their callbacks in registration order.
 
 Call `cx.enable_back_button_cache()` to omit the history-cache headers on
 the current component response if no sibling needs them, or `cx.disable_back_button_cache()` to request

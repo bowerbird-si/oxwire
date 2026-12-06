@@ -54,3 +54,35 @@ impl IslandsRepeated {
         self.count += 1;
     }
 }
+
+#[oxwire::component(view = "counter-fixture::islands-nested-parent")]
+#[derive(Default, Serialize, Deserialize)]
+pub struct IslandsNestedParent {
+    count: i64,
+}
+
+#[oxwire::actions]
+impl IslandsNestedParent {
+    pub fn increment(&mut self) {
+        self.count += 1;
+    }
+}
+
+#[oxwire::component(view = "counter-fixture::islands-nested-child")]
+#[derive(Serialize, Deserialize)]
+pub struct IslandsNestedChild {
+    count: i64,
+}
+
+impl Default for IslandsNestedChild {
+    fn default() -> Self {
+        Self { count: 10 }
+    }
+}
+
+#[oxwire::actions]
+impl IslandsNestedChild {
+    pub fn increment(&mut self) {
+        self.count += 1;
+    }
+}

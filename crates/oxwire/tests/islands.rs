@@ -2,6 +2,8 @@
 
 #![cfg(feature = "testing")]
 
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
 use laravel::{Application, config::Env};
 use oxblade_laravel::{BladeEngine, BladeServiceProvider};
 use oxwire::{OxwireServiceProvider, prelude::*};
@@ -606,22 +608,69 @@ fn a_root_render_retires_omitted_children_but_keeps_skipped_subtrees() -> oxwire
     })
 }
 
-#[oxwire::component(template = "<div>@include('mutable-island::entry')</div>")]
+#[oxwire::component(guard = edit_guard, template = r#"<div>
+@island(name: 'parent', lazy: true)
+<section>
+@include('mutable-island::entry')
+@placeholder<p>Loading parent</p></section>@endplaceholder
+<p>Loaded parent</p></section>
+@endisland
+</div>"#)]
 #[derive(Serialize, Deserialize, Default)]
-struct MutableIsland {}
+struct MutableIsland {
+    #[wire(leaf)]
+    probe: DecodeProbe,
+}
 
-static EDIT_WRITES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+#[derive(Default, Serialize)]
+struct DecodeProbe(u32);
+
+impl<'de> Deserialize<'de> for DecodeProbe {
+    fn deserialize<D: serde::Deserializer<'de>>(decoder: D) -> std::result::Result<Self, D::Error> {
+        EDIT_DECODES.fetch_add(1, Relaxed);
+        u32::deserialize(decoder).map(Self)
+    }
+}
+
+static EDIT_DECODES: AtomicUsize = AtomicUsize::new(0);
+static EDIT_GUARDS: AtomicUsize = AtomicUsize::new(0);
+static EDIT_HYDRATES: AtomicUsize = AtomicUsize::new(0);
+static EDIT_REQUESTS: AtomicUsize = AtomicUsize::new(0);
+static EDIT_WRITES: AtomicUsize = AtomicUsize::new(0);
+
+async fn edit_guard(_: &mut oxwire::GuardCx) -> oxwire::Result<()> {
+    EDIT_GUARDS.fetch_add(1, Relaxed);
+    Ok(())
+}
+
+impl oxwire::Hooks for MutableIsland {
+    fn hydrate(&mut self, _: &mut Cx) -> oxwire::Result<()> {
+        EDIT_HYDRATES.fetch_add(1, Relaxed);
+        Ok(())
+    }
+}
 
 #[oxwire::actions]
 impl MutableIsland {
     pub fn write(&mut self) {
-        EDIT_WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        EDIT_WRITES.fetch_add(1, Relaxed);
     }
 }
 
+fn edit_trace() -> [usize; 5] {
+    [
+        &EDIT_DECODES,
+        &EDIT_GUARDS,
+        &EDIT_HYDRATES,
+        &EDIT_REQUESTS,
+        &EDIT_WRITES,
+    ]
+    .map(|count| count.load(Relaxed))
+}
+
 #[test]
-fn edited_defining_partial_is_rejected_before_targeted_actions() -> oxwire::Result<()> {
-    use std::{fs, sync::atomic::Ordering::Relaxed};
+fn edited_defining_partial_expires_direct_and_parent_loads_before_callbacks() -> oxwire::Result<()> {
+    use std::fs;
     oxwire::test::run(async {
         let path = std::env::temp_dir().join(format!("oxwire-island-revision-{}", std::process::id()));
         fs::create_dir(&path)?;
@@ -633,7 +682,9 @@ fn edited_defining_partial_is_rejected_before_targeted_actions() -> oxwire::Resu
         }
         let _cleanup = Remove(path.clone());
         let file = path.join("entry.blade.html");
-        fs::write(&file, "@island(name: 'editable')<b>Original</b>@endisland")?;
+        let original = "@island(name: 'editable', lazy: true)<b>Original</b>@endisland";
+        let edited = "@island(name: 'editable', lazy: true)<b>Edited</b>@endisland";
+        fs::write(&file, original)?;
         let app = Application::configure()
             .replace_env(Env::default())
             .with_env("APP_DEBUG", "false")
@@ -646,21 +697,77 @@ fn edited_defining_partial_is_rejected_before_targeted_actions() -> oxwire::Resu
                 providers.add(BladeServiceProvider::new(|_| {
                     BladeEngine::new().extend(|builder| builder.region_view("mutable-island::entry"))
                 }));
-                providers.add(OxwireServiceProvider::default());
+                providers.add(OxwireServiceProvider::default().on_request(|_, _| {
+                    EDIT_REQUESTS.fetch_add(1, Relaxed);
+                    Ok(())
+                }));
             })
             .try_create()
             .map_err(|error| laravel::Error::new(500, error))?;
-        let mut panel = oxwire::test::<MutableIsland>(&app).mount(()).await;
-        panel.assert_status(200);
-        let write = target("write", "editable");
-        panel.commit_batch((), [write.clone()]).await.assert_status(200);
-        assert_eq!(EDIT_WRITES.load(Relaxed), 1);
-        fs::write(&file, "@island(name: 'editable')<b>Edited</b>@endisland")?;
-        panel
-            .commit_batch((), [json!({"method": "write", "params": []}), write])
-            .await
-            .assert_status(419);
-        assert_eq!(EDIT_WRITES.load(Relaxed), 1);
+
+        for consume_first in [false, true] {
+            let mut panel = oxwire::test::<MutableIsland>(&app).mount(()).await;
+            panel.assert_status(200);
+            let write = json!({"method": "write", "params": []});
+            let targeted = target("write", "editable");
+            let before = edit_trace();
+            panel
+                .commit_batch(json!({"probe": 1}), [targeted.clone()])
+                .await
+                .assert_status(200);
+            assert!(
+                edit_trace()
+                    .into_iter()
+                    .zip(before)
+                    .all(|(after, before)| after > before)
+            );
+            if consume_first {
+                panel
+                    .commit_batch((), [target("__lazyLoadIsland", "editable")])
+                    .await
+                    .assert_status(200);
+            }
+            let saved = memo(&response_component(panel.response().body()));
+            let before = edit_trace();
+            let mut invalid_load = target("__lazyLoadIsland", "parent");
+            invalid_load["params"] = json!(["unexpected"]);
+            panel.commit_batch((), [invalid_load]).await.assert_status(419);
+            assert_eq!(edit_trace(), before);
+            fs::write(&file, edited)?;
+
+            // Expiry after an earlier call or a property decoder would be too late.
+            for call in [targeted, target("__lazyLoadIsland", "parent")] {
+                panel
+                    .commit_batch(json!({"probe": 2}), [write.clone(), call])
+                    .await
+                    .assert_status(419);
+                assert_eq!(edit_trace(), before);
+            }
+            if !consume_first {
+                let mut renderless = target("__lazyLoadIsland", "editable");
+                renderless["metadata"]["renderless"] = json!(true);
+                for call in [target("__lazyLoadIsland", "editable"), renderless] {
+                    panel.commit_batch((), [call]).await.assert_status(419);
+                    assert_eq!(edit_trace(), before);
+                }
+            }
+
+            // Rejecting the edit didn't mint a replacement or spend the old
+            // parent grant. On the original source the prefix is reused.
+            fs::write(&file, original)?;
+            panel
+                .commit_batch((), [target("__lazyLoadIsland", "parent")])
+                .await
+                .assert_status(200);
+            let after = memo(&response_component(panel.response().body()));
+            assert_eq!(saved["islands"], after["islands"]);
+            assert_eq!(saved["oxwireIslandBindingIds"], after["oxwireIslandBindingIds"]);
+            if consume_first {
+                assert!(after["oxwireIslandLoads"].is_null());
+            } else {
+                assert_eq!(after["oxwireIslandLoads"], json!([saved["oxwireIslandLoads"][1]]));
+            }
+        }
         Ok(())
     })
 }

@@ -120,6 +120,7 @@ pub fn sign_island_load(keys: &SnapshotKeys, memo: &Memo, name: &str, token: &st
         &crate::islands::Grant {
             name: name.into(),
             token: token.into(),
+            site: token.split_once('-').map_or("", |(site, _)| site).into(),
             id: "a".repeat(32),
             parents: vec!["b".repeat(32)],
         },

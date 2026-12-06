@@ -602,7 +602,6 @@ impl Render<'_> {
     ) -> Result<Box<dyn Instance>> {
         for island in islands {
             let occurrences = memo.islands.clone();
-            crate::islands::consume_loads(self.runtime.keys()?, memo, &island.mounts).map_err(protocol)?;
             let visited = crate::islands::Inline::visited(memo).map_err(protocol)?;
             for (index, occurrence) in occurrences.iter().enumerate() {
                 if occurrence["name"].as_str() != Some(&island.name) {
@@ -629,6 +628,7 @@ impl Render<'_> {
                     frame.island_markup = component_markup(memo);
                     frame.computed = Some(Self::render_values(instance, cx, memo, fields)?);
                     self.park_island_cx(&mut frame, cx, memo, registration);
+                    frame.islands.component_id.clone_from(&memo.id);
                     frame.islands.mounting = island.mounts.contains(id);
                     frame.islands.known = visited.clone();
                     frame.islands.child_scope.clone_from(&binding.child_scope);

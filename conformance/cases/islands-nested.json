@@ -1,0 +1,20 @@
+{
+  "id": "islands-nested",
+  "path": "/islands-nested",
+  "steps": [
+    { "text": "#nested-parent-range b", "equals": "Count:0" },
+    { "text": "#nested-child-range b", "equals": "Count:10" },
+    { "click": "#nested-parent-root" },
+    { "idle": true, "updates": 1 },
+    { "text": "#nested-parent-range b", "equals": "Count:0" },
+    { "text": "#nested-child-range b", "equals": "Count:10" },
+    { "click": "#nested-parent-update" },
+    { "idle": true, "updates": 2 },
+    { "text": "#nested-parent-range b", "equals": "Count:1" },
+    { "text": "#nested-child-range b", "equals": "Count:10" },
+    { "click": "#nested-child-update" },
+    { "idle": true, "updates": 3 },
+    { "text": "#nested-parent-range b", "equals": "Count:1" },
+    { "text": "#nested-child-range b", "equals": "Count:11" }
+  ]
+}

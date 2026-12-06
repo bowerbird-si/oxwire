@@ -1854,6 +1854,7 @@ impl Render<'_> {
         let view = component_template(name, data, memo);
         let mut frame = Frame::new(self.budget.clone(), memo.origin.clone(), String::new(), false);
         frame.inline = inline;
+        frame.islands.component_id.clone_from(&memo.id);
         frame.islands.mounting = cx.island_mount;
         frame.islands.known = crate::islands::Inline::visited(memo).map_err(protocol)?;
         frame.island_markup = component_markup(memo);

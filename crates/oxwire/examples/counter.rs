@@ -117,7 +117,9 @@ async fn serve() -> std::result::Result<(), Box<dyn std::error::Error>> {
         // Public key for this loopback-only browser fixture. Never use it in an app.
         .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
         .with_providers(move |providers| {
-            providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+            providers.add(BladeServiceProvider::new(|_| {
+                BladeEngine::new().extend(|builder| builder.region_view("counter-fixture::islands-shared"))
+            }));
             let provider = OxwireServiceProvider::default();
             let provider = if page_context {
                 use oxwire::PersistentMiddleware;
@@ -264,6 +266,7 @@ async fn serve() -> std::result::Result<(), Box<dyn std::error::Error>> {
                     ("/layout-stacks", "counter-fixture::layout-stacks-page"),
                     ("/islands-inline", "counter-fixture::islands-inline-page"),
                     ("/islands-repeated", "counter-fixture::islands-repeated-page"),
+                    ("/islands-nested", "counter-fixture::islands-nested-page"),
                     ("/nesting", "counter-fixture::nesting-page"),
                     ("/lazy", "counter-fixture::lazy-page"),
                     ("/model", "counter-fixture::model-page"),

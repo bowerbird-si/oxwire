@@ -226,9 +226,13 @@ records both hook arguments, including their PHP types.
   the signed occurrence's revision-bearing token against its pinned
   selection. It then opens the defining source through the adapter's
   finder and verifies the full source and compiled revision without
-  evaluating the island body. A stale selection returns HTTP 419 before
-  component code runs. This also covers a defining include or slot, not
-  just the root view. A concurrent edit after this check, or an edit in a
+  evaluating the island body. A lazy parent resume also checks every
+  authenticated, previously visited descendant against its defining view,
+  even after its grant was spent. A missing or stale selection returns
+  HTTP 419 before request hooks, component guards, typed property decoding,
+  hydration or actions. Route replay and session binding still apply.
+  This covers defining includes and slots, not just the root view.
+  A concurrent edit after this check, or an edit in a
   dependency only opened by the body, can still fail after a targeted
   write has finished. Retrying can repeat the write. Use immutable view
   assets for deploys and update the application release when they change.
@@ -241,8 +245,9 @@ records both hook arguments, including their PHP types.
   view-shared data does not enter the standalone region scope. Directive
   tokens use an Oxblade site revision and an occurrence suffix. Livewire
   4.4.11 repeats the same token when a declaration runs more than once.
-  Its client finds the fragment by token, so Oxwire gives each occurrence
-  its own token while preserving name-based targeting. Script and asset
+  Its client finds the fragment by token even inside nested components.
+  Oxwire includes the component instance in the suffix so every occurrence
+  has its own token while preserving name-based targeting. Script and asset
   capture keys are Oxblade site keys, not PHP path hashes. Oxwire protects
   authored text in `@verbatim`, while Livewire rewrites the text of island
   directives there.

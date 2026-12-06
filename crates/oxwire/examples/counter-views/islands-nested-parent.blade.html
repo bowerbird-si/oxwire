@@ -1,0 +1,6 @@
+<div>
+<button id="nested-parent-root" wire:click="$refresh">Refresh parent root</button>
+<button id="nested-parent-update" wire:click="increment" wire:island="shared">Update parent island</button>
+<div id="nested-parent-range">@include('counter-fixture::islands-shared')</div>
+<x-oxwire-islands-nested-child wire:key="nested-child" />
+</div>

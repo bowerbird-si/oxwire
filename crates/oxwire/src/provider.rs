@@ -249,11 +249,9 @@ impl OxwireServiceProvider {
         self
     }
 
-    /// Inspect or transform the parsed update envelope before verification.
-    /// As in Livewire, this hook sees untrusted input before snapshot
-    /// authentication or property range checks. It also receives the untouched
-    /// request bytes. Oxwire revalidates the transformed envelope before
-    /// component guards and lifecycle hooks run.
+    /// Inspect or transform the update envelope after bundle preflight.
+    /// The hook also receives the untouched request bytes. A transformed
+    /// envelope goes through preflight again before component callbacks.
     ///
     /// ```
     /// let provider = oxwire::OxwireServiceProvider::default()

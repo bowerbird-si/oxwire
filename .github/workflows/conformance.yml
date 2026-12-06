@@ -105,11 +105,14 @@ jobs:
             node conformance/driver/compare.mjs "$RUNNER_TEMP/oxwire-$case_id.json" "$fresh"
           done
 
-      - name: Check both browser ranges for one repeated island declaration
+      - name: Check distinct island ranges in both bundles
         run: |
-          fresh="$RUNNER_TEMP/oxwire-islands-repeated.json"
-          node conformance/driver/record-rust.mjs "$fresh" target/debug/examples/counter islands-repeated
-          node conformance/driver/compare.mjs conformance/native/browser/islands-repeated.json "$fresh"
+          set -e
+          for case_id in islands-repeated islands-nested; do
+            fresh="$RUNNER_TEMP/oxwire-$case_id.json"
+            node conformance/driver/record-rust.mjs "$fresh" target/debug/examples/counter "$case_id"
+            node conformance/driver/compare.mjs "conformance/native/browser/$case_id.json" "$fresh"
+          done
 
       - name: Record and compare native S3 uploads
         run: |

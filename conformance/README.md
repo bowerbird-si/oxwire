@@ -158,8 +158,10 @@ overlays. It also checks append/prepend, stock-client polling, and the
 ordered stream frames and DOM they produce. The Oxwire-only
 `islands-repeated` case uses the same pinned client in both bundles and
 asserts that a group update reaches both ranges after a root refresh.
-Livewire 4.4.11 gives repeated visits the same token, so this is not a
-differential case.
+The Oxwire-only `islands-nested` case asserts that a parent and a nested
+component can update their own ranges without changing one another, even
+when they use the same declaration in a shared partial. Livewire 4.4.11
+gives repeated visits the same token, so these are not differential cases.
 
 The `layout-stacks` case checks two component instances contributing pushes
 and prepends to the same layout stack, with shared `@once` and `@pushOnce`

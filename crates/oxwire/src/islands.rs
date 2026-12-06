@@ -24,6 +24,7 @@ use crate::{Call, CallParams, Error, Memo, SnapshotKeys};
 
 pub(super) const INLINE_VIEW: &str = "oxwire-inline::component";
 const BINDINGS: &str = "oxwireIslandBindingIds";
+const PARENTS: &str = "oxwireIslandParents";
 const GRANTS: &str = "oxwireIslandLoads";
 const PURPOSE: &str = "island-load";
 const REGISTRATION: Registration = Registration::new("oxwire.island", "1");
@@ -31,6 +32,7 @@ const REGISTRATION: Registration = Registration::new("oxwire.island", "1");
 #[derive(Default)]
 pub(super) struct Inline {
     pub(super) mounting: bool,
+    pub(super) component_id: String,
     pub(super) site: Option<String>,
     pub(super) child_scope: String,
     pub(super) parents: Vec<String>,
@@ -60,7 +62,10 @@ impl Inline {
             .visits
             .entry((parent.to_owned(), site.to_owned()))
             .or_default();
-        let digest = format!("{:x}", Sha256::digest(format!("{parent}:{site}:{visit}")));
+        let digest = format!(
+            "{:x}",
+            Sha256::digest(format!("{}:{parent}:{site}:{visit}", self.component_id))
+        );
         *visit += 1;
         // The site prefix commits to the source revision and preserves the
         // default name shared by visits. The suffix addresses one DOM range.
@@ -83,6 +88,7 @@ struct Mounted {
 
 pub(super) struct Binding {
     pub selection: RegionSelection,
+    site: String,
     pub source: Option<Arc<str>>,
     pub child_scope: String,
     pub parents: Vec<String>,
@@ -95,15 +101,66 @@ pub(crate) struct Resolved {
     bindings: HashMap<String, Arc<Binding>>,
     claims: BTreeSet<String>,
     targets: BTreeSet<String>,
+    claimed: BTreeSet<String>,
 }
 
 impl Resolved {
+    // A trusted request hook may rewrite the envelope. Keep our own claims
+    // and pins, but recompute what the rewritten request wants to render.
+    pub(super) fn reset_intent(&mut self) {
+        self.claims.clear();
+        self.targets.clear();
+    }
+
+    pub(super) fn commit_claims(&mut self) {
+        // Only the final admitted envelope consumes its reservations.
+        for id in &self.claims {
+            self.claimed.remove(id);
+        }
+    }
+
+    pub(super) fn remove_claimed_grants(
+        &self,
+        keys: &SnapshotKeys,
+        memo: &mut Memo,
+        loads: &HashMap<String, BTreeSet<String>>,
+    ) -> Result<(), Error> {
+        if !loads.values().flatten().any(|id| self.claims.contains(id)) {
+            return Ok(());
+        }
+        let Some(Value::Array(grants)) = memo.extra.shift_remove(GRANTS) else {
+            return Err(Error::Checksum);
+        };
+        let mut remaining = Vec::new();
+        for grant in grants {
+            let target = decode_load(keys, memo, grant.as_str().ok_or(Error::Checksum)?)?;
+            if !self.claims.contains(&target.id) {
+                remaining.push(grant);
+            }
+        }
+        if !remaining.is_empty() {
+            memo.extra.insert(GRANTS.into(), Value::Array(remaining));
+        }
+        Ok(())
+    }
+
     pub(super) fn targets(&self) -> impl Iterator<Item = &Binding> {
         self.targets.iter().map(|id| self.bindings[id].as_ref())
     }
 
     pub(super) fn get(&self, id: &str) -> Result<Arc<Binding>, Error> {
         self.bindings.get(id).cloned().ok_or(Error::Snapshot)
+    }
+}
+
+impl Drop for Resolved {
+    fn drop(&mut self) {
+        // A denied guard or rejected rewrite did not consume the grant.
+        for id in &self.claimed {
+            if let Some(flag) = &self.bindings[id].pending {
+                flag.store(true, Ordering::Relaxed);
+            }
+        }
     }
 }
 
@@ -170,7 +227,8 @@ impl Bindings {
                 }
             }
         }
-        let mut loads = HashMap::new();
+        let mut loads = HashMap::<_, BTreeSet<_>>::new();
+        let mut claims = BTreeSet::new();
         for call in calls {
             let lazy = call.method == "__lazyLoadIsland";
             let name = if lazy {
@@ -191,21 +249,54 @@ impl Bindings {
                     if binding.child_scope.rsplit('.').next() != occurrence["token"].as_str() {
                         return Err(Error::Snapshot);
                     }
-                    if call.metadata.get("renderless") != Some(&Value::Bool(true)) {
-                        resolved.targets.insert(id.to_owned());
-                    }
+                    // Even a renderless lazy call must prove its grant is
+                    // still valid for this revision.
+                    resolved.targets.insert(id.to_owned());
                 }
             }
             if lazy && !loads.contains_key(name) {
                 let ids = validate_load(keys, memo, name, resolved)?;
                 if call.metadata.get("renderless") != Some(&Value::Bool(true)) {
-                    resolved.claims.extend(ids.iter().cloned());
+                    claims.extend(ids.iter().cloned());
                 }
                 loads.insert(name.to_owned(), ids);
             } else if lazy && call.metadata.get("renderless") != Some(&Value::Bool(true)) {
-                resolved.claims.extend(loads[name].iter().cloned());
+                claims.extend(loads[name].iter().cloned());
             }
         }
+        if !claims.is_empty() {
+            // A lazy resume can enter its placeholder prefix again and mount
+            // previously unreached sites. Validate each already visited
+            // descendant, including ordinary islands that have no grant.
+            let parents = memo
+                .extra
+                .get(PARENTS)
+                .and_then(Value::as_array)
+                .ok_or(Error::Snapshot)?;
+            if parents.len() != memo.islands.len() {
+                return Err(Error::Snapshot);
+            }
+            for (index, chain) in parents.iter().enumerate() {
+                let chain = chain.as_array().ok_or(Error::Snapshot)?;
+                if chain
+                    .iter()
+                    .any(|id| id.as_str().is_some_and(|id| claims.contains(id)))
+                {
+                    let id = binding_id(memo, index)?;
+                    let binding = resolved.get(id)?;
+                    if chain.len() != binding.parents.len()
+                        || !chain
+                            .iter()
+                            .zip(&binding.parents)
+                            .all(|(id, parent)| id.as_str() == Some(parent))
+                    {
+                        return Err(Error::Snapshot);
+                    }
+                    resolved.targets.insert(id.to_owned());
+                }
+            }
+        }
+        resolved.claims.extend(claims);
         Ok(loads)
     }
 
@@ -214,7 +305,7 @@ impl Bindings {
         *self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = BindingCache::default();
     }
 
-    pub(super) fn claim_loads(&self, resolved: &Resolved) -> Result<(), Error> {
+    pub(super) fn reserve_loads(&self, resolved: &mut Resolved) -> Result<(), Error> {
         if resolved.claims.is_empty() {
             return Ok(());
         }
@@ -223,7 +314,7 @@ impl Bindings {
         let _cache = self.0.lock().map_err(|_| Error::Dehydrate)?;
         let pending = resolved
             .claims
-            .iter()
+            .difference(&resolved.claimed)
             .map(|id| resolved.bindings[id].pending.as_ref().ok_or(Error::Checksum))
             .collect::<Result<Vec<_>, _>>()?;
         if pending.iter().any(|flag| !flag.load(Ordering::Relaxed)) {
@@ -232,6 +323,7 @@ impl Bindings {
         for flag in pending {
             flag.store(false, Ordering::Relaxed);
         }
+        resolved.claimed.extend(resolved.claims.iter().cloned());
         Ok(())
     }
 }
@@ -250,6 +342,11 @@ impl Inline {
         let mut ids = memo
             .extra
             .shift_remove(BINDINGS)
+            .and_then(|v| v.as_array().cloned())
+            .unwrap_or_default();
+        let mut parents = memo
+            .extra
+            .shift_remove(PARENTS)
             .and_then(|v| v.as_array().cloned())
             .unwrap_or_default();
         let mut grants = memo
@@ -273,10 +370,12 @@ impl Inline {
                         token: token.clone(),
                         id: id.clone(),
                         parents: binding.parents.clone(),
+                        site: binding.site.clone(),
                     },
                 )?));
             }
             memo.islands.push(json!({ "name": name, "token": token }));
+            parents.push(json!(binding.parents));
             bindings.insert(id.clone(), binding.clone())?;
             if let Some(resolved) = resolved.as_deref_mut() {
                 resolved.bindings.insert(id.clone(), binding);
@@ -284,6 +383,7 @@ impl Inline {
             ids.push(Value::String(id));
         }
         memo.extra.insert(BINDINGS.to_owned(), Value::Array(ids));
+        memo.extra.insert(PARENTS.to_owned(), Value::Array(parents));
         if !grants.is_empty() {
             memo.extra.insert(GRANTS.to_owned(), Value::Array(grants));
         }
@@ -406,30 +506,6 @@ impl crate::Cx {
         island.stream = true;
         self.island_calls.push(island);
     }
-}
-
-pub(super) fn consume_loads(
-    keys: &SnapshotKeys,
-    memo: &mut Memo,
-    ids: &BTreeSet<String>,
-) -> Result<(), Error> {
-    if ids.is_empty() {
-        return Ok(());
-    }
-    let Some(Value::Array(grants)) = memo.extra.shift_remove(GRANTS) else {
-        return Err(Error::Checksum);
-    };
-    let mut remaining = Vec::new();
-    for grant in grants {
-        let target = decode_load(keys, memo, grant.as_str().ok_or(Error::Checksum)?)?;
-        if !ids.contains(&target.id) {
-            remaining.push(grant);
-        }
-    }
-    if !remaining.is_empty() {
-        memo.extra.insert(GRANTS.into(), Value::Array(remaining));
-    }
-    Ok(())
 }
 
 fn target_name_mode(call: &Call) -> Option<(&str, IslandMode)> {
@@ -680,6 +756,7 @@ fn inline(region: &mut Region<'_, '_>) -> BladeResult<()> {
                 id: id.clone(),
                 binding: Arc::new(Binding {
                     selection,
+                    site: site.clone(),
                     source,
                     child_scope: scope.clone(),
                     parents: islands.parents.clone(),
@@ -842,6 +919,7 @@ pub(crate) struct Grant {
     pub token: String,
     pub id: String,
     pub parents: Vec<String>,
+    pub site: String,
 }
 
 pub(crate) fn sign_load(keys: &SnapshotKeys, memo: &Memo, grant: &Grant) -> Result<String, Error> {
@@ -859,6 +937,15 @@ impl Grant {
     fn valid(&self) -> bool {
         valid_name(&self.name)
             && valid_token(&self.token)
+            && self.site.len() == 64
+            && self
+                .site
+                .bytes()
+                .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+            && self
+                .token
+                .split_once('-')
+                .is_some_and(|(site, _)| site == self.site)
             && valid_id(&self.id)
             && self.parents.iter().all(|id| valid_id(id) && id != &self.id)
     }
@@ -917,10 +1004,12 @@ fn validate_load(
         let binding = resolved.get(&grant.id)?;
         if !belongs
             || grant.parents != binding.parents
-            || !binding
-                .pending
-                .as_ref()
-                .is_some_and(|flag| flag.load(Ordering::Relaxed))
+            || grant.site != binding.site
+            || (!resolved.claimed.contains(&grant.id)
+                && !binding
+                    .pending
+                    .as_ref()
+                    .is_some_and(|flag| flag.load(Ordering::Relaxed)))
             || !matched.insert(grant.id)
         {
             return Err(Error::Checksum);
@@ -947,7 +1036,8 @@ mod tests {
         };
         let grant = Grant {
             name: "lazy".into(),
-            token: "site-1".into(),
+            token: format!("{}-1", "f".repeat(64)),
+            site: "f".repeat(64),
             id: "a".repeat(32),
             parents: vec!["b".repeat(32), "c".repeat(32)],
         };

@@ -23,8 +23,9 @@ Livewire uses a short source-path hash and a one-based island ordinal. Oxwire
 uses the opaque `DirectiveContext::site().key()` of a compiler-inserted
 directive at the island opener. The key is stable per defining source revision
 and position. The key is the default name. Each wire token adds a suffix
-derived from the parent occurrence and the visit index at the site, so the
-unchanged client can pair and find each DOM range independently. Conformance normalizes them consistently.
+derived from the owning component's signed instance ID, the parent
+occurrence and the visit index at the site. The unchanged client can find
+each DOM range independently even when nested components use the same site. Conformance normalizes them consistently.
 The wire token is never the engine selection.
 
 Oxwire's compatibility pass runs after protecting verbatim and comments.
@@ -107,14 +108,23 @@ An action can choose an explicit target only once its code runs. On a cold worke
 render can fail after that action's writes. Applications that require atomicity for explicit
 targets must manage their transaction accordingly.
 
-Before a lazy call, verify the grant MAC, exact occurrence ID, snapshot membership and parent
-chain. Claim all authorized occurrences atomically after preflight and remove their grants
-from the returned snapshot. Claims are single-use on the mounting worker, even with an older
-valid snapshot. A failed request after the claim requires a new page mount. Only claimed
-occurrences enter the mount path. Other occurrences in the group render normally.
-The signed mounted inventory records visits even after their grants have
-been removed. A retraced placeholder prefix reuses the recorded occurrence
-instead of advertising it again.
+Before a lazy call, verify the grant MAC, exact occurrence ID, defining site
+revision, signed snapshot membership and parent chain. When a parent can
+resume, check every previously visited descendant against its own live
+defining view, including descendants in separate partials and islands
+without an outstanding grant. A missing or stale selection expires the
+bundle before application request hooks, component guards, property decoding
+or hydration. The original route's security checks still apply.
+
+Reserve the authorized occurrences atomically before those callbacks.
+A rejected preflight, guard or input validation does not spend the grant.
+Once admitted, remove the grants from the returned snapshot. Consumption is
+single-use on the mounting worker, even with an older valid snapshot.
+A failure after consumption requires a new page mount. Only claimed
+occurrences enter the mount path. Other occurrences in the group render
+normally. The signed inventory records visits even after a grant is spent.
+A retraced placeholder prefix reuses recorded occurrences rather than
+advertising them again.
 
 Children inside islands use keys scoped to the owning declaration occurrence and its
 ancestor scopes. Inline and selected evaluation share the same scope and local child
@@ -158,6 +168,8 @@ case, the active Livewire component still supplies the mount state, scope and ef
 The `islands-inline` browser case runs both pinned bundles and covers root
 preservation, nesting, `with`, `always`, `skip`, lazy/defer resume, append and
 prepend, polling, unknown targets, runtime overlays and streamed fragments.
+The Oxwire-only `islands-repeated` and `islands-nested` recordings check that
+one defining site produces distinct DOM ranges within and across components.
 Rust tests independently exercise grant validation and reject unbound and
 cross-engine selections. The list below also records edge coverage still
 needed beyond that browser case.

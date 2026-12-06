@@ -19,7 +19,8 @@ fuzz_target!(|input: &str| {
     let mount = STANDARD.encode(KEYS.sign_lazy(&memo.id, &memo.name, &Default::default()).unwrap());
     assert!(decode_island_load(&KEYS, &memo, &mount).is_err());
 
-    let (name, token) = input.split_once('\n').unwrap_or((input, "site-1"));
+    let token = format!("{}-1", "f".repeat(64));
+    let (name, token) = input.split_once('\n').unwrap_or((input, &token));
     if let Ok(encoded) = sign_island_load(&KEYS, &memo, name, token) {
         assert_eq!(
             decode_island_load(&KEYS, &memo, &encoded).unwrap(),

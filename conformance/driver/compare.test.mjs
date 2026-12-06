@@ -186,7 +186,10 @@ test('normalize island tokens consistently in markers, memos, and call targets',
       const component = exchange.request.body.components[0];
       const snapshot = JSON.parse(component.snapshot);
       snapshot.memo.islands = [{ name, token }];
-      if (backend === 'oxwire') snapshot.memo.oxwireIslandBindingIds = ['a'.repeat(32)];
+      if (backend === 'oxwire') {
+        snapshot.memo.oxwireIslandBindingIds = ['a'.repeat(32)];
+        snapshot.memo.oxwireIslandParents = [[]];
+      }
       component.snapshot = JSON.stringify(snapshot);
       component.calls.push({ method: '$refresh', params: [], metadata: { island: { name, mode: 'morph' } } });
       exchange.response.body.components[0].effects.islandFragments = [fragment];
