@@ -320,6 +320,84 @@ fn parameterized_update_is_not_advertised_when_shadowed_or_unresolved() {
 }
 
 #[test]
+fn mount_refuses_a_named_domain_prefixed_catch_all_missed_at_boot()
+-> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    use axum::{
+        body::{Body, to_bytes},
+        http::Request as HttpRequest,
+    };
+    use tower::ServiceExt as _;
+
+    oxwire::test::run(async {
+        const HOST: &str = "blue.example.test";
+        let app = Application::configure()
+            .replace_env(Env::default())
+            .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+            .with_env("APP_URL", format!("http://{HOST}"))
+            .with_env("SESSION_DRIVER", "memory")
+            .with_middleware(|global, _| {
+                global.prepend(GlobalTenant);
+            })
+            .with_providers(|providers| {
+                providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+                providers.add(
+                    OxwireServiceProvider::default()
+                        .update_route_parameter(|request, name| request.route(name).map(str::to_owned)),
+                );
+            })
+            .with_config(|config, _| {
+                let config = config.section_mut::<OxwireConfig>();
+                config.update_uri = Some("/{tenant}/actions".into());
+                config.inject_assets = false;
+            })
+            .with_views(|views, _| {
+                views.namespace("request-followups", laravel::embed!("tests/views"));
+            })
+            .with_routing(|routing, _| {
+                routing.web(|routes| {
+                    routes.get(
+                        "/page/{tenant}/show",
+                        oxwire::page::<Picker>()
+                            .layout("request-followups::guard-layout")
+                            .handler(),
+                    );
+                });
+                routing.routes(|routes| {
+                    routes.domain(HOST).group(|routes| {
+                        routes.post("/pre-{*rest}", |request: Request| async move {
+                            assert_eq!(request.route("rest"), Some("/actions"));
+                            Response::default().with_header("x-shadow-handler", "yes")
+                        });
+                        // These paths mask the two boot samples, but neither
+                        // masks the concrete URL for a tenant spelled "pre-".
+                        routes.get("/pre-oxwire/actions", || async { "First sample" });
+                        routes.get("/pre-oxwire-alt/actions", || async { "Second sample" });
+                    });
+                });
+            })
+            .try_create()?;
+        let router = OxwireServiceProvider::router(app).await?;
+        let real_post = router
+            .clone()
+            .oneshot(HttpRequest::post(format!("http://{HOST}/pre-/actions")).body(Body::empty())?)
+            .await?;
+        assert_eq!(real_post.headers()["x-shadow-handler"], "yes");
+
+        for (tenant, expected) in [("pre-oxwire", 200), ("pre-", 500)] {
+            let page = router
+                .clone()
+                .oneshot(HttpRequest::get(format!("http://{HOST}/page/{tenant}/show")).body(Body::empty())?)
+                .await?;
+            assert_eq!(page.status().as_u16(), expected);
+            let html = String::from_utf8(to_bytes(page.into_body(), 1_000_000).await?.to_vec())?;
+            assert_eq!(html.contains("wire:snapshot"), expected == 200);
+            assert!(!html.contains("data-update-uri"));
+        }
+        Ok(())
+    })
+}
+
+#[test]
 fn update_preflight_treats_ambiguous_routes_as_competitors() -> Result<()> {
     oxwire::test::run(async {
         let trailing = app(|routes| {

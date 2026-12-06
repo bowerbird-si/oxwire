@@ -1,6 +1,6 @@
 use std::{
     any::type_name,
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeSet, HashMap},
     fmt::Write,
     future::Future,
     net::{IpAddr, SocketAddr},
@@ -187,6 +187,7 @@ struct Entry {
 struct Matcher {
     hosts: HashMap<Option<String>, Host>,
     entries: Vec<Entry>,
+    ambiguous: Vec<RouteInfo>,
 }
 
 // Replace this matcher and the handler-free replay router when the framework
@@ -199,7 +200,7 @@ impl Matcher {
         let mut groups = HashMap::<_, HashMap<String, Vec<usize>>>::new();
         // Laravel lists fallbacks after ordinary routes, but RouteInfo does
         // not expose the boundary. Do not replay ambiguous trailing records
-        // as ordinary page routes. Update preflight considers every record.
+        // as ordinary page routes. Update URL checks handle that suffix separately.
         let fallback_like = |route: &RouteInfo| {
             route.uri.ends_with("/{fallback}") && route.methods.iter().any(|m| m == "ANY")
         };
@@ -249,7 +250,11 @@ impl Matcher {
             }
             hosts.insert(domain, host);
         }
-        Ok(Self { hosts, entries })
+        Ok(Self {
+            hosts,
+            entries,
+            ambiguous: table.iter().skip(first_fallback).cloned().collect(),
+        })
     }
 
     fn matches_update(&self, update: usize, host: &str, path: &str) -> bool {
@@ -341,128 +346,109 @@ fn domain_captures(pattern: Option<&str>, host: &str) -> Option<Params> {
     labels.next().is_none().then_some(params)
 }
 
-// Laravel first selects a path within each domain, then looks at methods.
-// A named domain wins over the generic update only if its winning path has
-// POST. A missing method does not retry less specific paths in that domain.
-// See laravel-rust-http routing/{table,dispatch}.rs.
-//
-// RouteInfo cannot distinguish a fallback from a regular ANY /.../{fallback}
-// route (https://github.com/laravel/rust-framework/issues/860). Treat both as
-// ordinary at boot. An ambiguous route cannot be used to prove an update safe.
-fn check_update_shadows(table: &RouteTable, update: &RouteInfo) -> Result<()> {
+// These are diagnostic samples, not a proof over all parameter values.
+const BOOT_ROUTE_LIMIT: usize = 1024;
+const BOOT_FILLS: [&str; 2] = ["oxwire", "oxwire-alt"];
+
+fn check_update_shadows(table: &RouteTable, update: &RouteInfo, matcher: &Matcher) -> Result<()> {
     if update.domain.is_some() {
         return Err(laravel::abort_with(
             500,
             "Oxwire update route must not be restricted to a domain",
         ));
     }
-    let shadowed = |path: &str, route: &RouteInfo| {
-        laravel::abort_with(
-            500,
-            format!("Oxwire update route may be shadowed at {path} by {}", route.uri),
-        )
-    };
-    let mut domains = BTreeMap::<_, BTreeMap<_, Option<&RouteInfo>>>::new();
-    for route in table.iter().filter(|route| !std::ptr::eq(*route, update)) {
-        let post = route
-            .methods
+    for (index, route) in table.iter().enumerate().take(BOOT_ROUTE_LIMIT) {
+        if std::ptr::eq(route, update) {
+            continue;
+        }
+        let post = route_accepts_post(route);
+        if route.domain.is_some() && !post {
+            continue;
+        }
+        // Take one intersection with this route, including shortened optional
+        // paths. No choices from another route feed into either sample.
+        let route_patterns = patterns(&route.uri);
+        let Some((pattern, parts)) = route_patterns
             .iter()
-            .any(|method| matches!(method.as_str(), "ANY" | "POST"));
-        for other in patterns(&route.uri) {
-            if let Some(domain) = route.domain.as_deref() {
-                let entry = domains.entry(domain).or_default().entry(other).or_default();
-                if post {
-                    *entry = Some(route);
-                }
-                continue;
-            }
-
-            let Some(overlap) = update_overlap(&update.uri, &other) else {
-                continue;
-            };
-            let mut path = String::new();
-            for part in overlap {
+            .find_map(|pattern| update_overlap(&update.uri, pattern).map(|parts| (pattern, parts)))
+        else {
+            continue;
+        };
+        for fill in BOOT_FILLS {
+            let path = parts.iter().fold(String::new(), |mut path, part| {
                 path.push('/');
                 match part {
                     Overlap::Literal(text) => path.push_str(text),
-                    Overlap::Parameter { prefix, .. } => {
+                    Overlap::Sample(prefix) => {
                         path.push_str(prefix);
-                        path.push_str("oxwire");
+                        path.push_str(fill);
                     }
                 }
-            }
-
-            let shadows = if other == update.uri {
-                post
+                path
+            });
+            let shadows = if route.domain.is_none() {
+                // In the generic group, a more specific path hides the update
+                // even if it is GET-only.
+                if pattern == &update.uri {
+                    post
+                } else {
+                    competing_path(&update.uri, pattern, &path)
+                }
+            } else if index >= matcher.entries.len() {
+                // This could be an ordinary ANY route in the ambiguous
+                // suffix. It cannot prove the path safe.
+                true
             } else {
-                // In the generic domain a more specific path hides the
-                // update even if it does not support POST.
-                let mut pair = matchit::Router::new();
-                pair.insert(&update.uri, false).is_err()
-                    || pair.insert(other, true).is_err()
-                    || pair.at(&path).map_or(true, |matched| *matched.value)
+                // The path winner in this same domain can mask the candidate
+                // even when that winner has no POST. Other domains cannot.
+                matcher.hosts.get(&route.domain).is_some_and(|host| {
+                    host.paths
+                        .at(&path)
+                        .is_ok_and(|found| found.value.contains(&index))
+                })
             };
             if shadows {
-                return Err(shadowed(&path, route));
-            }
-        }
-    }
-
-    for paths in domains.values() {
-        let overlaps: Vec<_> = paths
-            .iter()
-            .filter(|(_, post)| post.is_some())
-            .filter_map(|(pattern, _)| update_overlap(&update.uri, pattern))
-            .collect();
-        if overlaps.is_empty() {
-            continue;
-        }
-        let mut router = matchit::Router::new();
-        for (pattern, post) in paths {
-            router
-                .insert(pattern, *post)
-                .map_err(|error| laravel::Error::new(500, error))?;
-        }
-        let boundaries: Vec<Vec<_>> = paths
-            .keys()
-            .map(|pattern| pattern[1..].split('/').map(literal_prefix).collect())
-            .collect();
-        for overlap in overlaps {
-            let samples: Vec<_> = overlap
-                .into_iter()
-                .enumerate()
-                .map(|(index, part)| match part {
-                    Overlap::Literal(text) => vec![text.to_owned()],
-                    Overlap::Parameter { prefix, min_len } => segment_samples(
-                        prefix,
-                        min_len,
-                        boundaries
-                            .iter()
-                            .filter_map(|segments| segments.get(index).copied()),
-                    ),
-                })
-                .collect();
-            let mut path = String::new();
-            if let Some(route) = named_post(&router, &samples, &mut path) {
-                return Err(shadowed(&path, route));
+                return Err(laravel::abort_with(
+                    500,
+                    format!("Oxwire update route may be shadowed at {path} by {}", route.uri),
+                ));
             }
         }
     }
     Ok(())
 }
 
-enum Overlap<'a> {
-    Literal(&'a str),
-    Parameter { prefix: &'a str, min_len: usize },
+fn route_accepts_post(route: &RouteInfo) -> bool {
+    route
+        .methods
+        .iter()
+        .any(|method| matches!(method.as_str(), "ANY" | "POST"))
 }
 
-fn literal_prefix(segment: &str) -> &str {
-    segment.split_once('{').map_or(segment, |(prefix, _)| prefix)
+fn competing_path(update: &str, other: &str, path: &str) -> bool {
+    let mut pair = matchit::Router::new();
+    if pair.insert(update, false).is_err() || pair.insert(other, true).is_err() {
+        // With indistinguishable patterns, deny only where the competitor
+        // can actually match the concrete path.
+        route_pattern_matches(other, path)
+    } else {
+        pair.at(path).is_ok_and(|matched| *matched.value)
+    }
+}
+
+fn route_pattern_matches(pattern: &str, path: &str) -> bool {
+    let mut candidate = matchit::Router::new();
+    candidate.insert(pattern, ()).is_err() || candidate.at(path).is_ok()
+}
+
+enum Overlap<'a> {
+    Literal(&'a str),
+    Sample(&'a str),
 }
 
 // The update uses ASCII literals and whole required parameters. The other
 // pattern has Laravel's percent-encoded literals, parameter prefixes and
-// optional variants. Keep the raw path spelling seen by the dispatcher.
+// optional variants.
 fn update_overlap<'a>(update: &'a str, other: &'a str) -> Option<Vec<Overlap<'a>>> {
     use crate::config::route_parameter;
     let mut candidates = other.strip_prefix('/')?.split('/');
@@ -473,78 +459,21 @@ fn update_overlap<'a>(update: &'a str, other: &'a str) -> Option<Vec<Overlap<'a>
         let other = if catch_all { "{*rest}" } else { candidates.next()? };
         let (prefix, dynamic) = other.split_once('{').unwrap_or((other, ""));
         catch_all = dynamic.starts_with('*');
-        // matchit may split an empty capture at the next slash, but it does
-        // not enter a parameter node once the entire path has been consumed.
-        let empty_capture = !catch_all && remaining.peek().is_some();
+        // A prefixed catch-all can start at the separator and consume it
+        // and the remaining path. At the end, its capture must be nonempty.
+        let has_more = remaining.peek().is_some();
         let parameterized = route_parameter(segment).is_some();
         match (parameterized, dynamic.is_empty()) {
-            (true, false) => overlap.push(Overlap::Parameter {
-                prefix,
-                min_len: (prefix.len() + usize::from(!empty_capture)).max(1),
-            }),
+            (true, false) => overlap.push(Overlap::Sample(prefix)),
             (true, true) if !prefix.is_empty() => overlap.push(Overlap::Literal(prefix)),
             (false, true) if segment == prefix => overlap.push(Overlap::Literal(segment)),
-            (false, false) if segment.starts_with(prefix) && (empty_capture || segment != prefix) => {
+            (false, false) if segment.starts_with(prefix) && (has_more || segment != prefix) => {
                 overlap.push(Overlap::Literal(segment));
             }
             _ => return None,
         }
     }
     candidates.next().is_none().then_some(overlap)
-}
-
-// Between the configured literal/prefix boundaries, all values select the
-// same paths in matchit. Probe each boundary itself (an exact route or an
-// empty capture may distinguish it), plus one extension that crosses no
-// further boundary. A single arbitrary fill can miss an unmasked POST when
-// a more specific GET matches just that fill.
-fn segment_samples<'a>(
-    prefix: &'a str,
-    min_len: usize,
-    boundaries: impl Iterator<Item = &'a str>,
-) -> Vec<String> {
-    let boundaries: BTreeSet<_> = boundaries
-        .filter(|text| text.starts_with(prefix))
-        .chain(std::iter::once(prefix))
-        .collect();
-    let mut samples = BTreeSet::new();
-    for &text in &boundaries {
-        if text.len() >= min_len {
-            samples.insert(text.to_owned());
-        }
-        let suffix = ('a'..='z')
-            .find(|&letter| {
-                !boundaries
-                    .range(text..)
-                    .take_while(|boundary| boundary.starts_with(text))
-                    .any(|boundary| boundary[text.len()..].starts_with(letter))
-            })
-            // Encoded route literals are ASCII. Raw UTF-8 is accepted in
-            // the request path and cannot enter a configured literal branch.
-            .unwrap_or('é');
-        samples.insert(format!("{text}{suffix}"));
-    }
-    samples.into_iter().collect()
-}
-
-fn named_post<'a>(
-    router: &matchit::Router<Option<&'a RouteInfo>>,
-    samples: &[Vec<String>],
-    path: &mut String,
-) -> Option<&'a RouteInfo> {
-    let Some((head, tail)) = samples.split_first() else {
-        return router.at(path).ok().and_then(|matched| *matched.value);
-    };
-    let prefix = path.len();
-    for segment in head {
-        path.push('/');
-        path.push_str(segment);
-        if let Some(route) = named_post(router, tail, path) {
-            return Some(route);
-        }
-        path.truncate(prefix);
-    }
-    None
 }
 
 fn patterns(template: &str) -> Vec<String> {
@@ -635,8 +564,8 @@ impl Replay {
             .iter()
             .position(|route| std::ptr::eq(route, update_route))
             .ok_or_else(|| laravel::abort(500))?;
-        check_update_shadows(table, update_route)?;
         let mut matcher = Matcher::new(table)?;
+        check_update_shadows(table, update_route, &matcher)?;
         let scopes = resolve_scopes(&matcher.entries, scopes)?;
         let mut skipped = HashMap::<_, BTreeSet<_>>::new();
         for entry in &mut matcher.entries {
@@ -713,6 +642,18 @@ impl Replay {
 
     pub(crate) fn matches_update(&self, host: &str, path: &str) -> bool {
         self.matcher.matches_update(self.update, host, path)
+            && !self.matcher.ambiguous.iter().any(|route| {
+                if !route_accepts_post(route) || domain_captures(route.domain.as_deref(), host).is_none() {
+                    return false;
+                }
+                patterns(&route.uri).into_iter().any(|pattern| {
+                    if route.domain.is_none() {
+                        competing_path(&self.matcher.entries[self.update].info.uri, &pattern, path)
+                    } else {
+                        route_pattern_matches(&pattern, path)
+                    }
+                })
+            })
     }
 
     pub(crate) fn router(self, output_limit: usize) -> axum::Router {
@@ -1063,7 +1004,7 @@ mod tests {
             ["/{tenant}/actions", "/reports/{fallback}", "/{fallback}"]
         );
         let update = table.iter().next().ok_or_else(|| laravel::abort(500))?;
-        let Err(error) = check_update_shadows(&table, update) else {
+        let Err(error) = check_update_shadows(&table, update, &Matcher::new(&table)?) else {
             panic!("an ordinary ambiguous route must block startup");
         };
         assert!(error.to_string().contains("/reports/actions"));
@@ -1092,7 +1033,7 @@ mod tests {
     fn preflight(app: &Application) -> Result<()> {
         let table = app.routes();
         let update = table.iter().next().ok_or_else(|| laravel::abort(500))?;
-        check_update_shadows(table, update)
+        check_update_shadows(table, update, &Matcher::new(table)?)
     }
 
     async fn dispatched_post(app: Application, path: &str) -> Result<(Option<RouteIdentity>, Params)> {
@@ -1202,6 +1143,20 @@ mod tests {
             Some(RouteIdentity::new("/{*rest}", Some("{team}.example.test")))
         );
         Ok(())
+    }
+
+    #[test]
+    fn unrelated_literal_routes_do_not_multiply_boot_samples() -> Result<()> {
+        let app = preflight_app("/updates/{a}/{b}/{c}/{d}/{e}/{f}/actions", |routes| {
+            routes.domain("blue.example.test").group(|routes| {
+                routes.post("/{*rest}", report);
+                routes.get("/updates/{a}/{b}/{c}/{d}/{e}/{f}/actions", report);
+                for i in 0..12 {
+                    routes.get(&format!("/unrelated/{i}/{i}/{i}/{i}/{i}/{i}/actions"), report);
+                }
+            });
+        })?;
+        preflight(&app)
     }
 
     #[tokio::test]

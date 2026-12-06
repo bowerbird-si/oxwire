@@ -141,6 +141,9 @@ pub(super) fn page(
         let view = match document {
             Document::View(view, _) => *view,
             Document::Full(mut options) => {
+                if frame.update_path.is_none() {
+                    return Err(laravel::abort_with(500, NO_UPDATE_URL));
+                }
                 budget.next_mount().ok_or_else(|| protocol(Error::Limit))?;
                 let (markup, _, slots, presentation) = mount(
                     &state,
@@ -219,6 +222,9 @@ pub(super) fn tag(
     let (state, budget, memo, depth, parent, encoded, mut slots) = FRAME
         .try_with(|frame| {
             let mut frame = frame.borrow_mut();
+            if frame.page && frame.update_path.is_none() {
+                return Err(blade_error(NO_UPDATE_URL));
+            }
             let budget = frame.budget.clone();
             if frame.placeholder {
                 return Err(blade_error("Oxwire placeholders cannot mount a component"));

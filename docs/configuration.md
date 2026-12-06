@@ -69,11 +69,18 @@ POST in the domain-free route group. In a named domain, a more specific
 GET-only route can stop a broader POST from taking over the update. Laravel
 does not retry the broader path in that domain.
 
-Oxwire refuses to start when an app route could hide the update. The
-framework does not yet expose its matcher or distinguish ordinary routes
-from fallbacks in the public route list, so an ambiguous route that
-could hide the update still blocks startup. Oxwire also checks the
-concrete host and POST path before advertising the URL.
+At startup, Oxwire checks a small, fixed set of sample paths per competing
+route, up to 1,024 route records. This catches common shadows, including
+literal routes, without trying every possible parameter combination. Passing
+startup is not a guarantee that every resolved URL is safe.
+
+Before advertising an update URL, Oxwire checks that the real page host
+and resolved path select the Oxwire handler for POST. If they do not, the
+page cannot advertise that URL or issue an update snapshot. The incoming
+request must still reach the actual Oxwire handler and pass its normal
+security checks. Until Laravel exposes a public route matcher, Oxwire
+mirrors the framework's dispatch against the registered routes without
+running their handlers. See [laravel/rust-framework#860](https://github.com/laravel/rust-framework/issues/860).
 
 Update-route parameters are routing inputs, not proof of access. Strict
 binding signs the exact update path and its decoded route parameters.

@@ -316,6 +316,7 @@ struct FullPage {
 
 type LayoutSlots = BTreeMap<String, String>;
 
+const NO_UPDATE_URL: &str = "Missing, invalid or shadowed Oxwire update URL";
 pub(crate) const SIGNED_UPDATE_PATH: &str = "oxwireUpdatePath";
 pub(crate) const SIGNED_UPDATE_PARAMS: &str = "oxwireUpdateParams";
 
@@ -343,15 +344,12 @@ impl Middleware for PageRender {
         .filter(|path| {
             request
                 .extension::<Arc<crate::routes::Replay>>()
-                .is_none_or(|replay| replay.matches_update(&request.host(), path))
+                .is_some_and(|replay| replay.matches_update(&request.host(), path))
         });
         #[cfg(feature = "testing")]
         if let Some(probe) = request.extension::<crate::test::Probe>() {
             if request.extension::<crate::test::Mount>().is_some() && update_path.is_none() {
-                return Err(laravel::abort_with(
-                    500,
-                    "Missing, invalid or shadowed Oxwire update URL",
-                ));
+                return Err(laravel::abort_with(500, NO_UPDATE_URL));
             }
             probe.update_path(update_path.clone());
         }
@@ -388,7 +386,7 @@ impl Middleware for PageRender {
             let path = frame
                 .update_path
                 .as_ref()
-                .ok_or_else(|| laravel::abort_with(500, "Missing, invalid or shadowed Oxwire update URL"))?;
+                .ok_or_else(|| laravel::abort_with(500, NO_UPDATE_URL))?;
             memo.extra.insert(SIGNED_UPDATE_PATH.into(), json!(path));
             memo.extra
                 .insert(SIGNED_UPDATE_PARAMS.into(), json!(update_params));
@@ -455,9 +453,10 @@ impl Middleware for PageRender {
                         &assets::scripts(
                             &runtime.config,
                             &memo.origin,
-                            frame.update_path.as_deref().ok_or_else(|| {
-                                laravel::abort_with(500, "Missing, invalid or shadowed Oxwire update URL")
-                            })?,
+                            frame
+                                .update_path
+                                .as_deref()
+                                .ok_or_else(|| laravel::abort_with(500, NO_UPDATE_URL))?,
                             &frame.token,
                             Scripts::Tag,
                         ),
@@ -1178,7 +1177,7 @@ fn script_directive(config: &OxwireConfig, mode: Scripts) -> oxblade::error::Res
                 let path = frame
                     .update_path
                     .as_deref()
-                    .ok_or_else(|| blade_error("Missing, invalid or shadowed Oxwire update URL"))?;
+                    .ok_or_else(|| blade_error(NO_UPDATE_URL))?;
                 Ok(assets::scripts(config, &frame.origin, path, &frame.token, mode))
             } else {
                 Ok(String::new())
