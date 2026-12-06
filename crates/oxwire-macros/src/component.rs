@@ -297,11 +297,15 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                 });
             }
             live_fields.push(quote_spanned! {field.span()=>
-                if top == #name &&
-                    let Some(plan) = #core::__adapter::RulesTarget(&self.#field_name)
-                        .live(relative.as_deref(), #validate_on_update || form_live)?
-                {
-                    let result = plan.apply(cx, #name).await;
+                if top == #name {
+                    let result = async {
+                        if let Some(plan) = #core::__adapter::RulesTarget(&self.#field_name)
+                            .live(relative.as_deref(), #validate_on_update || form_live)?
+                        {
+                            plan.apply(cx, Some(#name)).await?;
+                        }
+                        Ok(())
+                    }.await;
                     #core::__adapter::recover_validation(self, cx, result)?;
                 }
             });
@@ -563,10 +567,15 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                             _ if is_form => Some(field.clone()),
                             _ => ::core::option::Option::None,
                         };
-                        if !is_form && let Some(plan) = #core::__adapter::RulesTarget(&*self)
-                            .live(::core::option::Option::Some(&field), #validate_on_update)?
-                        {
-                            let result = plan.apply(cx, "").await;
+                        if !is_form {
+                            let result = async {
+                                if let Some(plan) = #core::__adapter::RulesTarget(&*self)
+                                    .live(Some(&field), #validate_on_update)?
+                                {
+                                    plan.apply(cx, None).await?;
+                                }
+                                Ok(())
+                            }.await;
                             #core::__adapter::recover_validation(self, cx, result)?;
                         }
                         let _ = (&relative, form_live);

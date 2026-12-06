@@ -1561,7 +1561,7 @@ fn resolved_listeners<T: Component>(state: &T) -> Result<Vec<(String, Listener<T
                 Value::String(value) => name.push_str(&value),
                 Value::Number(value) => name.push_str(&value.to_string()),
                 Value::Bool(true) => name.push('1'),
-                Value::Bool(false) | Value::Null => {}
+                Value::Bool(false) => {}
                 _ => return Err(protocol(Error::Dehydrate)),
             }
             rest = tail;

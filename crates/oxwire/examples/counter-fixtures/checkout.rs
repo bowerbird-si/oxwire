@@ -1,4 +1,10 @@
-use std::collections::BTreeMap;
+use std::{
+    collections::BTreeMap,
+    sync::{
+        Arc,
+        atomic::{AtomicU8, Ordering},
+    },
+};
 
 use oxwire::{FormHooks, Handled, Hooks, Rule, ValidationHooks, ValidationRules, prelude::*};
 
@@ -110,6 +116,9 @@ impl Default for Checkout {
 impl ValidationHooks for Checkout {
     fn rules(&self) -> ValidationRules {
         let mut rules = ValidationRules::new().field("title", [("required", Rule::required())]);
+        if self.title == "Invalid declaration" {
+            return rules.field("undeclared", [("required", Rule::required())]);
+        }
         if self.saved > 0 {
             rules = rules.field("title", [("min", Rule::min_length(5))]);
         }
@@ -130,7 +139,14 @@ impl ValidationHooks for Checkout {
 }
 
 impl Hooks for Checkout {
-    fn exception(&mut self, _: &laravel::Error, cx: &mut Cx) -> Handled {
+    fn exception(&mut self, error: &laravel::Error, cx: &mut Cx) -> Handled {
+        if error
+            .to_string()
+            .contains("No property found for validation: [undeclared]")
+        {
+            self.validation_trace.push_str("setup exception;");
+            return Handled::Yes;
+        }
         if cx.get_error_bag().contains_key("title") {
             self.validation_trace.push_str("exception;");
         }
@@ -163,6 +179,80 @@ impl Checkout {
                 .field("items.*.name", [("required", Rule::required())])
         };
         Ok(json!(cx.validate_with(&input, rules).await?))
+    }
+
+    pub async fn projection_shapes(&mut self, #[cx] cx: &mut Cx) -> Result<serde_json::Value> {
+        let cases = [
+            (
+                json!([]),
+                ValidationRules::new()
+                    .field("items", [("list", Rule::list())])
+                    .field("items.*.name", [("required", Rule::required())]),
+            ),
+            (
+                json!([{"details": []}]),
+                ValidationRules::new()
+                    .field("items", [("list", Rule::list())])
+                    .field("items.*.details.*.name", [("required", Rule::required())]),
+            ),
+            (
+                json!({"a": "Alpha", "b": "Beta"}),
+                ValidationRules::new()
+                    .field("items", [("allowed_keys", Rule::allowed_keys(["a", "b"]))])
+                    .field("items.a", [("required", Rule::required())]),
+            ),
+            (
+                json!({"a": "Alpha", "b": "Beta"}),
+                ValidationRules::new()
+                    .field("items", [("required", Rule::required())])
+                    .field("items.a", [("required", Rule::required())]),
+            ),
+            (
+                json!({"a": "Alpha", "b": "Beta"}),
+                ValidationRules::new()
+                    .field(
+                        "items",
+                        [("array", Rule::required_keys(std::iter::empty::<&str>()))],
+                    )
+                    .field("items.a", [("required", Rule::required())]),
+            ),
+        ];
+        let mut projections = Vec::new();
+        for (items, rules) in cases {
+            projections.push(cx.validate_with(&ProjectionInput { items }, rules).await?);
+        }
+        Ok(json!(projections))
+    }
+
+    pub async fn callback_timing(&mut self, #[cx] cx: &mut Cx) -> Result<serde_json::Value> {
+        cx.add_error("title", "Keep this error on setup failure.");
+        let calls = Arc::new(AtomicU8::new(0));
+        let configure_calls = calls.clone();
+        cx.with_validator(move |validator| {
+            configure_calls.fetch_add(1, Ordering::Relaxed);
+            validator.after(move |_, _| {
+                configure_calls.fetch_add(10, Ordering::Relaxed);
+            });
+        });
+        let bad = ValidationRules::new().field("undeclared", [("required", Rule::required())]);
+        if let Err(error) = cx.validate_only_with("title", self, bad).await
+            && !error
+                .to_string()
+                .contains("No property found for validation: [undeclared]")
+        {
+            return Err(error);
+        }
+        let after_setup = calls.load(Ordering::Relaxed);
+        let preserved = cx.get_error_bag().contains_key("title");
+        cx.validate_component(self).prefix("display").await?;
+        let after_check = calls.load(Ordering::Relaxed);
+        cx.validate_component(self).await?;
+        Ok(json!([
+            after_setup,
+            preserved,
+            after_check,
+            calls.load(Ordering::Relaxed)
+        ]))
     }
 
     pub async fn missing(&mut self, #[cx] cx: &mut Cx) -> Result<()> {

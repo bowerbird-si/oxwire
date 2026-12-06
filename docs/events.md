@@ -13,12 +13,15 @@ A named payload field `message` maps to a Rust argument of that name.
 The demo targets its notice receiver and changes the rendered text in
 the listener. In Livewire 4.4.11, a public listener method is also callable by
 method name. Oxwire now matches that behavior for `pub` methods, even if the
-current event subscription does not match. Remove `pub` from existing
+current event subscription does not match. Authorize the operation inside
+the listener or use `#[authorize(...)]` to protect both entry points.
+Remove `pub` from existing
 `#[on]` methods that should remain event-only. A private attributed method
 is an Oxwire extension and still checks the current event name.
 
 Use a pattern such as `#[on("notice.{topic}.{channel}")]` to listen for
-an instance-specific event name with one or more placeholders. Echo names such as
+an instance-specific event name with one or more placeholders. A missing
+or null component property fails resolution. Echo names such as
 `echo-private:orders,Notice` use the Livewire client's Echo integration.
 Set up Echo and channel authorization separately.
 

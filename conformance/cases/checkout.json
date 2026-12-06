@@ -40,11 +40,26 @@
     { "idle": true, "updates": 12 },
     { "invoke": "project", "args": [false], "equals": { "items": [{ "name": "Alpha" }, { "name": "Beta" }] } },
     { "idle": true, "updates": 13 },
-    { "invoke": "custom" },
+    { "invoke": "projection_shapes", "equals": [
+      { "items": [] },
+      { "items": [{ "details": [] }] },
+      { "items": { "a": "Alpha", "b": "Beta" } },
+      { "items": { "a": "Alpha", "b": "Beta" } },
+      { "items": { "a": "Alpha" } }
+    ] },
     { "idle": true, "updates": 14 },
+    { "invoke": "callback_timing", "equals": [0, true, 11, 11] },
+    { "idle": true, "updates": 15 },
+    { "invoke": "$set", "args": ["title", "Invalid declaration"] },
+    { "idle": true, "updates": 16 },
+    { "text": "#trace", "equals": "setup exception;updated" },
+    { "invoke": "$set", "args": ["title", "Starter"] },
+    { "idle": true, "updates": 17 },
+    { "invoke": "custom" },
+    { "idle": true, "updates": 18 },
     { "error": "title", "equals": "Order held for review." },
     { "invoke": "missing" },
-    { "idle": true, "updates": 15 },
+    { "idle": true, "updates": 19 },
     { "error": "form.items.3.name", "equals": "Supply an item name." }
   ]
 }

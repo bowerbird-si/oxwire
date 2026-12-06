@@ -1297,10 +1297,21 @@ fn computed_keys_scope_by_instance_or_component_share_and_expire() -> TestResult
     template = "<div>{{ value }}<x-oxwire-json-child wire:key=\"child\" /></div>"
 )]
 #[isolate]
-#[derive(Serialize, Deserialize, Default)]
+#[derive(Serialize, Deserialize)]
 struct JsonPanel {
     value: i32,
     protected_calls: i32,
+    listener_suffix: Option<bool>,
+}
+
+impl Default for JsonPanel {
+    fn default() -> Self {
+        Self {
+            value: 0,
+            protected_calls: 0,
+            listener_suffix: Some(false),
+        }
+    }
 }
 
 #[oxwire::component(template = "<span>child</span>")]
@@ -1371,6 +1382,9 @@ impl JsonPanel {
     fn listen_bound(&mut self, amount: i32) {
         self.value += amount;
     }
+
+    #[on("optional.{listener_suffix}")]
+    fn listen_optional(&mut self) {}
 
     #[js]
     pub fn client_only(&self) -> &'static str {
@@ -1534,7 +1548,10 @@ fn bundled_json_errors_preserve_status_and_action_index() -> TestResult {
         .await?;
         let result = &result["components"][0];
         let snapshot: Value = serde_json::from_str(result["snapshot"].as_str().ok_or("snapshot missing")?)?;
-        assert_eq!(snapshot["data"], json!({"value": 5, "protected_calls": 0}));
+        assert_eq!(
+            snapshot["data"],
+            json!({"value": 5, "protected_calls": 0, "listener_suffix": false})
+        );
         assert_eq!(snapshot["memo"]["kids"], initial["memo"]["kids"]);
         assert_eq!(snapshot["memo"]["children"], initial["memo"]["children"]);
         assert_eq!(snapshot["memo"]["errors"], json!([]));
@@ -1643,6 +1660,26 @@ fn listener_binding_and_download_effects() -> TestResult {
                 status
             );
         }
+        Ok(())
+    })
+}
+
+#[test]
+fn event_placeholder_distinguishes_false_from_null() -> TestResult {
+    oxwire::test::run(async {
+        let router = effects_router().await?;
+        let page = page(&router, "/actions", None).await?;
+        let calls = json!([action("__dispatch", json!(["optional.", []]))]);
+        let valid = component(&page, json!({}), calls.clone());
+        assert_eq!(
+            send(&router, &page, &page.token, vec![valid]).await?.status(),
+            200
+        );
+        let missing = component(&page, json!({"listener_suffix": null}), calls);
+        assert_eq!(
+            send(&router, &page, &page.token, vec![missing]).await?.status(),
+            500
+        );
         Ok(())
     })
 }

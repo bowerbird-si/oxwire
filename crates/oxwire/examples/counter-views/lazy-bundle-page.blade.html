@@ -5,7 +5,7 @@
     @oxwireStyles
 </head>
 <body>
-<main data-oxwire-case="lazy-bundle"><div id="bundle-first"><x-oxwire-lazy-value seed="First" wire:key="lazy-first" defer.bundle><em>A</em></x-oxwire-lazy-value></div><div id="bundle-second"><x-oxwire-lazy-value seed="Second" wire:key="lazy-second" defer.bundle><em>B</em></x-oxwire-lazy-value></div><div id="falsy-flags"><x-oxwire-nesting-child :seed="7" wire:key="falsy-flags" :lazy="0" :defer="'0'" :lazy.bundle="''" :defer.bundle="[]" />
+<main data-oxwire-case="lazy-bundle"><div id="bundle-first"><x-oxwire-lazy-value seed="First" wire:key="lazy-first" defer.bundle><em>A</em></x-oxwire-lazy-value></div><div id="bundle-second"><x-oxwire-lazy-value seed="Second" wire:key="lazy-second" defer.bundle><em>B</em></x-oxwire-lazy-value></div><div id="falsy-flags"><x-oxwire-nesting-child :seed="7" wire:key="falsy-flags" data-level="1" :lazy="0" :defer="'0'" :lazy.bundle="''" :defer.bundle="[]" />
 </div></main>
 @oxwireScripts
 </body>

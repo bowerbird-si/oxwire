@@ -80,6 +80,10 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ### Changed
 
+- **Breaking:** **Security.** Public `#[on]` listeners are client-callable
+  actions, matching Livewire 4.4.11. A caller can invoke the method without
+  dispatching its event, so authorize inside the listener or attach
+  `#[authorize(...)]`. Remove `pub` to keep an existing listener event-only.
 - **Breaking:** Awaiting `Cx::validate` or `Cx::validate_only` now returns
   a map of validated values. Use `.await.map(|_| ())` if returning directly
   from an action that still returns `Result<()>`.
@@ -94,15 +98,13 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 - **Breaking:** Explicit validation now requires `Rules` on the input so
   preparation, messages and labels are available. For plain data, wrap it
   in a named struct that derives `Serialize` and `Rules`.
-- **Breaking:** Public `#[on]` methods are regular client actions as in
-  Livewire 4.4.11. Remove `pub` from existing listeners that must remain
-  event-only.
 - **Breaking:** Feature hooks that match `Lifecycle::Updated(path)` now
   match `Lifecycle::Updated(path, value)`. The `Hooks::updated` signature
   is unchanged. Attributed write hooks can opt into the incoming value and
   relative key.
-- **Breaking:** `oxwireAttributes` defaults accept only passive names.
-  Move other attributes to trusted template markup or a component tag.
+- **Breaking:** `oxwireAttributes` defaults accept only `class`, `id`,
+  `role`, `title` and `tabindex`. Move `data-*`, `aria-*` and other names
+  to trusted template markup or a component tag.
 - Validated list results no longer retain unchecked siblings.
 - **Breaking:** Blade limits now span the entire update bundle instead of resetting
   for each root. Before the response is committed, Blade limit errors return 413
