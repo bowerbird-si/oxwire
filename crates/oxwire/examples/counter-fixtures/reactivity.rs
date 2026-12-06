@@ -96,8 +96,10 @@ impl ReactivityChild {
             .last()
             .and_then(|current| current.split(':').nth(1))
             .unwrap_or_default();
-        self.trace
-            .push(format!("updating-items:{}", path.trim_start_matches("items.")));
+        self.trace.push(format!(
+            "updating-items:{}",
+            path.strip_prefix("items.").unwrap_or_default()
+        ));
     }
 
     #[updating("items.0.name")]
@@ -112,8 +114,10 @@ impl ReactivityChild {
             .last()
             .and_then(|current| current.split(':').nth(1))
             .unwrap_or_default();
-        self.trace
-            .push(format!("updated-items:{}", path.trim_start_matches("items.")));
+        self.trace.push(format!(
+            "updated-items:{}",
+            path.strip_prefix("items.").unwrap_or_default()
+        ));
     }
 
     #[updated("items.0.name")]
