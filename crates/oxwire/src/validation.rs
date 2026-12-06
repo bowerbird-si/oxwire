@@ -154,6 +154,38 @@ impl<T> NoValidationHooks for ValidationTarget<'_, T> {
     fn prepare(self, _: &mut Props) {}
 }
 
+// The derive resolves string comparison parameters just like field parameters,
+// without changing the types of Rust-only values such as booleans and numbers.
+#[doc(hidden)]
+pub struct DependentValue<T>(pub T);
+
+#[doc(hidden)]
+pub trait UnresolvedValue {
+    type Value;
+
+    fn resolve(self, resolve: &dyn Fn(&str) -> String) -> Self::Value;
+}
+
+impl<T> UnresolvedValue for DependentValue<T> {
+    type Value = T;
+
+    fn resolve(self, _: &dyn Fn(&str) -> String) -> T {
+        self.0
+    }
+}
+
+macro_rules! dependent_string {
+    ($($ty:ty),+) => {$(
+        impl DependentValue<$ty> {
+            pub fn resolve(self, resolve: &dyn Fn(&str) -> String) -> String {
+                resolve(self.0.as_ref())
+            }
+        }
+    )+};
+}
+
+dependent_string!(&str, String, &String, std::borrow::Cow<'_, str>);
+
 type PathRule = Box<dyn Fn(&dyn Fn(&str) -> String) -> Rule + Send + Sync>;
 
 enum DeclaredRule {
@@ -210,9 +242,10 @@ impl ValidationRules {
 
     /// Build a rule whose field arguments use Laravel's escaped dots or wildcard captures.
     ///
-    /// The resolver takes a dependent field path and returns its concrete path in the
-    /// validator input. Use it on field arguments, not on values to compare against.
-    /// Plain root and nested paths can still be passed directly to [`Self::field`].
+    /// The resolver expands wildcard captures and escaped dots in a dependent
+    /// rule parameter. Pass the field parameter first and then any string
+    /// comparison parameters that use Laravel's wildcard syntax. Plain root
+    /// and nested paths can still be passed directly to [`Self::field`].
     /// ```
     /// use oxwire::{Rule, ValidationRules};
     /// let rules = ValidationRules::new().field_with_paths(
@@ -313,16 +346,17 @@ impl ValidationRules {
         let mut rules = CompiledRules::default();
         let mut fields = ProjectedFields::new();
         let referenced_labels = std::cell::RefCell::new(BTreeMap::new());
+        let only = only.map(|path| data.rule_path(path));
         let expanded: Vec<_> = self
             .fields
             .iter()
-            .filter(|(pattern, field)| {
-                !field.rules.is_empty() && only.is_none_or(|path| matches_path(pattern, path))
-            })
-            .map(|(pattern, field)| {
+            .filter_map(|(pattern, field)| {
                 let pattern = data.rule_path(pattern);
-                let paths = concrete_fields(&data.input, &pattern);
-                (pattern, field, paths)
+                (!field.rules.is_empty() && only.as_deref().is_none_or(|path| matches_path(&pattern, path)))
+                    .then(|| {
+                        let paths = concrete_fields(&data.input, &pattern);
+                        (pattern, field, paths)
+                    })
             })
             .collect();
         // getPrimaryAttribute uses the first wildcard declaration that
@@ -349,7 +383,9 @@ impl ValidationRules {
                     continue;
                 }
                 for segments in paths {
-                    if only.is_some_and(|only| !matches_segments(only, segments))
+                    if only
+                        .as_deref()
+                        .is_some_and(|only| !matches_segments(only, segments))
                         || wildcard
                             && explicit
                                 .get(segments.as_slice())
@@ -360,34 +396,39 @@ impl ValidationRules {
                     let encoded = segments.join(".");
                     let path = data.public(&encoded);
                     let primary = implicit.get(segments.as_slice());
-                    let resolve = |parameter: &str| {
-                        let escaped = data.rule_path(parameter);
-                        let mut keys = primary
-                            .into_iter()
-                            .flat_map(|primary| primary.split('.'))
-                            .zip(segments)
-                            .filter_map(|(part, key)| (part == "*").then_some(key));
-                        let mut expanded = String::new();
-                        for (i, part) in escaped.split('*').enumerate() {
-                            if i > 0 {
-                                expanded.push_str(keys.next().map_or("*", String::as_str));
+                    let captures: Vec<_> = primary
+                        .into_iter()
+                        .flat_map(|primary| primary.split('.'))
+                        .zip(segments)
+                        .filter_map(|(part, key)| (part == "*").then_some(key))
+                        .collect();
+                    let entry = rules.fields.entry(segments.clone()).or_default();
+                    for (name, declared) in &field.rules {
+                        let dependency = std::cell::OnceCell::new();
+                        let resolve = |parameter: &str| {
+                            let escaped = data.rule_path(parameter);
+                            let mut keys = captures.iter();
+                            let mut concrete = String::new();
+                            for (i, part) in escaped.split('*').enumerate() {
+                                if i > 0 {
+                                    concrete.push_str(keys.next().map_or("*", |key| key.as_str()));
+                                }
+                                concrete.push_str(part);
                             }
-                            expanded.push_str(part);
-                        }
-                        let public = data.public(&expanded);
-                        if let Some(label) = lookup_pattern(&self.attributes, &public) {
-                            referenced_labels
-                                .borrow_mut()
-                                .insert(expanded.clone(), label.to_owned());
-                        } else if data.has_placeholders(&expanded) {
-                            referenced_labels
-                                .borrow_mut()
-                                .insert(expanded.clone(), public.replace('_', " "));
-                        }
-                        expanded
-                    };
-                    let validation = field.rules.iter().map(|(name, rule)| {
-                        let rule = match rule {
+                            let public = data.public(&concrete);
+                            if let Some(label) = lookup_pattern(&self.attributes, &public) {
+                                referenced_labels
+                                    .borrow_mut()
+                                    .insert(concrete.clone(), label.to_owned());
+                            } else if data.has_placeholders(&concrete) {
+                                referenced_labels
+                                    .borrow_mut()
+                                    .insert(concrete.clone(), display_label(&public));
+                            }
+                            dependency.get_or_init(|| concrete.clone());
+                            concrete
+                        };
+                        let mut rule = match declared {
                             DeclaredRule::Ready(rule) => rule.clone(),
                             DeclaredRule::Dependent(build) => build(&resolve),
                         };
@@ -396,15 +437,34 @@ impl ValidationRules {
                         } else {
                             self.message_for(&path, name)
                         };
-                        (
-                            name.clone(),
-                            if let Some(message) = message {
-                                rule.message(message)
-                            } else {
-                                rule
-                            },
-                        )
-                    });
+                        let display = dependency.get().and_then(|other| {
+                            let restored = data.restore_dots(other);
+                            (restored != *other).then_some(restored)
+                        });
+                        if let Some(display) = display
+                            && let Some(default) = conditional_template(&rule)
+                        {
+                            // A template configured through ValidationRules takes
+                            // priority. Without one, do not overwrite a message
+                            // attached directly to the framework Rule.
+                            let template =
+                                message.or_else(|| literal::uses_default_message(&rule).then_some(default));
+                            if let Some(template) = template.filter(|template| template.contains(":value")) {
+                                // Render all framework placeholders before inserting the
+                                // submitted display value, which can itself contain a colon.
+                                let marker = data.value_marker(entry.display_values.len());
+                                rule = rule.message(template.replace(":value", &marker));
+                                entry
+                                    .display_values
+                                    .push((marker, display_value(&data.input, &display)));
+                            } else if let Some(message) = message {
+                                rule = rule.message(message);
+                            }
+                        } else if let Some(message) = message {
+                            rule = rule.message(message);
+                        }
+                        entry.rules.push(rule);
+                    }
                     // addFailure formats messages under the restored path, not
                     // the encoded wildcard key. Only an ordinary wildcard path
                     // retains its implicit attribute's display spelling.
@@ -412,15 +472,13 @@ impl ValidationRules {
                         .map(str::to_owned)
                         .or_else(|| {
                             if data.has_placeholders(&encoded) {
-                                Some(path.replace('_', " "))
+                                Some(display_label(&path))
                             } else if primary.is_some() {
                                 Some(path.clone())
                             } else {
                                 None
                             }
                         });
-                    let entry = rules.fields.entry(segments.clone()).or_default();
-                    entry.rules.extend(validation);
                     entry.nullable |= field.nullable;
                     entry.label = label;
                     let prune = field
@@ -448,7 +506,7 @@ impl ValidationRules {
         [specific.as_str(), rule, path].into_iter().find_map(|candidate| {
             self.messages
                 .iter()
-                .find(|(pattern, _)| matches_path(pattern, candidate))
+                .find(|(pattern, _)| matches_presentation(pattern, candidate))
                 .map(|(_, message)| message.as_str())
         })
     }
@@ -487,10 +545,71 @@ fn lookup_pattern<'a>(map: &'a indexmap::IndexMap<String, String>, key: &str) ->
     map.get(key)
         .or_else(|| {
             map.iter()
-                .find(|(pattern, _)| matches_path(pattern, key))
+                .find(|(pattern, _)| matches_presentation(pattern, key))
                 .map(|(_, value)| value)
         })
         .map(String::as_str)
+}
+
+// FormatsMessages gives each star zero or more characters within one segment.
+fn matches_presentation(pattern: &str, path: &str) -> bool {
+    let mut keys = path.split('.');
+    pattern
+        .split('.')
+        .all(|part| keys.next().is_some_and(|key| matches_error(part, key)))
+        && keys.next().is_none()
+}
+
+// A restored literal key is no longer an implicit attribute. Laravel formats
+// it with Str::snake, which splits every ASCII capital (including acronyms).
+fn display_label(path: &str) -> String {
+    let mut label = String::new();
+    let mut at_word_start = true;
+    for c in path.chars() {
+        if c.is_whitespace() {
+            at_word_start = c.is_ascii_whitespace() || c == '\u{b}';
+            continue;
+        }
+        let c = if at_word_start { c.to_ascii_uppercase() } else { c };
+        if c.is_ascii_uppercase() && !label.is_empty() {
+            label.push(' ');
+        }
+        if c == '_' {
+            label.push(' ');
+        } else {
+            label.push(c);
+        }
+        at_word_start = false;
+    }
+    label.to_lowercase()
+}
+
+fn conditional_template(rule: &Rule) -> Option<&'static str> {
+    // These are the Laravel replacers that read :value from parsed input at
+    // the restored dependency path, rather than from the original parameter.
+    match literal::rule_kind(rule).as_str() {
+        "RequiredIf" => Some("The :attribute field is required when :other is :value."),
+        "AcceptedIf" => Some("The :attribute field must be accepted when :other is :value."),
+        "DeclinedIf" => Some("The :attribute field must be declined when :other is :value."),
+        "PresentIf" => Some("The :attribute field must be present when :other is :value."),
+        "MissingIf" => Some("The :attribute field must be missing when :other is :value."),
+        "ProhibitedIf" => Some("The :attribute field is prohibited when :other is :value."),
+        _ => None,
+    }
+}
+
+fn display_value(input: &Props, path: &str) -> String {
+    let mut keys = path.split('.');
+    match keys
+        .next()
+        .and_then(|root| input.get(root))
+        .and_then(|root| keys.try_fold(root, at))
+    {
+        None | Some(Value::Null) => "empty".to_owned(),
+        Some(Value::Object(_) | Value::Array(_)) => "array".to_owned(),
+        Some(Value::String(value)) => value.clone(),
+        Some(value) => value.to_string(),
+    }
 }
 
 fn matches_path(pattern: &str, path: &str) -> bool {
@@ -577,14 +696,15 @@ mod literal;
 
 #[derive(Clone, Default)]
 struct ConcreteRules {
-    rules: Vec<(String, Rule)>,
+    rules: Vec<Rule>,
+    display_values: Vec<(String, String)>,
     nullable: bool,
     label: Option<String>,
 }
 
 impl ConcreteRules {
     fn install(self, mut rules: FrameworkRules, key: &str) -> FrameworkRules {
-        rules = rules.field(key, self.rules.into_iter().map(|(_, rule)| rule));
+        rules = rules.field(key, self.rules);
         if self.nullable {
             rules = rules.nullable(key);
         }
@@ -622,8 +742,12 @@ impl CompiledRules {
     }
 
     async fn validate(mut self, data: &ParsedData<'_>) -> Result<ValidationErrors> {
+        let mut display_values = std::collections::HashMap::new();
         for (path, field) in &mut self.fields {
             data.public_rules(path, &mut field.rules);
+            if !field.display_values.is_empty() {
+                display_values.insert(path.join("."), std::mem::take(&mut field.display_values));
+            }
         }
         // Every declaration runs in the same root context, on one encoded
         // input. Restore and coalesce public error paths in validator order.
@@ -635,7 +759,12 @@ impl CompiledRules {
                 for (field, messages) in invalid.errors() {
                     let errors = errors.entry(data.public(field)).or_default();
                     for message in messages {
-                        let message = data.public(message);
+                        let mut message = data.public(message);
+                        if let Some(values) = display_values.get(field) {
+                            for (marker, value) in values {
+                                message = message.replace(marker, value);
+                            }
+                        }
                         if !errors.contains(&message) {
                             errors.push(message);
                         }
@@ -711,7 +840,13 @@ fn scoped_input(input: Props, pattern: &str, only: &str) -> Props {
         }
     }
 
-    let path: Vec<_> = pattern.split('.').zip(only.split('.')).collect();
+    let rule = literal::path_keys(pattern);
+    let selected = literal::path_keys(only);
+    let path: Vec<_> = rule
+        .iter()
+        .map(String::as_str)
+        .zip(selected.iter().map(String::as_str))
+        .collect();
     let mut value = Value::Object(input);
     scope(&mut value, &path);
     match value {
@@ -932,7 +1067,7 @@ impl<'a> IntoFuture for Validate<'a> {
                 cx.reset_validation();
             }
             let preserved = only.as_ref().map(|field| {
-                cx.reset_error_bag(&[&qualified(&base_prefix, field)]);
+                cx.reset_error_bag(&[&qualified(&base_prefix, &field.replace("\\.", "."))]);
                 cx.take_errors()
             });
             let mut validated = Props::new();
@@ -1017,7 +1152,7 @@ impl ValidationPlan {
         self.preflight()?;
         let prefix = form.unwrap_or_default();
         let preserved = self.only.as_ref().map(|field| {
-            cx.reset_error_bag(&[&qualified(prefix, field)]);
+            cx.reset_error_bag(&[&qualified(prefix, &field.replace("\\.", "."))]);
             cx.take_errors()
         });
         let mut validator = Validator::default();
@@ -1051,11 +1186,10 @@ impl ValidationPlan {
 
     async fn run(mut self, cx: &mut Cx, prefix: &str, validator: &mut Validator) -> Result<(bool, Props)> {
         if let Some(only) = self.only.as_deref()
-            && let Some((pattern, _)) = self
-                .rules
-                .fields
-                .iter()
-                .find(|(pattern, field)| !field.rules.is_empty() && matches_path(pattern, only))
+            && let Some((pattern, _)) =
+                self.rules.fields.iter().find(|(pattern, field)| {
+                    !field.rules.is_empty() && literal::matches_selector(pattern, only)
+                })
         {
             self.input = scoped_input(self.input, pattern, only);
         }
@@ -1670,3 +1804,6 @@ mod tests {
         assert_eq!(all, input);
     }
 }
+
+#[cfg(test)]
+mod round7;

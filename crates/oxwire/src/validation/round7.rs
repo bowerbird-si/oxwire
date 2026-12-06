@@ -1,0 +1,205 @@
+use super::*;
+use laravel::validation::{Field, InputValue, PasswordRule, RuleError, ValidationRule};
+use serde_json::json;
+use std::sync::{Arc, Mutex};
+
+#[derive(Serialize, crate::Rules)]
+struct State {
+    #[rules(path("items.*.name"), required_if("items.*.flag", "go"))]
+    #[rules(
+        path(r"items.a\.b\.c.escaped"),
+        message(required_with(r"items.a\.b\.c.flag"), "The escaped label is required.")
+    )]
+    #[rules(path("items.*.wild"), required_if("mode", String::from("*")))]
+    items: Value,
+    mode: &'static str,
+}
+
+fn context() -> Cx {
+    let request = laravel::http::Request::from_http(axum::http::Request::new(axum::body::Body::empty()));
+    Cx::new(request, String::new(), false)
+}
+
+fn oracle() -> Value {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../../conformance/native/literal-validation/wildcards.json"
+    ))
+    .unwrap_or_else(|error| panic!("{error}"));
+    fixture["round7"].clone()
+}
+
+fn observed(cx: &Cx, result: Result<Props>) -> Value {
+    let errors: ValidationErrors = cx
+        .get_error_bag()
+        .iter()
+        .map(|(field, messages)| (field.trim_start_matches("form.").to_owned(), messages.clone()))
+        .collect();
+    json!({"errors": errors, "validated": result.unwrap_or_default()})
+}
+
+#[tokio::test]
+async fn literal_wildcard_validation_matches_laravel_for_attributes_and_escaped_selectors() {
+    let oracle = oracle();
+    let mut state = State {
+        items: json!({"a.b.c":{"flag":"go"}, "a":{"b":{"c":{"flag":"stop"}}}, "blue":{}, "red":{}}),
+        mode: "blue",
+    };
+    let mut cx = context();
+    let result = cx.validate(&state).prefix("form").await;
+    assert!(result.is_err());
+    assert_eq!(observed(&cx, result), oracle["attributed"]);
+
+    let only = r"items.a\.b\.c.needed";
+    let rules = || ValidationRules::new().field(only, [("required", Rule::required())]);
+    state.items = json!({"a.b.c":{"extra":true}, "a":{"b":{"c":{"needed":"decoy"}}}});
+    let mut cx = context();
+    let result = cx.validate_only_with(only, &state, rules()).prefix("form").await;
+    assert!(result.is_err());
+    assert_eq!(observed(&cx, result), oracle["only"]["invalid"]);
+    state.items["a.b.c"]["needed"] = json!("ok");
+    let result = cx.validate_only_with(only, &state, rules()).prefix("form").await;
+    assert!(result.is_ok());
+    assert_eq!(observed(&cx, result), oracle["only"]["valid"]);
+
+    // Scope a wildcard declaration against the same escaped selector, with a
+    // decoy and other wildcard matches still in the submitted collection.
+    let rules = ValidationRules::new().field("items.*.needed", [("required", Rule::required())]);
+    let result = cx.validate_only_with(only, &state, rules).prefix("form").await;
+    assert!(result.is_ok());
+    assert_eq!(observed(&cx, result), oracle["only"]["valid"]);
+}
+
+#[derive(Serialize, crate::Rules)]
+struct Input {
+    items: Value,
+    group: Value,
+    empty: Value,
+    #[serde(rename = "unrelated.key")]
+    unrelated: &'static str,
+}
+
+#[tokio::test]
+async fn literal_wildcard_validation_matches_laravel_for_rule_dispatch_and_presentation() {
+    let oracle = oracle();
+    let input = Input {
+        items: json!({"a.b.c":{"flag":"go","pass":"abc"}, "a":{"b":{"c":{"flag":"stop"}}}}),
+        group: json!({"camelCase.x":"x"}),
+        empty: json!([]),
+        unrelated: "x",
+    };
+    for (case, rules) in [
+        (
+            "implicit",
+            ValidationRules::new().field(
+                "empty",
+                [("filled", Rule::filled()), ("min", Rule::min_length(2))],
+            ),
+        ),
+        (
+            "implicit_password",
+            ValidationRules::new().field(
+                "empty",
+                [
+                    ("required", Rule::required()),
+                    ("password", PasswordRule::min(8).into()),
+                ],
+            ),
+        ),
+        (
+            "password",
+            ValidationRules::new().field(
+                "items.*.pass",
+                [("security_policy", PasswordRule::min(8).symbols().numbers().into())],
+            ),
+        ),
+        (
+            "default_label",
+            ValidationRules::new().field("group.*", [("min", Rule::min_length(2))]),
+        ),
+        (
+            "partial_wildcard",
+            ValidationRules::new()
+                .field("group.*", [("min", Rule::min_length(2))])
+                .message("group.camel*.x.min", "Please lengthen :attribute.")
+                .attribute("group.camel*.x", "Display name"),
+        ),
+        (
+            "value",
+            ValidationRules::new()
+                .field_with_paths("items.*.name", "required_if", |p| {
+                    Rule::required_if(p("items.*.flag"), "go")
+                })
+                .message("required_if", ":attribute depends on :other being :value."),
+        ),
+    ] {
+        let mut cx = context();
+        let result = cx.validate_with(&input, rules).prefix("form").await;
+        assert!(result.is_err(), "{case}");
+        assert_eq!(observed(&cx, result), oracle[case], "{case}");
+    }
+}
+
+struct Observe(Arc<Mutex<Vec<Value>>>);
+
+impl ValidationRule for Observe {
+    async fn validate(&self, field: &Field<'_>) -> std::result::Result<(), RuleError> {
+        let Some(InputValue::Object(items)) = field.input.get("items") else {
+            panic!("missing items");
+        };
+        let observed = json!([
+            field.name,
+            field.value.and_then(InputValue::as_str),
+            items.keys().collect::<Vec<_>>(),
+        ]);
+        self.0
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .push(observed);
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn literal_wildcard_validation_matches_laravel_when_custom_rule_uses_native_tag() {
+    let oracle = oracle();
+    let item = json!({"name":"valid","password":"Good123!","extra":true});
+    let state = State {
+        items: json!({"a.b":item, "plain":item}),
+        mode: "blue",
+    };
+    let expected: Vec<_> = oracle["custom"]["trace"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|trace| {
+            json!([
+                trace[0],
+                trace[1],
+                trace[2]["items"]
+                    .as_object()
+                    .into_iter()
+                    .flatten()
+                    .map(|(key, _)| key)
+                    .collect::<Vec<_>>(),
+            ])
+        })
+        .collect();
+    for tag in ["password", "observe", "bail", "unique", "exists"] {
+        let trace = Arc::new(Mutex::new(Vec::new()));
+        let mut cx = context();
+        let rules =
+            ValidationRules::new().field("items.*.name", [(tag, Rule::custom(Observe(trace.clone())))]);
+        let result = cx.validate_with(&state, rules).prefix("form").await;
+        assert!(result.is_ok(), "{tag}");
+        assert_eq!(
+            observed(&cx, result)["validated"],
+            oracle["custom"]["validated"],
+            "{tag}"
+        );
+        assert_eq!(
+            *trace.lock().unwrap_or_else(|error| error.into_inner()),
+            expected,
+            "{tag}"
+        );
+    }
+}

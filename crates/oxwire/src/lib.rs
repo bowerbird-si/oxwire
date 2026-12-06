@@ -119,7 +119,10 @@ pub mod __adapter {
     pub use crate::session::{restore as restore_session, session_key, store as store_session};
     pub use crate::upload::UploadField;
     pub use crate::url::{NoQueryString, QueryTarget, Url};
-    pub use crate::validation::{NoRules, NoValidationHooks, RulesTarget, ValidationPlan, ValidationTarget};
+    pub use crate::validation::{
+        DependentValue, NoRules, NoValidationHooks, RulesTarget, UnresolvedValue, ValidationPlan,
+        ValidationTarget,
+    };
     pub use inventory;
     pub use laravel::Error as ApplicationError;
     pub use laravel::validation::{Rule, Rules as FrameworkRules};

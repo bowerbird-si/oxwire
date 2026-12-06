@@ -75,13 +75,13 @@ pub(super) fn expand(input: DeriveInput) -> Result<Tokens> {
                                 if !args.is_empty() {
                                     return Err(args.error("expected a rule and message"));
                                 }
-                                rules.push(quote!((#tag, #rule)));
+                                rules.push((tag.clone(), rule));
                                 messages.push((tag, message));
                             }
                             _ => {
                                 let tag = ident.to_string();
                                 let rule = constructor(stream, ident, &core)?;
-                                rules.push(quote!((#tag, #rule)));
+                                rules.push((tag, rule));
                             }
                         }
                         if stream.is_empty() {
@@ -101,13 +101,21 @@ pub(super) fn expand(input: DeriveInput) -> Result<Tokens> {
             let label = label.map(|label| quote!(rules = rules.attribute(#field_name, #label);));
             let nullable = nullable.then(|| quote!(rules = rules.nullable(#field_name);));
             let live = live.then(|| quote!(rules = rules.live(#owner);));
-            let rules_clause =
-                (!rules.is_empty()).then(|| quote!(rules = rules.field(#field_name, [#(#rules),*]);));
+            let rules_clause = rules.into_iter().map(|(tag, (rule, dependent))| {
+                if dependent {
+                    quote!(rules = rules.field_with_paths(#field_name, #tag, |__oxwire_resolve| #rule);)
+                } else {
+                    quote!(rules = rules.field(#field_name, [(#tag, #rule)]);)
+                }
+            });
             let messages = messages.into_iter().map(|(rule, message)| {
-                let key = format!("{field_name}.{rule}");
+                // Rule paths escape literal dots, but Laravel looks up
+                // inline messages under the restored attribute name.
+                let path = field_name.replace("\\.", ".");
+                let key = format!("{path}.{rule}");
                 quote!(rules = rules.message(#key, #message);)
             });
-            clauses.push(quote! { #rules_clause #label #nullable #live #(#messages)* });
+            clauses.push(quote! { #(#rules_clause)* #label #nullable #live #(#messages)* });
         }
     }
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
@@ -143,7 +151,7 @@ pub(super) fn expand(input: DeriveInput) -> Result<Tokens> {
     })
 }
 
-fn constructor(input: ParseStream<'_>, ident: syn::Ident, core: &Tokens) -> Result<Tokens> {
+fn constructor(input: ParseStream<'_>, ident: syn::Ident, core: &Tokens) -> Result<(Tokens, bool)> {
     let key = ident.to_string();
     let arity = match key.as_str() {
         "required" | "filled" | "present" | "missing" | "accepted" | "declined" | "bail" | "email"
@@ -171,20 +179,49 @@ fn constructor(input: ParseStream<'_>, ident: syn::Ident, core: &Tokens) -> Resu
     } else {
         Vec::new()
     };
-    if arity == usize::MAX {
-        if args.is_empty() {
-            return Err(syn::Error::new(
-                ident.span(),
-                "expected at least one rule argument",
-            ));
-        }
-        Ok(quote!(#core::__adapter::Rule::#ident([#(#args),*])))
-    } else if args.len() == arity {
-        Ok(quote!(#core::__adapter::Rule::#ident(#(#args),*)))
-    } else {
-        Err(syn::Error::new(
-            ident.span(),
-            format!("expected {arity} rule arguments"),
-        ))
+    if args.len() != arity && (arity != usize::MAX || args.is_empty()) {
+        let message = if arity == usize::MAX {
+            "expected at least one rule argument".to_owned()
+        } else {
+            format!("expected {arity} rule arguments")
+        };
+        return Err(syn::Error::new(ident.span(), message));
     }
+    let dependent = matches!(
+        key.as_str(),
+        "same"
+            | "different"
+            | "lt"
+            | "lte"
+            | "gt"
+            | "gte"
+            | "after"
+            | "after_or_equal"
+            | "before"
+            | "before_or_equal"
+            | "date_equals"
+            | "required_if"
+            | "required_unless"
+            | "required_with"
+            | "required_without"
+    );
+    let args = args.iter().enumerate().map(|(i, arg)| {
+        if !dependent {
+            quote!(#arg)
+        } else if i == 1 && matches!(key.as_str(), "required_if" | "required_unless") {
+            quote!({
+                #[allow(unused_imports)]
+                use #core::__adapter::UnresolvedValue as _;
+                #core::__adapter::DependentValue(#arg).resolve(__oxwire_resolve)
+            })
+        } else {
+            quote!(__oxwire_resolve(&::std::convert::Into::<::std::string::String>::into(#arg)))
+        }
+    });
+    let args = if arity == usize::MAX {
+        quote!([#(#args),*])
+    } else {
+        quote!(#(#args),*)
+    };
+    Ok((quote!(#core::__adapter::Rule::#ident(#args)), dependent))
 }

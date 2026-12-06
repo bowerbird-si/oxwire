@@ -1,10 +1,4 @@
-use std::{
-    borrow::Cow,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-};
+use std::{borrow::Cow, fmt, sync::Arc};
 
 use laravel::validation::{Field, InputObject, InputValue, Rule, RuleError, ValidationRule};
 use rand::distr::{Alphanumeric, SampleString};
@@ -65,8 +59,16 @@ impl<'a> ParsedData<'a> {
         path.replace("\\.", &self.dot)
     }
 
+    pub(super) fn value_marker(&self, index: usize) -> String {
+        format!("__value_{}_{index}__", &self.dot["__dot__".len()..])
+    }
+
+    pub(super) fn restore_dots(&self, path: &str) -> String {
+        path.replace(&self.dot, ".")
+    }
+
     pub(super) fn public(&self, path: &str) -> String {
-        path.replace(&self.dot, ".").replace(&self.star, "*")
+        self.restore_dots(path).replace(&self.star, "*")
     }
 
     pub(super) fn has_placeholders(&self, path: &str) -> bool {
@@ -81,40 +83,65 @@ impl<'a> ParsedData<'a> {
         }
     }
 
-    pub(super) fn public_rules(&self, path: &[String], rules: &mut [(String, Rule)]) {
+    pub(super) fn public_rules(&self, path: &[String], rules: &mut [Rule]) {
         let Some(input) = &self.original else { return };
-        let name: Arc<str> = self.public(&path.join(".")).into();
-        let segments: Arc<[String]> = path.iter().map(|segment| self.public(segment)).collect();
-        let stopped = Arc::new(AtomicBool::new(false));
-        for (kind, rule) in rules {
-            // Keep the native driver for bail, compound password failures and
-            // database rules, whose evaluation is more than ValidationRule::validate.
-            if matches!(kind.as_str(), "bail" | "password" | "exists" | "unique") {
+        let mut identity = None;
+        for rule in rules {
+            let kind = rule_kind(rule);
+            // The legacy allowlist behavior is tracked in #53. Leave it on
+            // the submitted value, without giving it a custom rule's Field.
+            if !matches!(kind.as_str(), "Custom" | "AllowedKeys") {
                 continue;
             }
-            // Native implicit rules stop their field on failure. Custom rules
-            // normally do not, so retain that stop when adapting presence rules.
-            let presence = [
-                "required",
-                "present",
-                "accepted",
-                "declined",
-                "missing",
-                "prohibited",
-                "prohibits",
-            ]
-            .into_iter()
-            .any(|base| kind == base || kind.strip_prefix(base).is_some_and(|tail| tail.starts_with('_')));
+            let (name, segments) = identity.get_or_insert_with(|| {
+                let name: Arc<str> = self.public(&path.join(".")).into();
+                let segments: Arc<[String]> = path.iter().map(|segment| self.public(segment)).collect();
+                (name, segments)
+            });
             *rule = Rule::custom(PublicRule {
                 rule: rule.clone(),
                 input: input.clone(),
-                name: name.clone(),
+                name: (kind == "Custom").then(|| name.clone()),
                 segments: segments.clone(),
-                presence,
-                stopped: stopped.clone(),
             });
         }
     }
+}
+
+// Rule's Kind is private in laravel-rust-http 0.2. Read just the discriminant
+// from that version's derived Debug until the framework exposes introspection.
+// Stop formatting before arguments or caller-controlled message text.
+pub(super) fn rule_kind(rule: &Rule) -> String {
+    use fmt::Write as _;
+
+    #[derive(Default)]
+    struct KindPrefix(String);
+    impl fmt::Write for KindPrefix {
+        fn write_str(&mut self, text: &str) -> fmt::Result {
+            for c in text.chars() {
+                if matches!(c, '(' | ',') || self.0.len() >= 64 {
+                    return Err(fmt::Error);
+                }
+                self.0.push(c);
+            }
+            Ok(())
+        }
+    }
+
+    let mut prefix = KindPrefix::default();
+    let _ = write!(&mut prefix, "{rule:?}");
+    const START: &str = "Rule { kind: ";
+    if prefix.0.starts_with(START) {
+        prefix.0.drain(..START.len());
+    } else {
+        prefix.0.clear();
+    }
+    prefix.0
+}
+
+// Only queried when a dependent rule needs a different default replacement.
+pub(super) fn uses_default_message(rule: &Rule) -> bool {
+    format!("{rule:?}").ends_with(", message: None }")
 }
 
 pub(super) fn root_property(path: &str) -> String {
@@ -123,6 +150,34 @@ pub(super) fn root_property(path: &str) -> String {
         .find(|(index, _)| !path[..*index].ends_with('\\'))
         .map_or(path.len(), |(index, _)| index);
     path[..end].replace("\\.", ".")
+}
+
+pub(super) fn path_keys(path: &str) -> Vec<String> {
+    let mut keys = Vec::new();
+    let mut key = String::new();
+    let mut pieces = path.split('.').peekable();
+    while let Some(piece) = pieces.next() {
+        if pieces.peek().is_some()
+            && let Some(prefix) = piece.strip_suffix('\\')
+        {
+            key.push_str(prefix);
+            key.push('.');
+        } else {
+            key.push_str(piece);
+            keys.push(std::mem::take(&mut key));
+        }
+    }
+    keys
+}
+
+pub(super) fn matches_selector(pattern: &str, selector: &str) -> bool {
+    let pattern = path_keys(pattern);
+    let selector = path_keys(selector);
+    pattern.len() == selector.len()
+        && pattern
+            .iter()
+            .zip(selector)
+            .all(|(rule, key)| rule == "*" || *rule == key)
 }
 
 fn map_keys(object: Props, key: &impl Fn(String) -> String) -> Props {
@@ -146,10 +201,8 @@ fn map_keys(object: Props, key: &impl Fn(String) -> String) -> Props {
 struct PublicRule {
     rule: Rule,
     input: Arc<InputObject>,
-    name: Arc<str>,
+    name: Option<Arc<str>>,
     segments: Arc<[String]>,
-    presence: bool,
-    stopped: Arc<AtomicBool>,
 }
 
 impl ValidationRule for PublicRule {
@@ -158,12 +211,11 @@ impl ValidationRule for PublicRule {
     }
 
     async fn validate(&self, field: &Field<'_>) -> Result<(), RuleError> {
-        if self.stopped.load(Ordering::Relaxed) {
-            return Ok(());
-        }
         let mut public = *field;
-        public.name = &self.name;
-        public.input = &self.input;
+        if let Some(name) = &self.name {
+            public.name = name;
+            public.input = &self.input;
+        }
         if let Some((root, tail)) = self.segments.split_first() {
             public.value = self.input.get(root).and_then(|value| {
                 tail.iter().try_fold(value, |value, segment| match value {
@@ -175,10 +227,6 @@ impl ValidationRule for PublicRule {
                 })
             });
         }
-        let result = self.rule.validate(&public).await;
-        if self.presence && self.rule.implicit() && matches!(result, Err(RuleError::Invalid(_))) {
-            self.stopped.store(true, Ordering::Relaxed);
-        }
-        result
+        self.rule.validate(&public).await
     }
 }

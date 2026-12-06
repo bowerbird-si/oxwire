@@ -345,5 +345,144 @@
                 "name": "valid"
             }
         }
-    ]
+    ],
+    "round7": {
+        "attributed": {
+            "errors": {
+                "items.a.b.c.escaped": [
+                    "The escaped label is required."
+                ],
+                "items.a.b.c.name": [
+                    "The items.a.b.c.name field is required when items.a.b.c.flag is stop."
+                ],
+                "items.blue.wild": [
+                    "The items.blue.wild field is required when mode is blue."
+                ]
+            },
+            "validated": {}
+        },
+        "only": {
+            "invalid": {
+                "errors": {
+                    "items.a.b.c.needed": [
+                        "The items.a.b.c.needed field is required."
+                    ]
+                },
+                "validated": {}
+            },
+            "valid": {
+                "errors": {},
+                "validated": {
+                    "items": {
+                        "a.b.c": {
+                            "needed": "ok"
+                        }
+                    }
+                }
+            }
+        },
+        "implicit": {
+            "errors": {
+                "empty": [
+                    "The empty field must have a value."
+                ]
+            },
+            "validated": {}
+        },
+        "implicit_password": {
+            "errors": {
+                "empty": [
+                    "The empty field is required."
+                ]
+            },
+            "validated": {}
+        },
+        "password": {
+            "errors": {
+                "items.a.b.c.pass": [
+                    "The items.a.b.c.pass field must be at least 8 characters.",
+                    "The items.a.b.c.pass field must contain at least one symbol.",
+                    "The items.a.b.c.pass field must contain at least one number."
+                ]
+            },
+            "validated": {}
+        },
+        "custom": {
+            "errors": {},
+            "validated": {
+                "items": {
+                    "a.b": {
+                        "name": "valid"
+                    },
+                    "plain": {
+                        "name": "valid"
+                    }
+                }
+            },
+            "trace": [
+                [
+                    "items.a.b.name",
+                    "valid",
+                    {
+                        "items": {
+                            "a.b": {
+                                "name": "valid",
+                                "password": "Good123!",
+                                "extra": true
+                            },
+                            "plain": {
+                                "name": "valid",
+                                "password": "Good123!",
+                                "extra": true
+                            }
+                        },
+                        "account": "main"
+                    }
+                ],
+                [
+                    "items.plain.name",
+                    "valid",
+                    {
+                        "items": {
+                            "a.b": {
+                                "name": "valid",
+                                "password": "Good123!",
+                                "extra": true
+                            },
+                            "plain": {
+                                "name": "valid",
+                                "password": "Good123!",
+                                "extra": true
+                            }
+                        },
+                        "account": "main"
+                    }
+                ]
+            ]
+        },
+        "default_label": {
+            "errors": {
+                "group.camelCase.x": [
+                    "The group.camel case.x field must be at least 2 characters."
+                ]
+            },
+            "validated": {}
+        },
+        "partial_wildcard": {
+            "errors": {
+                "group.camelCase.x": [
+                    "Please lengthen Display name."
+                ]
+            },
+            "validated": {}
+        },
+        "value": {
+            "errors": {
+                "items.a.b.c.name": [
+                    "items.a.b.c.name depends on items.a.b.c.flag being stop."
+                ]
+            },
+            "validated": {}
+        }
+    }
 }

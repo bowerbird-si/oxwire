@@ -250,4 +250,74 @@ $validator = Validator::make(['groups' => $many], [
 $projected = $validator->validate()['groups'];
 $result['many'] = [count($projected), $projected['group.0'], $projected['group.511']];
 
+function recordValidation(array $data, array $rules, array $messages = [], array $attributes = []): array
+{
+    $validator = Validator::make($data, $rules, $messages, $attributes);
+    $validated = $validator->fails() ? [] : $validator->validated();
+
+    return ['errors' => (object) $validator->errors()->toArray(), 'validated' => (object) $validated];
+}
+
+$items = [
+    'a.b.c' => ['flag' => 'go'],
+    'a' => ['b' => ['c' => ['flag' => 'stop']]],
+    'blue' => [],
+    'red' => [],
+];
+$result['round7']['attributed'] = recordValidation(['items' => $items, 'mode' => 'blue'], [
+    'items.*.name' => ['required_if:items.*.flag,go'],
+    'items.a\.b\.c.escaped' => ['required_with:items.a\.b\.c.flag'],
+    'items.*.wild' => ['required_if:mode,*'],
+], [
+    'items.a.b.c.escaped.required_with' => 'The escaped label is required.',
+]);
+
+final class EscapedSelectorFixture extends Component
+{
+    public array $items;
+}
+
+$only = 'items.a\.b\.c.needed';
+foreach (['invalid' => [], 'valid' => ['needed' => 'ok']] as $case => $value) {
+    $fixture = new EscapedSelectorFixture;
+    $fixture->items = ['a.b.c' => $value + ['extra' => true], 'a' => ['b' => ['c' => ['needed' => 'decoy']]]];
+    $errors = [];
+    try {
+        $validated = $fixture->validateOnly($only, [$only => ['required']]);
+    } catch (ValidationException $failure) {
+        $validated = [];
+        $errors = $failure->validator->errors()->toArray();
+    }
+    $result['round7']['only'][$case] = ['errors' => (object) $errors, 'validated' => (object) $validated];
+}
+
+$result['round7']['implicit'] = recordValidation(['empty' => [], 'unrelated.key' => 'x'], [
+    'empty' => ['filled', 'min:2'],
+]);
+$result['round7']['implicit_password'] = recordValidation(['empty' => [], 'unrelated.key' => 'x'], [
+    'empty' => ['required', Password::min(8)],
+]);
+$result['round7']['password'] = recordValidation(['items' => ['a.b.c' => ['pass' => 'abc']]], [
+    'items.*.pass' => [Password::min(8)->symbols()->numbers()],
+]);
+$trace = (object) ['rules' => []];
+$result['round7']['custom'] = recordValidation(input(true), [
+    'items.*.name' => [new ObserveInput($trace, false)],
+]);
+$result['round7']['custom']['trace'] = $trace->rules;
+
+$group = ['group' => ['camelCase.x' => 'x']];
+$result['round7']['default_label'] = recordValidation($group, ['group.*' => ['min:2']]);
+$result['round7']['partial_wildcard'] = recordValidation(
+    $group,
+    ['group.*' => ['min:2']],
+    ['group.camel*.x.min' => 'Please lengthen :attribute.'],
+    ['group.camel*.x' => 'Display name'],
+);
+$result['round7']['value'] = recordValidation(
+    ['items' => $items],
+    ['items.*.name' => ['required_if:items.*.flag,go']],
+    ['required_if' => ':attribute depends on :other being :value.'],
+);
+
 echo json_encode($result, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR), "\n";
