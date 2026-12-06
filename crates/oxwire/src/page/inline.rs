@@ -150,6 +150,7 @@ pub(super) fn page(
                         key: None,
                         props: Props::new(),
                         template_attributes: true,
+                        forwarded: BTreeSet::new(),
                         slots: LayoutSlots::new(),
                         page: Some(options.load),
                     },
@@ -174,6 +175,7 @@ pub(super) fn page(
                         key: None,
                         props,
                         template_attributes: true,
+                        forwarded: BTreeSet::new(),
                         slots: LayoutSlots::new(),
                         page: None,
                     },
@@ -204,6 +206,7 @@ pub(super) fn tag(
     mut props: Props,
     slot: String,
     template_attributes: bool,
+    forwarded: BTreeSet<String>,
     request: &RequestContext<'_>,
 ) -> oxblade::error::Result<String> {
     if crate::runtime::in_lifecycle() {
@@ -241,13 +244,16 @@ pub(super) fn tag(
             if state.error.is_some() {
                 return Err(blade_error("Oxwire cannot mount after an earlier child failed"));
             }
-            if !template_attributes {
+            if !template_attributes || !forwarded.is_empty() {
                 let registration = state
                     .request
                     .runtime
                     .component(&name)
                     .ok_or_else(|| blade_error("unknown Oxwire component"))?;
-                if !props.keys().all(|key| declared_mount_prop(registration, key)) {
+                if !forwarded.iter().all(|key| declared_mount_prop(registration, key))
+                    || (!template_attributes
+                        && !props.keys().all(|key| declared_mount_prop(registration, key)))
+                {
                     return Err(blade_error(
                         "evaluated Oxwire mount maps accept only declared props",
                     ));
@@ -312,6 +318,7 @@ pub(super) fn tag(
                 key,
                 props,
                 template_attributes,
+                forwarded,
                 slots,
                 page: None,
             };

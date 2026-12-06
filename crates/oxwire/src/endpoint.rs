@@ -392,6 +392,11 @@ async fn process_update(
             memo.extra.insert("lazyLoaded".into(), Value::Bool(true));
             memo.extra.shift_remove("lazyIsolated");
             if memo.extra.shift_remove("mountPropsOnly").is_none() {
+                if let Some(Value::Array(forwarded)) = memo.extra.shift_remove("forwardedMountProps") {
+                    for name in forwarded.iter().filter_map(Value::as_str) {
+                        props.shift_remove(name);
+                    }
+                }
                 crate::page::keep_scalar_attributes(&mut memo, &mut cx, props);
             }
             true
