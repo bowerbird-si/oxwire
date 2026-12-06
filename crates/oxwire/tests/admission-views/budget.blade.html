@@ -1,0 +1,17 @@
+<main>@budgetunlimited()
+@if(mode == 'one')
+<oxwire:budget-worker key="first" :heavy="true" />
+@elseif(mode == 'two')
+<oxwire:budget-branch key="branch" />
+@elseif(mode == 'hook')
+<oxwire:budget-hook :heavy="false" :hook="true" />
+@elseif(mode == 'hook-and-view')
+<oxwire:budget-hook :heavy="true" :hook="true" />
+@elseif(mode == 'hook-view-alone')
+<oxwire:budget-hook :heavy="true" :hook="false" />
+@elseif(mode == 'bundle')
+<oxwire:budget-worker key="first" />
+<oxwire:budget-worker key="second" />
+@oxwireScripts
+@endif
+</main>

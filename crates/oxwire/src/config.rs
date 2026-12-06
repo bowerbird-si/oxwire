@@ -56,6 +56,16 @@ pub struct OxwireConfig {
     pub admission_timeout: std::time::Duration,
     /// Maximum elapsed time from admission before returning 504.
     pub render_timeout: std::time::Duration,
+    /// Optional request-wide Blade evaluation work allowance. None is unlimited.
+    ///
+    /// ```
+    /// let config = oxwire::OxwireConfig {
+    ///     work_limit: Some(oxblade::engine::RECOMMENDED_WORK_LIMIT),
+    ///     ..Default::default()
+    /// };
+    /// assert_eq!(config.work_limit, Some(1_073_741_824));
+    /// ```
+    pub work_limit: Option<usize>,
     /// Default theme selected by the Oxwire pagination view helper.
     pub pagination_theme: crate::PaginationTheme,
     /// Settings for multipart uploads and previews.
@@ -99,6 +109,7 @@ impl Default for OxwireConfig {
             render_concurrency: None,
             admission_timeout: std::time::Duration::from_secs(5),
             render_timeout: std::time::Duration::from_secs(30),
+            work_limit: None,
             pagination_theme: Default::default(),
             temporary_file_upload: Default::default(),
             max_download_bytes: 10 * 1024 * 1024,

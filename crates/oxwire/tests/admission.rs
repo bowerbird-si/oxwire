@@ -97,6 +97,16 @@ fn app(config: OxwireConfig) -> Result<Application> {
                             Ok(())
                         })
                         .unwrap_or_else(|error| panic!("{error}"))
+                        .directive_fn("budgetunlimited", |_, out, context| {
+                            let budget = context.request().budget.as_ref();
+                            if budget.is_some_and(|budget| {
+                                budget.remaining_work() == oxblade::engine::DEFAULT_WORK_LIMIT
+                            }) {
+                                out.raw("unlimited work")?;
+                            }
+                            Ok(())
+                        })
+                        .unwrap_or_else(|error| panic!("{error}"))
                         .helper(
                             "slow",
                             std::sync::Arc::new(|_| {
@@ -142,6 +152,12 @@ fn app(config: OxwireConfig) -> Result<Application> {
                 routes.get(
                     "/review-effect/{mode}",
                     oxwire::page::<ReviewEffectRoot>().handler(),
+                );
+                routes.get(
+                    "/budget/{mode}",
+                    |laravel::routing::Params(mode): laravel::routing::Params<String>| async move {
+                        oxwire::view("admission::budget", serde_json::json!({"mode": mode}))
+                    },
                 );
                 routes.get("/slow-sync", || async { oxwire::view("admission::slow", ()) });
             });
@@ -288,6 +304,10 @@ impl DeadlineProbe {
 }
 
 fn payload_request(html: &str, headers: &axum::http::HeaderMap, action: &str) -> Request<Body> {
+    bundle_request(html, headers, action, 1)
+}
+
+fn bundle_request(html: &str, headers: &axum::http::HeaderMap, action: &str, count: usize) -> Request<Body> {
     let extract = |attr: &str| {
         let needle = format!("{attr}=\"");
         let value = html
@@ -296,10 +316,22 @@ fn payload_request(html: &str, headers: &axum::http::HeaderMap, action: &str) ->
             .map(|(value, _)| value);
         value.unwrap_or_else(|| panic!("missing {attr} in {html}"))
     };
-    let snapshot = extract("wire:snapshot")
-        .replace("&quot;", "\"")
-        .replace("&#039;", "'")
-        .replace("&amp;", "&");
+    let components: Vec<_> = html
+        .split("wire:snapshot=\"")
+        .skip(1)
+        .take(count)
+        .map(|tail| {
+            let snapshot = tail
+                .split('"')
+                .next()
+                .unwrap_or_default()
+                .replace("&quot;", "\"")
+                .replace("&#039;", "'")
+                .replace("&amp;", "&");
+            serde_json::json!({"snapshot":snapshot,"updates":{},"calls":[{"method":action,"params":[]}]})
+        })
+        .collect();
+    assert_eq!(components.len(), count);
     let cookies = headers
         .get_all("set-cookie")
         .iter()
@@ -313,7 +345,7 @@ fn payload_request(html: &str, headers: &axum::http::HeaderMap, action: &str) ->
         .header("x-livewire", "")
         .body(Body::from(
             serde_json::json!({
-                "components":[{"snapshot":snapshot,"updates":{},"calls":[{"method":action,"params":[]}]}]
+                "components":components
             })
             .to_string(),
         ))
@@ -909,4 +941,135 @@ fn capture_rejects_new_mounts_and_reused_stubs_but_allows_literal_snapshot_text(
         assert_eq!(REVIEW_LEAVES.load(SeqCst), before + 1);
         Ok(())
     }))
+}
+
+#[oxwire::component(
+    template = r#"<i>@if(heavy)@let(padding = str::repeat('x', 8192)){{ str::repeat('x', 2500) }}@endif</i>"#
+)]
+#[derive(Default, Serialize, Deserialize)]
+struct BudgetWorker {
+    heavy: bool,
+}
+
+#[oxwire::actions]
+impl BudgetWorker {
+    fn mount(&mut self, heavy: Option<bool>) {
+        self.heavy = heavy.unwrap_or_default();
+    }
+
+    pub fn render_heavy(&mut self) {
+        self.heavy = true;
+    }
+}
+
+#[oxwire::component(
+    template = r#"<section><oxwire:budget-worker key="first" :heavy="true" /><oxwire:budget-worker key="second" :heavy="true" /></section>"#
+)]
+#[derive(Default, Serialize, Deserialize)]
+struct BudgetBranch {}
+
+#[oxwire::component(template = "<i>@if(heavy){{ str::repeat('x', 1800) }}@endif</i>")]
+#[derive(Default, Serialize, Deserialize)]
+struct BudgetHook {
+    heavy: bool,
+}
+
+#[oxwire::actions]
+impl BudgetHook {
+    async fn mount(&mut self, heavy: bool, hook: bool) -> Result<()> {
+        self.heavy = heavy;
+        if hook {
+            tokio::task::yield_now().await;
+            let _discarded = oxwire::render_hook_view(&laravel::view::view("admission::budget-hook", ()))?;
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn parent_and_nested_children_share_output_limit() -> Result<()> {
+    oxwire::test::run(async {
+        let router = OxwireServiceProvider::router(app(OxwireConfig {
+            max_output_bytes: 9_000,
+            ..config()
+        })?)
+        .await?;
+        let (status, html) = request(router.clone(), "/budget/one").await;
+        assert_eq!(status, 200, "{html}");
+        assert_eq!(request(router, "/budget/two").await.0, 413);
+        Ok(())
+    })
+}
+
+#[test]
+fn hook_rendered_view_spends_the_same_output_allowance() -> Result<()> {
+    oxwire::test::run(async {
+        let router = OxwireServiceProvider::router(app(OxwireConfig {
+            max_output_bytes: 6_000,
+            ..config()
+        })?)
+        .await?;
+        assert_eq!(request(router.clone(), "/budget/hook").await.0, 200);
+        assert_eq!(request(router.clone(), "/budget/hook-view-alone").await.0, 200);
+        assert_eq!(request(router, "/budget/hook-and-view").await.0, 413);
+        Ok(())
+    })
+}
+
+#[test]
+fn nested_children_share_work_limit_only_when_configured() -> Result<()> {
+    oxwire::test::run(async {
+        let capped = OxwireServiceProvider::router(app(OxwireConfig {
+            work_limit: Some(19_000),
+            ..config()
+        })?)
+        .await?;
+        let (status, html) = request(capped.clone(), "/budget/one").await;
+        assert_eq!(status, 200, "{html}");
+        assert_eq!(request(capped, "/budget/two").await.0, 413);
+
+        let unlimited = OxwireServiceProvider::router(app(config())?).await?;
+        let (status, html) = request(unlimited, "/budget/two").await;
+        assert_eq!(status, 200, "{html}");
+        assert!(html.contains("unlimited work"));
+        Ok(())
+    })
+}
+
+#[test]
+fn update_roots_share_work_and_each_update_gets_a_fresh_budget() -> Result<()> {
+    oxwire::test::run(async {
+        let router = OxwireServiceProvider::router(app(OxwireConfig {
+            work_limit: Some(19_000),
+            ..config()
+        })?)
+        .await?;
+        let initial = send(
+            router.clone(),
+            Request::get("http://app.test/budget/bundle")
+                .body(Body::empty())
+                .unwrap_or_else(|error| panic!("{error}")),
+        )
+        .await;
+        assert_eq!(initial.status(), 200);
+        let (parts, body) = initial.into_parts();
+        let body = to_bytes(body, 2_000_000).await?;
+        let html = std::str::from_utf8(&body)?;
+
+        let response = send(
+            router.clone(),
+            bundle_request(html, &parts.headers, "render_heavy", 2),
+        )
+        .await;
+        assert_eq!(response.status(), 413);
+        for _ in 0..2 {
+            let response = send(
+                router.clone(),
+                payload_request(html, &parts.headers, "render_heavy"),
+            )
+            .await;
+            assert_eq!(response.status(), 200);
+        }
+        Ok(())
+    })
 }

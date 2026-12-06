@@ -147,7 +147,7 @@ pub fn has_livewire_header(request: &laravel::http::Request) -> bool {
 }
 
 pub use config::{BindMode, OxwireConfig};
-pub use page::{Page, PageView, page, page_named, view};
+pub use page::{Page, PageView, page, page_named, render_hook_view, view};
 pub use pagination::{PaginationTheme, Paginators};
 pub use provider::OxwireServiceProvider;
 pub use routes::{BindingScope, PersistentMiddleware, PersistentPolicy};

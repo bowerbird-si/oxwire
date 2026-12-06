@@ -28,6 +28,7 @@ use oxblade::{
 use oxblade_laravel::BladeExtensions;
 
 mod inline;
+pub use inline::render_hook_view;
 use rand::distr::{Alphanumeric, SampleString as _};
 use serde_json::{Map, Value, json};
 
@@ -1492,9 +1493,7 @@ impl Render<'_> {
         } else {
             return Ok(explicit.to_owned());
         };
-        let (rendered, frame) = sync_scoped(frame, || {
-            oxblade_laravel::render_view_with_request(&view, request)
-        });
+        let (rendered, frame) = sync_scoped(frame, || inline::render_blade(&view, request));
         if !frame.captures.is_empty() {
             return Err(laravel::abort_with(
                 500,

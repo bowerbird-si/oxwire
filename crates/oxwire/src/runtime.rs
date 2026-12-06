@@ -1,5 +1,6 @@
 //! Runtime sizing and render admission.
 
+use oxblade::engine::{Limits, SharedBudget};
 use std::{
     collections::HashMap,
     future::Future,
@@ -213,6 +214,8 @@ pub(crate) struct Admission {
     cap: usize,
     wait: Duration,
     timeout: Duration,
+    blade_limits: Limits,
+    work_limit: Option<usize>,
 }
 
 impl Admission {
@@ -246,6 +249,11 @@ impl Admission {
             cap,
             wait: config.admission_timeout,
             timeout: config.render_timeout,
+            blade_limits: Limits {
+                output: config.max_output_bytes,
+                ..Limits::default()
+            },
+            work_limit: config.work_limit,
         });
         Ok(())
     }
@@ -263,8 +271,16 @@ impl Admission {
             .acquire(Kind::Render, self.cap, Instant::now() + self.wait)
             .await?;
         let deadline = Instant::now() + self.timeout;
+        let budget = SharedBudget::new(self.blade_limits);
+        let budget = match self.work_limit {
+            Some(limit) => budget.with_work_limit(limit),
+            None => budget,
+        };
         ACTIVE
-            .scope(permit, DEADLINE.scope(deadline, stage(future)))
+            .scope(
+                permit,
+                DEADLINE.scope(deadline, BLADE_BUDGET.scope(budget, stage(future))),
+            )
             .await
     }
 }
@@ -272,6 +288,7 @@ impl Admission {
 tokio::task_local! {
     static ACTIVE: Reservation;
     static DEADLINE: Instant;
+    pub(crate) static BLADE_BUDGET: SharedBudget;
     static LIFECYCLE: ();
 }
 
@@ -317,6 +334,10 @@ pub(crate) fn in_use() -> Option<(usize, usize)> {
 
 pub(crate) fn in_lifecycle() -> bool {
     LIFECYCLE.try_with(|_| ()).is_ok()
+}
+
+pub(crate) fn sync_lifecycle<T>(run: impl FnOnce() -> T) -> T {
+    LIFECYCLE.sync_scope((), run)
 }
 
 pub(crate) fn wait<T>(future: impl Future<Output = Result<T>>) -> Result<T> {

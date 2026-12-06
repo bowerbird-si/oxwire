@@ -51,7 +51,9 @@ See [getting started](docs/getting-started.md) for the application setup,
 Components mount inline as Blade reaches their tags. Return `oxwire::view(...)`
 for ordinary Blade pages with component tags. Axum requests must run on
 Laravel's standard Tokio launcher or a runtime built through
-`oxwire::build_runtime`. See [runtime and render capacity](docs/configuration.md#tokio-runtime-and-render-capacity).
+`oxwire::build_runtime`. Each admitted page or update bundle shares one Blade
+budget. Blade evaluation work is unlimited unless you set `oxwire.work_limit`.
+See [runtime and render capacity](docs/configuration.md#tokio-runtime-and-render-capacity).
 
 ## Compatibility
 
@@ -64,7 +66,7 @@ Laravel's standard Tokio launcher or a runtime built through
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-179 tests · 10 fuzz targets (counted by `kit readme`)
+183 tests · 10 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 ## Contributing

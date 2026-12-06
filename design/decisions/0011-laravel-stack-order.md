@@ -60,8 +60,10 @@ The spike showed:
 
    Every `block_on` stage runs under the render's deadline (see below).
 
-   A `block_on` call never contains a Blade render, and a Blade render never sits inside a `block_on` poll. The
-   stages alternate, so nesting works at any depth without a second blocking slot.
+   A `block_on` stage never starts another component render. The stages alternate,
+   so nesting works at any depth without a second blocking slot. A hook can
+   render a separate synchronous Blade view, but that view cannot mount Oxwire
+   components or capture Oxwire effects.
 4. **Order.** Mount, render, `rendered`, dehydrate, errors and panics happen in Livewire's order:
    - Siblings run one after another. A sibling's mount sees what an earlier sibling's dehydrate wrote.
    - A failing child stops the parent's render before any later sibling mounts.
@@ -148,8 +150,9 @@ at 8 stalled on 50 concurrent pages, even with timer-only mounts. The admission 
   - **Streamed updates:** the 504 applies only before the response is committed. Once a streamed update has
     committed its 200 and sent frames, deadline expiry ends the stream with a clean EOF and no final update,
     per the existing stream contract.
-  - Synchronous Blade work can't be interrupted, but it's bounded by the render budget and work allowance
-    (oxblade) and Oxwire's request caps (`max_mounts`, depth, aggregate output).
+  - Synchronous Blade work can't be interrupted. The Blade budget, its opt-in
+    work allowance and Oxwire's request caps (`max_mounts`, depth, aggregate
+    output) bound it.
   - **Hooks must yield.** The deadline acts only at await points and between stages. A hook that blocks
     synchronously inside its poll (a sync driver call, `std::thread::sleep`, a busy loop) holds the thread and
     the permit until it returns. The 504 comes at the next deadline check. Synchronous blocking inside hooks is
@@ -198,10 +201,28 @@ updates. It compares it byte for byte with the native app, with generated IDs an
 A `wire:ref` fixture asserts both values: the undecorated argument to `rendered` and the decorated render
 output.
 
+### Request-wide Blade budget
+
+Admission creates one Oxblade 0.3.3 `SharedBudget` for the page or update
+bundle. Each synchronous root borrows from that allowance through its
+`RequestContext`. Inline descendants inherit the local handle, including its
+active view depth and `RenderState`. Separate update roots share the allowance
+but keep separate depth, stacks and once keys.
+
+A hook or action renders a separate HTML view with `oxwire::render_hook_view`,
+which borrows from the same allowance. Laravel's ordinary `View::render` has no
+budget handoff, and Oxblade 0.3.3 inherits only active evaluation work for an
+implicit nested call. The explicit helper also covers hooks that run before
+any Blade renderer is active.
+
+`oxwire.work_limit` is opt-in. The suggested value is
+`oxblade::engine::RECOMMENDED_WORK_LIMIT`. Blade budget exhaustion uses
+Oxwire's render-limit status (413), distinct from the deadline (504).
+
 ### Sections across components
 
 In Livewire, a section that a child's view captures is visible to a later `@yield` in the parent or layout,
-because all views share one view factory. Oxblade 0.3.2's `RenderState` shares stacks and once keys, but not
+because all views share one view factory. Oxblade 0.3.3's `RenderState` shares stacks and once keys, but not
 sections ([oxblade #86](https://github.com/bowerbird-si/oxblade/issues/86)). Until #86 ships in oxblade 0.3.4:
 - this is a listed difference in the parity doc;
 - Oxwire makes no cross-component section promise.
@@ -405,7 +426,7 @@ on full page loads, not on updates. B is a strict subset with one more engine AP
 gap. A has the largest surface and the same gap.
 
 **Work if accepted:**
-- **oxblade (0.3.2, small):** the guarantee test above, plus a sentence in WP57 that prefix-handler nested
+- **oxblade (0.3.3, small):** the guarantee test above, plus a sentence in WP57 that prefix-handler nested
   renders are the supported way to compose components with shared state.
 - **Oxwire (GIN-4847 part 2):**
   - split `mount` into prepare and final render;

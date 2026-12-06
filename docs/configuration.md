@@ -32,6 +32,7 @@ The dotted names below describe fields, not environment variable names.
 | `oxwire.render_concurrency` | Half the runtime's blocking pool, capped by worker headroom | Maximum admitted pages or update bundles. Set an explicit cap with `Some(n)`. |
 | `oxwire.admission_timeout` | 5 seconds | Time a request can wait for admission before returning 503. |
 | `oxwire.render_timeout` | 30 seconds | Deadline from admission. Returns 504, or clean EOF if an update already streamed a frame. |
+| `oxwire.work_limit` | `None` (unlimited) | Optional request-wide limit on Blade evaluation work. |
 | `oxwire.max_output_bytes` | `8388608` (8 MiB) | Aggregate rendered HTML budget and, separately, total encoded stream frame budget. |
 | `oxwire.max_download_bytes` | `10485760` (10 MiB) | Maximum unencoded bytes per collected download. Livewire has no equivalent cap. |
 | `oxwire.pagination_theme` | `PaginationTheme::Tailwind` | Selects the view returned by `oxwirePaginationView()` and `oxwirePaginationView(true)`. |
@@ -175,6 +176,34 @@ blocking code through `oxwire::spawn_blocking` in hooks. A blocking job still
 counts against capacity if its render times out before the job exits. Set
 statement and connect timeouts on database and other drivers whose internal
 blocking work is not visible to Oxwire.
+
+Each admitted page or update bundle starts a fresh Blade budget. The parent,
+layout, nested components and every component in an update bundle spend from
+the same output, iteration and collection-expansion allowances. Intermediate
+Blade output counts even if it is later discarded. Oxwire also caps the final
+HTML and encoded stream frames separately.
+
+To opt in, start with 1,073,741,824 work units, the value of Oxblade's
+`oxblade::engine::RECOMMENDED_WORK_LIMIT`.
+
+```rust
+.with_config(|config, _| {
+    config.section_mut::<OxwireConfig>().work_limit = Some(1_073_741_824);
+})
+```
+
+Evaluation work measures engine operations, not elapsed time or the cost of
+application callbacks. Leaving the setting unset keeps work unlimited without
+disabling the other limits. Tighter limits set on the Blade engine still apply.
+
+For a Blade view rendered in a lifecycle hook or action, call
+`oxwire::render_hook_view(&view)` so it spends from the same allowance.
+Laravel's ordinary `View::render()` does not accept a request budget. Hook views
+cannot mount Oxwire tags or capture Oxwire effects.
+
+Blade budget exhaustion returns 413 before the response is committed. A
+committed stream ends with a clean EOF and no final update. A deadline still
+returns 504 before commitment.
 
 Current-thread runtimes fail at the first render. `LocalSet` hosts cannot be
 detected and may panic inside Tokio. Serving from a blocking job, sharing the

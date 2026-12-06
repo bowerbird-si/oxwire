@@ -2200,7 +2200,7 @@ fn parent_and_child_spend_the_same_iteration_allowance() -> TestResult {
         let router = stack_router(1).await?;
         assert_eq!(
             stack_response(&router, "/stacks-budget").await?.status(),
-            StatusCode::INTERNAL_SERVER_ERROR
+            StatusCode::PAYLOAD_TOO_LARGE
         );
         assert_eq!(BUDGET_HOOKS.load(Ordering::Relaxed), 1);
         Ok(())

@@ -1,7 +1,7 @@
 //! Synchronous Blade frames alternate with asynchronous lifecycle stages on the request task.
 
 use laravel::context::Context;
-use oxblade::engine::{Limits, RenderBudget, RenderState};
+use oxblade::engine::{RenderBudget, RenderState};
 use oxblade_laravel::{RenderedView, render_view_with_request};
 
 use super::*;
@@ -68,23 +68,56 @@ pub(super) fn html(rendered: RenderedView) -> Result<Html> {
     }
 }
 
-fn blade_budget(config: &OxwireConfig) -> RequestContext<'static> {
-    RequestContext {
-        budget: Some(
-            RenderBudget::new(Limits {
-                output: config.max_output_bytes,
-                ..Limits::default()
-            })
-            .with_render_state(RenderState::new()),
-        ),
+fn blade_request() -> Result<RequestContext<'static>> {
+    let budget = crate::runtime::BLADE_BUDGET
+        .try_with(RenderBudget::from_shared)
+        .map_err(|_| laravel::abort_with(500, "Oxwire Blade render entered without admission"))?;
+    Ok(RequestContext {
+        budget: Some(budget.with_render_state(RenderState::new())),
         ..Default::default()
-    }
+    })
+}
+
+pub(super) fn render_blade(view: &View, request: &RequestContext<'_>) -> Result<RenderedView> {
+    render_view_with_request(view, request).map_err(|error| {
+        let limit = error.chain().find_map(|cause| {
+            cause
+                .downcast_ref::<BladeError>()
+                .filter(|error| error.kind == oxblade::error::ErrorKind::Limit)
+        });
+        match limit {
+            Some(limit) => laravel::Error::new(Error::Limit.status(), limit.clone()),
+            None => error,
+        }
+    })
+}
+
+/// Renders an HTML Blade view from an admitted Oxwire lifecycle hook or action.
+///
+/// Use this instead of Laravel's ordinary `View::render` to spend from the
+/// same output, iteration, expansion and work allowance as the component views.
+/// The hook view has its own stacks and once keys. It cannot mount Oxwire tags
+/// or capture Oxwire effects.
+///
+/// ```no_run
+/// fn render_receipt() -> oxwire::Result<laravel::view::Html> {
+///     oxwire::render_hook_view(&laravel::view::view("receipt", ()))
+/// }
+/// ```
+pub fn render_hook_view(view: &View) -> Result<Html> {
+    let request = blade_request()?;
+    crate::runtime::sync_lifecycle(|| {
+        check()?;
+        let rendered = render_blade(view, &request).and_then(html);
+        check()?;
+        rendered
+    })
 }
 
 fn render_view(view: &View, request: &RequestContext<'_>, frame: Frame) -> (Result<Html>, Frame) {
     let (rendered, mut frame) = sync_scoped(frame, || {
         check()?;
-        let rendered = render_view_with_request(view, request).and_then(html);
+        let rendered = render_blade(view, request).and_then(html);
         check()?;
         rendered
     });
@@ -107,7 +140,7 @@ pub(super) fn page(
             security_request: frame.security_request.take(),
             security_context: None,
         });
-        let request = blade_budget(&runtime.config);
+        let request = blade_request()?;
         let view = match document {
             Document::View(view, _) => *view,
             Document::Full(mut options) => {
@@ -426,7 +459,7 @@ impl Render<'_> {
             let (html, hints, mut instance) = if cx.skip_render {
                 self.skipped_update(instance, cx, memo, &retained)?
             } else {
-                let request = blade_budget(&runtime.config);
+                let request = blade_request()?;
                 let state = Arc::new(RequestState {
                     runtime,
                     request: self.request.clone(),
