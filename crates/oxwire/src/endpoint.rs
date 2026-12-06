@@ -51,9 +51,21 @@ fn render_order(snapshots: &[VerifiedSnapshot]) -> Result<Vec<usize>> {
     Ok(order)
 }
 
-/// Catch update requests before the web group reads the body for CSRF. The
-/// framework's TrimStrings and ConvertEmptyStringsToNull normalize only
-/// parsed input, not these raw bytes (nor the reconstituted HTTP body).
+/// Enter the handler-free replay router before global middleware can run twice.
+#[derive(Clone, Copy)]
+pub(crate) struct ReplayIngress;
+
+impl Middleware for ReplayIngress {
+    async fn handle(&self, request: Request, next: Next) -> Result<Response> {
+        if let Some(replay) = request.extension::<Reenter>().cloned() {
+            return replay.dispatch(request).await;
+        }
+        Ok(next.run(request).await)
+    }
+}
+
+/// Catch only the matched update route before the rest of the web group
+/// reads the body for CSRF.
 #[derive(Clone)]
 pub(crate) struct Ingress(pub Arc<Runtime>);
 
@@ -62,10 +74,7 @@ struct RawUpdate(Bytes);
 
 impl Middleware for Ingress {
     async fn handle(&self, request: Request, next: Next) -> Result<Response> {
-        if let Some(replay) = request.extension::<Reenter>().cloned() {
-            return replay.dispatch(request).await;
-        }
-        if !self.0.config.is_update_route(&request) {
+        if !request.route_is(update) {
             return Ok(next.run(request).await);
         }
         let is_json = request
@@ -229,7 +238,7 @@ async fn process_update(
                 .authorize(
                     &parts,
                     client,
-                    &runtime.update_path,
+                    parts.uri.path(),
                     memo,
                     capture_route,
                     runtime.capture_security,

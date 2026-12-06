@@ -321,18 +321,26 @@ pub(crate) struct PageRender(pub Arc<Runtime>);
 
 impl Middleware for PageRender {
     async fn handle(&self, request: Request, next: Next) -> Result<Response> {
-        if self.0.config.is_update_route(&request) {
+        if request.route_is(crate::endpoint::update) {
             return Ok(next.run(request).await);
         }
         let facts = PageFacts::from_request(&request);
         let token = request
             .extension::<Session>()
             .map_or_else(String::new, Session::token);
+        let runtime = &self.0;
+        let update_path = crate::config::resolve_endpoint(&runtime.config.update_path(), |name| {
+            runtime.update_parameter.as_ref()?(&request, name)
+        });
+        #[cfg(feature = "testing")]
+        if let Some(probe) = request.extension::<crate::test::Probe>() {
+            probe.update_path(update_path.clone());
+        }
         let request = request.into_http();
         let parts = clone_parts(&request);
-        let runtime = &self.0;
         let budget = Arc::new(Budget::new(&runtime.config));
         let mut frame = Frame::new(budget.clone(), facts.origin.clone(), token, true);
+        frame.update_path = update_path;
         frame.capture_security = runtime.capture_security;
 
         let (mut response, mut frame) = scoped(frame, next.run(Request::from_http(request))).await;
@@ -416,7 +424,15 @@ impl Middleware for PageRender {
                 {
                     html.insert_str(
                         index,
-                        &assets::scripts(&runtime.config, &memo.origin, &frame.token, Scripts::Tag),
+                        &assets::scripts(
+                            &runtime.config,
+                            &memo.origin,
+                            frame.update_path.as_deref().ok_or_else(|| {
+                                laravel::abort_with(500, "Missing or invalid Oxwire update route parameter")
+                            })?,
+                            &frame.token,
+                            Scripts::Tag,
+                        ),
                     );
                 }
             }
@@ -665,6 +681,7 @@ struct Frame {
     scripts: bool,
     origin: String,
     token: String,
+    update_path: Option<String>,
     page: bool,
     inline: Option<Arc<str>>,
     placeholder: bool,
@@ -687,6 +704,7 @@ impl Frame {
             scripts: false,
             origin,
             token,
+            update_path: None,
             page,
             inline: None,
             placeholder: false,
@@ -1129,12 +1147,16 @@ fn script_directive(config: &OxwireConfig, mode: Scripts) -> oxblade::error::Res
         .try_with(|frame| {
             let mut frame = frame.borrow_mut();
             if frame.page && !std::mem::replace(&mut frame.scripts, true) {
-                assets::scripts(config, &frame.origin, &frame.token, mode)
+                let path = frame
+                    .update_path
+                    .as_deref()
+                    .ok_or_else(|| blade_error("Missing or invalid Oxwire update route parameter"))?;
+                Ok(assets::scripts(config, &frame.origin, path, &frame.token, mode))
             } else {
-                String::new()
+                Ok(String::new())
             }
         })
-        .map_err(|_| blade_error("Oxwire assets must render inside the web middleware"))
+        .map_err(|_| blade_error("Oxwire assets must render inside the web middleware"))?
 }
 
 type Kids = BTreeMap<String, ChildDescriptor>;

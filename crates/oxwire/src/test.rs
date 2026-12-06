@@ -79,6 +79,7 @@ struct Observed {
     instance: Option<Box<dyn Any + Send>>,
     view_data: Option<Value>,
     csrf: Option<String>,
+    update_path: Option<String>,
     rules: crate::ValidationErrors,
 }
 
@@ -93,6 +94,13 @@ pub(crate) struct Probe {
 impl Probe {
     fn matches(&self, memo: &Memo) -> bool {
         memo.name == self.name && self.id.as_ref().is_none_or(|id| id == &memo.id)
+    }
+
+    pub(crate) fn update_path(&self, path: Option<String>) {
+        self.observed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .update_path = path;
     }
 
     pub(crate) fn restore_rules(&self, memo: &Memo, cx: &mut Cx) {
@@ -315,6 +323,9 @@ impl<T: Component> TestBuilder<T> {
             .request(Method::GET, &mounted.page.clone(), None, extensions, false)
             .await;
         if response.status == StatusCode::OK {
+            if let Some(path) = &observed.update_path {
+                mounted.update = format!("{}{path}", mounted.origin);
+            }
             mounted.rendered = Some(observed.view_data.is_some());
             let (snapshot, effects) = mount_attributes::<T>(&response.body);
             mounted.raw_snapshot = snapshot;

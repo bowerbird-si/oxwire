@@ -14,8 +14,11 @@ use crate::Limits;
 pub struct OxwireConfig {
     /// Mount prefix for the Oxwire endpoints, such as `"/oxwire"`.
     pub path: String,
-    /// Override the update endpoint with a literal, root-relative path.
+    /// Override the update route, e.g. `Some("/{tenant}/wire/update".into())`.
+    /// Use the provider's `update_route_parameter` to supply parameter values.
     pub update_uri: Option<String>,
+    /// Serve the pinned script at a custom literal path, e.g. `Some("/assets/wire.js".into())`.
+    pub script_uri: Option<String>,
     /// Dot-delimited prefix for component views, e.g. `"oxwire"`.
     pub view_path: String,
     /// Ordered view-first component roots, relative to the app base path unless absolute.
@@ -99,6 +102,7 @@ impl Default for OxwireConfig {
         Self {
             path: "/oxwire".into(),
             update_uri: None,
+            script_uri: None,
             view_path: "oxwire".into(),
             component_locations: ["resources/views/components", "resources/views/livewire"]
                 .into_iter()
@@ -138,7 +142,7 @@ impl Default for OxwireConfig {
 }
 
 impl OxwireConfig {
-    /// The resolved update path, also advertised to the client.
+    /// The configured update path pattern, before parameter substitution.
     ///
     /// ```
     /// let config = oxwire::OxwireConfig { update_uri: Some("/actions".into()), ..Default::default() };
@@ -159,8 +163,80 @@ impl OxwireConfig {
     /// }
     /// ```
     pub fn is_update_route(&self, request: &laravel::http::Request) -> bool {
-        request.method() == laravel::http::Method::POST && request.path() == self.update_path()
+        request.method() == laravel::http::Method::POST
+            && if let Some(route) = request.current_route() {
+                route.is(crate::endpoint::update) && route.uri() == self.update_path()
+            } else {
+                let pattern = self.update_path();
+                let mut segments = request.path().split('/');
+                pattern.split('/').all(|part| {
+                    segments.next().is_some_and(|actual| {
+                        if route_parameter(part).is_some() {
+                            !actual.is_empty()
+                        } else {
+                            actual == part
+                        }
+                    })
+                }) && segments.next().is_none()
+            }
     }
+}
+
+pub(crate) fn route_parameter(segment: &str) -> Option<&str> {
+    let name = segment.strip_prefix('{')?.strip_suffix('}')?;
+    (!name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')).then_some(name)
+}
+
+pub(crate) fn valid_endpoint(path: &str, parameters: bool) -> bool {
+    let mut names = std::collections::BTreeSet::new();
+    path.strip_prefix('/').is_some_and(|path| {
+        path.split('/').all(|segment| {
+            if let Some(name) = route_parameter(segment).filter(|_| parameters) {
+                return names.insert(name);
+            }
+            !matches!(segment, "" | "." | "..")
+                && segment
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_.~".contains(&b))
+        })
+    })
+}
+
+pub(crate) fn resolve_endpoint(
+    pattern: &str,
+    mut parameter: impl FnMut(&str) -> Option<String>,
+) -> Option<String> {
+    use percent_encoding::{AsciiSet, CONTROLS, utf8_percent_encode};
+    const ESCAPE: &AsciiSet = &segment_escape();
+    // Encode one path segment, preserving only RFC 3986 unreserved characters.
+    const fn segment_escape() -> AsciiSet {
+        let mut set = CONTROLS.add(b' ');
+        let mut byte = b'!';
+        while byte < 127 {
+            if !byte.is_ascii_alphanumeric() && !matches!(byte, b'-' | b'.' | b'_' | b'~') {
+                set = set.add(byte);
+            }
+            byte += 1;
+        }
+        set
+    }
+    let mut path = String::new();
+    for segment in pattern.strip_prefix('/')?.split('/') {
+        path.push('/');
+        if let Some(name) = route_parameter(segment) {
+            let value = parameter(name)?;
+            if matches!(value.as_str(), "" | "." | "..")
+                || value.contains(['/', '\\'])
+                || value.chars().any(char::is_control)
+            {
+                return None;
+            }
+            path.push_str(&utf8_percent_encode(&value, ESCAPE).to_string());
+        } else {
+            path.push_str(segment);
+        }
+    }
+    Some(path)
 }
 
 /// Snapshot binding policy. The default retains Livewire's cross-session behavior.
@@ -180,4 +256,44 @@ pub enum BindMode {
     Session,
     /// Also bind to the resolved user and configured tenant.
     Strict,
+}
+
+#[cfg(test)]
+mod endpoint_tests {
+    use super::{resolve_endpoint, valid_endpoint};
+
+    #[test]
+    fn update_parameters_are_required_and_stay_within_one_segment() {
+        let pattern = "/{tenant}/actions/{region}";
+        assert!(valid_endpoint(pattern, true));
+        assert!(!valid_endpoint(pattern, false));
+        for invalid in [
+            "/{tenant?}/actions",
+            "/{tenant}/{tenant}",
+            "//actions",
+            "/../actions",
+            "/actions?q=x",
+            "/file.{ext}",
+        ] {
+            assert!(!valid_endpoint(invalid, true), "{invalid}");
+        }
+
+        assert_eq!(
+            resolve_endpoint(pattern, |name| Some(
+                if name == "tenant" { "café & tea#?" } else { "west" }.into()
+            )),
+            Some("/caf%C3%A9%20%26%20tea%23%3F/actions/west".into())
+        );
+        assert_eq!(
+            resolve_endpoint(pattern, |name| (name == "tenant").then(|| "orchard".into())),
+            None
+        );
+        for invalid in ["", ".", "..", "a/b", "a\\b", "a\nb"] {
+            assert_eq!(
+                resolve_endpoint("/{tenant}/actions", |_| Some(invalid.into())),
+                None,
+                "{invalid:?}"
+            );
+        }
+    }
 }
