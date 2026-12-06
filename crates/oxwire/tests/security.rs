@@ -1258,10 +1258,18 @@ fn rewriting_update_data_does_not_repeat_route_middleware() -> TestResult {
                 providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
                 providers.add(provider);
             })
+            .with_views(|views, _| {
+                views.namespace("security", laravel::embed!("tests/views"));
+            })
             .with_routing(move |routing, _| {
                 routing.web(move |routes| {
                     routes
-                        .get("/rewritten", oxwire::page::<RewrittenUpdate>().handler())
+                        .get(
+                            "/rewritten",
+                            oxwire::page::<RewrittenUpdate>()
+                                .layout("security::guard-layout")
+                                .handler(),
+                        )
                         .middleware(middleware);
                     routes.get("/seed", |session: Session| async move { session.token() });
                 });
@@ -1272,7 +1280,7 @@ fn rewriting_update_data_does_not_repeat_route_middleware() -> TestResult {
             .map_err(|error| error.to_string())?;
         let (_, cookie, _) = get(&router, "/seed", "").await?;
         let (status, cookie, html) = get(&router, "/rewritten", &cookie).await?;
-        assert_eq!(status, 200);
+        assert_eq!(status, 200, "{html}");
         let (_, cookie, csrf) = get(&router, "/seed", &cookie).await?;
         let snapshot = attribute(&html, "wire:snapshot")?;
         let before = count.load(Ordering::SeqCst);
@@ -1288,8 +1296,10 @@ fn rewriting_update_data_does_not_repeat_route_middleware() -> TestResult {
                 .to_string(),
             ))?;
         let response = router.oneshot(request).await?;
-        assert_eq!(response.status().as_u16(), 200);
-        let body: Value = serde_json::from_slice(&to_bytes(response.into_body(), 2_000_000).await?)?;
+        let status = response.status().as_u16();
+        let body = to_bytes(response.into_body(), 2_000_000).await?;
+        assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+        let body: Value = serde_json::from_slice(&body)?;
         let snapshot: Value = serde_json::from_str(
             body["components"][0]["snapshot"]
                 .as_str()
