@@ -18,7 +18,7 @@
   "bundles": {
     "normal": {
       "assetSha384": "58df645dcf594e87a5c41c4e9351c87a6b29be42d09f9cd3aa24af008b03d7b3aa53da252c614e1f92edd48a8aaafda1",
-      "initial": "<div wire:key=\"events-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;count&quot;:0,&quot;topic&quot;:7},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;events&quot;,&quot;path&quot;:&quot;events&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;events&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:{&quot;receiver&quot;:[&quot;section&quot;,&quot;d827551709e1ad5e20ee&quot;]},&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;e307cfa7e6d47b646d9a889eac1dc2c2e00ff0ce5c753e8779914cc50f008a04&quot;}\" wire:effects=\"{&quot;listeners&quot;:[&quot;runtime.7&quot;,&quot;notice.7.0&quot;,&quot;echo:public,Notice&quot;,&quot;echo-private:private,Notice&quot;,&quot;echo-presence:presence,Notice&quot;]}\" wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">0</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <button id=\"ping\" wire:click=\"ping\">Ping</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:key=\"receiver\" wire:snapshot=\"{&quot;data&quot;:{&quot;received&quot;:0},&quot;memo&quot;:{&quot;id&quot;:&quot;d827551709e1ad5e20ee&quot;,&quot;name&quot;:&quot;event-receiver&quot;,&quot;path&quot;:&quot;events&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;events&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;generatedAttributes&quot;:{&quot;x-on:saved&quot;:&quot;$wire.$parent.$refresh&quot;},&quot;children&quot;:[],&quot;parent&quot;:[&quot;273fdd106845612e7594&quot;,&quot;receiver&quot;],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;d31a8a86d6b458d920ded1dd8c3967ad2efe11b6e0e5efd6752fff01425892ca&quot;}\" wire:effects=\"{&quot;listeners&quot;:[&quot;delivery&quot;]}\" x-on:saved=\"$wire.$parent.$refresh\" wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\"><p id=\"received\">0</p><button id=\"child-save\" wire:click=\"save\">Save</button></section>\n</div>\n",
+      "initial": "<div wire:key=\"events-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;count&quot;:0,&quot;topic&quot;:7,&quot;suffixes&quot;:[[null],{&quot;s&quot;:&quot;arr&quot;}]},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;events&quot;,&quot;path&quot;:&quot;events&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;events&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:{&quot;receiver&quot;:[&quot;section&quot;,&quot;d827551709e1ad5e20ee&quot;]},&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;f699e4b6cda360340a985718b672eaab8866367bb34795c43bdb6d79120bedf9&quot;}\" wire:effects=\"{&quot;listeners&quot;:[&quot;runtime.7&quot;,&quot;notice.7.0&quot;,&quot;echo:public,Notice&quot;,&quot;echo-private:private,Notice&quot;,&quot;echo-presence:presence,Notice&quot;,&quot;nullable.&quot;]}\" wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">0</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <button id=\"ping\" wire:click=\"ping\">Ping</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:key=\"receiver\" wire:snapshot=\"{&quot;data&quot;:{&quot;received&quot;:0},&quot;memo&quot;:{&quot;id&quot;:&quot;d827551709e1ad5e20ee&quot;,&quot;name&quot;:&quot;event-receiver&quot;,&quot;path&quot;:&quot;events&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;events&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;generatedAttributes&quot;:{&quot;x-on:saved&quot;:&quot;$wire.$parent.$refresh&quot;},&quot;children&quot;:[],&quot;parent&quot;:[&quot;273fdd106845612e7594&quot;,&quot;receiver&quot;],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;d31a8a86d6b458d920ded1dd8c3967ad2efe11b6e0e5efd6752fff01425892ca&quot;}\" wire:effects=\"{&quot;listeners&quot;:[&quot;delivery&quot;]}\" x-on:saved=\"$wire.$parent.$refresh\" wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\"><p id=\"received\">0</p><button id=\"child-save\" wire:click=\"save\">Save</button></section>\n</div>\n",
       "updates": [
         {
           "request": {
@@ -31,7 +31,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":0,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"e307cfa7e6d47b646d9a889eac1dc2c2e00ff0ce5c753e8779914cc50f008a04\"}",
+                  "snapshot": "{\"data\":{\"count\":0,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"f699e4b6cda360340a985718b672eaab8866367bb34795c43bdb6d79120bedf9\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -49,7 +49,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":0,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"e307cfa7e6d47b646d9a889eac1dc2c2e00ff0ce5c753e8779914cc50f008a04\"}",
+                  "snapshot": "{\"data\":{\"count\":0,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"f699e4b6cda360340a985718b672eaab8866367bb34795c43bdb6d79120bedf9\"}",
                   "effects": {
                     "returns": [
                       null
@@ -82,7 +82,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":0,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"e307cfa7e6d47b646d9a889eac1dc2c2e00ff0ce5c753e8779914cc50f008a04\"}",
+                  "snapshot": "{\"data\":{\"count\":0,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"f699e4b6cda360340a985718b672eaab8866367bb34795c43bdb6d79120bedf9\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -105,7 +105,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":2,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"b3b67aa0e062e120bc5bfa8fb0a545fe59542c15eb75bd4bc2cfd6890f465bd6\"}",
+                  "snapshot": "{\"data\":{\"count\":2,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"4f9d69097b68e67866424b1a4c9a90ec68646578791b3b53530fef8d9458dbd7\"}",
                   "effects": {
                     "returns": [
                       null
@@ -129,7 +129,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":2,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"b3b67aa0e062e120bc5bfa8fb0a545fe59542c15eb75bd4bc2cfd6890f465bd6\"}",
+                  "snapshot": "{\"data\":{\"count\":2,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"4f9d69097b68e67866424b1a4c9a90ec68646578791b3b53530fef8d9458dbd7\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -147,7 +147,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":2,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"b3b67aa0e062e120bc5bfa8fb0a545fe59542c15eb75bd4bc2cfd6890f465bd6\"}",
+                  "snapshot": "{\"data\":{\"count\":2,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"4f9d69097b68e67866424b1a4c9a90ec68646578791b3b53530fef8d9458dbd7\"}",
                   "effects": {
                     "returns": [
                       null
@@ -227,7 +227,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":2,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"b3b67aa0e062e120bc5bfa8fb0a545fe59542c15eb75bd4bc2cfd6890f465bd6\"}",
+                  "snapshot": "{\"data\":{\"count\":2,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"4f9d69097b68e67866424b1a4c9a90ec68646578791b3b53530fef8d9458dbd7\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -245,7 +245,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":2,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"b3b67aa0e062e120bc5bfa8fb0a545fe59542c15eb75bd4bc2cfd6890f465bd6\"}",
+                  "snapshot": "{\"data\":{\"count\":2,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"4f9d69097b68e67866424b1a4c9a90ec68646578791b3b53530fef8d9458dbd7\"}",
                   "effects": {
                     "returns": [
                       null
@@ -276,7 +276,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":2,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"b3b67aa0e062e120bc5bfa8fb0a545fe59542c15eb75bd4bc2cfd6890f465bd6\"}",
+                  "snapshot": "{\"data\":{\"count\":2,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"4f9d69097b68e67866424b1a4c9a90ec68646578791b3b53530fef8d9458dbd7\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -294,7 +294,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":3,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"b68d8a40e378c0c3a3828f9284a4235c7980547d6a9a20fea58c6716c2c02ed4\"}",
+                  "snapshot": "{\"data\":{\"count\":3,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"39cd00e294954d02bca0c80e8ab800df8545966978dadb4265ab214d344c9f76\"}",
                   "effects": {
                     "returns": [
                       null
@@ -318,7 +318,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":3,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"b68d8a40e378c0c3a3828f9284a4235c7980547d6a9a20fea58c6716c2c02ed4\"}",
+                  "snapshot": "{\"data\":{\"count\":3,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"39cd00e294954d02bca0c80e8ab800df8545966978dadb4265ab214d344c9f76\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -336,7 +336,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":3,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"b68d8a40e378c0c3a3828f9284a4235c7980547d6a9a20fea58c6716c2c02ed4\"}",
+                  "snapshot": "{\"data\":{\"count\":3,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"39cd00e294954d02bca0c80e8ab800df8545966978dadb4265ab214d344c9f76\"}",
                   "effects": {
                     "returns": [
                       null
@@ -367,7 +367,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":3,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"b68d8a40e378c0c3a3828f9284a4235c7980547d6a9a20fea58c6716c2c02ed4\"}",
+                  "snapshot": "{\"data\":{\"count\":3,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"39cd00e294954d02bca0c80e8ab800df8545966978dadb4265ab214d344c9f76\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -385,7 +385,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":4,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"64e798e253eb1e645d0f8678fd8294ba9953b4edb78dceb7ccbb11e49ca2216b\"}",
+                  "snapshot": "{\"data\":{\"count\":4,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"b7b972bc11868ec529c4da2bedd0efb555590d824158f27a9b46490bd9a131c9\"}",
                   "effects": {
                     "returns": [
                       null
@@ -457,7 +457,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":4,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"64e798e253eb1e645d0f8678fd8294ba9953b4edb78dceb7ccbb11e49ca2216b\"}",
+                  "snapshot": "{\"data\":{\"count\":4,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"b7b972bc11868ec529c4da2bedd0efb555590d824158f27a9b46490bd9a131c9\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -475,7 +475,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":4,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"64e798e253eb1e645d0f8678fd8294ba9953b4edb78dceb7ccbb11e49ca2216b\"}",
+                  "snapshot": "{\"data\":{\"count\":4,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"b7b972bc11868ec529c4da2bedd0efb555590d824158f27a9b46490bd9a131c9\"}",
                   "effects": {
                     "returns": [
                       null
@@ -499,7 +499,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":4,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"64e798e253eb1e645d0f8678fd8294ba9953b4edb78dceb7ccbb11e49ca2216b\"}",
+                  "snapshot": "{\"data\":{\"count\":4,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"b7b972bc11868ec529c4da2bedd0efb555590d824158f27a9b46490bd9a131c9\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -524,7 +524,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":5,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"173b2284c5192b24dd888e63ae95d9a5eb797da618a5afec53f6e173b03338fe\"}",
+                  "snapshot": "{\"data\":{\"count\":5,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"fc9b38e8b6bbb6222628c76d4bf368cbdeebbe62039ed602eeed6069913036e8\"}",
                   "effects": {
                     "returns": [
                       null
@@ -548,7 +548,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":5,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"173b2284c5192b24dd888e63ae95d9a5eb797da618a5afec53f6e173b03338fe\"}",
+                  "snapshot": "{\"data\":{\"count\":5,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"fc9b38e8b6bbb6222628c76d4bf368cbdeebbe62039ed602eeed6069913036e8\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -573,7 +573,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":7,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"124b5abf60b5d6dd7a68974498d0b07a8a393082af3d7d0d89ccedcb8789f04a\"}",
+                  "snapshot": "{\"data\":{\"count\":7,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"e89ab7d538ba5534bb047544945fa962a7a2625260fe6c9a5dec08a77aeb33c8\"}",
                   "effects": {
                     "returns": [
                       null
@@ -597,7 +597,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":7,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"124b5abf60b5d6dd7a68974498d0b07a8a393082af3d7d0d89ccedcb8789f04a\"}",
+                  "snapshot": "{\"data\":{\"count\":7,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"e89ab7d538ba5534bb047544945fa962a7a2625260fe6c9a5dec08a77aeb33c8\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -622,7 +622,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":10,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"e4804390f78927c732c5095259b631806c95b1d92bd16e64211ddb826866a977\"}",
+                  "snapshot": "{\"data\":{\"count\":10,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"a8c9c4c662d0b6593a8dc0f26950720c4b5a193a4d46b61b6277bc956c6ad4b8\"}",
                   "effects": {
                     "returns": [
                       null
@@ -646,7 +646,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":10,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"e4804390f78927c732c5095259b631806c95b1d92bd16e64211ddb826866a977\"}",
+                  "snapshot": "{\"data\":{\"count\":10,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"a8c9c4c662d0b6593a8dc0f26950720c4b5a193a4d46b61b6277bc956c6ad4b8\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -667,7 +667,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":11,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"00f5c1196871b7ce20a3f302e33f5836d85e9018d96224caf08f315249b0abc3\"}",
+                  "snapshot": "{\"data\":{\"count\":11,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"3787bc280c69e9f43d2e62f17db92a359ac0e84edfc45038834b62265c677c6a\"}",
                   "effects": {
                     "returns": [
                       null
@@ -691,7 +691,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":11,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"00f5c1196871b7ce20a3f302e33f5836d85e9018d96224caf08f315249b0abc3\"}",
+                  "snapshot": "{\"data\":{\"count\":11,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"3787bc280c69e9f43d2e62f17db92a359ac0e84edfc45038834b62265c677c6a\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -711,12 +711,57 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":13,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"90b04a3d53fdb62be6c1378208ae7cf4587723cacdc1d8d2fd46b743828c2e13\"}",
+                  "snapshot": "{\"data\":{\"count\":13,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"6c41fc3701414fddb0beb71f11534356b90d9f7b2ad92c751b36830facdd013f\"}",
                   "effects": {
                     "returns": [
                       null
                     ],
                     "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">13</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <button id=\"ping\" wire:click=\"ping\">Ping</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":13,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"6c41fc3701414fddb0beb71f11534356b90d9f7b2ad92c751b36830facdd013f\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "__dispatch",
+                      "params": [
+                        "nullable.",
+                        {}
+                      ],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":14,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"384ae41093f4d50c56784a131abb69eb6446a24529c91921716de0f901e7f05c\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">14</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <button id=\"ping\" wire:click=\"ping\">Ping</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n"
                   }
                 }
               ],
@@ -732,7 +777,7 @@
     },
     "csp": {
       "assetSha384": "0e1f20b7010c0e642526db47fb6c56c1e59acc8c337580596423d283f30468414fd168820a47ee0fb2eedeff4793965e",
-      "initial": "<div wire:key=\"events-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;count&quot;:0,&quot;topic&quot;:7},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;events&quot;,&quot;path&quot;:&quot;events&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;events&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:{&quot;receiver&quot;:[&quot;section&quot;,&quot;d827551709e1ad5e20ee&quot;]},&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;e307cfa7e6d47b646d9a889eac1dc2c2e00ff0ce5c753e8779914cc50f008a04&quot;}\" wire:effects=\"{&quot;listeners&quot;:[&quot;runtime.7&quot;,&quot;notice.7.0&quot;,&quot;echo:public,Notice&quot;,&quot;echo-private:private,Notice&quot;,&quot;echo-presence:presence,Notice&quot;]}\" wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">0</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <button id=\"ping\" wire:click=\"ping\">Ping</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:key=\"receiver\" wire:snapshot=\"{&quot;data&quot;:{&quot;received&quot;:0},&quot;memo&quot;:{&quot;id&quot;:&quot;d827551709e1ad5e20ee&quot;,&quot;name&quot;:&quot;event-receiver&quot;,&quot;path&quot;:&quot;events&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;events&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;generatedAttributes&quot;:{&quot;x-on:saved&quot;:&quot;$wire.$parent.$refresh&quot;},&quot;children&quot;:[],&quot;parent&quot;:[&quot;273fdd106845612e7594&quot;,&quot;receiver&quot;],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;d31a8a86d6b458d920ded1dd8c3967ad2efe11b6e0e5efd6752fff01425892ca&quot;}\" wire:effects=\"{&quot;listeners&quot;:[&quot;delivery&quot;]}\" x-on:saved=\"$wire.$parent.$refresh\" wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\"><p id=\"received\">0</p><button id=\"child-save\" wire:click=\"save\">Save</button></section>\n</div>\n",
+      "initial": "<div wire:key=\"events-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;count&quot;:0,&quot;topic&quot;:7,&quot;suffixes&quot;:[[null],{&quot;s&quot;:&quot;arr&quot;}]},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;events&quot;,&quot;path&quot;:&quot;events&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;events&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:{&quot;receiver&quot;:[&quot;section&quot;,&quot;d827551709e1ad5e20ee&quot;]},&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;f699e4b6cda360340a985718b672eaab8866367bb34795c43bdb6d79120bedf9&quot;}\" wire:effects=\"{&quot;listeners&quot;:[&quot;runtime.7&quot;,&quot;notice.7.0&quot;,&quot;echo:public,Notice&quot;,&quot;echo-private:private,Notice&quot;,&quot;echo-presence:presence,Notice&quot;,&quot;nullable.&quot;]}\" wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">0</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <button id=\"ping\" wire:click=\"ping\">Ping</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:key=\"receiver\" wire:snapshot=\"{&quot;data&quot;:{&quot;received&quot;:0},&quot;memo&quot;:{&quot;id&quot;:&quot;d827551709e1ad5e20ee&quot;,&quot;name&quot;:&quot;event-receiver&quot;,&quot;path&quot;:&quot;events&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;events&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;generatedAttributes&quot;:{&quot;x-on:saved&quot;:&quot;$wire.$parent.$refresh&quot;},&quot;children&quot;:[],&quot;parent&quot;:[&quot;273fdd106845612e7594&quot;,&quot;receiver&quot;],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;d31a8a86d6b458d920ded1dd8c3967ad2efe11b6e0e5efd6752fff01425892ca&quot;}\" wire:effects=\"{&quot;listeners&quot;:[&quot;delivery&quot;]}\" x-on:saved=\"$wire.$parent.$refresh\" wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\"><p id=\"received\">0</p><button id=\"child-save\" wire:click=\"save\">Save</button></section>\n</div>\n",
       "updates": [
         {
           "request": {
@@ -745,7 +790,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":0,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"e307cfa7e6d47b646d9a889eac1dc2c2e00ff0ce5c753e8779914cc50f008a04\"}",
+                  "snapshot": "{\"data\":{\"count\":0,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"f699e4b6cda360340a985718b672eaab8866367bb34795c43bdb6d79120bedf9\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -763,7 +808,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":0,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"e307cfa7e6d47b646d9a889eac1dc2c2e00ff0ce5c753e8779914cc50f008a04\"}",
+                  "snapshot": "{\"data\":{\"count\":0,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"f699e4b6cda360340a985718b672eaab8866367bb34795c43bdb6d79120bedf9\"}",
                   "effects": {
                     "returns": [
                       null
@@ -796,7 +841,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":0,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"e307cfa7e6d47b646d9a889eac1dc2c2e00ff0ce5c753e8779914cc50f008a04\"}",
+                  "snapshot": "{\"data\":{\"count\":0,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"f699e4b6cda360340a985718b672eaab8866367bb34795c43bdb6d79120bedf9\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -819,7 +864,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":2,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"b3b67aa0e062e120bc5bfa8fb0a545fe59542c15eb75bd4bc2cfd6890f465bd6\"}",
+                  "snapshot": "{\"data\":{\"count\":2,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"4f9d69097b68e67866424b1a4c9a90ec68646578791b3b53530fef8d9458dbd7\"}",
                   "effects": {
                     "returns": [
                       null
@@ -843,7 +888,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":2,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"b3b67aa0e062e120bc5bfa8fb0a545fe59542c15eb75bd4bc2cfd6890f465bd6\"}",
+                  "snapshot": "{\"data\":{\"count\":2,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"4f9d69097b68e67866424b1a4c9a90ec68646578791b3b53530fef8d9458dbd7\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -861,7 +906,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":2,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"b3b67aa0e062e120bc5bfa8fb0a545fe59542c15eb75bd4bc2cfd6890f465bd6\"}",
+                  "snapshot": "{\"data\":{\"count\":2,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"4f9d69097b68e67866424b1a4c9a90ec68646578791b3b53530fef8d9458dbd7\"}",
                   "effects": {
                     "returns": [
                       null
@@ -941,7 +986,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":2,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"b3b67aa0e062e120bc5bfa8fb0a545fe59542c15eb75bd4bc2cfd6890f465bd6\"}",
+                  "snapshot": "{\"data\":{\"count\":2,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"4f9d69097b68e67866424b1a4c9a90ec68646578791b3b53530fef8d9458dbd7\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -959,7 +1004,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":2,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"b3b67aa0e062e120bc5bfa8fb0a545fe59542c15eb75bd4bc2cfd6890f465bd6\"}",
+                  "snapshot": "{\"data\":{\"count\":2,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"4f9d69097b68e67866424b1a4c9a90ec68646578791b3b53530fef8d9458dbd7\"}",
                   "effects": {
                     "returns": [
                       null
@@ -990,7 +1035,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":2,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"b3b67aa0e062e120bc5bfa8fb0a545fe59542c15eb75bd4bc2cfd6890f465bd6\"}",
+                  "snapshot": "{\"data\":{\"count\":2,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"4f9d69097b68e67866424b1a4c9a90ec68646578791b3b53530fef8d9458dbd7\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -1008,7 +1053,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":3,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"b68d8a40e378c0c3a3828f9284a4235c7980547d6a9a20fea58c6716c2c02ed4\"}",
+                  "snapshot": "{\"data\":{\"count\":3,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"39cd00e294954d02bca0c80e8ab800df8545966978dadb4265ab214d344c9f76\"}",
                   "effects": {
                     "returns": [
                       null
@@ -1032,7 +1077,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":3,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"b68d8a40e378c0c3a3828f9284a4235c7980547d6a9a20fea58c6716c2c02ed4\"}",
+                  "snapshot": "{\"data\":{\"count\":3,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"39cd00e294954d02bca0c80e8ab800df8545966978dadb4265ab214d344c9f76\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -1050,7 +1095,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":3,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"b68d8a40e378c0c3a3828f9284a4235c7980547d6a9a20fea58c6716c2c02ed4\"}",
+                  "snapshot": "{\"data\":{\"count\":3,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"39cd00e294954d02bca0c80e8ab800df8545966978dadb4265ab214d344c9f76\"}",
                   "effects": {
                     "returns": [
                       null
@@ -1081,7 +1126,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":3,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"b68d8a40e378c0c3a3828f9284a4235c7980547d6a9a20fea58c6716c2c02ed4\"}",
+                  "snapshot": "{\"data\":{\"count\":3,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"39cd00e294954d02bca0c80e8ab800df8545966978dadb4265ab214d344c9f76\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -1099,7 +1144,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":4,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"64e798e253eb1e645d0f8678fd8294ba9953b4edb78dceb7ccbb11e49ca2216b\"}",
+                  "snapshot": "{\"data\":{\"count\":4,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"b7b972bc11868ec529c4da2bedd0efb555590d824158f27a9b46490bd9a131c9\"}",
                   "effects": {
                     "returns": [
                       null
@@ -1171,7 +1216,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":4,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"64e798e253eb1e645d0f8678fd8294ba9953b4edb78dceb7ccbb11e49ca2216b\"}",
+                  "snapshot": "{\"data\":{\"count\":4,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"b7b972bc11868ec529c4da2bedd0efb555590d824158f27a9b46490bd9a131c9\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -1189,7 +1234,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":4,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"64e798e253eb1e645d0f8678fd8294ba9953b4edb78dceb7ccbb11e49ca2216b\"}",
+                  "snapshot": "{\"data\":{\"count\":4,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"b7b972bc11868ec529c4da2bedd0efb555590d824158f27a9b46490bd9a131c9\"}",
                   "effects": {
                     "returns": [
                       null
@@ -1213,7 +1258,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":4,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"64e798e253eb1e645d0f8678fd8294ba9953b4edb78dceb7ccbb11e49ca2216b\"}",
+                  "snapshot": "{\"data\":{\"count\":4,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"b7b972bc11868ec529c4da2bedd0efb555590d824158f27a9b46490bd9a131c9\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -1238,7 +1283,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":5,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"173b2284c5192b24dd888e63ae95d9a5eb797da618a5afec53f6e173b03338fe\"}",
+                  "snapshot": "{\"data\":{\"count\":5,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"fc9b38e8b6bbb6222628c76d4bf368cbdeebbe62039ed602eeed6069913036e8\"}",
                   "effects": {
                     "returns": [
                       null
@@ -1262,7 +1307,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":5,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"173b2284c5192b24dd888e63ae95d9a5eb797da618a5afec53f6e173b03338fe\"}",
+                  "snapshot": "{\"data\":{\"count\":5,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"fc9b38e8b6bbb6222628c76d4bf368cbdeebbe62039ed602eeed6069913036e8\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -1287,7 +1332,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":7,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"124b5abf60b5d6dd7a68974498d0b07a8a393082af3d7d0d89ccedcb8789f04a\"}",
+                  "snapshot": "{\"data\":{\"count\":7,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"e89ab7d538ba5534bb047544945fa962a7a2625260fe6c9a5dec08a77aeb33c8\"}",
                   "effects": {
                     "returns": [
                       null
@@ -1311,7 +1356,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":7,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"124b5abf60b5d6dd7a68974498d0b07a8a393082af3d7d0d89ccedcb8789f04a\"}",
+                  "snapshot": "{\"data\":{\"count\":7,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"e89ab7d538ba5534bb047544945fa962a7a2625260fe6c9a5dec08a77aeb33c8\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -1336,7 +1381,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":10,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"e4804390f78927c732c5095259b631806c95b1d92bd16e64211ddb826866a977\"}",
+                  "snapshot": "{\"data\":{\"count\":10,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"a8c9c4c662d0b6593a8dc0f26950720c4b5a193a4d46b61b6277bc956c6ad4b8\"}",
                   "effects": {
                     "returns": [
                       null
@@ -1360,7 +1405,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":10,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"e4804390f78927c732c5095259b631806c95b1d92bd16e64211ddb826866a977\"}",
+                  "snapshot": "{\"data\":{\"count\":10,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"a8c9c4c662d0b6593a8dc0f26950720c4b5a193a4d46b61b6277bc956c6ad4b8\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -1381,7 +1426,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":11,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"00f5c1196871b7ce20a3f302e33f5836d85e9018d96224caf08f315249b0abc3\"}",
+                  "snapshot": "{\"data\":{\"count\":11,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"3787bc280c69e9f43d2e62f17db92a359ac0e84edfc45038834b62265c677c6a\"}",
                   "effects": {
                     "returns": [
                       null
@@ -1405,7 +1450,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":11,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"00f5c1196871b7ce20a3f302e33f5836d85e9018d96224caf08f315249b0abc3\"}",
+                  "snapshot": "{\"data\":{\"count\":11,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"3787bc280c69e9f43d2e62f17db92a359ac0e84edfc45038834b62265c677c6a\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -1425,12 +1470,57 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"count\":13,\"topic\":7},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"90b04a3d53fdb62be6c1378208ae7cf4587723cacdc1d8d2fd46b743828c2e13\"}",
+                  "snapshot": "{\"data\":{\"count\":13,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"6c41fc3701414fddb0beb71f11534356b90d9f7b2ad92c751b36830facdd013f\"}",
                   "effects": {
                     "returns": [
                       null
                     ],
                     "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">13</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <button id=\"ping\" wire:click=\"ping\">Ping</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":13,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"6c41fc3701414fddb0beb71f11534356b90d9f7b2ad92c751b36830facdd013f\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "__dispatch",
+                      "params": [
+                        "nullable.",
+                        {}
+                      ],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"count\":14,\"topic\":7,\"suffixes\":[[null],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"events\",\"path\":\"events\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"events\",\"domain\":null},\"release\":\"a-a-a\",\"children\":{\"receiver\":[\"section\",\"d827551709e1ad5e20ee\"]},\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"384ae41093f4d50c56784a131abb69eb6446a24529c91921716de0f901e7f05c\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"events\">\n    <p id=\"count\">14</p>\n    <button id=\"publish\" wire:click=\"publish\">Publish</button>\n    <button id=\"target\" wire:click=\"targeted\">Target</button>\n    <button id=\"ref\" wire:click=\"reference\">Ref</button>\n    <button id=\"el\" wire:click=\"element\">Element</button>\n    <button id=\"ping\" wire:click=\"ping\">Ping</button>\n    <span id=\"sink\" wire:ref=\"sink\" x-on:ping=\"$wire.ping()\"></span>\n    <section wire:id=\"d827551709e1ad5e20ee\" wire:name=\"event-receiver\" wire:key=\"receiver\"></section></div>\n"
                   }
                 }
               ],

@@ -603,7 +603,9 @@ async fn process_update(
                 .await?;
             memo.extra.insert("lazyLoaded".into(), Value::Bool(true));
             memo.extra.shift_remove("lazyIsolated");
-            crate::page::keep_scalar_attributes(&mut memo, &mut cx, props);
+            if memo.extra.shift_remove("mountPropsOnly").is_none() {
+                crate::page::keep_scalar_attributes(&mut memo, &mut cx, props);
+            }
             true
         } else {
             instance.hook(Lifecycle::Boot, &mut cx).await?;

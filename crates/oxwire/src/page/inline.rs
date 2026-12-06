@@ -157,6 +157,7 @@ pub(super) fn page(
                         name: options.name.clone(),
                         key: None,
                         props: Props::new(),
+                        template_attributes: true,
                         slots: LayoutSlots::new(),
                         page: Some(options.load),
                     },
@@ -181,6 +182,7 @@ pub(super) fn page(
                         name,
                         key: None,
                         props,
+                        template_attributes: true,
                         slots: LayoutSlots::new(),
                         page: None,
                     },
@@ -242,6 +244,7 @@ pub(super) fn tag(
     name: String,
     mut props: Props,
     slot: String,
+    template_attributes: bool,
     request: &RequestContext<'_>,
 ) -> oxblade::error::Result<String> {
     if crate::runtime::in_lifecycle() {
@@ -249,14 +252,18 @@ pub(super) fn tag(
             "Oxwire component tags cannot render inside a lifecycle hook",
         ));
     }
-    let key = props
-        .shift_remove("wire:key")
-        .or_else(|| props.shift_remove("key"))
-        .and_then(|value| match value {
-            Value::String(s) => Some(s),
-            Value::Number(n) => Some(n.to_string()),
-            _ => None,
-        });
+    let key = template_attributes
+        .then(|| {
+            props
+                .shift_remove("wire:key")
+                .or_else(|| props.shift_remove("key"))
+                .and_then(|value| match value {
+                    Value::String(s) => Some(s),
+                    Value::Number(n) => Some(n.to_string()),
+                    _ => None,
+                })
+        })
+        .flatten();
     let (state, budget, memo, depth, parent, encoded, mut slots) = FRAME
         .try_with(|frame| {
             let mut frame = frame.borrow_mut();
@@ -275,6 +282,18 @@ pub(super) fn tag(
                 .ok_or_else(|| blade_error("Oxwire tags require an admitted view or component route"))?;
             if state.error.is_some() {
                 return Err(blade_error("Oxwire cannot mount after an earlier child failed"));
+            }
+            if !template_attributes {
+                let registration = state
+                    .request
+                    .runtime
+                    .component(&name)
+                    .ok_or_else(|| blade_error("unknown Oxwire component"))?;
+                if !props.keys().all(|key| declared_mount_prop(registration, key)) {
+                    return Err(blade_error(
+                        "evaluated Oxwire mount maps accept only declared props",
+                    ));
+                }
             }
             let key = key.clone().unwrap_or_else(|| {
                 let index = state
@@ -345,6 +364,7 @@ pub(super) fn tag(
                 name,
                 key,
                 props,
+                template_attributes,
                 slots,
                 page: None,
             };

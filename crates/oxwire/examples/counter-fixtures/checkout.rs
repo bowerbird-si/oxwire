@@ -216,6 +216,18 @@ impl Checkout {
                     )
                     .field("items.a", [("required", Rule::required())]),
             ),
+            (
+                json!({"a.b": {"name": "kept", "extra": true}}),
+                ValidationRules::new()
+                    .field(
+                        "items",
+                        [("array", Rule::required_keys(std::iter::empty::<&str>()))],
+                    )
+                    .field(
+                        "items.*.name",
+                        [("required", Rule::required()), ("max", Rule::max_length(4))],
+                    ),
+            ),
         ];
         let mut projections = Vec::new();
         for (items, rules) in cases {

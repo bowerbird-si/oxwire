@@ -583,8 +583,9 @@ impl Counter {
   Component state must be `Send` (and `Sync` when `with` is async), the same contract Laravel for Rust puts on
   handlers.
 - **Mount parameters** are the tag's props, matched by name (kebab-case `:start-at` matches `start_at`).
-  Missing `Option` parameters are `None`; a missing required one is a render error naming the prop. Props that
-  match no parameter and no field become the component's `attributes` bag, as in Livewire 4.
+  Missing `Option` parameters are `None`; a missing required one is a render error naming the prop. Unmatched
+  scalar attributes named on a template tag become the component's `attributes` bag. Evaluated mount maps
+  and tag spreads can supply declared props, but their keys cannot become attributes or mount directives.
 
 ### Actions, arguments and the context
 
@@ -940,7 +941,7 @@ pub fn routes(r: &mut Router) {
   replaces the generated root markup from the model render hook, as in Livewire 4.4.11.
 - **Slots** (`<oxwire:comment :comment="comment">…<oxwire:slot name="actions">…</oxwire:slot></oxwire:comment>`,
   rendered in the parent's scope and sent as `slotFragments` when the child is stubbed), **attribute
-  forwarding** (unmatched props as `attributes`, `memo.attributes`), **`@event` listeners on child tags**
+  forwarding** (unclaimed template attributes as `attributes`, `memo.attributes`), **`@event` listeners on child tags**
   (`<oxwire:edit-post @saved="$refresh" />`), **`wire:ref`**, **dynamic components**
   (`<oxwire:dynamic-component :is="name" />`) and **recursive components** behave as in Livewire 4.
   With the current Oxblade tag spelling, pass named slots as `<x-oxwire-slot name="actions">` and

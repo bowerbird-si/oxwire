@@ -10,12 +10,14 @@ struct Notice {
 pub struct Events {
     count: i32,
     topic: i32,
+    suffixes: Vec<Option<bool>>,
 }
 
 #[oxwire::actions]
 impl Events {
     pub fn mount(&mut self) {
         self.topic = 7;
+        self.suffixes = vec![None];
     }
 
     fn get_listeners(&self) -> Vec<(String, &'static str)> {
@@ -53,6 +55,11 @@ impl Events {
     #[on("echo-presence:presence,Notice")]
     fn receive_broadcast(&mut self, notice: Notice) {
         self.count += notice.amount;
+    }
+
+    #[on("nullable.{suffixes.0}")]
+    pub fn receive_nullable(&mut self) {
+        self.count += 1;
     }
 
     pub fn ping(&mut self) {

@@ -16,6 +16,11 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 - **Breaking:** Exhaustive `OxwireConfig` literals must set `script_uri: None`
   to keep the default asset route, or use `..Default::default()`.
 
+- Evaluated mount maps and attribute spreads accept declared props only.
+  Move forwarded HTML attributes, keys and mount directives onto the
+  component tag. Existing signed snapshots expire so they cannot replay
+  attributes admitted by the previous policy.
+
 ### Added
 
 - Resolve required segments in a custom update route from request-local defaults.

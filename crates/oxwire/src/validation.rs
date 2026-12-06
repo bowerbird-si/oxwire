@@ -264,25 +264,46 @@ impl ValidationRules {
         &mut self.fields[index].1
     }
 
-    fn compile(&self, input: &Props, only: Option<&str>, tagged: bool) -> (FrameworkRules, ProjectedFields) {
+    fn compile(
+        &self,
+        input: &Props,
+        only: Option<&str>,
+        tagged: bool,
+    ) -> (FrameworkRules, ProjectedFields, LiteralFields) {
         let mut rules = FrameworkRules::new();
         let mut fields = ProjectedFields::new();
+        let mut literals = LiteralFields::default();
         for (pattern, field) in &self.fields {
             if field.rules.is_empty() || only.is_some_and(|path| !matches_path(pattern, path)) {
                 continue;
             }
-            for path in concrete_fields(input, pattern) {
-                if only.is_some_and(|only| !matches_path(only, &path)) {
+            for segments in concrete_fields(input, pattern) {
+                if only.is_some_and(|only| !matches_segments(only, &segments)) {
                     continue;
                 }
+                let path = segments.join(".");
+                let literal = segments.iter().any(|key| key.contains('.'));
+                let target = if literal {
+                    literals.alias(input, &self.fields, &segments)
+                } else {
+                    path.clone()
+                };
                 rules = rules.field(
-                    &path,
+                    &target,
                     field.rules.iter().map(|(name, rule)| {
                         if tagged {
                             return rule.clone().message(name);
                         }
                         let lookup = format!("{path}.{name}");
-                        match lookup_pattern(&self.messages, &lookup)
+                        match self
+                            .messages
+                            .get(&lookup)
+                            .map(String::as_str)
+                            .or_else(|| {
+                                let mut keys = segments.clone();
+                                keys.push(name.clone());
+                                lookup_pattern(&self.messages, &lookup, &keys)
+                            })
                             .or_else(|| self.messages.get(name).map(String::as_str))
                         {
                             Some(message) => rule.clone().message(message),
@@ -290,20 +311,22 @@ impl ValidationRules {
                         }
                     }),
                 );
-                if let Some(label) = lookup_pattern(&self.attributes, &path) {
-                    rules = rules.label(&path, label);
+                if let Some(label) = lookup_pattern(&self.attributes, &path, &segments) {
+                    rules = rules.label(&target, label);
+                } else if literal {
+                    rules = rules.label(&target, &path);
                 }
                 if field.nullable {
-                    rules = rules.nullable(&path);
+                    rules = rules.nullable(&target);
                 }
                 let prune = field
                     .rules
                     .iter()
                     .any(|(name, _)| matches!(name.as_str(), "array" | "list"));
-                *fields.entry(path).or_default() |= prune;
+                *fields.entry(segments).or_default() |= prune;
             }
         }
-        (rules, fields)
+        (rules, fields, literals)
     }
 
     fn with_defaults(mut self, defaults: impl FnOnce() -> Self) -> Self {
@@ -336,18 +359,25 @@ impl ValidationRules {
     }
 }
 
-fn lookup_pattern<'a>(map: &'a BTreeMap<String, String>, key: &str) -> Option<&'a str> {
+fn lookup_pattern<'a>(map: &'a BTreeMap<String, String>, key: &str, segments: &[String]) -> Option<&'a str> {
     map.get(key)
         .or_else(|| {
             map.iter()
-                .find(|(pattern, _)| matches_path(pattern, key))
-                .map(|(_, v)| v)
+                .find(|(pattern, _)| matches_segments(pattern, segments))
+                .map(|(_, value)| value)
         })
         .map(String::as_str)
 }
 
 fn matches_path(pattern: &str, path: &str) -> bool {
-    let mut keys = path.split('.');
+    matches_keys(pattern, path.split('.'))
+}
+
+fn matches_segments(pattern: &str, path: &[String]) -> bool {
+    matches_keys(pattern, path.iter().map(String::as_str))
+}
+
+fn matches_keys<'a>(pattern: &str, mut keys: impl Iterator<Item = &'a str>) -> bool {
     pattern
         .split('.')
         .all(|segment| keys.next().is_some_and(|key| segment == "*" || segment == key))
@@ -374,18 +404,22 @@ pub(crate) fn matches_error(mut pattern: &str, mut key: &str) -> bool {
     key.ends_with(pattern)
 }
 
-fn concrete_fields(input: &Props, pattern: &str) -> Vec<String> {
+fn concrete_fields(input: &Props, pattern: &str) -> Vec<Vec<String>> {
     fn expand(
         value: Option<&Value>,
         mut rest: std::str::Split<'_, char>,
-        prefix: String,
-        paths: &mut Vec<String>,
+        prefix: &mut Vec<String>,
+        paths: &mut Vec<Vec<String>>,
     ) {
         let Some(key) = rest.next() else {
-            paths.push(prefix);
+            paths.push(prefix.clone());
             return;
         };
-        let mut next = |key: &str, value| expand(value, rest.clone(), qualified(&prefix, key), paths);
+        let mut next = |key: &str, value| {
+            prefix.push(key.to_owned());
+            expand(value, rest.clone(), prefix, paths);
+            prefix.pop();
+        };
         match (key, value) {
             ("*", Some(Value::Array(values))) => {
                 for (i, value) in values.iter().enumerate() {
@@ -402,13 +436,68 @@ fn concrete_fields(input: &Props, pattern: &str) -> Vec<String> {
         }
     }
 
-    let (root, tail) = pattern.split_once('.').unwrap_or((pattern, ""));
-    if tail.is_empty() {
-        vec![root.into()]
-    } else {
-        let mut paths = Vec::new();
-        expand(input.get(root), tail.split('.'), root.into(), &mut paths);
-        paths
+    let mut keys = pattern.split('.');
+    let root = keys.next().unwrap_or_default();
+    let mut paths = Vec::new();
+    expand(input.get(root), keys, &mut vec![root.into()], &mut paths);
+    paths
+}
+
+fn read_segments<'a>(input: &'a Props, path: &[String]) -> Option<&'a Value> {
+    let (root, tail) = path.split_first()?;
+    tail.iter()
+        .try_fold(input.get(root)?, |value, key| at(value, key))
+}
+
+// Laravel for Rust only accepts dot-delimited field paths. Give each
+// literal-dot path an unambiguous validator alias without renaming any
+// input keys (parent and custom rules must still see the original data).
+#[derive(Default)]
+struct LiteralFields(indexmap::IndexMap<Vec<String>, String>);
+
+impl LiteralFields {
+    fn alias(&mut self, input: &Props, declarations: &[(String, FieldRules)], path: &[String]) -> String {
+        if let Some(alias) = self.0.get(path) {
+            return alias.clone();
+        }
+        let mut alias = format!("__oxwire_literal_{}", self.0.len());
+        while [&alias, &format!("{alias}_confirmation")].iter().any(|name| {
+            input.contains_key(name.as_str())
+                || declarations
+                    .iter()
+                    .any(|(field, _)| field.split('.').next() == Some(name.as_str()))
+        }) {
+            alias.push('_');
+        }
+        self.0.insert(path.to_vec(), alias.clone());
+        alias
+    }
+
+    fn input<'a>(&self, input: &'a Props) -> std::borrow::Cow<'a, Props> {
+        if self.0.is_empty() {
+            return std::borrow::Cow::Borrowed(input);
+        }
+        let mut mapped = input.clone();
+        for (path, alias) in &self.0 {
+            if let Some(value) = read_segments(input, path) {
+                mapped.insert(alias.clone(), value.clone());
+            }
+            let mut confirmation = path.clone();
+            if let Some(key) = confirmation.last_mut() {
+                key.push_str("_confirmation");
+            }
+            if let Some(value) = read_segments(input, &confirmation) {
+                mapped.insert(format!("{alias}_confirmation"), value.clone());
+            }
+        }
+        std::borrow::Cow::Owned(mapped)
+    }
+
+    fn display_path(&self, field: &str) -> String {
+        self.0
+            .iter()
+            .find(|(_, alias)| alias.as_str() == field)
+            .map_or_else(|| field.to_owned(), |(path, _)| path.join("."))
     }
 }
 
@@ -487,7 +576,7 @@ fn scoped_input(input: Props, pattern: &str, only: &str) -> Props {
 
 // Effective, concrete rules in validator order. The flag is true for plain
 // Laravel `array` or `list` rules, not parameterized array rules.
-type ProjectedFields = indexmap::IndexMap<String, bool>;
+type ProjectedFields = indexmap::IndexMap<Vec<String>, bool>;
 
 fn validated_input(input: &Props, fields: &ProjectedFields) -> Props {
     #[derive(Default)]
@@ -521,23 +610,18 @@ fn validated_input(input: &Props, fields: &ProjectedFields) -> Props {
     // parent only when the expanded rules contain at least one descendant.
     let parents: std::collections::HashSet<_> = fields
         .keys()
-        .flat_map(|path| path.match_indices('.').map(|(index, _)| &path[..index]))
+        .flat_map(|path| (1..path.len()).map(|length| &path[..length]))
         .collect();
     let mut root = Projection::default();
     for (field, prune) in fields {
-        let mut keys = field.split('.');
-        let first = keys.next().unwrap_or_default();
-        let Some(value) = input
-            .get(first)
-            .and_then(|value| keys.clone().try_fold(value, at))
-        else {
+        let Some(value) = read_segments(input, field) else {
             continue;
         };
-        if *prune && !value.is_null() && parents.contains(field.as_str()) {
+        if *prune && !value.is_null() && parents.contains(field.as_slice()) {
             continue;
         }
-        let mut node = root.children.entry(first).or_default();
-        for key in keys {
+        let mut node = &mut root;
+        for key in field {
             node = node.children.entry(key).or_default();
         }
         node.selected = true;
@@ -832,22 +916,31 @@ impl ValidationPlan {
         {
             self.input = scoped_input(self.input, pattern, only);
         }
-        let (rules, fields) = self.rules.compile(&self.input, self.only.as_deref(), false);
-        let mut errors = match rules.validate(&self.input).await {
+        let (rules, fields, literals) = self.rules.compile(&self.input, self.only.as_deref(), false);
+        let input = literals.input(&self.input);
+        let mut errors = match rules.validate(&input).await {
             Ok(()) => ValidationErrors::new(),
             Err(ValidationError::Failed(error)) => return Err(error),
-            Err(ValidationError::Invalid(errors)) => errors
-                .errors()
-                .iter()
-                .map(|(field, messages)| (field.clone(), messages.clone()))
-                .collect(),
+            Err(ValidationError::Invalid(errors)) => {
+                let mut mapped = ValidationErrors::new();
+                for (field, messages) in errors.errors() {
+                    mapped
+                        .entry(literals.display_path(field))
+                        .or_default()
+                        .extend(messages.iter().cloned());
+                }
+                mapped
+            }
         };
         #[cfg(feature = "testing")]
         if cx.testing && !errors.is_empty() {
-            let (tagged, _) = self.rules.compile(&self.input, self.only.as_deref(), true);
-            if let Err(ValidationError::Invalid(tags)) = tagged.validate(&self.input).await {
+            let (tagged, _, _) = self.rules.compile(&self.input, self.only.as_deref(), true);
+            if let Err(ValidationError::Invalid(tags)) = tagged.validate(&input).await {
                 for (field, names) in tags.errors() {
-                    cx.failed_rules.insert(qualified(prefix, field), names.clone());
+                    cx.failed_rules
+                        .entry(qualified(prefix, &literals.display_path(field)))
+                        .or_default()
+                        .extend(names.iter().cloned());
                 }
             }
         }
@@ -972,7 +1065,7 @@ mod tests {
                 .field("items", parent)
                 .field("items.*.name", child),
         ] {
-            let (_, fields) = rules.compile(&input, None, false);
+            let (_, fields, _) = rules.compile(&input, None, false);
             assert_eq!(
                 json!(validated_input(&input, &fields)),
                 json!({
@@ -984,14 +1077,47 @@ mod tests {
         let rules = ValidationRules::new()
             .field("items", [("list", Rule::list())])
             .field("items.*.name", [("required", Rule::required())]);
-        let (_, fields) = rules.compile(&input, Some("items"), false);
+        let (_, fields, _) = rules.compile(&input, Some("items"), false);
         assert_eq!(validated_input(&input, &fields), input);
 
         let rules = ValidationRules::new()
             .field("items", [("list", Rule::list())])
             .field("items.*.details.*.name", [("required", Rule::required())]);
-        let (_, fields) = rules.compile(&input, None, false);
+        let (_, fields, _) = rules.compile(&input, None, false);
         assert_eq!(validated_input(&input, &fields), input);
+    }
+
+    #[tokio::test]
+    async fn dotted_wildcard_keys_are_projected_and_actually_validated() {
+        let input = Props::from_iter([(
+            "items".into(),
+            json!({
+                "a.b": {"name": "longer", "extra": true},
+                "a": {"b": {"name": "ok"}},
+            }),
+        )]);
+        let rules = ValidationRules::new()
+            .field(
+                "items",
+                [("array", Rule::required_keys(std::iter::empty::<&str>()))],
+            )
+            .field("items.*.name", [("max", Rule::max_length(4))])
+            .messages(BTreeMap::from([("items.*.name.max".into(), "Too long.".into())]));
+        let (compiled, fields, literals) = rules.compile(&input, None, false);
+        let Err(ValidationError::Invalid(errors)) = compiled.validate(&literals.input(&input)).await else {
+            panic!("literal key skipped validation");
+        };
+        let (name, messages) = errors
+            .errors()
+            .iter()
+            .next()
+            .unwrap_or_else(|| panic!("missing error"));
+        assert_eq!(literals.display_path(name), "items.a.b.name");
+        assert_eq!(messages, &["Too long."]);
+        assert_eq!(
+            json!(validated_input(&input, &fields)),
+            json!({"items": {"a.b": {"name": "longer"}}})
+        );
     }
 
     #[test]

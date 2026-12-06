@@ -302,6 +302,9 @@ async fn router(policy: Option<Policy>, static_route: bool, use_directive: bool)
                         .defer()
                         .handler(),
                 );
+                routes.get("/attribute-parent", || async {
+                    oxwire::view("oxwire-test::attribute-parent", ())
+                });
                 routes.get("/stored", || async { oxwire::view("oxwire-test::stored", ()) });
                 routes.get(
                     "/stored/corrupt",
@@ -330,6 +333,7 @@ async fn router(policy: Option<Policy>, static_route: bool, use_directive: bool)
         .map_err(|error| error.to_string())?)
 }
 
+#[derive(Clone)]
 struct Page {
     token: String,
     snapshot: String,
@@ -1302,6 +1306,7 @@ struct JsonPanel {
     value: i32,
     protected_calls: i32,
     listener_suffix: Option<bool>,
+    listener_entries: Vec<Option<bool>>,
 }
 
 impl Default for JsonPanel {
@@ -1310,6 +1315,7 @@ impl Default for JsonPanel {
             value: 0,
             protected_calls: 0,
             listener_suffix: Some(false),
+            listener_entries: vec![None],
         }
     }
 }
@@ -1385,6 +1391,11 @@ impl JsonPanel {
 
     #[on("optional.{listener_suffix}")]
     fn listen_optional(&mut self) {}
+
+    #[on("entry.{listener_entries.0}")]
+    fn listen_entry(&mut self, amount: i32) {
+        self.value += amount;
+    }
 
     #[js]
     pub fn client_only(&self) -> &'static str {
@@ -1516,7 +1527,7 @@ fn bundled_json_errors_preserve_status_and_action_index() -> TestResult {
         let router = effects_router().await?;
         let page = page(&router, "/actions", None).await?;
         let initial: Value = serde_json::from_str(&page.snapshot)?;
-        assert_eq!(initial["memo"]["release"], "o3-a-2-p1");
+        assert_eq!(initial["memo"]["release"], "o4-a-2-p1");
         assert_eq!(initial["memo"]["isolate"], true);
         assert_eq!(
             initial["memo"]["json"],
@@ -1550,7 +1561,7 @@ fn bundled_json_errors_preserve_status_and_action_index() -> TestResult {
         let snapshot: Value = serde_json::from_str(result["snapshot"].as_str().ok_or("snapshot missing")?)?;
         assert_eq!(
             snapshot["data"],
-            json!({"value": 5, "protected_calls": 0, "listener_suffix": false})
+            json!({"value": 5, "protected_calls": 0, "listener_suffix": false, "listener_entries": [[null], {"s":"arr"}]})
         );
         assert_eq!(snapshot["memo"]["kids"], initial["memo"]["kids"]);
         assert_eq!(snapshot["memo"]["children"], initial["memo"]["children"]);
@@ -1598,8 +1609,8 @@ fn persistence_rejects_signed_snapshots_from_both_intermediate_formats() -> Test
         let page = page(&router, "/actions", None).await?;
         let keys = oxwire::SnapshotKeys::new(b"0123456789abcdef0123456789abcdef", &[])?;
         let snapshot = keys.verify(&page.snapshot)?;
-        assert_eq!(snapshot.memo().release, "o3-a-2-p1");
-        for release in ["o2-a-2-p1", "o3-a-2"] {
+        assert_eq!(snapshot.memo().release, "o4-a-2-p1");
+        for release in ["o3-a-2-p1", "o4-a-2"] {
             let mut memo = snapshot.memo().clone();
             memo.release = release.to_owned();
             let signed = keys.sign(&memo, snapshot.child_hints(), snapshot.encoded_data())?;
@@ -1665,21 +1676,47 @@ fn listener_binding_and_download_effects() -> TestResult {
 }
 
 #[test]
-fn event_placeholder_distinguishes_false_from_null() -> TestResult {
+fn event_placeholder_distinguishes_missing_properties_and_null_array_entries() -> TestResult {
     oxwire::test::run(async {
+        let oracle: Value = serde_json::from_str(include_str!(
+            "../../../conformance/native/event-placeholders/nullable.json"
+        ))?;
         let router = effects_router().await?;
         let page = page(&router, "/actions", None).await?;
-        let calls = json!([action("__dispatch", json!(["optional.", []]))]);
-        let valid = component(&page, json!({}), calls.clone());
-        assert_eq!(
-            send(&router, &page, &page.token, vec![valid]).await?.status(),
-            200
+        let response = router
+            .clone()
+            .oneshot(HttpRequest::get(format!("{ORIGIN}/actions")).body(Body::empty())?)
+            .await?;
+        let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
+        let listeners: Value = serde_json::from_str(&attribute(&html, "wire:effects")?)?;
+        for key in ["false_property", "null_entry"] {
+            assert!(
+                listeners["listeners"]
+                    .as_array()
+                    .ok_or("missing listeners")?
+                    .contains(&oracle[key])
+            );
+        }
+        let call = json!([action("__dispatch", json!([oracle["null_entry"], [3]]))]);
+        let valid = component(&page, json!({}), call.clone());
+        let result = update(&router, &page, vec![valid]).await?;
+        assert!(
+            result["components"][0]["effects"]["html"]
+                .as_str()
+                .ok_or("missing HTML")?
+                .contains(">3")
         );
-        let missing = component(&page, json!({"listener_suffix": null}), calls);
-        assert_eq!(
-            send(&router, &page, &page.token, vec![missing]).await?.status(),
-            500
-        );
+        for (case, input) in [
+            ("null_property", json!({"listener_suffix": null})),
+            ("missing_entry", json!({"listener_entries": []})),
+        ] {
+            let invalid = component(&page, input, call.clone());
+            assert_eq!(oracle[case], Value::Null);
+            assert_eq!(
+                send(&router, &page, &page.token, vec![invalid]).await?.status(),
+                500
+            );
+        }
         Ok(())
     })
 }
@@ -1895,6 +1932,92 @@ fn blade_effect_keys_follow_template_sites_not_rendered_bodies() -> TestResult {
                 serde_json::from_str(component["snapshot"].as_str().ok_or("missing snapshot")?)?;
             assert_eq!(after["memo"]["scripts"], before["memo"]["scripts"]);
             assert_eq!(after["memo"]["assets"], before["memo"]["assets"]);
+        }
+        Ok(())
+    })
+}
+
+#[oxwire::component(template = r#"<main>
+@if(mode == 'directive')
+@oxwire('attribute-child', options)
+@elseif(mode == 'tag')
+<oxwire:attribute-child :label="options.label" data-template="owned" />
+@elseif(mode == 'spread')
+@component('oxwire-test::attribute-forwarder', {attributes: options})
+@endcomponent
+@elseif(mode == 'defaults')
+<span {{ oxwireAttributes(options) }}>defaults</span>
+@endif
+</main>"#)]
+#[derive(Serialize, Deserialize, Default)]
+struct AttributeParent {
+    mode: String,
+    #[wire(leaf)]
+    options: serde_json::Value,
+}
+
+#[oxwire::component(
+    template = r#"<section {{ attributes }}><i {{ oxwireAttributes({class: 'default'}) }}>{{ label }}</i></section>"#
+)]
+#[derive(Serialize, Deserialize, Default)]
+struct AttributeChild {
+    label: String,
+}
+
+#[test]
+fn mount_attribute_names_cannot_come_from_hydrated_props() -> TestResult {
+    oxwire::test::run(async {
+        let router = router(None, false, false).await?;
+        let initial = page(&router, "/attribute-parent", None).await?;
+        for (mode, count) in [("directive", 0), ("spread", 0), ("tag", 2)] {
+            let input = component(
+                &initial,
+                json!({"mode":mode,"options":{"label":"declared"}}),
+                json!([]),
+            );
+            let result = update(&router, &initial, vec![input]).await?;
+            let html = result["components"][0]["effects"]["html"]
+                .as_str()
+                .ok_or("missing HTML")?;
+            assert!(html.contains(">declared</i>"), "{html}");
+            assert_eq!(html.matches(r#"data-template="owned""#).count(), count);
+        }
+        // Persist the map in a normal update, then mount using that signed
+        // parent state on the next request. The marker value is inert.
+        for key in [
+            "data-update-uri",
+            "DATA-MODULE-URL",
+            " data-csrf",
+            "data-csrf\t",
+            "OnClick",
+            "wire:click",
+            "x-data",
+            "@saved",
+            "ｏnclick",
+            "data‐csrf",
+            "class=extra",
+            "class\"extra",
+            "class'extra",
+            "class>extra",
+            "class/extra",
+            "data-arbitrary",
+            "class",
+        ] {
+            let input = component(&initial, json!({"options":{(key):"marker"}}), json!([]));
+            let result = update(&router, &initial, vec![input]).await?;
+            let mut hydrated = initial.clone();
+            hydrated.snapshot = result["components"][0]["snapshot"]
+                .as_str()
+                .ok_or("missing snapshot")?
+                .into();
+            for mode in ["directive", "spread", "defaults"] {
+                if mode == "defaults" && key == "class" {
+                    continue;
+                }
+                let input = component(&hydrated, json!({"mode":mode}), json!([]));
+                let response = send(&router, &hydrated, &hydrated.token, vec![input]).await?;
+                assert_eq!(response.status(), 500, "{mode}: {key}");
+            }
         }
         Ok(())
     })
