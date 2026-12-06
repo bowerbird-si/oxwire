@@ -798,6 +798,13 @@ fn boot_rejects_zero_timeouts_and_blade_limits() -> Result<()> {
                 },
             ),
             (
+                "max_output_bytes",
+                OxwireConfig {
+                    max_output_bytes: 0,
+                    ..config()
+                },
+            ),
+            (
                 "max_blade_iterations",
                 OxwireConfig {
                     max_blade_iterations: 0,

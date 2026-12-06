@@ -33,9 +33,9 @@ The dotted names below describe fields, not environment variable names.
 | `oxwire.admission_timeout` | 5 seconds | Time a request can wait for admission before returning 503. |
 | `oxwire.render_timeout` | 30 seconds | Deadline from admission. Returns 504, or clean EOF if an update already streamed a frame. |
 | `oxwire.work_limit` | `None` (unlimited) | Optional request-wide limit on Blade evaluation work. Zero is rejected at boot. |
-| `oxwire.max_output_bytes` | `8388608` (8 MiB) | Request-wide Blade output allowance, including intermediate output. Nested output is charged again at each enclosing level. The same value independently caps final HTML and total encoded stream frames. |
-| `oxwire.max_blade_iterations` | `100000` | Total Blade loop iterations per request. Zero is rejected at boot. |
-| `oxwire.max_blade_expansions` | `100000` | Total Blade collection expansion entries per request. Zero is rejected at boot. |
+| `oxwire.max_output_bytes` | `8388608` (8 MiB) | Request-wide Blade output allowance, including intermediate output. Nested output is charged again at each enclosing level. The same value independently caps final HTML and total encoded stream frames. Zero is rejected at boot. |
+| `oxwire.max_blade_iterations` | `100000` | Total Blade loop iterations per request. Zero is rejected at boot. Each single render is still capped by the Blade engine's own limit (100,000 by default), so raising this above it raises only the request-wide total. |
+| `oxwire.max_blade_expansions` | `100000` | Total Blade collection expansion entries per request. Zero is rejected at boot. Each single render is still capped by the Blade engine's own limit (100,000 by default), so raising this above it raises only the request-wide total. |
 | `oxwire.max_download_bytes` | `10485760` (10 MiB) | Maximum unencoded bytes per collected download. Livewire has no equivalent cap. |
 | `oxwire.pagination_theme` | `PaginationTheme::Tailwind` | Selects the view returned by `oxwirePaginationView()` and `oxwirePaginationView(true)`. |
 | `oxwire.payload` | `Limits::default()` | Update envelope limits below. |
@@ -203,7 +203,9 @@ For a Blade view rendered in a lifecycle hook or action, call
 Laravel's ordinary `View::render()` does not accept a request budget. Hook views
 cannot mount Oxwire tags or capture Oxwire effects.
 
-Blade budget exhaustion returns 413 before the response is committed. A
+Blade budget exhaustion returns 413 before the response is committed. Oxblade
+0.3.3 does not yet tell budget limits apart from template limits (span size,
+nesting depth), so a template that hits one of those also returns 413. A
 committed stream ends with a clean EOF and no final update. A deadline still
 returns 504 before commitment.
 

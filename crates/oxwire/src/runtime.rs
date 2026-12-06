@@ -235,6 +235,7 @@ impl Admission {
         }
         for (setting, value) in [
             ("work_limit", config.work_limit),
+            ("max_output_bytes", Some(config.max_output_bytes)),
             ("max_blade_iterations", Some(config.max_blade_iterations)),
             ("max_blade_expansions", Some(config.max_blade_expansions)),
         ] {

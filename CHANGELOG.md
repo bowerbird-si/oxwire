@@ -68,7 +68,6 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 - **Breaking:** Blade limits now span the entire update bundle instead of resetting
   for each root. Before the response is committed, Blade limit errors return 413
   where they previously returned 500.
-
 - **Breaking:** Exhaustive `OxwireConfig` struct literals must supply `pagination_theme`.
   Add `pagination_theme: PaginationTheme::Tailwind` or use `..Default::default()`.
 - With cleanup enabled, successful local upload finalization opportunistically
