@@ -213,6 +213,19 @@ struct IntegerShapeProbe {
     value: Option<Handwritten>,
 }
 
+#[oxwire::component(template = r#"<main>
+@if(mode == 'directive')
+@oxwire('integer-shape-probe', {value: 7})
+@elseif(mode == 'spread')
+@component('security::guard-child-spread', {attributes: {value: 7}})
+@endcomponent
+@endif
+</main>"#)]
+#[derive(Deserialize, Serialize, Default)]
+struct ChildShapeParent {
+    mode: String,
+}
+
 impl Hooks for IntegerShapeProbe {
     fn boot(&mut self, _: &mut Cx) -> Result<()> {
         shape_event("boot");
@@ -379,6 +392,14 @@ async fn router(
                             .handler(),
                     )
                     .middleware(IntegerRoute);
+                routes
+                    .get(
+                        "/child-shape",
+                        oxwire::page::<ChildShapeParent>()
+                            .layout("security::guard-layout")
+                            .handler(),
+                    )
+                    .middleware(IntegerRoute);
                 routes.get("/login", login_form);
                 routes.get("/as-one", login_one);
                 routes.get("/as-two", login_two);
@@ -454,6 +475,19 @@ async fn commit_updates(
     snapshot: &str,
     updates: Value,
 ) -> TestResult<u16> {
+    Ok(send_updates(router, cookie, token, snapshot, updates)
+        .await?
+        .status()
+        .as_u16())
+}
+
+async fn send_updates(
+    router: &axum::Router,
+    cookie: &str,
+    token: &str,
+    snapshot: &str,
+    updates: Value,
+) -> TestResult<axum::response::Response> {
     let request = HttpRequest::post(format!("{ORIGIN}/oxwire/update"))
         .header(header::COOKIE, cookie)
         .header(header::CONTENT_TYPE, "application/json")
@@ -465,7 +499,7 @@ async fn commit_updates(
             })
             .to_string(),
         ))?;
-    Ok(router.clone().oneshot(request).await?.status().as_u16())
+    Ok(router.clone().oneshot(request).await?)
 }
 
 #[test]
@@ -513,6 +547,52 @@ fn handwritten_wire_shape_and_validator_wait_for_binding_route_and_guard() -> Te
             404
         );
         assert_eq!(take_shape_events(), ["route"]);
+        Ok(())
+    })
+}
+
+#[test]
+fn child_prop_discovery_waits_for_the_child_guard_before_calling_wire() -> TestResult {
+    oxwire::test::run(async {
+        let router = router(
+            BindMode::Session,
+            "memory",
+            Arc::new(tokio::sync::Barrier::new(2)),
+        )
+        .await?;
+        let _recording = SHAPE_RECORDING.lock().await;
+
+        for mode in ["directive", "spread"] {
+            let (status, owner, html) = get(&router, "/child-shape", "").await?;
+            assert_eq!(status, 200, "{html}");
+            let initial = attribute(&html, "wire:snapshot")?;
+            let (_, owner, token) = get(&router, "/seed", &owner).await?;
+            let show_child = json!({"mode": mode});
+            take_shape_events();
+
+            let response = send_updates(&router, &owner, &token, &initial, show_child.clone()).await?;
+            let status = response.status();
+            let body = to_bytes(response.into_body(), 2_000_000).await?;
+            assert_eq!(status, 200, "{mode}: {}", String::from_utf8_lossy(&body));
+            let mounted: Value = serde_json::from_slice(&body)?;
+            let retained = mounted["components"][0]["snapshot"]
+                .as_str()
+                .ok_or("parent snapshot")?;
+            let events = take_shape_events();
+            assert!(events.starts_with(&["route", "guard"]), "{mode}: {events:?}");
+            assert!(events.contains(&"shape"), "{mode}: {events:?}");
+
+            let (_, owner, token) = get(&router, "/revoke", &owner).await?;
+            assert_eq!(commit(&router, &owner, &token, retained).await?, 200, "{mode}");
+            assert_eq!(take_shape_events(), ["route"], "{mode}: retained");
+
+            assert_eq!(
+                commit_updates(&router, &owner, &token, &initial, show_child).await?,
+                403,
+                "{mode}"
+            );
+            assert_eq!(take_shape_events(), ["route", "guard"], "{mode}: fresh");
+        }
         Ok(())
     })
 }

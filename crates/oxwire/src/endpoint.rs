@@ -666,7 +666,9 @@ async fn process_update(
             let Some(approved) = approved else {
                 continue;
             };
-            let bound = if let Some((inner, _)) = &model_seed {
+            let bound = if let Some((inner, _)) = &model_seed
+                && path.segments().first() == Some(&inner.as_str())
+            {
                 let current = instance
                     .get(&checked_path(inner, runtime)?)
                     .map_err(|error| protocol(error.into()))?;

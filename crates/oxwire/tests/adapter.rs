@@ -2131,7 +2131,11 @@ fn mount_attribute_names_cannot_come_from_hydrated_props() -> TestResult {
                     json!([]),
                 );
                 let response = send(&router, &initial, &initial.token, vec![input]).await?;
-                assert_eq!(response.status(), 500, "{mode}: {key}");
+                assert_eq!(
+                    response.status(),
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "{mode}: {key}"
+                );
             }
         }
         // Persist the map in a normal update, then mount using that signed
@@ -2170,7 +2174,11 @@ fn mount_attribute_names_cannot_come_from_hydrated_props() -> TestResult {
                 }
                 let input = component(&hydrated, json!({"mode":mode}), json!([]));
                 let response = send(&router, &hydrated, &hydrated.token, vec![input]).await?;
-                assert_eq!(response.status(), 500, "{mode}: {key}");
+                assert_eq!(
+                    response.status(),
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "{mode}: {key}"
+                );
             }
         }
         Ok(())
@@ -2206,6 +2214,7 @@ struct NamespaceChild {
     amount: i32,
     #[modelable]
     value: String,
+    note: String,
 }
 
 #[oxwire::actions]
@@ -2284,9 +2293,56 @@ fn namespace_tags_share_props_slots_keys_and_model_binding_and_finalize_document
         assert_eq!(modern, legacy);
         assert_eq!(modern.len(), 2);
         assert_eq!(modern[0]["bindings"], json!({ "text": "value" }));
-        assert_eq!(modern[0]["data"], json!({ "amount": 5, "value": "from parent" }));
+        assert_eq!(
+            modern[0]["data"],
+            json!({ "amount": 5, "value": "from parent", "note": "" })
+        );
         assert_eq!(modern[0]["key"], json!(oxwire::encode_child_key("child")));
         assert_eq!(modern[1]["key"], json!(oxwire::encode_child_key("second")));
+        Ok(())
+    })
+}
+
+#[test]
+fn sibling_edit_keeps_the_parent_seeded_modelable_value_in_a_bundle() -> TestResult {
+    oxwire::test::run(async {
+        let router = router(None, false, false).await?;
+        let request = HttpRequest::get(format!("{ORIGIN}/namespace-new")).body(Body::empty())?;
+        let response = router.clone().oneshot(request).await?;
+        assert_eq!(response.status(), StatusCode::OK);
+        let cookies = response_cookies(&response);
+        let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
+        let parent = Page {
+            token: attribute(&html, "data-csrf")?,
+            snapshot: attribute(&html, "wire:snapshot")?,
+            cookies,
+        };
+        let (_, first_child) = html.split_once("<section ").ok_or("missing child")?;
+        let child = Page {
+            snapshot: attribute(first_child, "wire:snapshot")?,
+            ..parent.clone()
+        };
+
+        // SupportAttributes dispatches the modelable finisher only for the
+        // bound property. The later sibling finisher must not restore "browser".
+        let result = update(
+            &router,
+            &parent,
+            vec![
+                component(&parent, json!({"text": "parent"}), json!([])),
+                component(&child, json!({"value": "browser", "note": "edited"}), json!([])),
+            ],
+        )
+        .await?;
+        let snapshot: Value = serde_json::from_str(
+            result["components"][1]["snapshot"]
+                .as_str()
+                .ok_or("missing child snapshot")?,
+        )?;
+        assert_eq!(
+            snapshot["data"],
+            json!({"amount": 5, "value": "parent", "note": "edited"})
+        );
         Ok(())
     })
 }

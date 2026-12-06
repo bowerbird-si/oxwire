@@ -64,6 +64,30 @@ impl FrameState {
             selected_html: None,
         }
     }
+
+    fn reject_attribute_name(&mut self) -> BladeError {
+        // Blade's diagnostic crosses the view adapter. Preserve the HTTP
+        // response on this frame, just like an error from a nested child.
+        self.error
+            .get_or_insert_with(|| laravel::abort_with(422, INVALID_ATTRIBUTE_NAME));
+        blade_error(INVALID_ATTRIBUTE_NAME)
+    }
+}
+
+const INVALID_ATTRIBUTE_NAME: &str = "invalid Oxwire mount or default attribute name";
+
+pub(super) fn reject_attribute_name() -> BladeError {
+    FRAME
+        .try_with(|frame| {
+            frame
+                .borrow_mut()
+                .dispatch
+                .as_mut()
+                .map(FrameState::reject_attribute_name)
+        })
+        .ok()
+        .flatten()
+        .unwrap_or_else(|| blade_error(INVALID_ATTRIBUTE_NAME))
 }
 
 pub(super) fn html(rendered: RenderedView) -> Result<Html> {
@@ -88,15 +112,27 @@ pub(super) fn render_blade(view: &View, request: &RequestContext<'_>) -> Result<
 }
 
 fn blade_failure(error: laravel::Error) -> laravel::Error {
-    let limit = error.chain().find_map(|cause| {
-        cause
-            .downcast_ref::<BladeError>()
-            .filter(|error| error.kind == oxblade::error::ErrorKind::Limit)
-    });
-    match limit {
-        Some(limit) => laravel::Error::new(Error::Limit.status(), limit.clone()),
-        None => error,
+    for cause in error.chain() {
+        let Some(blade) = cause.downcast_ref::<BladeError>() else {
+            continue;
+        };
+        let status = match blade.kind {
+            ErrorKind::Limit => Error::Limit.status(),
+            // Oxblade validates names when building an attribute bag,
+            // before a spread reaches the Oxwire helper. Its Render
+            // diagnostic carries the message and optional source location.
+            ErrorKind::Render => {
+                let message = blade.message.split(" at ").next().unwrap_or_default();
+                if message != oxblade::attributes::AttributeError::InvalidName.to_string() {
+                    continue;
+                }
+                422
+            }
+            _ => continue,
+        };
+        return laravel::Error::new(status, blade.clone());
     }
+    error
 }
 
 /// Renders an HTML Blade view from an admitted Oxwire lifecycle hook or action.
@@ -292,13 +328,10 @@ pub(super) fn tag(
                     .runtime
                     .component(&name)
                     .ok_or_else(|| blade_error("unknown Oxwire component"))?;
-                if !forwarded.iter().all(|key| declared_mount_prop(registration, key))
-                    || (!template_attributes
-                        && !props.keys().all(|key| declared_mount_prop(registration, key)))
-                {
-                    return Err(blade_error(
-                        "evaluated Oxwire mount maps accept only declared props",
-                    ));
+                let layout = state.request.runtime.mount_layout(registration);
+                let declared = |key: &String| layout.is_some_and(|layout| layout.declares(key));
+                if !forwarded.iter().all(declared) || (!template_attributes && !props.keys().all(declared)) {
+                    return Err(state.reject_attribute_name());
                 }
             }
             let key = key.clone().unwrap_or_else(|| {

@@ -13,7 +13,6 @@ use axum::{
     http::request::Parts,
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use heck::ToKebabCase as _;
 use laravel::{
     http::{Middleware, Next, Request, Response, StatusCode, header},
     session::Session,
@@ -995,9 +994,7 @@ fn render_tag(
         valid_mount_prop_name(prop) && (name != "dynamic-component" || !prop.eq_ignore_ascii_case("is"))
     };
     if !forwarded.iter().all(valid) || (!template_attributes && !props.keys().all(valid)) {
-        return Err(blade_error(
-            "evaluated Oxwire mount maps accept only declared props",
-        ));
+        return Err(inline::reject_attribute_name());
     }
     let name = tag_name(name, &mut props)?;
     inline::tag(name, props, slot, template_attributes, forwarded, request)
@@ -1079,14 +1076,12 @@ fn forwarded_attributes<'a>(args: &[BladeValue<'a>]) -> oxblade::error::Result<B
     let mut names = Vec::new();
     for (name, _) in entries {
         let ArrayKey::String(name) = name else {
-            return Err(blade_error(
-                "evaluated Oxwire mount maps accept only declared props",
-            ));
+            return Err(inline::reject_attribute_name());
         };
         let name = std::str::from_utf8(name)
             .ok()
             .filter(|name| valid_mount_prop_name(name))
-            .ok_or_else(|| blade_error("evaluated Oxwire mount maps accept only declared props"))?;
+            .ok_or_else(inline::reject_attribute_name)?;
         names.push(name);
     }
     let proof = FRAME
@@ -1666,7 +1661,10 @@ impl Render<'_> {
         }
         if item.template_attributes
             && memo.parent.is_some()
-            && let Some(inner) = registration.modelable
+            && let Some(inner) = self
+                .runtime
+                .mount_layout(registration)
+                .and_then(|layout| layout.modelable)
             && let Some((directive, outer)) = model_attribute(&item.props)
         {
             let (directive, outer) = (directive.to_owned(), outer.to_owned());
@@ -2457,15 +2455,6 @@ fn valid_mount_prop_name(name: &str) -> bool {
         && !name.to_ascii_lowercase().starts_with(FORWARDED_ATTRIBUTE_PREFIX)
 }
 
-fn declared_mount_prop(registration: &Registration, name: &str) -> bool {
-    use oxwire_core::__private::Shape;
-
-    (registration.mount_args)().contains(&name)
-        || matches!((registration.shape)(), Shape::Struct { fields, .. }
-            if fields.iter().any(|field| !matches!((field.shape)(), Shape::Skip)
-                && (field.name == name || field.name.to_kebab_case() == name)))
-}
-
 // A defaults map can come from hydrated state. There is no provenance for
 // its keys, so keep a closed set of names. In both pinned Livewire bundles,
 // data-* includes request configuration and navigation/Alpine markers.
@@ -2479,10 +2468,10 @@ fn attribute_defaults(defaults: &Props) -> std::result::Result<AttributeBag, Bla
             "role" => "role",
             "title" => "title",
             "tabindex" => "tabindex",
-            _ => return Err(blade_error("unsupported oxwireAttributes default name")),
+            _ => return Err(inline::reject_attribute_name()),
         };
         if names.insert(name.into(), value.clone()).is_some() {
-            return Err(blade_error("duplicate oxwireAttributes default name"));
+            return Err(inline::reject_attribute_name());
         }
     }
     Ok(scalar_attributes(&names))

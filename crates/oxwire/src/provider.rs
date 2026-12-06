@@ -1,6 +1,6 @@
 use std::{
     any::TypeId,
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Arc, OnceLock},
 };
 
@@ -323,6 +323,39 @@ impl OxwireServiceProvider {
     }
 }
 
+pub(crate) struct MountLayout {
+    props: HashSet<String>,
+    pub modelable: Option<&'static str>,
+}
+
+impl MountLayout {
+    fn build(entry: &Registration) -> Self {
+        use heck::ToKebabCase as _;
+        use oxwire_core::__private::Shape;
+
+        let mut props: HashSet<_> = (entry.mount_args)()
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect();
+        if let Shape::Struct { fields, .. } = (entry.shape)() {
+            for field in fields {
+                if !matches!((field.shape)(), Shape::Skip) {
+                    props.insert(field.name.to_owned());
+                    props.insert(field.name.to_kebab_case());
+                }
+            }
+        }
+        Self {
+            props,
+            modelable: entry.modelable,
+        }
+    }
+
+    pub(crate) fn declares(&self, name: &str) -> bool {
+        self.props.contains(name)
+    }
+}
+
 pub(crate) struct Runtime {
     pub config: OxwireConfig,
     pub islands: crate::islands::Bindings,
@@ -334,6 +367,7 @@ pub(crate) struct Runtime {
     keys: OnceLock<SnapshotKeys>,
     pub default_guard: Option<guard::DefaultGuard>,
     pub guard_models: OnceLock<guard::GuardModels>,
+    mount_layouts: OnceLock<HashMap<TypeId, MountLayout>>,
     json_actions: OnceLock<HashMap<TypeId, Vec<&'static str>>>,
     pub binding_user: Option<binding::User>,
     pub binding_tenant: Option<binding::Tenant>,
@@ -364,6 +398,10 @@ impl Runtime {
 
     pub(crate) fn keys(&self) -> Result<&SnapshotKeys> {
         self.keys.get().ok_or_else(|| laravel::abort(500))
+    }
+
+    pub(crate) fn mount_layout(&self, entry: &Registration) -> Option<&MountLayout> {
+        self.mount_layouts.get()?.get(&entry.component_type)
     }
 
     pub(crate) fn is_json_action(&self, entry: &Registration, method: &str) -> bool {
@@ -439,6 +477,7 @@ impl ServiceProvider for OxwireServiceProvider {
             scopes: self.scopes.clone(),
             default_guard: self.default_guard.clone(),
             guard_models: OnceLock::new(),
+            mount_layouts: OnceLock::new(),
             json_actions: OnceLock::new(),
             binding_user: self.binding_user,
             binding_tenant: self.binding_tenant,
@@ -541,6 +580,15 @@ impl ServiceProvider for OxwireServiceProvider {
         validate_storage_keys(catalogue.registrations())?;
         runtime.guard_models.get_or_init(|| {
             guard::GuardModels::build(catalogue.registrations(), runtime.default_guard.is_some())
+        });
+        // Both fresh and retained children need mount metadata while the
+        // parent renders, before any child guard or application callbacks.
+        runtime.mount_layouts.get_or_init(|| {
+            catalogue
+                .registrations()
+                .chain(std::iter::once(&crate::view_sources::VIEW_ONLY))
+                .map(|entry| (entry.component_type, MountLayout::build(entry)))
+                .collect()
         });
         // Bundle preflight checks signed JSON action flags without invoking
         // the component's method discovery callback before its guard.
