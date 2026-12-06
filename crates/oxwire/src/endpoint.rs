@@ -513,7 +513,7 @@ async fn process_update(
                 .await?;
             let value =
                 oxwire_core::with_date_timezone(zone.clone(), || instance.set_approved(&path, approved))
-                    .map_err(crate::component::property_error)?;
+                    .map_err(|error| protocol(error.into()))?;
             writes.push((path, value));
         }
         for (path, value) in writes {
@@ -759,13 +759,13 @@ fn validate_update_inputs(
                 oxwire_core::__private::check_edit_depth(child_path.segments().len(), child)
                     .map_err(|error| protocol(error.into()))?;
                 (entry.validate_input)(child_path.segments(), Some(child))
-                    .map_err(crate::component::property_error)?;
+                    .map_err(|error| protocol(error.into()))?;
             }
             forms.push((name, children, matches!(field_shape, Shape::Option(_))));
         } else {
             let removal = path.segments().len() > 1 && value.as_str() == Some("__rm__");
             (entry.validate_input)(path.segments(), (!removal).then_some(value))
-                .map_err(crate::component::property_error)?;
+                .map_err(|error| protocol(error.into()))?;
             names.insert(name.as_str());
         }
     }

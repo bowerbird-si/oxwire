@@ -1231,12 +1231,22 @@ mod adapter {
     #[derive(Default, Serialize, Deserialize)]
     struct IntegerFields {
         count: u64,
+        signed: i64,
         row: IntegerRow,
         rows: Vec<IntegerRow>,
+        optional: Option<IntegerRow>,
+        mapped: std::collections::BTreeMap<String, u64>,
+        ordered: PhpArray<u64>,
+        priority: Option<ProbeHookPriority>,
+        form: Option<NumericForm>,
         #[wire(leaf)]
         opaque: u64,
         #[wire(leaf)]
         opaque_rows: Vec<std::collections::BTreeMap<String, u64>>,
+        #[wire(leaf)]
+        opaque_keys: Vec<std::collections::BTreeMap<u64, bool>>,
+        #[wire(leaf)]
+        opaque_strings: std::collections::BTreeMap<String, String>,
     }
 
     static INTEGER_HOOKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -1311,22 +1321,60 @@ mod adapter {
             let hooks = INTEGER_HOOKS.load(SeqCst);
             let guards_before = guards.load(SeqCst);
             let requests_before = requests.load(SeqCst);
-            for (path, value) in [
-                ("count", json!(" -9223372036854775809 ")),
-                ("count", json!("9223372036854775808")),
-                ("count", json!(9223372036854775808.0)),
-                ("count", json!("rewrite")),
-                ("opaque", json!(u64::MAX)),
-                ("opaque_rows", json!([{"value": u64::MAX}])),
-                ("row.plain", json!(wide)),
-                ("row", json!({"plain": wide, "text": "0"})),
-                ("rows", json!([{"plain": wide, "text": "0"}])),
+            let mut attempts = 0;
+            for out_of_range in [
+                json!(wide),
+                json!(u64::MAX),
+                json!(" -9223372036854775809 "),
+                json!(-9223372036854775809_i128),
+                json!(9223372036854775808.0),
             ] {
-                mounted.set(path, value).await.assert_status(419);
+                for (path, value) in [
+                    ("count", out_of_range.clone()),
+                    ("signed", out_of_range.clone()),
+                    ("priority", out_of_range.clone()),
+                    ("form", json!({"count": out_of_range})),
+                    ("form.count", out_of_range.clone()),
+                    ("opaque", out_of_range.clone()),
+                    ("opaque_rows", json!([{"value": out_of_range}])),
+                    ("row.plain", out_of_range.clone()),
+                    ("row", json!({"plain": out_of_range, "text": "0"})),
+                    ("rows.0.plain", out_of_range.clone()),
+                    ("rows", json!([{"plain": out_of_range, "text": "0"}])),
+                    ("optional", json!({"plain": out_of_range, "text": "0"})),
+                    ("mapped.entry", out_of_range.clone()),
+                    ("mapped", json!({"entry": out_of_range})),
+                    ("ordered", json!([out_of_range])),
+                    ("ordered.entry", out_of_range.clone()),
+                ] {
+                    mounted.set(path, value).await.assert_status(419);
+                    attempts += 1;
+                }
             }
-            assert_eq!(requests.load(SeqCst) - requests_before, 9);
+            // JSON object keys are always strings on the wire, even when
+            // serde decodes them as Rust integers.
+            for key in ["9223372036854775808", &wide, "-9223372036854775809"] {
+                mounted
+                    .set("opaque_keys", json!([{(key): true}]))
+                    .await
+                    .assert_status(419);
+                attempts += 1;
+            }
+            mounted.set("count", "rewrite").await.assert_status(419);
+            assert_eq!(requests.load(SeqCst) - requests_before, attempts + 1);
             assert_eq!(guards.load(SeqCst), guards_before);
             assert_eq!(INTEGER_HOOKS.load(SeqCst), hooks);
+            mounted
+                .set("opaque_keys", json!([{"7": true}]))
+                .await
+                .assert_status(200);
+            assert_eq!(mounted.instance().opaque_keys[0].get(&7), Some(&true));
+            mounted
+                .set("opaque_strings", json!({(&wide): &wide}))
+                .await
+                .assert_status(200);
+            assert_eq!(mounted.instance().opaque_strings.get(&wide), Some(&wide));
+            mounted.set("opaque", "not an integer").await.assert_status(419);
             mounted
                 .set("row", json!({"plain": "42", "text": wide}))
                 .await

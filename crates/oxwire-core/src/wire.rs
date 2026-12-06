@@ -171,6 +171,8 @@ pub type Edit<T> = Box<dyn FnOnce(&mut T)>;
 pub enum Leaf {
     /// Use the application type’s serde decoder without coercion.
     Opaque,
+    /// An opaque serde type with a range check for otherwise untyped input.
+    Serde(fn(&Value) -> bool),
     /// An ordinary String.
     String,
     /// Accept a boolean or supported boolean text.
@@ -398,16 +400,9 @@ impl Shape {
                     .all(|value| inner().browser_integers_in_range(&[], value))
             }
             (Self::Leaf(Leaf::Signed | Leaf::Unsigned) | Self::Scalar(ScalarCodec::EnumInteger(_)), _) => {
-                match value {
-                    Value::String(s) => integer_text(s)
-                        .map_or_else(|| integer_cast_in_range(s), |text| text.parse::<i64>().is_ok()),
-                    Value::Number(n) if n.as_str().contains(['.', 'e', 'E']) => {
-                        integer_cast_in_range(n.as_str())
-                    }
-                    Value::Number(n) => n.as_i64().is_some(),
-                    _ => true,
-                }
+                integer_input_in_range(value)
             }
+            (Self::Leaf(Leaf::Serde(check)), _) => check(value),
             (Self::Leaf(Leaf::Opaque) | Self::Dynamic | Self::LegacyModel | Self::TypedModel(_), _) => {
                 integer_tokens_in_range(value)
             }
@@ -795,7 +790,7 @@ pub(crate) fn coerce(leaf: Leaf, value: Value) -> Value {
     }
     let Value::String(s) = &value else { return value };
     let number = match leaf {
-        Leaf::Opaque | Leaf::String => return value,
+        Leaf::Opaque | Leaf::Serde(_) | Leaf::String => return value,
         Leaf::Bool => {
             return match s.as_str() {
                 "true" | "1" | "on" | "yes" => Value::Bool(true),
@@ -921,6 +916,102 @@ fn clears_scalar(shape: Shape, value: &Value) -> bool {
         Shape::Scalar(codec) => codec.clears(value),
         _ => false,
     }
+}
+
+fn integer_input_in_range(value: &Value) -> bool {
+    match value {
+        Value::String(text) => integer_text_in_range(text),
+        Value::Number(n) => number_in_integer_range(n),
+        _ => true,
+    }
+}
+
+fn integer_text_in_range(text: &str) -> bool {
+    integer_text(text).map_or_else(|| integer_cast_in_range(text), |text| text.parse::<i64>().is_ok())
+}
+
+fn number_in_integer_range(n: &Number) -> bool {
+    if n.as_str().contains(['.', 'e', 'E']) {
+        integer_cast_in_range(n.as_str())
+    } else {
+        n.as_i64().is_some()
+    }
+}
+
+/// Keep opaque transport and assignment semantics while checking the declared serde type.
+pub fn serde_leaf_shape<T: Serialize + DeserializeOwned + 'static>() -> Shape {
+    use std::any::TypeId;
+
+    let ty = TypeId::of::<T>();
+    let integer = [
+        TypeId::of::<i8>(),
+        TypeId::of::<i16>(),
+        TypeId::of::<i32>(),
+        TypeId::of::<i64>(),
+        TypeId::of::<i128>(),
+        TypeId::of::<isize>(),
+        TypeId::of::<u8>(),
+        TypeId::of::<u16>(),
+        TypeId::of::<u32>(),
+        TypeId::of::<u64>(),
+        TypeId::of::<u128>(),
+        TypeId::of::<usize>(),
+    ]
+    .contains(&ty);
+    Shape::Leaf(Leaf::Serde(if integer {
+        integer_input_in_range
+    } else {
+        serde_integers_in_range::<T>
+    }))
+}
+
+fn serde_integers_in_range<T: Serialize + DeserializeOwned>(value: &Value) -> bool {
+    if !integer_tokens_in_range(value) {
+        return false;
+    }
+    // A wide key or string can be legitimate text. Only probe suspicious
+    // input, and keep serde's typed integers distinct from text even in keys.
+    fn needs_probe(value: &Value) -> bool {
+        match value {
+            Value::String(text) => !integer_text_in_range(text),
+            Value::Array(values) => values.iter().any(needs_probe),
+            Value::Object(values) => values
+                .iter()
+                .any(|(key, value)| !integer_text_in_range(key) || needs_probe(value)),
+            Value::Number(n) => !number_in_integer_range(n),
+            _ => false,
+        }
+    }
+
+    !needs_probe(value)
+        || serde_json::from_value::<T>(value.clone()).is_ok_and(|decoded| {
+            decoded
+                .serialize(&mut serde_json::Serializer::with_formatter(
+                    std::io::sink(),
+                    PhpIntegerFormatter,
+                ))
+                .is_ok()
+        })
+}
+
+// serde_json calls the integer formatter methods for typed map keys before
+// quoting them. Plain string keys use the string formatter instead.
+struct PhpIntegerFormatter;
+
+macro_rules! check_wide_integer {
+    ($method:ident, $ty:ty) => {
+        fn $method<W: ?Sized + std::io::Write>(&mut self, _: &mut W, value: $ty) -> std::io::Result<()> {
+            i64::try_from(value)
+                .map(drop)
+                .map_err(|_| std::io::Error::other("opaque integer is outside the PHP range"))
+        }
+    };
+}
+
+impl serde_json::ser::Formatter for PhpIntegerFormatter {
+    check_wide_integer!(write_i128, i128);
+    check_wide_integer!(write_u64, u64);
+    check_wide_integer!(write_u128, u128);
 }
 
 // An opaque value can hide typed integers anywhere in its serde representation.

@@ -198,7 +198,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
         }
         return Ok(quote! {
             impl #impl_generics #core::Wire for #name #ty_generics #where_clause {
-                fn shape() -> #p::Shape { #p::Shape::Leaf(#p::Leaf::Opaque) }
+                fn shape() -> #p::Shape { #p::serde_leaf_shape::<Self>() }
             fn read(&self, path: &[&::core::primitive::str]) -> ::core::result::Result<#p::Value, #core::PathError> {
                     #p::leaf_get(self, path)
                 }
@@ -268,7 +268,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
         let shape = if attrs.skip {
             quote!(|| #p::Shape::Skip)
         } else if attrs.leaf {
-            quote!(|| #p::Shape::Leaf(#p::Leaf::Opaque))
+            quote!(#p::serde_leaf_shape::<#ty>)
         } else if as_string {
             quote!(#p::as_string_shape::<#ty>)
         } else {

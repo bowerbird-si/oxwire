@@ -1007,14 +1007,6 @@ pub(crate) fn event_params(params: CallParams) -> Result<(String, CallParams)> {
     Ok((event, params))
 }
 
-pub(crate) fn property_error(error: crate::PathError) -> laravel::Error {
-    if error == crate::PathError::Value && laravel::config().app.debug {
-        laravel::abort_with(500, "Invalid Oxwire property value type")
-    } else {
-        protocol(error.into())
-    }
-}
-
 pub(crate) struct ApprovedWrite {
     pub(crate) hook_value: Value,
     value: Option<Value>,
@@ -1209,7 +1201,7 @@ impl<T: Component> Instance for T {
         // Setters re-resolve the same declared path after the hook.
         let _ = self
             .edit(path.segments(), (!remove).then(|| value.clone()))
-            .map_err(property_error)?;
+            .map_err(|error| protocol(error.into()))?;
         let Some(target) = target.filter(|_| !remove) else {
             return Ok(Some(ApprovedWrite {
                 hook_value: value.clone(),

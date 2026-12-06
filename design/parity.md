@@ -195,6 +195,13 @@ rounding. Finite `f32` assignments round to single precision. Typed Rust
 array elements can also coerce a submitted string at assignment where PHP
 keeps it as text.
 
+The authenticated bundle's range preflight also checks explicitly opaque serde
+leaves before component guards and hooks. With ambiguous wide decimal text,
+it checks the leaf's serde representation, including integer-typed object
+keys. Numeric-looking strings remain valid string keys or values. Opaque
+types must use a consistent serde representation for browser writes: encode
+integer keys as integers, not through an asymmetric custom text adapter.
+
 The generic `updated` signature stays path-only. During that callback,
 `Cx::updated_value()` exposes the same incoming JSON value that the
 generic `updating` hook received. It is not a read of the property after
