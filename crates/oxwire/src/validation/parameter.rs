@@ -30,9 +30,9 @@ pub(super) fn comparison_text(value: &RuleValue) -> Option<String> {
 // vsprintf(str_replace('*', '%s', parameter), captures) to every parameter
 // when there are explicit keys. Never interpret percent signs in a capture
 // itself, or in a declaration that has no captures.
-pub(super) fn expand(parameter: String, captures: &[&String]) -> Result<String, &'static str> {
+pub(super) fn expand(parameter: String, captures: &[&String]) -> Result<Vec<u8>, &'static str> {
     if captures.is_empty() || !parameter.contains(['*', '%']) {
-        return Ok(parameter);
+        return Ok(parameter.into_bytes());
     }
 
     let format = parameter.replace('*', "%s");
@@ -58,7 +58,7 @@ pub(super) fn expand(parameter: String, captures: &[&String]) -> Result<String, 
         spec.write(capture, &mut output)?;
     }
     output.extend_from_slice(remaining);
-    String::from_utf8(output).map_err(|_| "conversion produced invalid UTF-8")
+    Ok(output)
 }
 
 struct Specifier {
@@ -235,7 +235,8 @@ fn numeric_prefix(input: &str) -> &str {
             end = exponent + length;
         }
     }
-    &input[..end]
+    // All consumed bytes are ASCII. Keep the UTF-8 conversion checked.
+    input.get(..end).unwrap_or_default()
 }
 
 fn as_integer(input: &str) -> i64 {
@@ -314,6 +315,9 @@ mod tests {
             ("%1$.2s", ["éclair", ""], "é"),
             ("%05d", ["-7", ""], "-0007"),
             ("%d", ["12tail", ""], "12"),
+            ("%d", ["+東京", ""], "0"),
+            ("%d", ["12e-東京", ""], "12"),
+            ("%d", ["12e+3東京", ""], "12000"),
             ("%c", ["65", ""], "A"),
             ("%2$b/%2$o/%2$X", ["", "15"], "1111/17/F"),
             ("%g", ["0.00001", ""], "1.0e-5"),
@@ -322,11 +326,12 @@ mod tests {
         for (format, [first, second], expected) in cases {
             assert_eq!(
                 expand(format.into(), &[&first.into(), &second.into()]),
-                Ok(expected.into())
+                Ok(expected.as_bytes().to_vec())
             );
         }
         let capture = "é".to_owned();
-        for format in ["%", "%2$s", "%q", "%.1s"] {
+        assert_eq!(expand("%.1s".into(), &[&capture]), Ok(vec![0xc3]));
+        for format in ["%", "%2$s", "%q"] {
             assert!(expand(format.into(), &[&capture]).is_err(), "{format}");
         }
     }

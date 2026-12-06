@@ -1,5 +1,4 @@
 use std::{
-    borrow::Cow,
     collections::BTreeMap,
     future::{Future, IntoFuture},
     pin::Pin,
@@ -13,6 +12,7 @@ use crate::{__adapter::Props, Cx, Result};
 
 use self::literal::ParsedData;
 
+mod dependent;
 mod parameter;
 
 /// Field errors in the component's default validation bag.
@@ -171,7 +171,7 @@ pub fn resolve_dependent_value(value: impl Into<RuleValue>, resolve: &dyn Fn(&st
     value
 }
 
-type PathRule = Box<dyn Fn(&dyn Fn(&str) -> String) -> Rule + Send + Sync>;
+type PathRule = std::sync::Arc<dyn Fn(&dyn Fn(&str) -> String) -> Rule + Send + Sync>;
 
 enum DeclaredRule {
     Ready(Rule),
@@ -248,7 +248,7 @@ impl ValidationRules {
     ) -> Self {
         self.field_mut(path.into())
             .rules
-            .push((name.into(), DeclaredRule::Dependent(Box::new(build))));
+            .push((name.into(), DeclaredRule::Dependent(std::sync::Arc::new(build))));
         self
     }
 
@@ -330,7 +330,7 @@ impl ValidationRules {
     ) -> (CompiledRules, ProjectedFields) {
         let mut rules = CompiledRules::default();
         let mut fields = ProjectedFields::new();
-        let referenced_labels = std::cell::RefCell::new(BTreeMap::new());
+        let context = std::cell::OnceCell::new();
         let expanded: Vec<_> = self
             .fields
             .iter()
@@ -377,80 +377,47 @@ impl ValidationRules {
                     let encoded = segments.join(".");
                     let path = data.public(&encoded);
                     let primary = implicit.get(segments.as_slice());
-                    let captures: Vec<_> = primary
-                        .into_iter()
-                        .flat_map(|primary| primary.split('.'))
-                        .zip(segments)
-                        .filter_map(|(part, key)| (part == "*").then_some(key))
-                        .collect();
+                    let captures = std::cell::OnceCell::new();
                     let entry = rules.fields.entry(segments.clone()).or_default();
                     for (name, declared) in &field.rules {
-                        let dependency = std::cell::OnceCell::new();
-                        let invalid_format = std::cell::OnceCell::new();
-                        let resolve = |parameter: &str| {
-                            let concrete = data.rule_path(parameter);
-                            let concrete = match parameter::expand(concrete, &captures) {
-                                Ok(concrete) => concrete,
-                                Err(reason) => {
-                                    invalid_format.get_or_init(|| reason);
-                                    return String::new();
-                                }
-                            };
-                            let public = data.public(&concrete);
-                            if let Some(label) = lookup_pattern(&self.attributes, &public) {
-                                referenced_labels
-                                    .borrow_mut()
-                                    .insert(concrete.clone(), label.to_owned());
-                            } else if data.has_placeholders(&concrete) {
-                                referenced_labels
-                                    .borrow_mut()
-                                    .insert(concrete.clone(), display_label(&public));
-                            }
-                            dependency.get_or_init(|| concrete.clone());
-                            concrete
-                        };
-                        let mut rule = match declared {
-                            DeclaredRule::Ready(rule) => rule.clone(),
-                            DeclaredRule::Dependent(build) => build(&resolve),
-                        };
-                        if let Some(reason) = invalid_format.into_inner() {
-                            rules.parameter_error.get_or_insert_with(|| {
-                                laravel::Error::msg(format!(
-                                    "Invalid dependent parameter format for [{path}.{name}]: {reason}"
-                                ))
-                            });
-                        }
                         let message = if tagged {
                             Some(name.as_str())
                         } else {
                             self.message_for(&path, name)
                         };
-                        let display = dependency.get().and_then(|other| {
-                            let restored = data.restore_dots(other);
-                            (restored != *other).then_some(restored)
-                        });
-                        if let Some(display) = display
-                            && let Some(default) = conditional_template(&rule)
-                        {
-                            let template = message
-                                .map(Cow::Borrowed)
-                                .or_else(|| literal::rule_message(&rule).map(Cow::Owned))
-                                .unwrap_or(Cow::Borrowed(default));
-                            if template.contains(":value") {
-                                // Render all framework placeholders before inserting the
-                                // submitted display value, which can itself contain a colon.
-                                let marker = data.value_marker(entry.display_values.len());
-                                rule = rule.message(template.replace(":value", &marker));
-                                entry
-                                    .display_values
-                                    .push((marker, display_value(&data.input, &display)));
-                            } else if let Some(message) = message {
-                                rule = rule.message(message);
+                        entry.rules.push(match declared {
+                            DeclaredRule::Ready(rule) => {
+                                ConcreteRule::Ready(if let Some(message) = message {
+                                    rule.clone().message(message)
+                                } else {
+                                    rule.clone()
+                                })
                             }
-                        } else if let Some(message) = message {
-                            rule = rule.message(message);
-                        }
-                        entry.rules.push(rule);
+                            DeclaredRule::Dependent(build) => {
+                                let context = context
+                                    .get_or_init(|| dependent::Context::shared(data, &self.attributes))
+                                    .clone();
+                                let captures = captures
+                                    .get_or_init(|| {
+                                        primary
+                                            .into_iter()
+                                            .flat_map(|primary| primary.split('.'))
+                                            .zip(segments)
+                                            .filter(|(part, _)| *part == "*")
+                                            .map(|(_, key)| key.clone())
+                                            .collect::<std::sync::Arc<[String]>>()
+                                    })
+                                    .clone();
+                                ConcreteRule::Dependent(dependent::Pending {
+                                    context,
+                                    path: segments.clone(),
+                                    captures,
+                                    name: name.clone(),
+                                    message: message.map(str::to_owned),
+                                    build: build.clone(),
+                                })
+                            }
+                        });
                     }
                     // addFailure formats messages under the restored path, not
                     // the encoded wildcard key. Only an ordinary wildcard path
@@ -476,7 +443,6 @@ impl ValidationRules {
                 }
             }
         }
-        rules.labels.extend(referenced_labels.into_inner());
         rules.labels.extend(
             self.attributes
                 .iter()
@@ -712,36 +678,30 @@ fn read_segments<'a>(input: &'a Props, path: &[String]) -> Option<&'a Value> {
 
 mod literal;
 
-#[derive(Clone, Default)]
+enum ConcreteRule {
+    Ready(Rule),
+    Dependent(dependent::Pending),
+}
+
+#[derive(Default)]
 struct ConcreteRules {
-    rules: Vec<Rule>,
-    display_values: Vec<(String, String)>,
+    rules: Vec<ConcreteRule>,
     nullable: bool,
     label: Option<String>,
 }
 
-impl ConcreteRules {
-    fn install(self, mut rules: FrameworkRules, key: &str) -> FrameworkRules {
-        rules = rules.field(key, self.rules);
-        if self.nullable {
-            rules = rules.nullable(key);
-        }
-        if let Some(label) = self.label {
-            rules = rules.label(key, label);
-        }
-        rules
-    }
-}
-
 #[derive(Default)]
 struct CompiledRules {
-    parameter_error: Option<laravel::Error>,
     fields: indexmap::IndexMap<Vec<String>, ConcreteRules>,
     labels: Vec<(String, String)>,
 }
 
 impl CompiledRules {
     fn framework(self) -> FrameworkRules {
+        self.install(None)
+    }
+
+    fn install(self, data: Option<&ParsedData<'_>>) -> FrameworkRules {
         let mut rules = FrameworkRules::new();
         // Native dotted lookup checks the head in its schema. Register
         // unruled roots once to avoid a full alias scan on each wildcard entry.
@@ -752,7 +712,34 @@ impl CompiledRules {
             }
         }
         for (path, field) in self.fields {
-            rules = field.install(rules, &path.join("."));
+            let key = path.join(".");
+            let mut ordered = Vec::new();
+            for rule in field.rules {
+                match rule {
+                    ConcreteRule::Ready(mut rule) => {
+                        if let Some(data) = data {
+                            data.public_rules(&path, std::slice::from_mut(&mut rule));
+                        }
+                        ordered.push(rule);
+                    }
+                    ConcreteRule::Dependent(rule) => {
+                        if data.is_some() {
+                            ordered.extend(rule.install(field.nullable));
+                        } else {
+                            // Rules::rules() exposes the native static schema
+                            // without a submitted input or wildcard captures.
+                            ordered.push(rule.static_rule());
+                        }
+                    }
+                }
+            }
+            rules = rules.field(&key, ordered);
+            if field.nullable {
+                rules = rules.nullable(&key);
+            }
+            if let Some(label) = field.label {
+                rules = rules.label(key, label);
+            }
         }
         for (path, label) in self.labels {
             rules = rules.label(path, label);
@@ -760,20 +747,10 @@ impl CompiledRules {
         rules
     }
 
-    async fn validate(mut self, data: &ParsedData<'_>) -> Result<ValidationErrors> {
-        if let Some(error) = self.parameter_error.take() {
-            return Err(error);
-        }
-        let mut display_values = std::collections::HashMap::new();
-        for (path, field) in &mut self.fields {
-            data.public_rules(path, &mut field.rules);
-            if !field.display_values.is_empty() {
-                display_values.insert(path.join("."), std::mem::take(&mut field.display_values));
-            }
-        }
+    async fn validate(self, data: &ParsedData<'_>) -> Result<ValidationErrors> {
         // Every declaration runs in the same root context, on one encoded
         // input. Restore and coalesce public error paths in validator order.
-        match self.framework().validate(&data.input).await {
+        match self.install(Some(data)).validate(&data.input).await {
             Ok(()) => Ok(ValidationErrors::new()),
             Err(ValidationError::Failed(error)) => Err(error),
             Err(ValidationError::Invalid(invalid)) => {
@@ -781,12 +758,7 @@ impl CompiledRules {
                 for (field, messages) in invalid.errors() {
                     let errors = errors.entry(data.public(field)).or_default();
                     for message in messages {
-                        let mut message = data.public(message);
-                        if let Some(values) = display_values.get(field) {
-                            for (marker, value) in values {
-                                message = message.replace(marker, value);
-                            }
-                        }
+                        let message = data.public(message);
                         if !errors.contains(&message) {
                             errors.push(message);
                         }

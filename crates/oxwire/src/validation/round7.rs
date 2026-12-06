@@ -1,7 +1,10 @@
 use super::*;
 use laravel::validation::{Field, InputValue, PasswordRule, RuleError, RuleValue, ValidationRule};
 use serde_json::json;
-use std::sync::{Arc, Mutex};
+use std::{
+    borrow::Cow,
+    sync::{Arc, Mutex},
+};
 
 #[derive(Serialize, crate::Rules)]
 struct State {
@@ -550,4 +553,122 @@ async fn escaped_selectors_keep_the_livewire_error_bag_on_manual_and_live_valida
         }
     }
     Ok(())
+}
+
+#[tokio::test]
+async fn literal_wildcard_validation_matches_laravel_for_byte_truncation() {
+    let fixture = fixture();
+    let oracle = &fixture["round11"];
+
+    macro_rules! compare {
+        ($case:literal, $kind:ident, $mode:literal, $items:expr) => {{
+            #[derive(Serialize, crate::Rules)]
+            struct Comparison {
+                #[rules(path("items.*.name"), message($kind("mode", "%1$.2s"), "A name is required."))]
+                items: Value,
+                mode: &'static str,
+            }
+            let mut cx = context();
+            let result = cx
+                .validate(&Comparison {
+                    items: $items,
+                    mode: $mode,
+                })
+                .prefix("form")
+                .await;
+            assert_eq!(
+                result.is_err(),
+                !oracle[$case]["errors"].as_object().is_some_and(|e| e.is_empty())
+            );
+            assert_eq!(observed(&cx, result), oracle[$case], "{}", $case);
+        }};
+    }
+
+    compare!("byte_precision", required_if, "bl", json!({"東京":{},"blue":{}}));
+    compare!(
+        "replacement_is_not_a_match",
+        required_if,
+        "�",
+        json!({"東京":{},"大阪":{}})
+    );
+    compare!(
+        "whole_character",
+        required_if,
+        "é",
+        json!({"東京":{},"éclair":{},"blue":{}})
+    );
+    compare!(
+        "byte_precision_unless",
+        required_unless,
+        "bl",
+        json!({"東京":{},"blue":{}})
+    );
+}
+
+#[tokio::test]
+async fn literal_wildcard_validation_matches_laravel_for_lazy_parameters() {
+    let fixture = fixture();
+    let oracle = &fixture["round11"];
+
+    macro_rules! compare {
+        ($case:literal, $row:expr, $($rules:tt)*) => {{
+            #[derive(Serialize, crate::Rules)]
+            struct Comparison {
+                #[rules(path("items.*.name"), $($rules)*)]
+                items: Value,
+                mode: &'static str,
+            }
+            let mut cx = context();
+            let result = cx
+                .validate(&Comparison { items: json!({"blue":$row}), mode: "blue" })
+                .prefix("form")
+                .await;
+            let error = result.as_ref().err().unwrap_or_else(|| panic!("{} was accepted", $case));
+            if let Some(message) = oracle[$case]["format_error"].as_str() {
+                assert_eq!(error.status().as_u16(), 500, "{}", $case);
+                assert!(message.starts_with("Missing format specifier"));
+                assert!(error.to_string().contains("missing format specifier"));
+                assert!(cx.get_error_bag().is_empty());
+            } else {
+                assert_eq!(error.status().as_u16(), 422, "{}", $case);
+                assert_eq!(observed(&cx, result), oracle[$case], "{}", $case);
+            }
+        }};
+    }
+
+    compare!(
+        "required_stops",
+        json!({}),
+        required,
+        required_if("mode", "sale%")
+    );
+    compare!(
+        "bail_stops",
+        json!({"name":"ok"}),
+        message(
+            max_length(1),
+            "The :attribute field must not be greater than 1 characters."
+        ),
+        bail,
+        required_if("mode", "sale%")
+    );
+    compare!(
+        "conditional_stops",
+        json!({}),
+        required_if("mode", "*"),
+        required_if("mode", "sale%")
+    );
+    compare!(
+        "required_passes",
+        json!({"name":"ok"}),
+        required,
+        required_if("mode", "sale%")
+    );
+    compare!(
+        "ordinary_failure_does_not_stop",
+        json!({"name":"ok"}),
+        max_length(1),
+        required_if("mode", "sale%")
+    );
+    compare!("missing_ordinary_rule_still_formats", json!({}), same("sale%"));
 }

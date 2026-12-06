@@ -53,6 +53,15 @@ impl<'a> ParsedData<'a> {
         data
     }
 
+    pub(super) fn snapshot(&self) -> ParsedData<'static> {
+        ParsedData {
+            input: Cow::Owned(self.input.as_ref().clone()),
+            dot: self.dot.clone(),
+            star: self.star.clone(),
+            original: self.original.clone(),
+        }
+    }
+
     /// Illuminate Validator::setRules encodes escaped dots only. Unescaped dots
     /// retain their meaning as path separators.
     pub(super) fn rule_path(&self, path: &str) -> String {

@@ -325,6 +325,42 @@ $result['round7']['value'] = recordValidation(
 );
 
 $dates = ['items' => ['blue' => ['a' => '2025-01-02', 'b' => '2025-01-02']]];
+// A byte-truncated key does not abort validation or compare equal to a
+// replacement character. A complete multibyte prefix still compares normally.
+foreach ([
+    'byte_precision' => [['東京' => [], 'blue' => []], 'bl', 'required_if'],
+    'replacement_is_not_a_match' => [['東京' => [], '大阪' => []], '�', 'required_if'],
+    'whole_character' => [['東京' => [], 'éclair' => [], 'blue' => []], 'é', 'required_if'],
+    'byte_precision_unless' => [['東京' => [], 'blue' => []], 'bl', 'required_unless'],
+] as $case => [$items, $mode, $rule]) {
+    $result['round11'][$case] = recordValidation(
+        ['items' => $items, 'mode' => $mode],
+        ['items.*.name' => [$rule.':mode,%1$.2s']],
+        [$rule => 'A name is required.'],
+    );
+}
+
+foreach ([
+    'required_stops' => [[], ['required']],
+    'bail_stops' => [['name' => 'ok'], ['max:1', 'bail']],
+    'conditional_stops' => [[], ['required_if:mode,*']],
+    'required_passes' => [['name' => 'ok'], ['required']],
+    'ordinary_failure_does_not_stop' => [['name' => 'ok'], ['max:1']],
+    'missing_ordinary_rule_still_formats' => [[], ['same:sale%']],
+] as $case => [$row, $rules]) {
+    if ($case !== 'missing_ordinary_rule_still_formats') {
+        $rules[] = 'required_if:mode,sale%';
+    }
+    try {
+        $result['round11'][$case] = recordValidation(
+            ['items' => ['blue' => $row], 'mode' => 'blue'],
+            ['items.*.name' => $rules],
+        );
+    } catch (ValueError $failure) {
+        $result['round11'][$case] = ['format_error' => $failure->getMessage()];
+    }
+}
+
 foreach (['wildcard' => 'items.*.b', 'concrete' => 'items.blue.b'] as $case => $parameter) {
     $result['round8']['date_equals'][$case] = recordValidation(
         $dates,
