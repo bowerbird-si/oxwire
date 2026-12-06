@@ -189,6 +189,8 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
     let mut mount_fields = Vec::new();
     let mut live_fields = Vec::new();
     let mut form_fields = Vec::new();
+    let mut form_updates = Vec::new();
+    let mut form_plans = Vec::new();
     let mut remove_props = Vec::new();
     let mut mount_attributes = Vec::new();
     let mut session_keys = std::collections::BTreeSet::new();
@@ -297,13 +299,32 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
             live_fields.push(quote_spanned! {field.span()=>
                 if top == #name &&
                     let ::core::option::Option::Some(plan) = #core::__adapter::RulesTarget(&self.#field_name)
-                        .live(path.segments().get(1).copied(), #validate_on_update)?
+                        .live(path.segments().get(1..).filter(|tail| !tail.is_empty()).map(|tail| tail.join(".")).as_deref(), #validate_on_update)?
                 {
                     plan.apply(cx, #name).await?;
                 }
             });
             if !opts.leaf && !opts.as_string {
                 let ty = &field.ty;
+                form_updates.push(quote_spanned! {field.span()=>
+                    if top == #name && <#ty as #core::Wire>::shape().is_form() {
+                        let result = #core::__adapter::FormTarget(&mut self.#field_name).update(&relative, value, cx);
+                        #core::__adapter::recover(self, cx, result)?;
+                    }
+                });
+                form_plans.push(quote_spanned! {field.span()=>
+                    if <#ty as #core::Wire>::shape().is_form() {
+                        let form_path = only.and_then(|path| path.strip_prefix(concat!(#name, ".")));
+                        if only.is_none() || form_path.is_some() {
+                            if let Some(plan) = #core::__adapter::RulesTarget(&self.#field_name).manual(form_path, overrides)? {
+                                plans.push((#name.to_owned(), plan));
+                            }
+                            if only.is_some() {
+                                return Ok(plans);
+                            }
+                        }
+                    }
+                });
                 form_fields.push(quote_spanned! {field.span()=>
                     if <#ty as #core::Wire>::shape().is_form() {
                         #core::__adapter::FormTarget(&mut self.#field_name).boot(cx)?;
@@ -431,6 +452,21 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                 }
             }
 
+            fn __validation_plans(
+                &self, only: Option<&str>, overrides: &#core::__adapter::Props,
+            ) -> #core::Result<Vec<(String, #core::__adapter::ValidationPlan)>> {
+                #[allow(unused_imports)]
+                use #core::__adapter::NoRules as _;
+                let mut plans = Vec::new();
+                #(#form_plans)*
+                let root = match #core::__adapter::RulesTarget(self).manual(only, overrides)? {
+                    Some(plan) => plan,
+                    None => #core::__adapter::ValidationPlan::without_rules(self, only, overrides)?,
+                };
+                plans.push((String::new(), root));
+                Ok(plans)
+            }
+
             fn __methods() -> &'static [#core::__adapter::MethodSpec] {
                 #[allow(unused_imports)]
                 use #core::__adapter::Defaults as _;
@@ -441,6 +477,12 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                 #[allow(unused_imports)]
                 use #core::__adapter::Defaults as _;
                 Self::__OXWIRE_LISTENERS
+            }
+
+            fn __dynamic_listeners(&self) -> Vec<(String, &'static str)> {
+                #[allow(unused_imports)]
+                use #core::__adapter::Defaults as _;
+                self.__oxwire_dynamic_listeners()
             }
 
             fn __client_js(&mut self) -> #core::__adapter::Props {
@@ -484,11 +526,26 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                     if ::core::matches!(phase, #core::Lifecycle::Boot) {
                         #(#form_fields)*
                     }
+                    let form_update = match phase {
+                        #core::Lifecycle::Updating(path, value) => Some((path, Some(value))),
+                        #core::Lifecycle::Updated(path) => Some((path, None)),
+                        _ => None,
+                    };
+                    if let Some((path, value)) = form_update
+                        && let [top, tail @ ..] = path.segments()
+                        && !tail.is_empty()
+                    {
+                        let top = *top;
+                        let relative = tail.join(".");
+                        let _ = (top, &relative, value);
+                        #(#form_updates)*
+                    }
                     if let #core::Lifecycle::Updated(path) = phase
                         && let ::core::option::Option::Some(&top) = path.segments().first()
                     {
+                        let field = path.segments().join(".");
                         if let ::core::option::Option::Some(plan) = #core::__adapter::RulesTarget(&*self)
-                            .live(::core::option::Option::Some(top), #validate_on_update)?
+                            .live(::core::option::Option::Some(&field), #validate_on_update)?
                         {
                             plan.apply(cx, "").await?;
                         }
@@ -741,6 +798,7 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
     let mut arms = Vec::new();
     let mut methods = Vec::new();
     let mut listeners = Vec::new();
+    let mut dynamic_listeners = None;
     let mut js_callbacks = Vec::new();
     let mut computed = Vec::new();
     let mut mount = None;
@@ -760,6 +818,22 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
         let name = name.strip_prefix("r#").unwrap_or(&name);
         if let Some(hook) = property_hook(method, &core)? {
             hooks.push(hook);
+            continue;
+        }
+        if name == "get_listeners" {
+            if method.sig.asyncness.is_some()
+                || method.sig.inputs.len() != 1
+                || !matches!(method.sig.receiver(), Some(r) if matches!(r.kind, syn::ReceiverKind::Reference(_, None, None)))
+            {
+                return Err(syn::Error::new(method.sig.span(), "get_listeners requires &self"));
+            }
+            let cfg = method.attrs.iter().filter(|a| a.path().is_ident("cfg"));
+            dynamic_listeners = Some(quote! {
+                #(#cfg)*
+                fn __oxwire_dynamic_listeners(&self) -> Vec<(String, &'static str)> {
+                    self.get_listeners()
+                }
+            });
             continue;
         }
         if name == "placeholder" {
@@ -878,14 +952,16 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
                     ::std::boxed::Box::pin(async move { #call })
                 }
             });
-        } else if listens {
+        } else {
             for event in &options.listeners {
                 listeners.push(quote! {
                     #(#cfg)*
                     (#event, |state, cx, params| ::std::boxed::Box::pin(async move { #call })),
                 });
             }
-        } else {
+            if !matches!(method.vis, Visibility::Public(_)) {
+                continue;
+            }
             let json = options.json;
             let asynchronous = options.asynchronous || json;
             methods.push(quote! {
@@ -911,6 +987,7 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
             const __OXWIRE_MOUNT_ARGS: &'static [&'static ::core::primitive::str] = &[#(#mount_args),*];
             #mount
             #placeholder
+            #dynamic_listeners
             #with
 
             fn __oxwire_property_hooks<'a>(
@@ -1273,15 +1350,16 @@ fn property_hook(method: &mut ImplItemFn, core: &Tokens) -> Result<Option<(usize
         ));
     }
     let property = &segments[0];
+    let matches_path = if segments.len() == 1 {
+        quote!(path.segments().starts_with(&[#(#segments),*]))
+    } else {
+        quote!(path.segments() == &[#(#segments),*])
+    };
     let predicate = match kind {
         "hydrate" => quote!(::core::matches!(phase, #core::Lifecycle::HydrateProperty(#property))),
         "dehydrate" => quote!(::core::matches!(phase, #core::Lifecycle::DehydrateProperty(#property))),
-        "updating" => quote!(
-            ::core::matches!(phase, #core::Lifecycle::Updating(path, _) if path.segments().starts_with(&[#(#segments),*]))
-        ),
-        _ => quote!(
-            ::core::matches!(phase, #core::Lifecycle::Updated(path) if path.segments().starts_with(&[#(#segments),*]))
-        ),
+        "updating" => quote!(::core::matches!(phase, #core::Lifecycle::Updating(path, _) if #matches_path)),
+        _ => quote!(::core::matches!(phase, #core::Lifecycle::Updated(path) if #matches_path)),
     };
     let cfg: Vec<_> = method
         .attrs

@@ -16,8 +16,15 @@ the listener. A listener can be private.
 Use a field in a pattern such as `#[on("notice.{topic}")]` to listen for
 an instance-specific event name. Echo names such as
 `echo-private:orders,Notice` use the Livewire client's Echo integration.
-Set up Echo and channel authorization separately. Arbitrary runtime
-listener lists are not implemented.
+Set up Echo and channel authorization separately.
+
+For a runtime listener list, define `get_listeners(&self)` inside the
+actions block. It returns `Vec<(String, &'static str)>` of event and public
+action names. For example, return
+`vec![(format!("notice.{}", self.topic), "receive")]`. An attribute for
+the same pattern takes precedence. The server checks its current listener
+list before running an action. The browser only registers listeners on
+initial mount or after a lazy component has mounted.
 
 Use `@saved="refresh_list"` on a child mount to react in the parent when
 the child dispatches `saved`. In JavaScript, the existing

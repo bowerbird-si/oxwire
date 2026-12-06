@@ -127,6 +127,8 @@ pub struct Cx {
     #[cfg(feature = "testing")]
     pub(crate) testing: bool,
     errors: crate::ValidationErrors,
+    pub(crate) validator: Option<crate::validation::ConfigureValidator>,
+    pub(crate) validation_uploads: bool,
     pub(crate) computed_state: crate::computed::ComputedState,
     pub(crate) persisted: Option<crate::PersistedKeys>,
     pub(crate) input_limits: crate::Limits,
@@ -165,6 +167,8 @@ impl Cx {
             render_on_redirect: false,
             page_mount: false,
             errors: Default::default(),
+            validator: None,
+            validation_uploads: false,
             computed_state: Default::default(),
             persisted: None,
             input_limits: crate::Limits::default(),
@@ -438,10 +442,10 @@ impl Cx {
     /// # #[derive(serde::Serialize, oxwire::Rules)]
     /// # struct Profile { #[rules(required)] title: String }
     /// async fn save(cx: &mut oxwire::Cx, profile: &Profile) -> oxwire::Result<()> {
-    ///     cx.validate(profile).await
+    ///     cx.validate(profile).await.map(|_| ())
     /// }
     /// ```
-    pub fn validate<T: crate::Rules>(&mut self, state: &T) -> crate::Validate<'_> {
+    pub fn validate<'a, T: crate::Rules>(&'a mut self, state: &'a T) -> crate::Validate<'a> {
         crate::Validate::new(self, state, None)
     }
 
@@ -451,11 +455,64 @@ impl Cx {
     /// # #[derive(serde::Serialize, oxwire::Rules)]
     /// # struct Profile { #[rules(required)] title: String }
     /// async fn check(cx: &mut oxwire::Cx, profile: &Profile) -> oxwire::Result<()> {
-    ///     cx.validate_only("title", profile).prefix("profile").await
+    ///     cx.validate_only("title", profile).prefix("profile").await.map(|_| ())
     /// }
     /// ```
-    pub fn validate_only<T: crate::Rules>(&mut self, field: &str, state: &T) -> crate::Validate<'_> {
+    pub fn validate_only<'a, T: crate::Rules>(
+        &'a mut self,
+        field: &str,
+        state: &'a T,
+    ) -> crate::Validate<'a> {
         crate::Validate::new(self, state, Some(field))
+    }
+
+    /// Run explicit typed rules instead of this state's default rules.
+    ///
+    /// ```
+    /// # async fn save(cx: &mut oxwire::Cx, input: &serde_json::Value) -> oxwire::Result<()> {
+    /// let rules = oxwire::ValidationRules::new().field("title", [("required", oxwire::Rule::required())]);
+    /// let valid = cx.validate_with(input, rules).await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn validate_with<T: Serialize>(
+        &mut self,
+        state: &T,
+        rules: crate::ValidationRules,
+    ) -> crate::Validate<'_> {
+        crate::Validate::explicit(self, state, None, rules)
+    }
+
+    /// Check only a named path against explicitly supplied rules.
+    ///
+    /// ```
+    /// # async fn check(cx: &mut oxwire::Cx, input: &serde_json::Value, rules: oxwire::ValidationRules) -> oxwire::Result<()> {
+    /// let valid = cx.validate_only_with("title", input, rules).await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn validate_only_with<T: Serialize>(
+        &mut self,
+        field: &str,
+        state: &T,
+        rules: crate::ValidationRules,
+    ) -> crate::Validate<'_> {
+        crate::Validate::explicit(self, state, Some(field), rules)
+    }
+
+    /// Customize the next validator used by this component. The callback is consumed once.
+    ///
+    /// ```
+    /// # fn configure(cx: &mut oxwire::Cx) {
+    /// cx.with_validator(|validator| validator.after(|_, _| {}));
+    /// # }
+    /// ```
+    pub fn with_validator(
+        &mut self,
+        configure: impl FnOnce(&mut crate::Validator) + Send + 'static,
+    ) -> &mut Self {
+        self.validator = Some(Box::new(configure));
+        self
     }
 
     /// Add a message to the component's next snapshot and rendered error bag.
@@ -466,7 +523,11 @@ impl Cx {
     /// # }
     /// ```
     pub fn add_error(&mut self, field: impl Into<String>, message: impl Into<String>) {
-        self.errors.entry(field.into()).or_default().push(message.into());
+        let messages = self.errors.entry(field.into()).or_default();
+        let message = message.into();
+        if !messages.contains(&message) {
+            messages.push(message);
+        }
     }
 
     /// Clear the component's validation error bag.
@@ -477,9 +538,57 @@ impl Cx {
     /// # }
     /// ```
     pub fn reset_validation(&mut self) {
-        self.errors.clear();
+        self.reset_error_bag(&[]);
+    }
+
+    /// Clear only the supplied error keys or wildcard patterns. An empty
+    /// slice clears the entire bag.
+    ///
+    /// ```
+    /// # fn clear(cx: &mut oxwire::Cx) {
+    /// cx.reset_error_bag(&["form.title", "lines.*.quantity"]);
+    /// # }
+    /// ```
+    pub fn reset_error_bag(&mut self, fields: &[&str]) {
+        let keep = |name: &String, _: &mut Vec<String>| {
+            !fields.is_empty()
+                && !fields
+                    .iter()
+                    .any(|field| crate::validation::matches_error(field, name))
+        };
+        self.errors.retain(keep);
         #[cfg(feature = "testing")]
-        self.failed_rules.clear();
+        self.failed_rules.retain(keep);
+    }
+
+    /// Clear validation messages for exact fields or wildcard patterns.
+    ///
+    /// ```
+    /// # fn clear(cx: &mut oxwire::Cx) {
+    /// cx.reset_validation_fields(&["form.title"]);
+    /// # }
+    /// ```
+    pub fn reset_validation_fields(&mut self, fields: &[&str]) {
+        self.reset_error_bag(fields);
+    }
+
+    pub(crate) fn reset_validation_scope(&mut self, scope: &str) {
+        if scope.is_empty() {
+            self.reset_validation();
+        } else {
+            self.reset_error_bag(&[&format!("{scope}.*")]);
+        }
+    }
+
+    /// Inspect the current validation errors, including errors scoped to form fields.
+    ///
+    /// ```
+    /// # fn has_errors(cx: &oxwire::Cx) -> bool {
+    /// cx.get_error_bag().contains_key("form.title")
+    /// # }
+    /// ```
+    pub fn get_error_bag(&self) -> &crate::ValidationErrors {
+        &self.errors
     }
 
     /// Read the component's current validation errors.
@@ -490,34 +599,70 @@ impl Cx {
     /// # }
     /// ```
     pub fn errors(&self) -> &crate::ValidationErrors {
-        &self.errors
+        self.get_error_bag()
     }
 
-    pub(crate) fn clear_error_scope(&mut self, path: &str) {
-        if path.is_empty() {
-            self.reset_validation();
-        } else {
-            let keep = |name: &String, _: &mut Vec<String>| {
-                name != path
-                    && !name
-                        .strip_prefix(path)
-                        .is_some_and(|suffix| suffix.starts_with('.'))
-            };
-            self.errors.retain(keep);
-            #[cfg(feature = "testing")]
-            self.failed_rules.retain(keep);
+    /// Replace the entire validation error bag.
+    ///
+    /// ```
+    /// # fn replace(cx: &mut oxwire::Cx) {
+    /// cx.set_error_bag([("title".into(), vec!["Required".into()])].into());
+    /// # }
+    /// ```
+    pub fn set_error_bag(&mut self, bag: crate::ValidationErrors) {
+        self.reset_validation();
+        for (field, messages) in bag {
+            for message in messages {
+                self.add_error(field.clone(), message);
+            }
         }
+    }
+
+    /// Validate component and form rules together, returning only validated values.
+    ///
+    /// ```
+    /// # async fn save<T: oxwire::Component>(cx: &mut oxwire::Cx, state: &T) -> oxwire::Result<()> {
+    /// let validated = cx.validate_component(state).await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn validate_component<'a, T: Component>(&'a mut self, state: &'a T) -> crate::Validate<'a> {
+        crate::Validate::component(self, state, None)
+    }
+
+    /// Validate one component path, including a path scoped to a form.
+    ///
+    /// ```
+    /// # async fn check<T: oxwire::Component>(cx: &mut oxwire::Cx, state: &T) -> oxwire::Result<()> {
+    /// cx.validate_component_only("profile.city", state).await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn validate_component_only<'a, T: Component>(
+        &'a mut self,
+        field: &str,
+        state: &'a T,
+    ) -> crate::Validate<'a> {
+        crate::Validate::component(self, state, Some(field))
     }
 
     pub(crate) fn restore_errors(&mut self, errors: &Value) {
         self.errors = serde_json::from_value(errors.clone()).unwrap_or_default();
     }
 
-    pub(crate) fn snapshot_errors(&self) -> Result<Value> {
-        if self.errors.is_empty() {
+    pub(crate) fn snapshot_errors(&self, fields: &[oxwire_core::__private::Field]) -> Result<Value> {
+        let errors = self
+            .errors
+            .iter()
+            .filter(|(name, _)| {
+                let root = name.split('.').next().unwrap_or_default();
+                fields.iter().any(|field| field.name == root)
+            })
+            .collect::<indexmap::IndexMap<_, _>>();
+        if errors.is_empty() {
             Ok(Value::Array(Vec::new()))
         } else {
-            action_value(&self.errors)
+            action_value(errors)
         }
     }
 
@@ -657,6 +802,15 @@ pub trait Component: Wire + Default + Send + 'static {
     }
 
     #[doc(hidden)]
+    fn __validation_plans(
+        &self,
+        _: Option<&str>,
+        _: &Props,
+    ) -> Result<Vec<(String, crate::validation::ValidationPlan)>> {
+        Ok(Vec::new())
+    }
+
+    #[doc(hidden)]
     fn __methods() -> &'static [MethodSpec] {
         &[]
     }
@@ -664,6 +818,11 @@ pub trait Component: Wire + Default + Send + 'static {
     #[doc(hidden)]
     fn __listeners() -> &'static [(&'static str, Action<Self>)] {
         &[]
+    }
+
+    #[doc(hidden)]
+    fn __dynamic_listeners(&self) -> Vec<(String, &'static str)> {
+        Vec::new()
     }
 
     #[doc(hidden)]
@@ -774,6 +933,11 @@ pub trait Defaults: Sized + 'static {
     const __OXWIRE_METHODS: &'static [MethodSpec] = &[];
     /// No event listeners without an actions block.
     const __OXWIRE_LISTENERS: &'static [(&'static str, Action<Self>)] = &[];
+
+    /// No runtime listeners without a listener provider.
+    fn __oxwire_dynamic_listeners(&self) -> Vec<(String, &'static str)> {
+        Vec::new()
+    }
 
     /// No client-side methods without an actions block.
     fn __oxwire_client_js(&mut self) -> Props {
@@ -1123,7 +1287,26 @@ impl<T: Component> Instance for T {
                     .find(|(name, _)| name == &event)
                     .map(|(_, action)| action)
                     .ok_or_else(|| laravel::abort(500))?;
-                action(self, cx, params).await
+                match action {
+                    Listener::Attributed(action) => action(self, cx, params).await,
+                    Listener::Method("$refresh" | "$commit") => Ok(Value::Null),
+                    Listener::Method(method)
+                        if T::__methods()
+                            .iter()
+                            .any(|spec| spec.name == *method && !spec.json) =>
+                    {
+                        self.__dispatch(
+                            cx,
+                            Call {
+                                method: (*method).into(),
+                                params,
+                                metadata: Default::default(),
+                            },
+                        )
+                        .await
+                    }
+                    Listener::Method(_) => Err(laravel::abort(500)),
+                }
             });
         }
         Box::pin(async move {
@@ -1343,16 +1526,30 @@ pub fn capture_reactive<T: Component>(state: &T, cx: &mut Cx) -> Result<()> {
     Ok(())
 }
 
-// Livewire v4.4.11, SupportEvents::replaceDynamicEventNamePlaceholders (MIT).
-// Resolve only paths from server-declared patterns, never from an event name.
-fn resolved_listeners<T: Component>(state: &T) -> Result<Vec<(String, Action<T>)>> {
-    let mut listeners: Vec<(String, Action<T>)> = Vec::new();
+enum Listener<T> {
+    Attributed(Action<T>),
+    Method(&'static str),
+}
+
+// Livewire v4.4.11, SupportEvents::getComponentListeners (MIT).
+// Merge declarations before expanding their server-owned patterns. Attributes
+// replace runtime declarations of the same name.
+fn resolved_listeners<T: Component>(state: &T) -> Result<Vec<(String, Listener<T>)>> {
+    let mut declarations: indexmap::IndexMap<String, Listener<T>> = state
+        .__dynamic_listeners()
+        .into_iter()
+        .map(|(pattern, method)| (pattern, Listener::Method(method)))
+        .collect();
     for &(pattern, action) in T::__listeners() {
-        let mut name = String::new();
-        let mut remaining = pattern;
-        while let Some((before, after)) = remaining.split_once('{') {
-            let (path, tail) = after.split_once('}').ok_or_else(|| protocol(Error::Dehydrate))?;
-            name.push_str(before);
+        declarations.insert(pattern.into(), Listener::Attributed(action));
+    }
+    let mut listeners = indexmap::IndexMap::new();
+    for (pattern, listener) in declarations {
+        let mut name = pattern.clone();
+        if let Some((before, after)) = pattern.split_once('{')
+            && let Some((path, tail)) = after.rsplit_once('}')
+        {
+            name = before.to_owned();
             let path: Vec<_> = path.split('.').collect();
             let value = state.read(&path).map_err(|_| protocol(Error::Dehydrate))?;
             match value {
@@ -1362,16 +1559,11 @@ fn resolved_listeners<T: Component>(state: &T) -> Result<Vec<(String, Action<T>)
                 Value::Bool(false) | Value::Null => {}
                 _ => return Err(protocol(Error::Dehydrate)),
             }
-            remaining = tail;
+            name.push_str(tail);
         }
-        name.push_str(remaining);
-        if let Some((_, previous)) = listeners.iter_mut().find(|(event, _)| event == &name) {
-            *previous = action;
-        } else {
-            listeners.push((name, action));
-        }
+        listeners.insert(name, listener);
     }
-    Ok(listeners)
+    Ok(listeners.into_iter().collect())
 }
 
 /// An inventory entry with the type-erased state factory.

@@ -1349,7 +1349,10 @@ impl JsonPanel {
             email: "one@example.test".into(),
             confirmation: "other@example.test".into(),
         };
-        cx.validate_only("confirmation", &form).prefix("form").await
+        cx.validate_only("confirmation", &form)
+            .prefix("form")
+            .await
+            .map(|_| ())
     }
 
     #[renderless]
