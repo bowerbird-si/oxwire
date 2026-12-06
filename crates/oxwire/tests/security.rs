@@ -207,7 +207,7 @@ impl Wire for Handwritten {
     }
 }
 
-#[oxwire::component(guard = integer_guard, template = "<div>Integer shape</div>")]
+#[oxwire::component(guard = integer_guard, view = "security::guard-integer-island")]
 #[derive(Deserialize, Serialize, Default)]
 struct IntegerShapeProbe {
     value: Option<Handwritten>,
@@ -287,12 +287,16 @@ async fn logout(auth: Auth<Member>, session: Session) -> Result<String> {
     Ok(session.token())
 }
 
+async fn boot_router(app: Application) -> Result<axum::Router> {
+    let _recording = SHAPE_RECORDING.lock().await;
+    OxwireServiceProvider::router(app).await
+}
+
 async fn router(
     mode: BindMode,
     driver: &str,
     barrier: Arc<tokio::sync::Barrier>,
 ) -> TestResult<axum::Router> {
-    let _recording = SHAPE_RECORDING.lock().await;
     let provider = OxwireServiceProvider::default()
         .persistent_middleware([
             PersistentMiddleware::native(ResolveTenant),
@@ -399,9 +403,7 @@ async fn router(
             });
         })
         .try_create()?;
-    Ok(OxwireServiceProvider::router(app)
-        .await
-        .map_err(|error| error.to_string())?)
+    Ok(boot_router(app).await.map_err(|error| error.to_string())?)
 }
 
 async fn get(router: &axum::Router, path: &str, cookie: &str) -> TestResult<(u16, String, String)> {
@@ -479,6 +481,8 @@ fn handwritten_wire_shape_and_validator_wait_for_binding_route_and_guard() -> Te
         let (status, owner, html) = get(&router, "/integer-shape", "").await?;
         assert_eq!(status, 200, "{html}");
         let snapshot = attribute(&html, "wire:snapshot")?;
+        let signed: Value = serde_json::from_str(&snapshot)?;
+        assert_eq!(signed["memo"]["islands"][0]["name"], "shape");
         let (_, owner, token) = get(&router, "/seed", &owner).await?;
         let (_, other, other_token) = get(&router, "/seed", "").await?;
         let updates = json!({"value": "9223372036854775808"});
@@ -804,7 +808,7 @@ async fn strict_update_pages(resolutions: Arc<AtomicUsize>) -> TestResult<axum::
             });
         })
         .try_create()?;
-    Ok(OxwireServiceProvider::router(app).await?)
+    Ok(boot_router(app).await?)
 }
 
 #[test]
@@ -926,7 +930,7 @@ fn strict_dynamic_route_rejects_cross_tenant_posts_and_mixed_bundles_before_load
                 });
             })
             .try_create()?;
-        let router = OxwireServiceProvider::router(app).await?;
+        let router = boot_router(app).await?;
         let (200, cookie, csrf) = get(&router, "/as-one", "").await? else {
             return Err("login failed".into());
         };
@@ -1123,7 +1127,7 @@ fn strict_shared_endpoint_preflights_every_component_before_guards_or_stream_fra
                 });
             })
             .try_create()?;
-        let router = OxwireServiceProvider::router(app).await?;
+        let router = boot_router(app).await?;
         let (200, cookie, csrf) = get(&router, "/as-one", "").await? else {
             return Err("login failed".into());
         };
@@ -1275,9 +1279,7 @@ fn rewriting_update_data_does_not_repeat_route_middleware() -> TestResult {
                 });
             })
             .try_create()?;
-        let router = OxwireServiceProvider::router(app)
-            .await
-            .map_err(|error| error.to_string())?;
+        let router = boot_router(app).await.map_err(|error| error.to_string())?;
         let (_, cookie, _) = get(&router, "/seed", "").await?;
         let (status, cookie, html) = get(&router, "/rewritten", &cookie).await?;
         assert_eq!(status, 200, "{html}");

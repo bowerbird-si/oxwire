@@ -320,7 +320,7 @@ async fn preflight(
     }
     validate_bundle(&verified).map_err(protocol)?;
     // Pin every signed occurrence before bundle lifecycle or actions.
-    // Keep the resolved engine bindings alive through rendering.
+    // This uses signed metadata and engine bindings, never hydrated state.
     resolved.reset_intent();
     let keys = runtime.keys()?;
     let loads = verified
@@ -352,10 +352,9 @@ async fn preflight(
     runtime.islands.reserve_loads(resolved).map_err(protocol)?;
     for ((snapshot, entry), update) in verified.iter().zip(&registry).zip(&input.components) {
         let memo = snapshot.memo();
-        let methods = (entry.methods)();
         for call in &update.calls {
             if call.method != "__lazyLoadIsland"
-                && methods.iter().any(|spec| spec.json && spec.name == call.method)
+                && runtime.is_json_action(entry, &call.method)
                 && !["json", "async"].iter().all(|key| {
                     memo.extra
                         .get(*key)
@@ -697,10 +696,7 @@ async fn process_update(
                 == Some(true);
             let target = crate::islands::target(&call, snapshot.memo());
             let call_is_lazy = call.method == "__lazyLoadIsland";
-            let is_json = !call_is_lazy
-                && (entry.methods)()
-                    .iter()
-                    .any(|spec| spec.json && spec.name == call.method);
+            let is_json = !call_is_lazy && runtime.is_json_action(entry, &call.method);
             let result = if is_json {
                 // Livewire v4.4.11, SupportJson (MIT): action errors are returned
                 // as call-local metadata, never as the update status.
