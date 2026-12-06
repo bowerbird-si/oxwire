@@ -20,7 +20,7 @@ use laravel::{
 };
 use oxblade::engine::RequestContext;
 use oxblade::{
-    attributes::AttributeValue,
+    attributes::{AttributeBag, AttributeValue},
     error::{Error as BladeError, ErrorKind},
     extend::{DirectiveArgs, DirectiveContext, PrefixComponentRender},
     value::Value as BladeValue,
@@ -673,6 +673,7 @@ struct Frame {
     security_request: Option<Parts>,
     layout_slots: Option<LayoutSlots>,
     computed: Option<RenderValues>,
+    attributes: AttributeBag,
     captures: Captures,
     dispatch: Option<inline::FrameState>,
 }
@@ -695,6 +696,7 @@ impl Frame {
             security_request: None,
             layout_slots: None,
             computed: None,
+            attributes: AttributeBag::default(),
             captures: Captures::new(),
             dispatch: None,
         }
@@ -935,6 +937,32 @@ fn try_extensions(
             }),
         )
         .helper(
+            "oxwireAttributes",
+            Arc::new(|args| {
+                let defaults = match args {
+                    [] => Props::new(),
+                    [value] => match blade_value(value)? {
+                        Value::Object(object) => object,
+                        _ => return Err(blade_error("expected a map of attribute defaults")),
+                    },
+                    _ => return Err(blade_error("expected at most one map of attribute defaults")),
+                };
+                FRAME
+                    .try_with(|frame| {
+                        let frame = frame.borrow();
+                        if frame.computed.is_none() {
+                            return Err(blade_error("oxwireAttributes requires a component view"));
+                        }
+                        frame
+                            .attributes
+                            .invoke(scalar_attributes(&defaults).all())
+                            .map(BladeValue::html)
+                            .map_err(|error| BladeError::new(ErrorKind::Render, error.to_string(), None))
+                    })
+                    .map_err(|_| blade_error("oxwireAttributes requires a component view"))?
+            }),
+        )
+        .helper(
             "oxwirePaginationView",
             Arc::new(move |args| match args {
                 [] | [BladeValue::Bool(false)] => Ok(BladeValue::string(pagination_theme.view(false))),
@@ -1169,6 +1197,7 @@ impl Render<'_> {
         let mut cx = Cx::new(request, format!("{}/{}", memo.origin, memo.path), is_update);
         cx.input_limits = self.runtime.config.payload;
         cx.reactive_roots = registration.reactive;
+        cx.validation_uploads = !registration.uploads.is_empty();
         cx.session_instance = memo.id.clone();
         cx.without_url_pagination = registration.without_url_pagination;
         cx.max_download_bytes = self.runtime.config.max_download_bytes;
@@ -1288,17 +1317,7 @@ impl Render<'_> {
         if placeholder.is_some() {
             cx.reactive_values = reactive_values(instance.as_ref(), &memo.props)?;
         }
-        item.props.retain(|name, value| {
-            if value.is_object() || value.is_array() {
-                cx.view_attributes.insert(name.clone(), value.clone());
-                false
-            } else {
-                true
-            }
-        });
-        if !item.props.is_empty() {
-            memo.extra.insert("attributes".into(), Value::Object(item.props));
-        }
+        keep_scalar_attributes(&mut memo, &mut cx, item.props);
         set_slots(&mut memo, &item.slots);
         Ok((
             Mounted {
@@ -1603,9 +1622,16 @@ impl Render<'_> {
         {
             probe.view(memo, &data);
         }
-        let view = component_template(name, data, memo);
+        let attributes = memo
+            .extra
+            .get("attributes")
+            .and_then(Value::as_object)
+            .map(scalar_attributes)
+            .unwrap_or_default();
+        let view = component_template(name, data, memo, &attributes)?;
         let mut frame = Frame::new(self.budget.clone(), memo.origin.clone(), String::new(), false);
         frame.inline = inline;
+        frame.attributes = attributes;
         frame.computed = Some(values);
         frame.layout_slots = (cx.page_mount).then(LayoutSlots::new);
         let (rendered, frame) = render(&view, frame);
@@ -1650,15 +1676,11 @@ struct ComponentView {
     captures: Captures,
 }
 
-fn component_template(name: String, data: Value, memo: &Memo) -> View {
-    let mut view = laravel::view::view(name, data);
-    let attributes = memo
-        .extra
-        .get("attributes")
-        .and_then(Value::as_object)
-        .map(forwarded_attributes)
-        .unwrap_or_default();
-    view = view.with_html("attributes", Html::raw(attributes));
+fn component_template(name: String, data: Value, memo: &Memo, attributes: &AttributeBag) -> Result<View> {
+    let attributes = attributes
+        .to_html()
+        .map_err(|error| laravel::Error::new(500, error))?;
+    let mut view = laravel::view::view(name, data).with_html("attributes", Html::raw(attributes));
     if let Some(slots) = memo.extra.get("slots").and_then(Value::as_array) {
         for entry in slots {
             let Some(name) = entry
@@ -1683,7 +1705,7 @@ fn component_template(name: String, data: Value, memo: &Memo) -> View {
             view = view.with_html(binding, Html::raw(fragment));
         }
     }
-    view
+    Ok(view)
 }
 
 fn layout_view(options: &FullPage, config: &OxwireConfig, markup: String, slots: LayoutSlots) -> View {
@@ -1774,7 +1796,7 @@ async fn dehydrate(
     if registration.isolate {
         memo.extra.insert("isolate".into(), Value::Bool(true));
     }
-    memo.errors = cx.snapshot_errors()?;
+    memo.errors = cx.snapshot_errors(instance.wire_properties())?;
     memo.locale = current_locale();
     Ok(())
 }
@@ -1942,29 +1964,53 @@ fn strip_slot_content(memo: &mut Memo) {
     }
 }
 
-fn forwarded_attributes(attributes: &Props) -> String {
-    use std::fmt::Write as _;
-    let mut html = String::new();
-    for (name, value) in attributes {
-        if name.is_empty()
-            || !name
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"-_:.".contains(&b))
-        {
-            continue;
+fn scalar_attributes(attributes: &Props) -> AttributeBag {
+    AttributeBag::new(
+        attributes
+            .iter()
+            .filter_map(|(name, value)| {
+                if name.is_empty()
+                    || !name
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"-_:.".contains(&b))
+                {
+                    return None;
+                }
+                let value = match value {
+                    Value::Null => AttributeValue::Null,
+                    Value::Bool(value) => AttributeValue::Bool(*value),
+                    Value::String(value) => AttributeValue::Text(value.clone()),
+                    Value::Number(value) => {
+                        if let Some(value) = value.as_i64() {
+                            AttributeValue::Integer(value)
+                        } else if let Some(value) = value.as_u64() {
+                            AttributeValue::Text(value.to_string())
+                        } else {
+                            AttributeValue::Float(value.as_f64()?)
+                        }
+                    }
+                    _ => return None,
+                };
+                Some((name.clone(), value))
+            })
+            .collect(),
+    )
+}
+
+pub(crate) fn keep_scalar_attributes(memo: &mut Memo, cx: &mut Cx, mut props: Props) {
+    props.retain(|name, value| {
+        if value.is_object() || value.is_array() {
+            cx.view_attributes.insert(name.clone(), value.clone());
+            false
+        } else {
+            true
         }
-        let value = match value {
-            Value::String(value) => std::borrow::Cow::Borrowed(value.as_str()),
-            Value::Number(value) => std::borrow::Cow::Owned(value.to_string()),
-            Value::Bool(true) => std::borrow::Cow::Borrowed(name.as_str()),
-            _ => continue,
-        };
-        if !html.is_empty() {
-            html.push(' ');
-        }
-        let _ = write!(html, "{name}=\"{}\"", escape_attribute(&value));
+    });
+    if props.is_empty() {
+        memo.extra.shift_remove("attributes");
+    } else {
+        memo.extra.insert("attributes".into(), Value::Object(props));
     }
-    html
 }
 
 // Livewire v4.4.11, SupportLazyLoading::mount (MIT).

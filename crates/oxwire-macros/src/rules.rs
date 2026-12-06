@@ -17,112 +17,116 @@ pub(super) fn expand(input: DeriveInput) -> Result<Tokens> {
     let core = core();
     let serde_rename = serde_names(&input.attrs, false, false)?;
     let mut clauses = Vec::new();
-    let mut tagged_clauses = Vec::new();
     for field in &fields.named {
-        let Some(ident) = &field.ident else {
-            continue;
-        };
-        let attrs = field.attrs.iter().filter(|attr| attr.path().is_ident("rules"));
-        let mut rules = Vec::new();
-        let mut tagged = Vec::new();
-        let mut label = None;
-        let mut live = false;
-        let mut nullable = false;
-        for attr in attrs {
+        let Some(ident) = &field.ident else { continue };
+        let raw = ident.to_string();
+        let field_name = serde_names(&field.attrs, true, false)?
+            .unwrap_or_else(|| apply_case(raw.trim_start_matches("r#"), serde_rename.as_deref()));
+        for attr in field
+            .attrs
+            .iter()
+            .filter(|a| a.path().is_ident("rules") || a.path().is_ident("validate"))
+        {
             if has_serde_skip(&field.attrs)? {
                 return Err(syn::Error::new(
                     attr.span(),
                     "skipped fields cannot declare rules",
                 ));
             }
-            attr.parse_args_with(|stream: ParseStream<'_>| {
-                while !stream.is_empty() {
-                    let ident = syn::Ident::parse_any(stream)?;
-                    match ident.to_string().as_str() {
-                        "live" => live = true,
-                        "nullable" => nullable = true,
-                        "label" => {
-                            let args;
-                            syn::parenthesized!(args in stream);
-                            label = Some(args.parse::<LitStr>()?);
-                            if !args.is_empty() {
-                                return Err(args.error("expected one field label"));
+            let mut field_name = field_name.clone();
+            let mut rules = Vec::new();
+            let mut messages = Vec::new();
+            let mut label = None;
+            let mut live = attr.path().is_ident("validate");
+            let mut nullable = false;
+            if !matches!(attr.meta, syn::Meta::Path(_)) {
+                attr.parse_args_with(|stream: ParseStream<'_>| {
+                    while !stream.is_empty() {
+                        let ident = syn::Ident::parse_any(stream)?;
+                        match ident.to_string().as_str() {
+                            "live" => live = true,
+                            "manual" => live = false,
+                            "nullable" => nullable = true,
+                            "path" | "label" => {
+                                let args;
+                                syn::parenthesized!(args in stream);
+                                let value = args.parse::<LitStr>()?;
+                                if !args.is_empty() {
+                                    return Err(args.error("expected one string"));
+                                }
+                                if ident == "path" {
+                                    field_name = value.value();
+                                } else {
+                                    label = Some(value);
+                                }
+                            }
+                            "message" => {
+                                let args;
+                                syn::parenthesized!(args in stream);
+                                let name = syn::Ident::parse_any(&args)?;
+                                let tag = name.to_string();
+                                let rule = constructor(&args, name, &core)?;
+                                args.parse::<Token![,]>()?;
+                                let message = args.parse::<LitStr>()?;
+                                if !args.is_empty() {
+                                    return Err(args.error("expected a rule and message"));
+                                }
+                                rules.push(quote!((#tag, #rule)));
+                                messages.push((tag, message));
+                            }
+                            _ => {
+                                let tag = ident.to_string();
+                                let rule = constructor(stream, ident, &core)?;
+                                rules.push(quote!((#tag, #rule)));
                             }
                         }
-                        "message" => {
-                            let args;
-                            syn::parenthesized!(args in stream);
-                            let name = syn::Ident::parse_any(&args)?;
-                            let rule = constructor(&args, name.clone(), &core)?;
-                            let tag = name.to_string();
-                            tagged.push(quote!(#rule.message(#tag)));
-                            args.parse::<Token![,]>()?;
-                            let message = args.parse::<LitStr>()?;
-                            if !args.is_empty() {
-                                return Err(args.error("expected a rule and message"));
-                            }
-                            rules.push(quote!(#rule.message(#message)));
+                        if stream.is_empty() {
+                            break;
                         }
-                        _ => {
-                            let tag = ident.to_string();
-                            let rule = constructor(stream, ident, &core)?;
-                            tagged.push(quote!(#rule.message(#tag)));
-                            rules.push(rule);
-                        }
+                        stream.parse::<Token![,]>()?;
                     }
-                    if stream.is_empty() {
-                        break;
-                    }
-                    stream.parse::<Token![,]>()?;
-                }
-                Ok(())
-            })?;
-        }
-        if rules.is_empty() {
-            if live || nullable || label.is_some() {
+                    Ok(())
+                })?;
+            }
+            if rules.is_empty() && !live && label.is_none() {
                 return Err(syn::Error::new(
-                    field.span(),
-                    "declare at least one runtime validation rule",
+                    attr.span(),
+                    "declare validation rules or enable live validation",
                 ));
             }
-            continue;
+            let label = label.map(|label| quote!(rules = rules.attribute(#field_name, #label);));
+            let nullable = nullable.then(|| quote!(rules = rules.nullable(#field_name);));
+            let live = live.then(|| quote!(rules = rules.live(#field_name);));
+            let rules_clause =
+                (!rules.is_empty()).then(|| quote!(rules = rules.field(#field_name, [#(#rules),*]);));
+            let messages = messages.into_iter().map(|(rule, message)| {
+                let key = format!("{field_name}.{rule}");
+                quote!(rules = rules.message(#key, #message);)
+            });
+            clauses.push(quote! { #rules_clause #label #nullable #live #(#messages)* });
         }
-        let raw = ident.to_string();
-        let field_name = serde_names(&field.attrs, true, false)?
-            .unwrap_or_else(|| apply_case(raw.trim_start_matches("r#"), serde_rename.as_deref()));
-        let label = label.map(|label| quote!(rules = rules.label(#field_name, #label);));
-        let nullable = nullable.then(|| quote!(rules = rules.nullable(#field_name);));
-        tagged_clauses.push(quote! {
-            if (!live_only || #live) && only.is_none_or(|only| only == #field_name) {
-                rules = rules.field(#field_name, [#(#tagged),*]);
-                #nullable
-            }
-        });
-        clauses.push(quote! {
-            if (!live_only || #live) && only.is_none_or(|only| only == #field_name) {
-                rules = rules.field(#field_name, [#(#rules),*]);
-                #label
-                #nullable
-                fields.push(#field_name);
-            }
-        });
     }
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
     Ok(quote! {
         impl #impl_generics #core::Rules for #name #ty_generics #where_clause {
-            fn __rules(
-                only: Option<&str>, live_only: bool,
-            ) -> (#core::__adapter::FrameworkRules, Vec<&'static str>) {
-                let mut rules = #core::__adapter::FrameworkRules::new();
-                let mut fields = Vec::new();
+            fn __definitions() -> #core::ValidationRules {
+                #[allow(unused_mut)]
+                let mut rules = #core::ValidationRules::new();
                 #(#clauses)*
-                (rules, fields)
+                rules
             }
 
-            fn __tagged_rules(only: Option<&str>, live_only: bool) -> Option<#core::__adapter::FrameworkRules> {
-                let mut rules = #core::__adapter::FrameworkRules::new();
-                #(#tagged_clauses)*
-                Some(rules)
+            fn validation_rules(&self) -> #core::ValidationRules {
+                #[allow(unused_imports)]
+                use #core::__adapter::NoValidationHooks as _;
+                #core::__adapter::ValidationTarget(self).rules()
+                    .merge_attributes(<Self as #core::Rules>::__definitions())
+            }
+
+            fn __prepare(&self, input: &mut #core::__adapter::Props) {
+                #[allow(unused_imports)]
+                use #core::__adapter::NoValidationHooks as _;
+                #core::__adapter::ValidationTarget(self).prepare(input);
             }
         }
     })

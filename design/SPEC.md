@@ -806,10 +806,11 @@ public function save() { $this->form->validate(); Post::create($this->form->all(
 ```
 
 ```rust
-#[derive(Serialize, Deserialize, Default, Wire, oxwire::Rules)]
+#[oxwire::form]
+#[derive(Serialize, Deserialize, Default, oxwire::Rules)]
 pub struct PostForm {
-    #[rules(required, min_length(5))] pub title: String,
-    #[rules(required, email)]         pub email: String,
+    #[validate(required, min_length(5))] pub title: String,
+    #[validate(required, email)]         pub email: String,
 }
 
 #[oxwire::actions]
@@ -847,15 +848,22 @@ impl CreatePost {
   request or files, so `current_password` is unavailable and file rules run at upload ingress.
 - The struct-level `#[validate(authenticated)]` authorization of the framework's `Validate` derive doesn't
   apply; components authorize in actions.
-- **Live validation**, the default of Livewire's `#[Validate]`: `#[oxwire::component(validate_on_update)]`, or
-  per field `#[rules(..., live)]`, runs the changed field's rules after each update. It validates against the
-  whole containing struct, so cross-field rules (`same`, `gt`, `confirmed`) see their inputs, and replaces only
-  that field's errors.
+- **Live validation** is the default with `#[validate(...)]`. Use `manual` to opt out. The
+  component-wide `validate_on_update` and per-field `#[rules(..., live)]` spellings also work.
+  Validation runs on the edited path after the writes in the batch, with access to the full input
+  for cross-field rules. `path("items.*.name")` declares a rule for each entry.
+- `ValidationHooks` provides runtime rules, message and display-name overrides, and input preparation.
+  `cx.with_validator` can add a one-shot after callback. `validate_with` and
+  `validate_only_with` use explicit rules. All variants return validated values.
 - A failure inside an action stops the action and fills `memo.errors` (rebased under the prefix, in oxblade's
   `default` bag), and the render continues. A validator that fails for another reason (a database rule's query
   error) is an error, not invalid input.
-- `cx.add_error`, `cx.reset_validation()` and `cx.errors()` exist. The error bag reaches oxblade through
-  `RequestContext.errors`, so `@error` works as in any view.
+- `validate_component` composes form and root rules. Only validated values are returned. The form
+  validators run first and their errors are qualified under the owning property. `FormHooks` can
+  observe boot and relative update paths.
+- `cx.add_error`, `get_error_bag`, `set_error_bag`, `reset_validation()`, and
+  `reset_error_bag(&["items.*.name"])` manage the bag. The view sees the whole bag, but only
+  errors whose root is a component property survive in `memo.errors`.
 
 ### Events
 

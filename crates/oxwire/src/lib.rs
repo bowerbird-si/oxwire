@@ -78,13 +78,14 @@ mod validation;
 pub use component::{Component, Cx, RenderView, Result};
 pub use effects::{Dispatch, Download, Redirect};
 pub use guard::{CaptureGuardContext, GuardCx, GuardFuture};
+pub use laravel::validation::Rule;
 pub use legacy::{LegacyModel, LegacyModels, LegacyPolicy, LegacyRules};
 pub use lifecycle::{Feature, Handled, Hooks, Lifecycle};
 pub use model::{Model, ModelState, Models, WireModel};
 pub use oxwire_macros::WireModel;
 pub use oxwire_macros::{Rules, actions, component};
 pub use properties::Properties;
-pub use validation::{Rules, Validate, ValidationErrors};
+pub use validation::{Rules, Validate, ValidationErrors, ValidationHooks, ValidationRules, Validator};
 
 /// Common imports for declaring Oxwire components and actions.
 ///
@@ -115,7 +116,7 @@ pub mod __adapter {
     pub use crate::session::{restore as restore_session, session_key, store as store_session};
     pub use crate::upload::UploadField;
     pub use crate::url::{NoQueryString, QueryTarget, Url};
-    pub use crate::validation::{NoRules, RulesTarget};
+    pub use crate::validation::{NoRules, NoValidationHooks, RulesTarget, ValidationPlan, ValidationTarget};
     pub use inventory;
     pub use laravel::Error as ApplicationError;
     pub use laravel::validation::{Rule, Rules as FrameworkRules};

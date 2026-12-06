@@ -585,7 +585,7 @@ pub fn actions(args: TokenStream, input: TokenStream) -> TokenStream {
 ///     email: String,
 /// }
 /// ```
-#[proc_macro_derive(Rules, attributes(rules))]
+#[proc_macro_derive(Rules, attributes(rules, validate))]
 pub fn rules(input: TokenStream) -> TokenStream {
     rules::expand(parse_macro_input!(input as DeriveInput))
         .unwrap_or_else(syn::Error::into_compile_error)

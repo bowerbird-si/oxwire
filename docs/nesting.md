@@ -19,8 +19,12 @@ Put content between the mount tags for the default slot and use
 `<oxwire:slot name="caption">…</oxwire:slot>` for a named slot.
 The `<x-oxwire-…>` and `<x-oxwire-slot>` forms work the same way. The child
 prints `{{ slot }}` or `{{ slot_caption }}`. Slot content is rendered
-in the parent's scope. Forward unconsumed attributes with
-`<section {{ attributes }}>`.
+in the parent's scope. Only unclaimed scalar attributes go in the signed
+attribute bag. Known fields and mount parameters are consumed as props.
+Use `<section {{ attributes }}>` to print the bag, or use
+`{{ oxwireAttributes(['class' => 'card']) }}` to merge defaults.
+A supplied value wins over an ordinary default. Classes and styles
+are appended. False and null attributes do not render.
 
 Use `lazy` on the tag or `#[oxwire::component(lazy)]` to mount the
 component when it enters the viewport. `lazy="on-load"` and `defer`
