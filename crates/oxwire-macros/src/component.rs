@@ -299,9 +299,10 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
             live_fields.push(quote_spanned! {field.span()=>
                 if top == #name &&
                     let Some(plan) = #core::__adapter::RulesTarget(&self.#field_name)
-                        .live(path.segments().get(1..).filter(|tail| !tail.is_empty()).map(|tail| tail.join(".")).as_deref(), #validate_on_update)?
+                        .live(relative.as_deref(), #validate_on_update || form_live)?
                 {
-                    plan.apply(cx, #name).await?;
+                    let result = plan.apply(cx, #name).await;
+                    #core::__adapter::recover_validation(self, cx, result)?;
                 }
             });
             if !opts.leaf && !opts.as_string {
@@ -314,7 +315,9 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                 });
                 form_plans.push(quote_spanned! {field.span()=>
                     if <#ty as #core::Wire>::shape().is_form() {
-                        let form_path = only.and_then(|path| path.strip_prefix(concat!(#name, ".")));
+                        let form_path = only.and_then(|path| {
+                            if path == #name { Some(path) } else { path.strip_prefix(concat!(#name, ".")) }
+                        });
                         if only.is_none() || form_path.is_some() {
                             if let Some(plan) = #core::__adapter::RulesTarget(&self.#field_name).manual(form_path, overrides)? {
                                 plans.push((#name.to_owned(), plan));
@@ -525,7 +528,7 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                     }
                     let form_update = match phase {
                         #core::Lifecycle::Updating(path, value) => Some((path, Some(value))),
-                        #core::Lifecycle::Updated(path) => Some((path, None)),
+                        #core::Lifecycle::Updated(path, _) => Some((path, None)),
                         _ => None,
                     };
                     if let Some((path, value)) = form_update
@@ -537,15 +540,26 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                         let _ = (top, &relative, value);
                         #(#form_updates)*
                     }
-                    if let #core::Lifecycle::Updated(path) = phase
+                    if let #core::Lifecycle::Updated(path, _) = phase
                         && let Some(&top) = path.segments().first()
                     {
                         let field = path.segments().join(".");
-                        if let Some(plan) = #core::__adapter::RulesTarget(&*self)
+                        let is_form = <Self as #core::Wire>::shape().fields().iter()
+                            .any(|property| property.name == top && (property.shape)().is_form());
+                        let form_live = is_form &&
+                            #core::__adapter::RulesTarget(&*self).triggers_live(&field);
+                        let relative = match path.segments() {
+                            [_, tail @ ..] if !tail.is_empty() => Some(tail.join(".")),
+                            _ if is_form => Some(field.clone()),
+                            _ => None,
+                        };
+                        if !is_form && let Some(plan) = #core::__adapter::RulesTarget(&*self)
                             .live(Some(&field), #validate_on_update)?
                         {
-                            plan.apply(cx, "").await?;
+                            let result = plan.apply(cx, "").await;
+                            #core::__adapter::recover_validation(self, cx, result)?;
                         }
+                        let _ = (&relative, form_live);
                         #(#live_fields)*
                     }
                     if matches!(phase, #core::Lifecycle::Dehydrate) {
@@ -856,7 +870,7 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
                 .filter(|a| a.path().is_ident("cfg"))
                 .cloned()
                 .collect();
-            let call = callback(method, &core, false)?;
+            let call = callback(method, &core, false, false)?;
             with = Some(quote! {
                 #(#cfg)*
                 fn __oxwire_with<'a>(&'a mut self, cx: &'a mut #core::Cx) -> #core::__adapter::ActionFuture<'a> {
@@ -1311,8 +1325,8 @@ fn property_hook(method: &mut ImplItemFn, core: &Tokens) -> Result<Option<(usize
     let predicate = match kind {
         "hydrate" => quote!(matches!(phase, #core::Lifecycle::HydrateProperty(#property))),
         "dehydrate" => quote!(matches!(phase, #core::Lifecycle::DehydrateProperty(#property))),
-        "updating" => quote!(matches!(phase, #core::Lifecycle::Updating(path, _) if #matches_path)),
-        _ => quote!(matches!(phase, #core::Lifecycle::Updated(path) if #matches_path)),
+        "updating" => quote!(let #core::Lifecycle::Updating(path, __value) = phase && #matches_path),
+        _ => quote!(let #core::Lifecycle::Updated(path, __value) = phase && #matches_path),
     };
     let cfg: Vec<_> = method
         .attrs
@@ -1320,10 +1334,20 @@ fn property_hook(method: &mut ImplItemFn, core: &Tokens) -> Result<Option<(usize
         .filter(|a| a.path().is_ident("cfg"))
         .cloned()
         .collect();
-    let call = callback(method, core, true)?;
+    let write = matches!(kind, "updating" | "updated");
+    let call = callback(method, core, true, write)?;
+    let key = if segments.len() == 1 {
+        quote! {
+            let __suffix = (path.segments().len() > 1).then(|| path.segments()[1..].join("."));
+            let __key = __suffix.as_deref();
+        }
+    } else {
+        quote!(let __key = path.segments().last().copied();)
+    };
+    let key = write.then_some(key);
     Ok(Some((
         segments.len(),
-        quote! { #(#cfg)* if #predicate { #call } },
+        quote! { #(#cfg)* if #predicate { #key #call } },
     )))
 }
 
@@ -1342,7 +1366,7 @@ fn parse_hook_path(path: &str, span: Span) -> Result<Vec<String>> {
     }
 }
 
-fn callback(method: &mut ImplItemFn, core: &Tokens, property: bool) -> Result<Tokens> {
+fn callback(method: &mut ImplItemFn, core: &Tokens, property: bool, write: bool) -> Result<Tokens> {
     let sig = &mut method.sig;
     let Some(FnArg::Receiver(receiver)) = sig.inputs.first() else {
         return Err(syn::Error::new(sig.span(), "expected a borrowed self receiver"));
@@ -1367,23 +1391,43 @@ fn callback(method: &mut ImplItemFn, core: &Tokens, property: bool) -> Result<To
         ));
     }
     let mut pass = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
     for arg in sig.inputs.iter_mut().skip(1) {
         let FnArg::Typed(arg) = arg else {
-            return Err(syn::Error::new(arg.span(), "expected #[cx] cx: &mut Cx"));
-        };
-        if !pass.is_empty()
-            || arg.attrs.len() != 1
-            || !arg.attrs[0].path().is_ident("cx")
-            || !matches!(arg.attrs[0].meta, syn::Meta::Path(_))
-            || !matches!(arg.ty.as_ref(), Type::Reference(r) if r.mutability.is_some() && r.lifetime.is_none())
-        {
             return Err(syn::Error::new(
                 arg.span(),
-                "expected one optional #[cx] parameter of type &mut Cx",
+                "expected an attributed hook parameter",
             ));
+        };
+        let kind = arg
+            .attrs
+            .first()
+            .filter(|attr| arg.attrs.len() == 1 && matches!(attr.meta, syn::Meta::Path(_)))
+            .and_then(|attr| attr.path().get_ident())
+            .map(ToString::to_string);
+        let expression = match kind.as_deref() {
+            Some("cx") if matches!(arg.ty.as_ref(), Type::Reference(r) if r.mutability.is_some() && r.lifetime.is_none()) =>
+            {
+                quote!(cx)
+            }
+            Some("value") if write => quote!(__value),
+            Some("key") if write => quote!(__key),
+            _ => {
+                return Err(syn::Error::new(
+                    arg.span(),
+                    if write {
+                        "expected #[cx] cx: &mut Cx, #[value] value: &Value or #[key] key: Option<&str>"
+                    } else {
+                        "expected one optional #[cx] parameter of type &mut Cx"
+                    },
+                ));
+            }
+        };
+        if !seen.insert(kind) {
+            return Err(syn::Error::new(arg.span(), "duplicate hook parameter attribute"));
         }
         arg.attrs.clear();
-        pass.push(quote!(cx));
+        pass.push(expression);
     }
     let ident = &sig.ident;
     let await_ = sig.asyncness.map(|_| quote!(.await));

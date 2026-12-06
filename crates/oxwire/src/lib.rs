@@ -111,7 +111,7 @@ pub mod __adapter {
     pub use crate::computed::{Compute, ComputedScope, ComputedSpec, PersistedComputed};
     pub use crate::effects::{Return, SerializeReturn};
     pub use crate::form::{FormTarget, NoFormHooks};
-    pub use crate::lifecycle::{HookTarget, NoHooks, recover};
+    pub use crate::lifecycle::{HookTarget, NoHooks, recover, recover_validation};
     pub use crate::pagination::{NoPagination, PaginationTarget};
     pub use crate::session::{restore as restore_session, session_key, store as store_session};
     pub use crate::upload::UploadField;

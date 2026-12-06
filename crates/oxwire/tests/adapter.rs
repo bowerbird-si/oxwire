@@ -1367,6 +1367,11 @@ impl JsonPanel {
         self.value += amount;
     }
 
+    #[on("bound.{value}.{value}")]
+    fn listen_bound(&mut self, amount: i32) {
+        self.value += amount;
+    }
+
     #[js]
     pub fn client_only(&self) -> &'static str {
         "return 7"
@@ -1553,6 +1558,7 @@ fn bundled_json_errors_preserve_status_and_action_index() -> TestResult {
         for (method, status) in [
             ("add", 419),
             ("listen", 419),
+            ("listen_bound", 419),
             ("client_only", 419),
             ("forbidden_normal", 403),
             ("large_download", 413),
@@ -1607,7 +1613,7 @@ fn listener_binding_and_download_effects() -> TestResult {
                 json!({}),
                 json!([
                     action("__dispatch", json!(["update.0", {"amount": 4}])),
-                    action("__dispatch", json!(["update.4", [3]])),
+                    action("__dispatch", json!(["bound.4.4", [3]])),
                     action("download", json!([])),
                 ]),
             )],
@@ -1619,7 +1625,18 @@ fn listener_binding_and_download_effects() -> TestResult {
             json!({"name":"bytes.bin", "contentType":"application/octet-stream", "content":"AP8="})
         );
         assert!(effects["html"].as_str().ok_or("no HTML")?.contains(">7"));
-        for (params, status) in [(json!(["unknown", []]), 500), (json!(["update.0", 1]), 404)] {
+        let direct = component(&page, json!({}), json!([action("listen_bound", json!([3]))]));
+        assert!(
+            !send(&router, &page, &page.token, vec![direct])
+                .await?
+                .status()
+                .is_success()
+        );
+        for (params, status) in [
+            (json!(["unknown", []]), 500),
+            (json!(["bound.0.1", [3]]), 500),
+            (json!(["update.0", 1]), 404),
+        ] {
             let input = component(&page, json!({}), json!([action("__dispatch", params)]));
             assert_eq!(
                 send(&router, &page, &page.token, vec![input]).await?.status(),

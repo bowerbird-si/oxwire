@@ -21,12 +21,12 @@ impl Events {
     fn get_listeners(&self) -> Vec<(String, &'static str)> {
         vec![
             (format!("runtime.{}", self.topic), "ping"),
-            ("notice.{topic}".into(), "ping"),
+            ("notice.{topic}.{count}".into(), "ping"),
         ]
     }
 
     pub fn publish(&mut self, #[cx] cx: &mut Cx) {
-        cx.dispatch(format!("notice.{}", self.topic))
+        cx.dispatch(format!("notice.{}.{}", self.topic, self.count))
             .with(json!({"amount": 2}))
             .to_self();
     }
@@ -43,7 +43,7 @@ impl Events {
         cx.dispatch("ping").to_el("#sink");
     }
 
-    #[on("notice.{topic}")]
+    #[on("notice.{topic}.{count}")]
     pub fn receive(&mut self, amount: i32) {
         self.count += amount;
     }

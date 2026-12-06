@@ -413,8 +413,8 @@ async fn process_update(
             let path = checked_path(&name, runtime)?;
             set_server(instance.as_mut(), &name, old)?;
             instance.hook(Lifecycle::Updating(&path, &new), &mut cx).await?;
-            set_server(instance.as_mut(), &name, new)?;
-            instance.hook(Lifecycle::Updated(&path), &mut cx).await?;
+            set_server(instance.as_mut(), &name, new.clone())?;
+            instance.hook(Lifecycle::Updated(&path, &new), &mut cx).await?;
         }
 
         // Livewire 4.4.11 checks, invokes updating, and writes each path
@@ -451,16 +451,19 @@ async fn process_update(
             instance
                 .hook(Lifecycle::Updating(&path, &approved.hook_value), &mut cx)
                 .await?;
+            let hook_value = approved.hook_value.clone();
             oxwire_core::with_date_timezone(zone.clone(), || instance.set_approved(&path, approved))
                 .map_err(crate::component::property_error)?;
-            paths.push((path, bound));
+            paths.push((path, hook_value, bound));
         }
-        for (path, bound) in paths {
+        for (path, hook_value, bound) in paths {
             if let Some((inner, value)) = bound {
                 // BaseModelable::update (MIT) runs before the lifecycle finisher.
                 set_server(instance.as_mut(), inner, value)?;
             }
-            instance.hook(Lifecycle::Updated(&path), &mut cx).await?;
+            instance
+                .hook(Lifecycle::Updated(&path, &hook_value), &mut cx)
+                .await?;
         }
         let calls = component.calls;
         let mut returns = Vec::with_capacity(calls.len());

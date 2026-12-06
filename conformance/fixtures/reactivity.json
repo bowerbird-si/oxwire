@@ -272,10 +272,54 @@
                   }
                 },
                 {
-                  "snapshot": "{\"data\":{\"number\":2,\"before\":1,\"after\":2,\"own\":1,\"items\":[[[{\"name\":\"A\"},{\"s\":\"arr\"}],[{\"name\":\"B\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"trace\":[[\"hydrate:2\",\"updating:number:1:first:second\",\"updated:number:2:first:second\",\"updating:items:2:first:second\",\"updating-items:\",\"updating:items.0.name:2:A:B\",\"updating-items:0.name\",\"updating-first:name\",\"updating:items.1.name:2:A:B\",\"updating-items:1.name\",\"updated:items:2:A:B\",\"updated-items:\",\"updated:items.0.name:2:A:B\",\"updated-items:0.name\",\"updated-first:name\",\"updated:items.1.name:2:A:B\",\"updated-items:1.name\"],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"d827551709e1ad5e20ee\",\"name\":\"reactivity-child\",\"path\":\"reactivity\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"reactivity\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"parent\":[\"273fdd106845612e7594\",\"reactive-child\"],\"scripts\":[],\"assets\":[],\"props\":[\"number\"],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"ddd645306dca1a7167f60035a4891e33237bb6b645f125c662b73bcc72a301d4\"}",
+                  "snapshot": "{\"data\":{\"number\":2,\"before\":1,\"after\":2,\"own\":1,\"items\":[[[{\"name\":\"A\"},{\"s\":\"arr\"}],[{\"name\":\"B\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"trace\":[[\"hydrate:2\",\"updating:number:1:first:second\",\"updated:number:2:first:second\",\"updating:items:2:first:second\",\"updating-items::[{\\\"name\\\":\\\"A\\\"},{\\\"name\\\":\\\"B\\\"}]\",\"updating:items.0.name:2:A:B\",\"updating-items:0.name:\\\"A\\\"\",\"updating-first:name:\\\"A\\\"\",\"updating:items.1.name:2:A:B\",\"updating-items:1.name:\\\"B\\\"\",\"updated:items:2:A:B\",\"updated-items::[{\\\"name\\\":\\\"A\\\"},{\\\"name\\\":\\\"B\\\"}]\",\"updated:items.0.name:2:A:B\",\"updated-items:0.name:\\\"A\\\"\",\"updated-first:name:\\\"A\\\"\",\"updated:items.1.name:2:A:B\",\"updated-items:1.name:\\\"B\\\"\"],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"d827551709e1ad5e20ee\",\"name\":\"reactivity-child\",\"path\":\"reactivity\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"reactivity\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"parent\":[\"273fdd106845612e7594\",\"reactive-child\"],\"scripts\":[],\"assets\":[],\"props\":[\"number\"],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"42738560031c54547fa76520c934be030a6059918ac009cfe4b6f67185257511\"}",
                   "effects": {
                     "returns": [
                       null,
+                      null
+                    ],
+                    "html": "<div wire:id=\"d827551709e1ad5e20ee\" wire:name=\"reactivity-child\"><span id=\"reactive-state\">2:1:2</span><button id=\"own-call\" wire:click=\"own_call\">Own 1</button><button id=\"mutate\" wire:click=\"mutate\">Mutate</button></div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"number\":2,\"before\":1,\"after\":2,\"own\":1,\"items\":[[[{\"name\":\"A\"},{\"s\":\"arr\"}],[{\"name\":\"B\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"trace\":[[\"hydrate:2\",\"updating:number:1:first:second\",\"updated:number:2:first:second\",\"updating:items:2:first:second\",\"updating-items::[{\\\"name\\\":\\\"A\\\"},{\\\"name\\\":\\\"B\\\"}]\",\"updating:items.0.name:2:A:B\",\"updating-items:0.name:\\\"A\\\"\",\"updating-first:name:\\\"A\\\"\",\"updating:items.1.name:2:A:B\",\"updating-items:1.name:\\\"B\\\"\",\"updated:items:2:A:B\",\"updated-items::[{\\\"name\\\":\\\"A\\\"},{\\\"name\\\":\\\"B\\\"}]\",\"updated:items.0.name:2:A:B\",\"updated-items:0.name:\\\"A\\\"\",\"updated-first:name:\\\"A\\\"\",\"updated:items.1.name:2:A:B\",\"updated-items:1.name:\\\"B\\\"\"],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"d827551709e1ad5e20ee\",\"name\":\"reactivity-child\",\"path\":\"reactivity\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"reactivity\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"parent\":[\"273fdd106845612e7594\",\"reactive-child\"],\"scripts\":[],\"assets\":[],\"props\":[\"number\"],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"42738560031c54547fa76520c934be030a6059918ac009cfe4b6f67185257511\"}",
+                  "updates": {
+                    "items": []
+                  },
+                  "calls": [
+                    {
+                      "method": "$set",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"number\":2,\"before\":1,\"after\":2,\"own\":1,\"items\":[[],{\"s\":\"arr\"}],\"trace\":[[\"hydrate:2\",\"updating:items:2:A:B\",\"updating-items::[]\",\"updated:items:2::\",\"updated-items::[]\"],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"d827551709e1ad5e20ee\",\"name\":\"reactivity-child\",\"path\":\"reactivity\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"reactivity\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"parent\":[\"273fdd106845612e7594\",\"reactive-child\"],\"scripts\":[],\"assets\":[],\"props\":[\"number\"],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"8c0473b285ab48975735b2c7d1a3135293a73daa8b2b02ab448fa7b16c8d94cb\"}",
+                  "effects": {
+                    "returns": [
                       null
                     ],
                     "html": "<div wire:id=\"d827551709e1ad5e20ee\" wire:name=\"reactivity-child\"><span id=\"reactive-state\">2:1:2</span><button id=\"own-call\" wire:click=\"own_call\">Own 1</button><button id=\"mutate\" wire:click=\"mutate\">Mutate</button></div>\n"
@@ -547,10 +591,54 @@
                   }
                 },
                 {
-                  "snapshot": "{\"data\":{\"number\":2,\"before\":1,\"after\":2,\"own\":1,\"items\":[[[{\"name\":\"A\"},{\"s\":\"arr\"}],[{\"name\":\"B\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"trace\":[[\"hydrate:2\",\"updating:number:1:first:second\",\"updated:number:2:first:second\",\"updating:items:2:first:second\",\"updating-items:\",\"updating:items.0.name:2:A:B\",\"updating-items:0.name\",\"updating-first:name\",\"updating:items.1.name:2:A:B\",\"updating-items:1.name\",\"updated:items:2:A:B\",\"updated-items:\",\"updated:items.0.name:2:A:B\",\"updated-items:0.name\",\"updated-first:name\",\"updated:items.1.name:2:A:B\",\"updated-items:1.name\"],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"d827551709e1ad5e20ee\",\"name\":\"reactivity-child\",\"path\":\"reactivity\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"reactivity\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"parent\":[\"273fdd106845612e7594\",\"reactive-child\"],\"scripts\":[],\"assets\":[],\"props\":[\"number\"],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"ddd645306dca1a7167f60035a4891e33237bb6b645f125c662b73bcc72a301d4\"}",
+                  "snapshot": "{\"data\":{\"number\":2,\"before\":1,\"after\":2,\"own\":1,\"items\":[[[{\"name\":\"A\"},{\"s\":\"arr\"}],[{\"name\":\"B\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"trace\":[[\"hydrate:2\",\"updating:number:1:first:second\",\"updated:number:2:first:second\",\"updating:items:2:first:second\",\"updating-items::[{\\\"name\\\":\\\"A\\\"},{\\\"name\\\":\\\"B\\\"}]\",\"updating:items.0.name:2:A:B\",\"updating-items:0.name:\\\"A\\\"\",\"updating-first:name:\\\"A\\\"\",\"updating:items.1.name:2:A:B\",\"updating-items:1.name:\\\"B\\\"\",\"updated:items:2:A:B\",\"updated-items::[{\\\"name\\\":\\\"A\\\"},{\\\"name\\\":\\\"B\\\"}]\",\"updated:items.0.name:2:A:B\",\"updated-items:0.name:\\\"A\\\"\",\"updated-first:name:\\\"A\\\"\",\"updated:items.1.name:2:A:B\",\"updated-items:1.name:\\\"B\\\"\"],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"d827551709e1ad5e20ee\",\"name\":\"reactivity-child\",\"path\":\"reactivity\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"reactivity\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"parent\":[\"273fdd106845612e7594\",\"reactive-child\"],\"scripts\":[],\"assets\":[],\"props\":[\"number\"],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"42738560031c54547fa76520c934be030a6059918ac009cfe4b6f67185257511\"}",
                   "effects": {
                     "returns": [
                       null,
+                      null
+                    ],
+                    "html": "<div wire:id=\"d827551709e1ad5e20ee\" wire:name=\"reactivity-child\"><span id=\"reactive-state\">2:1:2</span><button id=\"own-call\" wire:click=\"own_call\">Own 1</button><button id=\"mutate\" wire:click=\"mutate\">Mutate</button></div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"number\":2,\"before\":1,\"after\":2,\"own\":1,\"items\":[[[{\"name\":\"A\"},{\"s\":\"arr\"}],[{\"name\":\"B\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"trace\":[[\"hydrate:2\",\"updating:number:1:first:second\",\"updated:number:2:first:second\",\"updating:items:2:first:second\",\"updating-items::[{\\\"name\\\":\\\"A\\\"},{\\\"name\\\":\\\"B\\\"}]\",\"updating:items.0.name:2:A:B\",\"updating-items:0.name:\\\"A\\\"\",\"updating-first:name:\\\"A\\\"\",\"updating:items.1.name:2:A:B\",\"updating-items:1.name:\\\"B\\\"\",\"updated:items:2:A:B\",\"updated-items::[{\\\"name\\\":\\\"A\\\"},{\\\"name\\\":\\\"B\\\"}]\",\"updated:items.0.name:2:A:B\",\"updated-items:0.name:\\\"A\\\"\",\"updated-first:name:\\\"A\\\"\",\"updated:items.1.name:2:A:B\",\"updated-items:1.name:\\\"B\\\"\"],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"d827551709e1ad5e20ee\",\"name\":\"reactivity-child\",\"path\":\"reactivity\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"reactivity\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"parent\":[\"273fdd106845612e7594\",\"reactive-child\"],\"scripts\":[],\"assets\":[],\"props\":[\"number\"],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"42738560031c54547fa76520c934be030a6059918ac009cfe4b6f67185257511\"}",
+                  "updates": {
+                    "items": []
+                  },
+                  "calls": [
+                    {
+                      "method": "$set",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"number\":2,\"before\":1,\"after\":2,\"own\":1,\"items\":[[],{\"s\":\"arr\"}],\"trace\":[[\"hydrate:2\",\"updating:items:2:A:B\",\"updating-items::[]\",\"updated:items:2::\",\"updated-items::[]\"],{\"s\":\"arr\"}]},\"memo\":{\"id\":\"d827551709e1ad5e20ee\",\"name\":\"reactivity-child\",\"path\":\"reactivity\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"reactivity\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"parent\":[\"273fdd106845612e7594\",\"reactive-child\"],\"scripts\":[],\"assets\":[],\"props\":[\"number\"],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"8c0473b285ab48975735b2c7d1a3135293a73daa8b2b02ab448fa7b16c8d94cb\"}",
+                  "effects": {
+                    "returns": [
                       null
                     ],
                     "html": "<div wire:id=\"d827551709e1ad5e20ee\" wire:name=\"reactivity-child\"><span id=\"reactive-state\">2:1:2</span><button id=\"own-call\" wire:click=\"own_call\">Own 1</button><button id=\"mutate\" wire:click=\"mutate\">Mutate</button></div>\n"

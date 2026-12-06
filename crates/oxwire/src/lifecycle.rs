@@ -96,8 +96,8 @@ pub enum Lifecycle<'a> {
     HydrateProperty(&'a str),
     /// The path and incoming value about to be written.
     Updating(&'a Path<'a>, &'a Value),
-    /// The path that was written.
-    Updated(&'a Path<'a>),
+    /// The written path and the incoming value for that write.
+    Updated(&'a Path<'a>, &'a Value),
     /// Just before rendering the component's view.
     Rendering,
     /// Rendered markup, including nested components but without the snapshot.
@@ -170,7 +170,7 @@ impl<T: Hooks> HookTarget<'_, T> {
             Lifecycle::Hydrate => state.hydrate(cx),
             Lifecycle::HydrateProperty(name) => state.hydrate_property(name, cx),
             Lifecycle::Updating(path, value) => state.updating(path, value, cx),
-            Lifecycle::Updated(path) => state.updated(path, cx),
+            Lifecycle::Updated(path, _) => state.updated(path, cx),
             Lifecycle::Rendering => {
                 state.rendering(cx);
                 Ok(())
@@ -216,8 +216,22 @@ impl<T> NoHooks for HookTarget<'_, T> {
 pub fn recover<T: crate::Component, R>(state: &mut T, cx: &mut Cx, result: Result<R>) -> Result<Option<R>> {
     match result {
         Ok(value) => Ok(Some(value)),
-        Err(error) if error.downcast_ref::<crate::validation::Rejected>().is_some() => Ok(None),
+        Err(error) if error.downcast_ref::<crate::validation::Rejected>().is_some() => {
+            recover_validation(state, cx, Err(error))?;
+            Ok(None)
+        }
         Err(error) if state.__exception(&error, cx) == Handled::Yes => Ok(None),
         Err(error) => Err(error),
+    }
+}
+
+#[doc(hidden)]
+pub fn recover_validation<T: crate::Component>(state: &mut T, cx: &mut Cx, result: Result<()>) -> Result<()> {
+    match result {
+        Err(error) if error.downcast_ref::<crate::validation::Rejected>().is_some() => {
+            state.__exception(&error, cx);
+            Ok(())
+        }
+        result => result,
     }
 }

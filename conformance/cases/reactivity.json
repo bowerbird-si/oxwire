@@ -21,7 +21,11 @@
       { "component": "reactivity-child", "method": "$set", "args": ["items.1.name", "B"] }
     ] },
     { "idle": true, "updates": 4 },
-    { "text": "#reactive-state", "equals": "2:1:2" }
+    { "text": "#reactive-state", "equals": "2:1:2" },
+    { "callTogether": [
+      { "component": "reactivity-child", "method": "$set", "args": ["items", []] }
+    ] },
+    { "idle": true, "updates": 5 }
   ],
   "negative": {
     "trigger": "#own-call",

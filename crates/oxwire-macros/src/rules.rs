@@ -28,7 +28,7 @@ pub(super) fn expand(input: DeriveInput) -> Result<Tokens> {
             continue;
         }
         let raw = ident.to_string();
-        let field_name = serde_names(&field.attrs, true, false)?
+        let owner = serde_names(&field.attrs, true, false)?
             .unwrap_or_else(|| apply_case(raw.trim_start_matches("r#"), serde_rename.as_deref()));
         for attr in attributes {
             if has_serde_skip(&field.attrs)? {
@@ -37,7 +37,7 @@ pub(super) fn expand(input: DeriveInput) -> Result<Tokens> {
                     "skipped fields cannot declare rules",
                 ));
             }
-            let mut field_name = field_name.clone();
+            let mut field_name = owner.clone();
             let mut rules = Vec::new();
             let mut messages = Vec::new();
             let mut label = None;
@@ -100,7 +100,7 @@ pub(super) fn expand(input: DeriveInput) -> Result<Tokens> {
             }
             let label = label.map(|label| quote!(rules = rules.attribute(#field_name, #label);));
             let nullable = nullable.then(|| quote!(rules = rules.nullable(#field_name);));
-            let live = live.then(|| quote!(rules = rules.live(#field_name);));
+            let live = live.then(|| quote!(rules = rules.live(#owner);));
             let rules_clause =
                 (!rules.is_empty()).then(|| quote!(rules = rules.field(#field_name, [#(#rules),*]);));
             let messages = messages.into_iter().map(|(rule, message)| {
@@ -113,7 +113,7 @@ pub(super) fn expand(input: DeriveInput) -> Result<Tokens> {
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
     Ok(quote! {
         impl #impl_generics #core::Rules for #name #ty_generics #where_clause {
-            fn __definitions() -> #core::ValidationRules {
+            fn definitions() -> #core::ValidationRules {
                 #[allow(unused_mut)]
                 let mut rules = #core::ValidationRules::new();
                 #(#clauses)*
@@ -124,7 +124,14 @@ pub(super) fn expand(input: DeriveInput) -> Result<Tokens> {
                 #[allow(unused_imports)]
                 use #core::__adapter::NoValidationHooks as _;
                 #core::__adapter::ValidationTarget(self).rules()
-                    .merge_attributes(<Self as #core::Rules>::__definitions())
+                    .merge_attributes(<Self as #core::Rules>::definitions())
+            }
+
+            fn __defaults(&self) -> #core::ValidationRules {
+                #[allow(unused_imports)]
+                use #core::__adapter::NoValidationHooks as _;
+                #core::__adapter::ValidationTarget(self).defaults()
+                    .merge_attributes(<Self as #core::Rules>::definitions())
             }
 
             fn __prepare(&self, input: &mut #core::__adapter::Props) {

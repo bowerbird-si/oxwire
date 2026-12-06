@@ -13,11 +13,21 @@ final class CheckoutForm extends Form
     #[Validate('required|same:email', message: ['repeat.required' => 'Confirm your email.', 'repeat.same' => 'The emails must match.'])]
     public string $repeat = '';
 
-    #[Validate(['items.*.name' => 'required'], as: ['items.*.name' => 'item name'])]
+    #[Validate(as: ['items.*.name' => 'item name'])]
     public array $items = [['name' => 'Alpha'], ['name' => 'Beta']];
 
     public int $boots = 0;
     public string $changed = '';
+
+    protected function rules(): array
+    {
+        return ['items.*.name' => 'required'];
+    }
+
+    protected function messages(): array
+    {
+        return ['items.*.name.required' => 'Supply an :attribute.'];
+    }
 
     protected function prepareForValidation($attributes)
     {
@@ -45,6 +55,7 @@ final class Checkout extends Component
     public CheckoutForm $form;
 
     public int $saved = 0;
+    public string $validationTrace = '';
     #[Validate]
     public string $title = 'Starter';
 
@@ -77,9 +88,31 @@ final class Checkout extends Component
 
     public function pick(): array
     {
-        return $this->validateOnly('form.items.1.name', dataOverrides: [
+        return $this->validateOnly('form.items.1.name', ['items.*.name' => 'required'], dataOverrides: [
             'items' => [['name' => ''], ['name' => '  Override  ']],
         ]);
+    }
+
+    public function missing(): void
+    {
+        $this->validateOnly('form.items.3.name', ['items.*.name' => 'required']);
+    }
+
+    public function updatingTitle(): void
+    {
+        $this->validationTrace = '';
+    }
+
+    public function exception($e): void
+    {
+        if ($e instanceof \Illuminate\Validation\ValidationException && $e->validator->errors()->has('title')) {
+            $this->validationTrace .= 'exception;';
+        }
+    }
+
+    public function updatedTitle(): void
+    {
+        $this->validationTrace .= 'updated';
     }
 
     public function custom(): void
@@ -89,7 +122,9 @@ final class Checkout extends Component
                 $validator->errors()->add('title', 'Order held for review.');
                 $validator->errors()->add('temporary', 'Not a public property.');
             });
-        })->validate();
+        });
+        $this->validateOnly('form.items.1.name');
+        $this->validate();
     }
 
     public function set_bag(): string

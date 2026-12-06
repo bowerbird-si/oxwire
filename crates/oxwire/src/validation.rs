@@ -31,29 +31,47 @@ pub type ValidationErrors = indexmap::IndexMap<String, Vec<String>>;
 pub trait Rules: Serialize {
     /// Build framework rules for the type's static declarations.
     fn rules() -> FrameworkRules {
-        Self::__definitions().compile(&Props::new(), None, false, false).0
+        Self::definitions().compile(&Props::new(), None, false).0
     }
 
     /// Build rules for this instance, including any runtime declarations.
     fn validation_rules(&self) -> ValidationRules {
-        Self::__definitions()
+        Self::definitions()
+    }
+
+    #[doc(hidden)]
+    fn __defaults(&self) -> ValidationRules {
+        self.validation_rules()
     }
 
     #[doc(hidden)]
     fn __prepare(&self, _: &mut Props) {}
 
-    #[doc(hidden)]
-    fn __definitions() -> ValidationRules;
+    /// Define the static rules for a manual implementation.
+    ///
+    /// ```
+    /// # #[derive(serde::Serialize)] struct Profile { title: String }
+    /// impl oxwire::Rules for Profile {
+    ///     fn definitions() -> oxwire::ValidationRules {
+    ///         oxwire::ValidationRules::new().field("title", [("required", oxwire::Rule::required())])
+    ///     }
+    /// }
+    /// ```
+    fn definitions() -> ValidationRules;
 }
 
 impl<T: Rules> Rules for Option<T> {
-    fn __definitions() -> ValidationRules {
-        T::__definitions()
+    fn definitions() -> ValidationRules {
+        T::definitions()
     }
     fn validation_rules(&self) -> ValidationRules {
         self.as_ref()
             .map_or_else(ValidationRules::new, Rules::validation_rules)
     }
+    fn __defaults(&self) -> ValidationRules {
+        self.as_ref().map_or_else(ValidationRules::new, Rules::__defaults)
+    }
+
     fn __prepare(&self, input: &mut Props) {
         if let Some(inner) = self {
             inner.__prepare(input);
@@ -104,6 +122,11 @@ impl<T: ValidationHooks> ValidationTarget<'_, T> {
             .messages(self.0.messages())
             .attributes(self.0.validation_attributes())
     }
+    pub fn defaults(self) -> ValidationRules {
+        ValidationRules::new()
+            .messages(self.0.messages())
+            .attributes(self.0.validation_attributes())
+    }
     pub fn prepare(self, input: &mut Props) {
         self.0.prepare_for_validation(input);
     }
@@ -112,11 +135,15 @@ impl<T: ValidationHooks> ValidationTarget<'_, T> {
 #[doc(hidden)]
 pub trait NoValidationHooks {
     fn rules(self) -> ValidationRules;
+    fn defaults(self) -> ValidationRules;
     fn prepare(self, input: &mut Props);
 }
 
 impl<T> NoValidationHooks for ValidationTarget<'_, T> {
     fn rules(self) -> ValidationRules {
+        ValidationRules::new()
+    }
+    fn defaults(self) -> ValidationRules {
         ValidationRules::new()
     }
     fn prepare(self, _: &mut Props) {}
@@ -163,7 +190,7 @@ impl ValidationRules {
         self
     }
 
-    /// Revalidate this field when a matching browser path changes.
+    /// Revalidate updates to this path or any path beneath it.
     #[must_use]
     pub fn live(mut self, path: impl Into<String>) -> Self {
         self.field_mut(path.into()).live = true;
@@ -233,30 +260,15 @@ impl ValidationRules {
         &mut self.fields[index].1
     }
 
-    fn compile(
-        &self,
-        input: &Props,
-        only: Option<&str>,
-        live_only: bool,
-        tagged: bool,
-    ) -> (FrameworkRules, Vec<String>) {
+    fn compile(&self, input: &Props, only: Option<&str>, tagged: bool) -> (FrameworkRules, Vec<String>) {
         let mut rules = FrameworkRules::new();
         let mut fields = Vec::new();
-        let live_targets: Vec<_> = self
-            .fields
-            .iter()
-            .filter(|(_, field)| field.live)
-            .map(|(pat, _)| pat.as_str())
-            .collect();
         for (pattern, field) in &self.fields {
-            if field.rules.is_empty() {
+            if field.rules.is_empty() || only.is_some_and(|path| !matches_path(pattern, path)) {
                 continue;
             }
-            let paths = concrete_fields(input, pattern);
-            for path in paths {
-                if only.is_some_and(|only| !matches_path(only, &path))
-                    || (live_only && !live_targets.iter().any(|target| matches_path(target, &path)))
-                {
+            for path in concrete_fields(input, pattern) {
+                if only.is_some_and(|only| !matches_path(only, &path)) {
                     continue;
                 }
                 rules = rules.field(
@@ -284,6 +296,31 @@ impl ValidationRules {
             }
         }
         (rules, fields)
+    }
+
+    fn with_defaults(mut self, defaults: impl FnOnce() -> Self) -> Self {
+        if !self.messages.is_empty() && !self.attributes.is_empty() {
+            return self;
+        }
+        let defaults = defaults();
+        if self.messages.is_empty() {
+            self.messages = defaults.messages;
+        }
+        if self.attributes.is_empty() {
+            self.attributes = defaults.attributes;
+        }
+        self
+    }
+
+    fn live_for(&self, path: &str) -> bool {
+        self.fields.iter().any(|(target, field)| {
+            field.live
+                && path
+                    .split('.')
+                    .zip(target.split('.'))
+                    .all(|(key, part)| part == "*" || part == key)
+                && path.split('.').count() >= target.split('.').count()
+        })
     }
 
     fn has_rules(&self) -> bool {
@@ -369,48 +406,129 @@ fn concrete_fields(input: &Props, pattern: &str) -> Vec<String> {
 
 fn at<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
     match value {
-        Value::Array(values) => values.get(key.parse::<usize>().ok()?),
+        Value::Array(values) => values.get(array_index(key)?),
         Value::Object(object) => object.get(key),
         _ => None,
     }
 }
 
-fn validated_input(input: &Props, fields: &[String]) -> Props {
-    fn insert(output: &mut Value, mut parts: std::str::Split<'_, char>, value: &Value) {
-        let Some(part) = parts.next() else {
-            *output = value.clone();
+fn array_index(key: &str) -> Option<usize> {
+    let index = key.parse::<usize>().ok()?;
+    (key == index.to_string()).then_some(index)
+}
+
+// Livewire selects a rule before pruning the collections traversed by it.
+// A concrete wildcard key is created even when it did not exist in the input.
+fn scoped_input(input: Props, pattern: &str, only: &str) -> Props {
+    fn scope(value: &mut Value, path: &[(&str, &str)]) {
+        let Some((&(rule, key), tail)) = path.split_first() else {
             return;
         };
-        if !output.is_object() {
-            *output = Value::Object(Props::new());
+        if key == "*" {
+            match value {
+                Value::Array(values) => values.iter_mut().for_each(|v| scope(v, tail)),
+                Value::Object(values) => values.values_mut().for_each(|v| scope(v, tail)),
+                _ => {}
+            }
+            return;
         }
-        if let Value::Object(output) = output {
-            insert(output.entry(part).or_insert(Value::Null), parts, value);
-        }
-    }
-    fn lists(value: Value) -> Value {
-        let Value::Object(map) = value else { return value };
-        let numeric = !map.is_empty() && map.keys().enumerate().all(|(i, k)| *k == i.to_string());
-        if numeric {
-            Value::Array(map.into_values().map(lists).collect())
+        if rule == "*" {
+            let selected = match value {
+                Value::Object(values) => values.shift_remove(key),
+                Value::Array(values) => array_index(key).and_then(|i| values.get_mut(i).map(std::mem::take)),
+                _ => None,
+            };
+            let mut selected = selected.unwrap_or(Value::Null);
+            scope(&mut selected, tail);
+            *value = if key == "0" {
+                Value::Array(vec![selected])
+            } else {
+                Value::Object(Props::from_iter([(key.to_owned(), selected)]))
+            };
+        } else if let Value::Array(values) = value
+            && let Some(i) = array_index(key)
+            && let Some(selected) = values.get_mut(i)
+        {
+            scope(selected, tail);
         } else {
-            Value::Object(map.into_iter().map(|(key, value)| (key, lists(value))).collect())
+            if !value.is_object() {
+                let previous = std::mem::take(value);
+                *value = Value::Object(match previous {
+                    Value::Array(values) => values
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, v)| (i.to_string(), v))
+                        .collect(),
+                    _ => Props::new(),
+                });
+            }
+            if let Value::Object(values) = value {
+                scope(values.entry(key).or_insert(Value::Null), tail);
+            }
         }
     }
-    let mut output = Props::new();
+
+    let path: Vec<_> = pattern.split('.').zip(only.split('.')).collect();
+    let mut value = Value::Object(input);
+    scope(&mut value, &path);
+    match value {
+        Value::Object(input) => input,
+        _ => Props::new(),
+    }
+}
+
+fn validated_input(input: &Props, fields: &[String], rules: &ValidationRules) -> Props {
+    #[derive(Default)]
+    struct Projection<'a> {
+        selected: bool,
+        has_descendants: bool,
+        children: indexmap::IndexMap<&'a str, Projection<'a>>,
+    }
+
+    impl Projection<'_> {
+        fn read(&self, value: &Value) -> Option<Value> {
+            if (!self.has_descendants && self.children.is_empty()) || value.is_null() {
+                return self.selected.then(|| value.clone());
+            }
+            // When a container has its own rule and descendant rules, the
+            // descendants alone choose which of the container's keys survive.
+            let projected: Props = self
+                .children
+                .iter()
+                .filter_map(|(&key, child)| child.read(at(value, key)?).map(|value| (key.to_owned(), value)))
+                .collect();
+            if projected.is_empty() {
+                return None;
+            }
+            if value.is_array() && projected.keys().enumerate().all(|(i, key)| *key == i.to_string()) {
+                Some(Value::Array(projected.into_values().collect()))
+            } else {
+                Some(Value::Object(projected))
+            }
+        }
+    }
+
+    let mut root = Projection::default();
     for field in fields {
-        let mut parts = field.split('.');
-        let root = parts.next().unwrap_or_default();
-        let value = input
-            .get(root)
-            .and_then(|value| parts.clone().try_fold(value, at));
-        if let Some(value) = value {
-            insert(output.entry(root).or_insert(Value::Null), parts, value);
+        let mut node = &mut root;
+        for key in field.split('.') {
+            node = node.children.entry(key).or_default();
         }
+        node.selected = true;
+        node.has_descendants = rules.fields.iter().any(|(pattern, rules)| {
+            if rules.rules.is_empty() {
+                return false;
+            }
+            let mut segments = pattern.split('.');
+            field
+                .split('.')
+                .all(|key| segments.next().is_some_and(|part| part == "*" || part == key))
+                && segments.next().is_some()
+        });
     }
-    output
+    root.children
         .into_iter()
-        .map(|(key, value)| (key, lists(value)))
+        .filter_map(|(key, child)| child.read(input.get(key)?).map(|value| (key.to_owned(), value)))
         .collect()
 }
 
@@ -465,7 +583,8 @@ type BuildPlans<'a> = Box<dyn FnOnce(Option<&str>, &Props) -> Plans + 'a>;
 impl<'a> Validate<'a> {
     pub(crate) fn new<T: Rules>(cx: &'a mut Cx, state: &'a T, only: Option<&str>) -> Self {
         Self::builder(cx, only, move |only, overrides| {
-            ValidationPlan::new(state, only, false, overrides).map(|p| vec![(String::new(), p)])
+            ValidationPlan::prepare(state, only, state.validation_rules(), overrides)
+                .map(|p| vec![(String::new(), p)])
         })
     }
 
@@ -475,18 +594,15 @@ impl<'a> Validate<'a> {
         })
     }
 
-    pub(crate) fn explicit<T: Serialize>(
+    pub(crate) fn explicit<T: Rules>(
         cx: &'a mut Cx,
-        state: &T,
+        state: &'a T,
         only: Option<&str>,
         rules: ValidationRules,
     ) -> Self {
-        let plan = ValidationPlan::from_rules(state, only, false, rules);
-        Self::builder(cx, only, move |_, overrides| {
-            plan.map(|mut plan| {
-                plan.input.extend(overrides.clone());
-                vec![(String::new(), plan)]
-            })
+        Self::builder(cx, only, move |only, overrides| {
+            let rules = rules.with_defaults(|| state.__defaults());
+            ValidationPlan::prepare(state, only, rules, overrides).map(|p| vec![(String::new(), p)])
         })
     }
 
@@ -562,7 +678,11 @@ impl<'a> IntoFuture for Validate<'a> {
             let mut validated = Props::new();
             let mut valid = true;
             let main = plans.len().saturating_sub(1);
-            let customize = cx.validator.take();
+            let customize = if base_prefix.is_empty() && plans.iter().any(|(scope, _)| scope.is_empty()) {
+                cx.validator.take()
+            } else {
+                None
+            };
             let mut validator = Validator::default();
             if let Some(customize) = customize {
                 customize(&mut validator);
@@ -607,30 +727,29 @@ impl<'a> IntoFuture for Validate<'a> {
 pub struct ValidationPlan {
     rules: ValidationRules,
     only: Option<String>,
-    live_only: bool,
     input: Props,
 }
 
 impl ValidationPlan {
-    fn new<T: Rules>(state: &T, only: Option<&str>, live_only: bool, overrides: &Props) -> Result<Self> {
-        let mut plan = Self::from_rules(state, only, live_only, state.validation_rules())?;
+    fn prepare<T: Rules>(
+        state: &T,
+        only: Option<&str>,
+        rules: ValidationRules,
+        overrides: &Props,
+    ) -> Result<Self> {
+        let mut plan = Self::from_rules(state, only, rules)?;
         plan.input.extend(overrides.clone());
         state.__prepare(&mut plan.input);
         Ok(plan)
     }
 
     pub fn without_rules<T: Serialize>(state: &T, only: Option<&str>, overrides: &Props) -> Result<Self> {
-        let mut plan = Self::from_rules(state, only, false, ValidationRules::new())?;
+        let mut plan = Self::from_rules(state, only, ValidationRules::new())?;
         plan.input.extend(overrides.clone());
         Ok(plan)
     }
 
-    fn from_rules<T: Serialize>(
-        state: &T,
-        only: Option<&str>,
-        live_only: bool,
-        rules: ValidationRules,
-    ) -> Result<Self> {
+    fn from_rules<T: Serialize>(state: &T, only: Option<&str>, rules: ValidationRules) -> Result<Self> {
         let input = match crate::component::action_value(state)? {
             Value::Object(input) => input,
             Value::Null if !rules.has_rules() => Props::new(),
@@ -639,38 +758,33 @@ impl ValidationPlan {
         Ok(Self {
             rules,
             only: only.map(str::to_owned),
-            live_only,
             input,
         })
     }
 
-    // On-update validation uses the full containing object for cross-field rules.
     pub async fn apply(self, cx: &mut Cx, prefix: &str) -> Result<()> {
-        let (_, fields) = self
-            .rules
-            .compile(&self.input, self.only.as_deref(), self.live_only, false);
-        if fields.is_empty() {
-            return Ok(());
-        }
         let preserved = self.only.as_ref().map(|field| {
             cx.reset_error_bag(&[&qualified(prefix, field)]);
             cx.take_errors()
         });
         let mut validator = Validator::default();
-        if let Some(configure) = cx.validator.take() {
+        if prefix.is_empty()
+            && let Some(configure) = cx.validator.take()
+        {
             configure(&mut validator);
         }
-        self.run(cx, prefix, &mut validator).await?;
+        let result = self.run(cx, prefix, &mut validator).await;
         if let Some(errors) = preserved {
             append_errors(cx, errors);
         }
-        Ok(())
+        if result?.0 {
+            Ok(())
+        } else {
+            Err(laravel::Error::new(422, Rejected))
+        }
     }
 
-    async fn run(self, cx: &mut Cx, prefix: &str, validator: &mut Validator) -> Result<(bool, Props)> {
-        let (rules, fields) = self
-            .rules
-            .compile(&self.input, self.only.as_deref(), self.live_only, false);
+    async fn run(mut self, cx: &mut Cx, prefix: &str, validator: &mut Validator) -> Result<(bool, Props)> {
         if let Some(field) = self.rules.fields.iter().find(|(path, rules)| {
             !rules.rules.is_empty()
                 && !self
@@ -682,6 +796,16 @@ impl ValidationPlan {
                 format!("No property found for validation: [{}]", field.0),
             ));
         }
+        if let Some(only) = self.only.as_deref()
+            && let Some((pattern, _)) = self
+                .rules
+                .fields
+                .iter()
+                .find(|(pattern, field)| !field.rules.is_empty() && matches_path(pattern, only))
+        {
+            self.input = scoped_input(self.input, pattern, only);
+        }
+        let (rules, fields) = self.rules.compile(&self.input, self.only.as_deref(), false);
         let mut errors = match rules.validate(&self.input).await {
             Ok(()) => ValidationErrors::new(),
             Err(ValidationError::Failed(error)) => return Err(error),
@@ -693,9 +817,7 @@ impl ValidationPlan {
         };
         #[cfg(feature = "testing")]
         if cx.testing && !errors.is_empty() {
-            let (tagged, _) = self
-                .rules
-                .compile(&self.input, self.only.as_deref(), self.live_only, true);
+            let (tagged, _) = self.rules.compile(&self.input, self.only.as_deref(), true);
             if let Err(ValidationError::Invalid(tags)) = tagged.validate(&self.input).await {
                 for (field, names) in tags.errors() {
                     cx.failed_rules.insert(qualified(prefix, field), names.clone());
@@ -713,7 +835,10 @@ impl ValidationPlan {
         }
         let upload_valid =
             crate::upload::validate_metadata(cx, &self.input, self.only.as_deref(), prefix).await?;
-        Ok((valid && upload_valid, validated_input(&self.input, &fields)))
+        Ok((
+            valid && upload_valid,
+            validated_input(&self.input, &fields, &self.rules),
+        ))
     }
 }
 
@@ -740,22 +865,45 @@ fn qualified(prefix: &str, name: &str) -> String {
 pub struct RulesTarget<'a, T>(pub &'a T);
 
 impl<T: Rules> RulesTarget<'_, T> {
+    pub fn triggers_live(self, field: &str) -> bool {
+        self.0.validation_rules().live_for(field)
+    }
+
     pub fn live(self, field: Option<&str>, all: bool) -> Result<Option<ValidationPlan>> {
-        Ok(Some(ValidationPlan::new(self.0, field, !all, &Props::new())?))
+        let rules = self.0.validation_rules();
+        if !rules.has_rules() || (!all && !field.is_some_and(|path| rules.live_for(path))) {
+            return Ok(None);
+        }
+        Ok(Some(ValidationPlan::prepare(
+            self.0,
+            field,
+            rules,
+            &Props::new(),
+        )?))
     }
     pub fn manual(self, field: Option<&str>, overrides: &Props) -> Result<Option<ValidationPlan>> {
-        Ok(Some(ValidationPlan::new(self.0, field, false, overrides)?))
+        Ok(Some(ValidationPlan::prepare(
+            self.0,
+            field,
+            self.0.validation_rules(),
+            overrides,
+        )?))
     }
 }
 
 /// No rules by default, including on an ordinary Wire field.
 #[doc(hidden)]
 pub trait NoRules {
+    fn triggers_live(self, field: &str) -> bool;
     fn live(self, field: Option<&str>, all: bool) -> Result<Option<ValidationPlan>>;
     fn manual(self, field: Option<&str>, overrides: &Props) -> Result<Option<ValidationPlan>>;
 }
 
 impl<T> NoRules for RulesTarget<'_, T> {
+    fn triggers_live(self, _: &str) -> bool {
+        false
+    }
+
     fn live(self, _: Option<&str>, _: bool) -> Result<Option<ValidationPlan>> {
         Ok(None)
     }
@@ -774,3 +922,71 @@ impl std::fmt::Display for Rejected {
 }
 
 impl std::error::Error for Rejected {}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn projections_never_copy_unvalidated_siblings_from_list_parents() {
+        let input = Props::from_iter([(
+            "items".into(),
+            json!([
+                {"name": "First", "extra": true},
+                {"name": "Second", "extra": true},
+            ]),
+        )]);
+        let child = [("required", Rule::required())];
+        let parent = [("list", Rule::list())];
+        for rules in [
+            ValidationRules::new()
+                .field("items.*.name", child.clone())
+                .field("items", parent.clone()),
+            ValidationRules::new()
+                .field("items", parent)
+                .field("items.*.name", child),
+        ] {
+            let (_, fields) = rules.compile(&input, None, false);
+            assert_eq!(
+                json!(validated_input(&input, &fields, &rules)),
+                json!({
+                    "items": [{"name": "First"}, {"name": "Second"}],
+                })
+            );
+        }
+        let rules = ValidationRules::new()
+            .field("items", [("list", Rule::list())])
+            .field("items.*.details.*.name", [("required", Rule::required())]);
+        let (_, fields) = rules.compile(&input, None, false);
+        assert!(validated_input(&input, &fields, &rules).is_empty());
+    }
+
+    #[test]
+    fn scoped_input_materializes_missing_keys_and_preserves_cross_field_data() {
+        let input = Props::from_iter([
+            (
+                "items".into(),
+                json!([{"name":"first"}, {"name":"second","email":"a@example.test"}]),
+            ),
+            ("account".into(), json!("main")),
+        ]);
+        let rule = "items.*.name";
+        let scoped = scoped_input(input.clone(), rule, "items.1.name");
+        assert_eq!(
+            json!(scoped),
+            json!({
+                "items": {"1": {"name": "second", "email": "a@example.test"}},
+                "account": "main",
+            })
+        );
+        let missing = scoped_input(input.clone(), rule, "items.3.name");
+        assert_eq!(
+            json!(missing),
+            json!({"items": {"3": {"name": null}}, "account": "main"})
+        );
+        let all = scoped_input(input.clone(), rule, rule);
+        assert_eq!(all, input);
+    }
+}

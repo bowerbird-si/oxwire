@@ -947,6 +947,7 @@ fn try_extensions(
                     },
                     _ => return Err(blade_error("expected at most one map of attribute defaults")),
                 };
+                let defaults = attribute_defaults(&defaults)?;
                 FRAME
                     .try_with(|frame| {
                         let frame = frame.borrow();
@@ -955,7 +956,7 @@ fn try_extensions(
                         }
                         frame
                             .attributes
-                            .invoke(scalar_attributes(&defaults).all())
+                            .invoke(defaults.all())
                             .map(BladeValue::html)
                             .map_err(|error| BladeError::new(ErrorKind::Render, error.to_string(), None))
                     })
@@ -1964,6 +1965,27 @@ fn strip_slot_content(memo: &mut Memo) {
     }
 }
 
+// A defaults map can come from hydrated state. Only passive name families
+// are accepted here. Mount attributes come from a trusted view and use the
+// ordinary Blade attribute bag.
+fn attribute_defaults(defaults: &Props) -> std::result::Result<AttributeBag, BladeError> {
+    if defaults.keys().any(|name| {
+        let name = name.to_ascii_lowercase();
+        let passive_prefix = ["data-", "aria-"].iter().any(|prefix| {
+            name.strip_prefix(prefix).is_some_and(|suffix| {
+                !suffix.is_empty()
+                    && suffix
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+            })
+        });
+        !passive_prefix && !matches!(name.as_str(), "class" | "id" | "role" | "title" | "tabindex")
+    }) {
+        return Err(blade_error("unsupported oxwireAttributes default name"));
+    }
+    Ok(scalar_attributes(defaults))
+}
+
 fn scalar_attributes(attributes: &Props) -> AttributeBag {
     AttributeBag::new(
         attributes
@@ -2091,6 +2113,27 @@ mod tests {
         assert_eq!(lazy_mode(&mut props, None, true), Some((false, true)));
         let mut props = Props::from_iter([("lazy".into(), json!(false))]);
         assert_eq!(lazy_mode(&mut props, None, true), None);
+    }
+
+    #[test]
+    fn attribute_defaults_reject_active_names_and_encode_passive_values()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
+        for name in [
+            "onClick",
+            "wire:click",
+            "x-data",
+            "href",
+            "srcdoc",
+            "data-invalid name",
+        ] {
+            let defaults = Props::from_iter([(name.into(), json!("value"))]);
+            assert!(attribute_defaults(&defaults).is_err(), "{name}");
+        }
+        let defaults = Props::from_iter([("data-label".into(), json!("quote \" and <tag>"))]);
+        let defaults = attribute_defaults(&defaults)?;
+        let html = AttributeBag::default().invoke(defaults.all())?;
+        assert_eq!(html.as_str(), "data-label=\"quote &quot; and &lt;tag&gt;\"");
+        Ok(())
     }
 
     #[test]
