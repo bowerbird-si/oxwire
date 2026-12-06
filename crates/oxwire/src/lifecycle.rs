@@ -51,6 +51,7 @@ pub trait Hooks {
         Ok(())
     }
     /// Observe a written path after the update batch has been applied.
+    /// Use [`Cx::updated_value`] to read the incoming hook value.
     fn updated(&mut self, _path: &Path<'_>, _cx: &mut Cx) -> Result<()> {
         Ok(())
     }

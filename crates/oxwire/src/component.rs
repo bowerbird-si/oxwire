@@ -133,6 +133,7 @@ pub struct Cx {
     pub(crate) date_timezone: jiff::tz::TimeZone,
     pub(crate) session_owners: std::collections::BTreeMap<String, String>,
     pub(crate) reactive_values: Props,
+    updated_value: Option<Value>,
     pub(crate) view_attributes: Props,
     pub(crate) selected_view: Option<RenderView>,
     pub(crate) view_presentation: PagePresentation,
@@ -168,11 +169,26 @@ impl Cx {
             date_timezone: jiff::tz::TimeZone::UTC,
             session_owners: Default::default(),
             reactive_values: Props::new(),
+            updated_value: None,
             view_attributes: Props::new(),
             selected_view: None,
             view_presentation: Default::default(),
             without_url_pagination: false,
         }
+    }
+
+    /// The incoming hook value during the updated lifecycle event.
+    ///
+    /// This is the same projection passed to `updating`, not a fresh read of
+    /// the property after assignment. Outside that event it is absent.
+    ///
+    /// ```
+    /// fn received(cx: &oxwire::Cx) -> Option<&serde_json::Value> {
+    ///     cx.updated_value()
+    /// }
+    /// ```
+    pub fn updated_value(&self) -> Option<&Value> {
+        self.updated_value.as_ref()
     }
 
     /// Choose a view for the next component render, typically from `with()`.
@@ -1043,6 +1059,18 @@ fn collection_owners<T: Wire>(state: &T, path: &[&str]) -> Option<Vec<Value>> {
     Some(owners)
 }
 
+pub(crate) async fn finish_write(
+    instance: &mut dyn Instance,
+    path: &crate::Path<'_>,
+    value: Value,
+    cx: &mut Cx,
+) -> Result<()> {
+    let previous = cx.updated_value.replace(value);
+    let result = instance.hook(Lifecycle::Updated(path), cx).await;
+    cx.updated_value = previous;
+    result
+}
+
 pub(crate) trait Instance: Send {
     #[cfg(feature = "testing")]
     fn into_any(self: Box<Self>) -> Box<dyn std::any::Any + Send>;
@@ -1053,7 +1081,7 @@ pub(crate) trait Instance: Send {
         &mut self,
         path: &crate::Path<'_>,
         write: ApprovedWrite,
-    ) -> std::result::Result<(), crate::PathError>;
+    ) -> std::result::Result<Value, crate::PathError>;
     fn get(&self, path: &crate::Path<'_>) -> std::result::Result<Value, crate::PathError>;
     fn seed(&mut self, name: &str, value: Value) -> Result<()>;
     fn state(&self) -> Result<Value>;
@@ -1064,6 +1092,7 @@ pub(crate) trait Instance: Send {
         path: &crate::Path<'_>,
         value: Value,
         literal: bool,
+        snapshot: &Props,
     ) -> Result<Option<ApprovedWrite>>;
     fn hook<'a>(&'a mut self, phase: Lifecycle<'a>, cx: &'a mut Cx) -> HookFuture<'a>;
     fn wire_properties(&self) -> &'static [oxwire_core::__private::Field];
@@ -1126,7 +1155,7 @@ impl<T: Component> Instance for T {
         &mut self,
         path: &crate::Path<'_>,
         write: ApprovedWrite,
-    ) -> std::result::Result<(), crate::PathError> {
+    ) -> std::result::Result<Value, crate::PathError> {
         let segments = path.segments();
         let edit = if let Some(owners) = write.collection_owners {
             if collection_owners(self, segments).as_ref() != Some(&owners) {
@@ -1137,7 +1166,7 @@ impl<T: Component> Instance for T {
             self.edit(segments, write.value)?
         };
         edit(self);
-        Ok(())
+        Ok(write.hook_value)
     }
 
     fn get(&self, path: &crate::Path<'_>) -> std::result::Result<Value, crate::PathError> {
@@ -1157,8 +1186,9 @@ impl<T: Component> Instance for T {
         path: &crate::Path<'_>,
         value: Value,
         literal: bool,
+        snapshot: &Props,
     ) -> Result<Option<ApprovedWrite>> {
-        use oxwire_core::__private::{Shape, wire_echo_eq};
+        use oxwire_core::__private::{Shape, snapshot_synth_at, wire_echo_eq};
         let shape = T::shape();
         let target = shape.shape_at(path.segments());
         let remove = !literal && path.segments().len() > 1 && value.as_str() == Some("__rm__");
@@ -1210,21 +1240,28 @@ impl<T: Component> Instance for T {
         let value = target
             .writable_value(value, is_new)
             .ok_or_else(|| protocol(Error::Snapshot))?;
-        // Livewire hydrates an update by the PHP parent's declared property
-        // type. Plain nested Wire structs project as arrays, not objects.
-        let typed_property = segments.len() == 1
-            || shape
-                .shape_at(&segments[..segments.len() - 1])
-                .is_some_and(|mut parent| {
-                    while let Shape::Option(inner) = parent {
-                        parent = inner();
-                    }
-                    matches!(parent, Shape::Tagged { form: true, .. })
-                });
-        let hook_value = if typed_property {
-            target.hook_argument(hook_value)
+        // Livewire v4.4.11 HandleSynths::hydrateForUpdate (MIT) looks at
+        // authenticated metadata before the actual parent's declared type.
+        let hook_value = if let Some(encoded) = snapshot_synth_at(snapshot, segments) {
+            target.snapshot_enum_hook_argument(hook_value, encoded)
         } else {
-            hook_value
+            let typed_property = segments.len() == 1
+                || shape
+                    .shape_at(&segments[..segments.len() - 1])
+                    .is_some_and(|mut parent| {
+                        while let Shape::Option(inner) = parent {
+                            parent = inner();
+                        }
+                        matches!(parent, Shape::Tagged { inner, .. } if matches!(inner(), Shape::Struct { .. }))
+                    })
+                    // A Rust Option or missing collection entry need not
+                    // contain the object named by the static declaration.
+                    && self.read(segments).is_ok();
+            if typed_property {
+                target.hook_argument(hook_value)
+            } else {
+                hook_value
+            }
         };
         let collection_owners = if target.guards_collection_members() {
             collection_owners(self, segments)

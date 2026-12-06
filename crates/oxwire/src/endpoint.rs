@@ -462,14 +462,14 @@ async fn process_update(
             let path = checked_path(&name, runtime)?;
             set_server(instance.as_mut(), &name, old)?;
             instance.hook(Lifecycle::Updating(&path, &new), &mut cx).await?;
-            set_server(instance.as_mut(), &name, new)?;
-            instance.hook(Lifecycle::Updated(&path), &mut cx).await?;
+            set_server(instance.as_mut(), &name, new.clone())?;
+            crate::component::finish_write(instance.as_mut(), &path, new, &mut cx).await?;
         }
 
         // Livewire 4.4.11 checks, invokes updating, and writes each path
         // in order. Its updated callbacks are deferred until all writes finish.
         let literals = expand_form_updates(instance.as_ref(), &mut component.updates, runtime)?;
-        let mut paths = Vec::with_capacity(component.updates.len());
+        let mut writes = Vec::with_capacity(component.updates.len());
         for (name, value) in &component.updates {
             let path = checked_path(name, runtime)?;
             if path
@@ -484,7 +484,7 @@ async fn process_update(
             }
             let literal = literals.contains(name);
             let approved = oxwire_core::with_date_timezone(zone.clone(), || {
-                instance.approve_write(&path, value.clone(), literal)
+                instance.approve_write(&path, value.clone(), literal, snapshot.encoded_data())
             })?;
             let Some(approved) = approved else {
                 continue;
@@ -492,11 +492,12 @@ async fn process_update(
             instance
                 .hook(Lifecycle::Updating(&path, &approved.hook_value), &mut cx)
                 .await?;
-            oxwire_core::with_date_timezone(zone.clone(), || instance.set_approved(&path, approved))
-                .map_err(crate::component::property_error)?;
-            paths.push(path);
+            let value =
+                oxwire_core::with_date_timezone(zone.clone(), || instance.set_approved(&path, approved))
+                    .map_err(crate::component::property_error)?;
+            writes.push((path, value));
         }
-        for path in &paths {
+        for (path, value) in writes {
             if let Some((inner, value)) = &model_seed
                 && path.segments().first() == Some(&inner.as_str())
             {
@@ -504,7 +505,7 @@ async fn process_update(
                 // not undo an update seeded by the parent in this bundle.
                 set_server(instance.as_mut(), inner, value.clone())?;
             }
-            instance.hook(Lifecycle::Updated(path), &mut cx).await?;
+            crate::component::finish_write(instance.as_mut(), &path, value, &mut cx).await?;
         }
         let calls = component.calls;
         let mut returns = Vec::with_capacity(calls.len());
