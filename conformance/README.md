@@ -126,7 +126,8 @@ snapshots and effects. The only transformations are:
   before replacing its backend-specific token. Compare the remaining slot
   markup, content and mode. Retain the component ID on skipped responses.
 - Decode lazy mount containers to compare the target component name and mount
-  props. PHP and Oxwire sign different container envelopes. The comparator
+  props. PHP and Oxwire sign different container envelopes and encode an
+  empty prop bag as `[]` and `{}`, respectively. The comparator
   checks the Oxwire target ID against the pending snapshot on the request.
 - Ignore the opaque snapshot `checksum` and `memo.release`. Normalize
   empty `memo.children` as `{}` or `[]`, but compare nonempty child maps.

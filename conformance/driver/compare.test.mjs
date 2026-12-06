@@ -157,3 +157,19 @@ test('model boundaries compare commitment and pin backend-specific stream tails 
   boundary.missingBeforeCommit.status = 403;
   assert.match(compare(oracle, candidate)[0], /boundaries.*missingBeforeCommit.*status/);
 });
+
+test('compare empty lazy mount prop bags without hiding nonempty props', () => {
+  const oracle = JSON.parse(readFileSync(new URL('../fixtures/request-followups.json', import.meta.url)));
+  const candidate = structuredClone(oracle);
+  const call = candidate.bundles.normal.updates[0].request.body.components[0].calls[0];
+  const envelope = JSON.parse(Buffer.from(call.params[0], 'base64'));
+  assert.deepEqual(extractData(envelope.data.forMount), []);
+
+  envelope.data.forMount = [{}, { s: 'arr' }];
+  call.params[0] = Buffer.from(JSON.stringify(envelope)).toString('base64');
+  assert.deepEqual(compare(oracle, candidate), []);
+
+  envelope.data.forMount[0] = { unexpected: 'prop' };
+  call.params[0] = Buffer.from(JSON.stringify(envelope)).toString('base64');
+  assert.match(compare(oracle, candidate)[0], /calls.*props.*unexpected/);
+});

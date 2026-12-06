@@ -139,7 +139,8 @@ function normalizeRun(run, { backend, origin, s3Origin, compareLimits }) {
     Reflect.deleteProperty(props, 'lazy.bundle');
     Reflect.deleteProperty(props, 'defer.bundle');
     if (target) assert.equal(envelope.data.forComponent, target.name);
-    return { name: envelope.data.forComponent, props };
+    // PHP's empty associative argument bag serializes as an empty list.
+    return { name: envelope.data.forComponent, props: Array.isArray(props) && props.length === 0 ? {} : props };
   }
 
   function markup(value) {
