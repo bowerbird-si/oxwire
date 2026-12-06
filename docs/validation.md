@@ -81,14 +81,15 @@ it. Pass specific paths or wildcard patterns to `cx.reset_error_bag` or
 `cx.reset_validation_fields` to preserve unrelated messages. The client
 exposes persisted property errors through `$wire.$errors`.
 
-
 ## Migrate manual rules and stored builders
 
 If you implemented `Rules` by hand, replace the hidden `__rules` and
 `__tagged_rules` methods with `definitions() -> ValidationRules`. Return
 named rules with `ValidationRules::new().field("title", [("required",
 Rule::required())])`. Oxwire selects fields and tags errors from those
-definitions. Types deriving `Rules` need no change.
+definitions. Types deriving `Rules` need no change. If an explicit check
+previously used plain JSON, pass a named struct deriving `Serialize` and
+`Rules`. The struct does not need to declare any rules for an explicit check.
 
 Validation builders borrow their input until you await or drop them. Bind
 temporary inputs to a local before storing a builder. If you need to modify

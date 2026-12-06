@@ -36,11 +36,15 @@
     { "idle": true, "updates": 10 },
     { "invoke": "$set", "args": ["form.items.0.name", "Alpha"] },
     { "idle": true, "updates": 11 },
-    { "invoke": "custom" },
+    { "invoke": "project", "args": [true], "equals": { "items": [{ "name": "Alpha" }, { "name": "Beta" }] } },
     { "idle": true, "updates": 12 },
+    { "invoke": "project", "args": [false], "equals": { "items": [{ "name": "Alpha" }, { "name": "Beta" }] } },
+    { "idle": true, "updates": 13 },
+    { "invoke": "custom" },
+    { "idle": true, "updates": 14 },
     { "error": "title", "equals": "Order held for review." },
     { "invoke": "missing" },
-    { "idle": true, "updates": 13 },
+    { "idle": true, "updates": 15 },
     { "error": "form.items.3.name", "equals": "Supply an item name." }
   ]
 }

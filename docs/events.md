@@ -17,8 +17,8 @@ current event subscription does not match. Remove `pub` from existing
 `#[on]` methods that should remain event-only. A private attributed method
 is an Oxwire extension and still checks the current event name.
 
-Use a field in a pattern such as `#[on("notice.{topic}")]` to listen for
-an instance-specific event name. A pattern can use more than one placeholder. Echo names such as
+Use a pattern such as `#[on("notice.{topic}.{channel}")]` to listen for
+an instance-specific event name with one or more placeholders. Echo names such as
 `echo-private:orders,Notice` use the Livewire client's Echo integration.
 Set up Echo and channel authorization separately.
 
@@ -27,7 +27,7 @@ actions block. It returns `Vec<(String, &'static str)>` of event and public
 action names. For example, return
 `vec![(format!("notice.{}", self.topic), "receive")]`. An attribute for
 the same pattern takes precedence. The server checks its current listener
-list before running an action. The browser only registers listeners on
+list before dispatching an event to a listener. The browser only registers listeners on
 initial mount or after a lazy component has mounted.
 
 Use `@saved="refresh_list"` on a child mount to react in the parent when
