@@ -195,12 +195,15 @@ rounding. Finite `f32` assignments round to single precision. Typed Rust
 array elements can also coerce a submitted string at assignment where PHP
 keeps it as text.
 
-The authenticated bundle's range preflight also checks explicitly opaque serde
-leaves before component guards and hooks. With ambiguous wide decimal text,
-it checks the leaf's serde representation, including integer-typed object
-keys. Numeric-looking strings remain valid string keys or values. Opaque
-types must use a consistent serde representation for browser writes: encode
-integer keys as integers, not through an asymmetric custom text adapter.
+The authenticated bundle's range preflight checks raw integer tokens and
+the declared integer positions of built-in opaque types before component
+guards and hooks. This includes integer-typed keys in standard maps of
+built-in types. Numeric-looking text remains valid in string keys and
+values. If a custom opaque type makes wide decimal text ambiguous, Oxwire
+checks its serde representation after binding, route authorization and
+component guards, but before lifecycle hooks or writes. Opaque types must
+use a consistent serde representation for browser writes: encode integer
+keys as integers, not through an asymmetric custom text adapter.
 
 The generic `updated` signature stays path-only. During that callback,
 `Cx::updated_value()` exposes the same incoming JSON value that the

@@ -220,8 +220,8 @@ async fn process_update(
         registry.push(entry);
     }
 
-    // Preflight the entire authenticated bundle before any component guard
-    // or lifecycle hook can observe a request with an out-of-range write.
+    // Before any component guard or lifecycle hook, check the entire bundle
+    // for out-of-range writes detectable without running application codecs.
     for ((snapshot, entry), component) in verified.iter().zip(&registry).zip(&input.components) {
         if snapshot.memo().origin != origin {
             return Err(laravel::abort(404));
@@ -738,6 +738,11 @@ fn validate_update_inputs(
     for (name, value) in updates {
         let path = checked_path(name, runtime)?;
         let shape = (entry.shape)();
+        // An opaque application's serde representation need not match its
+        // Rust fields. Probe it only after bindings, route replay and guards.
+        if !shape.authorized_browser_integers_in_range(path.segments(), value) {
+            return Err(protocol(Error::Snapshot));
+        }
         let field = shape
             .fields()
             .iter()

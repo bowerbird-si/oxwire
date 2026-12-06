@@ -160,6 +160,13 @@ fn core() -> Tokens {
     quote!(::oxwire)
 }
 
+fn serde_leaf_shape(private: &Tokens, ty: Tokens) -> Tokens {
+    quote!({
+        use #private::SerdeLeafShape as _;
+        (&#private::SerdeLeaf::<#ty>(::core::marker::PhantomData)).serde_leaf_shape()
+    })
+}
+
 fn expand(input: &DeriveInput) -> Result<Tokens> {
     let core = core();
     let p = quote!(#core::__private);
@@ -196,9 +203,10 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                 }
             }
         }
+        let serde_shape = serde_leaf_shape(&p, quote!(Self));
         return Ok(quote! {
             impl #impl_generics #core::Wire for #name #ty_generics #where_clause {
-                fn shape() -> #p::Shape { #p::serde_leaf_shape::<Self>() }
+                fn shape() -> #p::Shape { #serde_shape }
             fn read(&self, path: &[&::core::primitive::str]) -> ::core::result::Result<#p::Value, #core::PathError> {
                     #p::leaf_get(self, path)
                 }
@@ -268,7 +276,8 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
         let shape = if attrs.skip {
             quote!(|| #p::Shape::Skip)
         } else if attrs.leaf {
-            quote!(#p::serde_leaf_shape::<#ty>)
+            let serde_shape = serde_leaf_shape(&p, quote!(#ty));
+            quote!(|| #serde_shape)
         } else if as_string {
             quote!(#p::as_string_shape::<#ty>)
         } else {

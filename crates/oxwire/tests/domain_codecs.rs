@@ -1387,6 +1387,95 @@ mod adapter {
         })
     }
 
+    static OPAQUE_EVENTS: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+
+    mod counted_serde {
+        use super::OPAQUE_EVENTS;
+        use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+        pub(super) fn serialize<S: Serializer>(value: &bool, serializer: S) -> Result<S::Ok, S::Error> {
+            OPAQUE_EVENTS.lock().unwrap().push("serialize");
+            value.serialize(serializer)
+        }
+
+        pub(super) fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+            OPAQUE_EVENTS.lock().unwrap().push("deserialize");
+            bool::deserialize(deserializer)
+        }
+    }
+
+    #[derive(Default, Serialize, Deserialize)]
+    struct AppOpaque {
+        #[serde(with = "counted_serde")]
+        flag: bool,
+        keys: std::collections::BTreeMap<u64, bool>,
+    }
+
+    #[oxwire::component(template = "<div>opaque application codec</div>")]
+    #[derive(Default, Serialize, Deserialize)]
+    struct OpaqueCodecProbe {
+        #[wire(leaf)]
+        value: AppOpaque,
+    }
+
+    impl oxwire::Hooks for OpaqueCodecProbe {
+        fn boot(&mut self, _: &mut Cx) -> oxwire::Result<()> {
+            OPAQUE_EVENTS.lock().unwrap().push("boot");
+            Ok(())
+        }
+
+        fn updating(&mut self, _: &Path<'_>, _: &Value, _: &mut Cx) -> oxwire::Result<()> {
+            OPAQUE_EVENTS.lock().unwrap().push("updating");
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn opaque_integer_checks_do_not_run_application_serde_before_the_guard() {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering::SeqCst},
+        };
+
+        oxwire::test::run(async {
+            let denied = Arc::new(AtomicBool::new(false));
+            let app = application_with(
+                OxwireServiceProvider::default().default_guard({
+                    let denied = denied.clone();
+                    move |_| {
+                        OPAQUE_EVENTS.lock().unwrap().push("guard");
+                        let deny = denied.load(SeqCst);
+                        Box::pin(async move { if deny { Err(laravel::abort(403)) } else { Ok(()) } })
+                    }
+                }),
+                "true",
+            );
+            let mut mounted = oxwire::test::<OpaqueCodecProbe>(&app).mount(()).await;
+            OPAQUE_EVENTS.lock().unwrap().clear();
+
+            // The raw number is unambiguously out of range without decoding AppOpaque.
+            mounted
+                .set("value", json!({"flag": true, "keys": {}, "extra": u64::MAX}))
+                .await
+                .assert_status(419);
+            assert!(OPAQUE_EVENTS.lock().unwrap().is_empty());
+
+            // Object keys are JSON strings. Only the application's codec can
+            // distinguish a custom type's numeric keys from ordinary text.
+            let write = json!({"flag": true, "keys": {"9223372036854775808": true}});
+            denied.store(true, SeqCst);
+            mounted.set("value", write.clone()).await.assert_status(403);
+            assert_eq!(std::mem::take(&mut *OPAQUE_EVENTS.lock().unwrap()), ["guard"]);
+
+            denied.store(false, SeqCst);
+            mounted.set("value", write).await.assert_status(419);
+            assert_eq!(
+                std::mem::take(&mut *OPAQUE_EVENTS.lock().unwrap()),
+                ["guard", "deserialize", "serialize"]
+            );
+        })
+    }
+
     #[test]
     fn string_encoded_wide_integers_keep_their_full_rust_range() {
         oxwire::test::run(async {

@@ -171,8 +171,10 @@ pub type Edit<T> = Box<dyn FnOnce(&mut T)>;
 pub enum Leaf {
     /// Use the application type’s serde decoder without coercion.
     Opaque,
-    /// An opaque serde type with a range check for otherwise untyped input.
+    /// An opaque serde type with a structural integer range check.
     Serde(fn(&Value) -> bool),
+    /// An opaque serde type whose codec may only run after authorization.
+    DeferredSerde(fn(&Value) -> bool),
     /// An ordinary String.
     String,
     /// Accept a boolean or supported boolean text.
@@ -368,41 +370,53 @@ impl Shape {
 
     /// Check the PHP integer range of browser writes, except fields explicitly encoded as text.
     pub fn browser_integers_in_range(self, path: &[&str], value: &Value) -> bool {
+        self.check_browser_integers(path, value, false)
+    }
+
+    /// Check integer positions that depend on an opaque application codec after authorization.
+    pub fn authorized_browser_integers_in_range(self, path: &[&str], value: &Value) -> bool {
+        self.check_browser_integers(path, value, true)
+    }
+
+    fn check_browser_integers(self, path: &[&str], value: &Value, authorized: bool) -> bool {
         if let Some((head, tail)) = path.split_first() {
             return match self {
                 Self::Option(inner) | Self::Tagged { inner, .. } => {
-                    inner().browser_integers_in_range(path, value)
+                    inner().check_browser_integers(path, value, authorized)
                 }
                 Self::Struct { fields, .. } => field(fields, head).map_or(true, |f| {
-                    f.as_string || (f.shape)().browser_integers_in_range(tail, value)
+                    f.as_string || (f.shape)().check_browser_integers(tail, value, authorized)
                 }),
                 Self::List(inner) | Self::Map(inner) | Self::OrderedMap(inner) | Self::Ordered(_, inner) => {
-                    inner().browser_integers_in_range(tail, value)
+                    inner().check_browser_integers(tail, value, authorized)
                 }
-                _ => self.browser_integers_in_range(&[], value),
+                _ => self.check_browser_integers(&[], value, authorized),
             };
         }
         match (self, value) {
             (Self::Option(inner) | Self::Tagged { inner, .. }, _) => {
-                inner().browser_integers_in_range(&[], value)
+                inner().check_browser_integers(&[], value, authorized)
             }
             (Self::Struct { fields, .. }, Value::Object(values)) => values.iter().all(|(name, value)| {
                 field(fields, name).map_or(true, |f| {
-                    f.as_string || (f.shape)().browser_integers_in_range(&[], value)
+                    f.as_string || (f.shape)().check_browser_integers(&[], value, authorized)
                 })
             }),
             (Self::List(inner) | Self::Ordered(_, inner), Value::Array(values)) => values
                 .iter()
-                .all(|value| inner().browser_integers_in_range(&[], value)),
+                .all(|value| inner().check_browser_integers(&[], value, authorized)),
             (Self::Map(inner) | Self::OrderedMap(inner) | Self::Ordered(_, inner), Value::Object(values)) => {
                 values
                     .values()
-                    .all(|value| inner().browser_integers_in_range(&[], value))
+                    .all(|value| inner().check_browser_integers(&[], value, authorized))
             }
+            (Self::Leaf(Leaf::DeferredSerde(check)), _) if authorized => check(value),
+            (_, _) if authorized => true,
             (Self::Leaf(Leaf::Signed | Leaf::Unsigned) | Self::Scalar(ScalarCodec::EnumInteger(_)), _) => {
                 integer_input_in_range(value)
             }
-            (Self::Leaf(Leaf::Serde(check)), _) => check(value),
+            (Self::Leaf(Leaf::Serde(check)), _) => integer_tokens_in_range(value) && check(value),
+            (Self::Leaf(Leaf::DeferredSerde(_)), _) => integer_tokens_in_range(value),
             (Self::Leaf(Leaf::Opaque) | Self::Dynamic | Self::LegacyModel | Self::TypedModel(_), _) => {
                 integer_tokens_in_range(value)
             }
@@ -790,7 +804,7 @@ pub(crate) fn coerce(leaf: Leaf, value: Value) -> Value {
     }
     let Value::String(s) = &value else { return value };
     let number = match leaf {
-        Leaf::Opaque | Leaf::Serde(_) | Leaf::String => return value,
+        Leaf::Opaque | Leaf::Serde(_) | Leaf::DeferredSerde(_) | Leaf::String => return value,
         Leaf::Bool => {
             return match s.as_str() {
                 "true" | "1" | "on" | "yes" => Value::Bool(true),
@@ -938,37 +952,114 @@ fn number_in_integer_range(n: &Number) -> bool {
     }
 }
 
-/// Keep opaque transport and assignment semantics while checking the declared serde type.
-pub fn serde_leaf_shape<T: Serialize + DeserializeOwned + 'static>() -> Shape {
-    use std::any::TypeId;
+/// Type marker used by the derive to select an opaque range check.
+pub struct SerdeLeaf<T>(pub std::marker::PhantomData<T>);
 
-    let ty = TypeId::of::<T>();
-    let integer = [
-        TypeId::of::<i8>(),
-        TypeId::of::<i16>(),
-        TypeId::of::<i32>(),
-        TypeId::of::<i64>(),
-        TypeId::of::<i128>(),
-        TypeId::of::<isize>(),
-        TypeId::of::<u8>(),
-        TypeId::of::<u16>(),
-        TypeId::of::<u32>(),
-        TypeId::of::<u64>(),
-        TypeId::of::<u128>(),
-        TypeId::of::<usize>(),
-    ]
-    .contains(&ty);
-    Shape::Leaf(Leaf::Serde(if integer {
-        integer_input_in_range
-    } else {
-        serde_integers_in_range::<T>
-    }))
+/// Select the structural check where available, otherwise defer application serde.
+pub trait SerdeLeafShape {
+    /// Build an opaque leaf policy without invoking the serde codec.
+    fn serde_leaf_shape(self) -> Shape;
+}
+
+// The derive calls the method on &SerdeLeaf<T>. Stable method resolution
+// uses this impl when T has a built-in schema, otherwise borrowing once
+// more selects the fallback. Aliases resolve the same way as the actual types.
+impl<T: StructuralSerde> SerdeLeafShape for &SerdeLeaf<T> {
+    fn serde_leaf_shape(self) -> Shape {
+        Shape::Leaf(Leaf::Serde(T::integers_in_range))
+    }
+}
+
+impl<T: Serialize + DeserializeOwned + 'static> SerdeLeafShape for &&SerdeLeaf<T> {
+    fn serde_leaf_shape(self) -> Shape {
+        // A generic leaf may resolve to an integer only at instantiation.
+        if is_primitive_integer::<T>() {
+            Shape::Leaf(Leaf::Serde(integer_input_in_range))
+        } else {
+            Shape::Leaf(Leaf::DeferredSerde(serde_integers_in_range::<T>))
+        }
+    }
+}
+
+// This private trait describes only built-in serde representations. Its
+// checks inspect the raw JSON and cannot invoke user-provided codecs.
+trait StructuralSerde {
+    const INTEGER: bool = false;
+
+    fn integers_in_range(_: &Value) -> bool {
+        true
+    }
+}
+
+macro_rules! structural_integer {
+    ($($ty:ty),+ $(,)?) => {
+        $(
+            impl StructuralSerde for $ty {
+                const INTEGER: bool = true;
+
+                fn integers_in_range(value: &Value) -> bool {
+                    integer_input_in_range(value)
+                }
+            }
+        )+
+
+        fn is_primitive_integer<T: 'static>() -> bool {
+            use std::any::TypeId;
+            [$(TypeId::of::<$ty>()),+].contains(&TypeId::of::<T>())
+        }
+    };
+}
+
+structural_integer!(i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize);
+impl StructuralSerde for String {}
+impl StructuralSerde for bool {}
+impl StructuralSerde for char {}
+impl StructuralSerde for f32 {}
+impl StructuralSerde for f64 {}
+impl StructuralSerde for () {}
+impl StructuralSerde for Value {}
+
+impl<T: StructuralSerde> StructuralSerde for Option<T> {
+    fn integers_in_range(value: &Value) -> bool {
+        value.is_null() || T::integers_in_range(value)
+    }
+}
+
+impl<T: StructuralSerde> StructuralSerde for Vec<T> {
+    fn integers_in_range(value: &Value) -> bool {
+        value
+            .as_array()
+            .is_none_or(|values| values.iter().all(T::integers_in_range))
+    }
+}
+
+fn structural_map_integers<K: StructuralSerde, V: StructuralSerde>(value: &Value) -> bool {
+    value.as_object().is_none_or(|entries| {
+        entries
+            .iter()
+            .all(|(key, value)| (!K::INTEGER || integer_text_in_range(key)) && V::integers_in_range(value))
+    })
+}
+
+impl<K: StructuralSerde, V: StructuralSerde> StructuralSerde for BTreeMap<K, V> {
+    fn integers_in_range(value: &Value) -> bool {
+        structural_map_integers::<K, V>(value)
+    }
+}
+
+impl<K: StructuralSerde, V: StructuralSerde, S> StructuralSerde for HashMap<K, V, S> {
+    fn integers_in_range(value: &Value) -> bool {
+        structural_map_integers::<K, V>(value)
+    }
+}
+
+impl<K: StructuralSerde, V: StructuralSerde, S> StructuralSerde for IndexMap<K, V, S> {
+    fn integers_in_range(value: &Value) -> bool {
+        structural_map_integers::<K, V>(value)
+    }
 }
 
 fn serde_integers_in_range<T: Serialize + DeserializeOwned>(value: &Value) -> bool {
-    if !integer_tokens_in_range(value) {
-        return false;
-    }
     // A wide key or string can be legitimate text. Only probe suspicious
     // input, and keep serde's typed integers distinct from text even in keys.
     fn needs_probe(value: &Value) -> bool {
