@@ -286,6 +286,7 @@ impl OxwireServiceProvider {
 
 pub(crate) struct Runtime {
     pub config: OxwireConfig,
+    pub admission: OnceLock<crate::runtime::Admission>,
     pub update_path: String,
     catalogue: std::result::Result<Catalogue, String>,
     scopes: routes::Scopes,
@@ -391,6 +392,7 @@ impl ServiceProvider for OxwireServiceProvider {
                 .into_iter()
                 .any(|entry| entry.guard.is_some());
         let runtime = Arc::new(Runtime {
+            admission: OnceLock::new(),
             config,
             update_path: update_path.clone(),
             catalogue,
@@ -459,11 +461,7 @@ impl ServiceProvider for OxwireServiceProvider {
             .catalogue
             .as_ref()
             .map_err(|error| laravel::abort_with(500, error.clone()))?;
-        if runtime.config.concurrent_mounts == 0
-            || runtime.config.concurrent_mounts > tokio::sync::Semaphore::MAX_PERMITS
-        {
-            return Err(laravel::abort_with(500, "invalid Oxwire mount concurrency"));
-        }
+        crate::runtime::Admission::boot(&runtime.config, &runtime.admission)?;
         if runtime.default_upload_throttle && runtime.config.temporary_file_upload.requests_per_minute == 0 {
             return Err(laravel::abort_with(500, "Oxwire upload quota must be nonzero"));
         }

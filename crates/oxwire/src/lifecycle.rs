@@ -58,8 +58,8 @@ pub trait Hooks {
     fn rendering(&mut self, _cx: &mut Cx) {}
     /// Run with the component markup before dehydration.
     ///
-    /// On an initial page load this is discovery HTML. The final pass can
-    /// change stack yields and suppress bodies with shared once keys.
+    /// The root has `wire:id` and `wire:name`, before render finishers like
+    /// `wire:ref` or mount attributes decorate it. Nested children are complete.
     fn rendered(&mut self, _html: &str, _cx: &mut Cx) {}
     /// Run before the component is serialized into its next snapshot.
     fn dehydrate(&mut self, _cx: &mut Cx) {}

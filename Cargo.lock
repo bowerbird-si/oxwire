@@ -3440,6 +3440,7 @@ dependencies = [
  "inventory",
  "jiff 0.2.46",
  "laravel-rust",
+ "laravel-rust-http",
  "matchit",
  "mime",
  "oxblade",

@@ -198,56 +198,58 @@ mod adapter {
         result["components"][0]["effects"]["returns"][0].clone()
     }
 
-    #[tokio::test]
-    async fn computed_scopes_expiration_null_legacy_and_cache_repair_match_native() {
-        let app = app();
-        let oracle = fixture();
-        let expected = &oracle["computed"];
-        let mut first = oxwire::test::<Cached>(&app).mount(()).await;
-        let mut second = oxwire::test::<Cached>(&app).mount(()).await;
-        first.call("read", ["persisted"]).await.assert_status(200);
-        assert_eq!(
-            returned(&first),
-            json!([expected["persist"], expected["persistRepeat"]])
-        );
-        first.call("read", ["persisted"]).await.assert_status(200);
-        assert_eq!(returned(&first)[0], expected["persistSameId"]);
-        second.call("read", ["persisted"]).await.assert_status(200);
-        assert_eq!(returned(&second)[0], expected["persistOtherId"]);
-        first.call("read", ["shared"]).await.assert_status(200);
-        assert_eq!(returned(&first)[0], expected["cache"]);
-        second.call("read", ["shared"]).await.assert_status(200);
-        assert_eq!(returned(&second)[0], expected["cacheOtherId"]);
-        first.call("forget", ["shared"]).await.assert_status(200);
-        assert_eq!(returned(&first), expected["cacheForgotten"]);
-        app.travel(Duration::from_secs(3));
-        second.call("read", ["shared"]).await.assert_status(200);
-        assert_eq!(returned(&second)[0], expected["cacheExpired"]);
-        first.call("read", ["empty"]).await.assert_status(200);
-        assert_eq!(
-            NULL.load(Ordering::SeqCst),
-            expected["nullCalls"].as_u64().unwrap() as u32
-        );
-        first.call("legacy_values", ()).await.assert_status(200);
-        assert_eq!(
-            returned(&first),
-            json!([
-                expected["legacy"],
-                expected["legacyRepeat"],
-                expected["legacyForgotten"]
-            ])
-        );
+    #[test]
+    fn computed_scopes_expiration_null_legacy_and_cache_repair_match_native() {
+        oxwire::test::run(async {
+            let app = app();
+            let oracle = fixture();
+            let expected = &oracle["computed"];
+            let mut first = oxwire::test::<Cached>(&app).mount(()).await;
+            let mut second = oxwire::test::<Cached>(&app).mount(()).await;
+            first.call("read", ["persisted"]).await.assert_status(200);
+            assert_eq!(
+                returned(&first),
+                json!([expected["persist"], expected["persistRepeat"]])
+            );
+            first.call("read", ["persisted"]).await.assert_status(200);
+            assert_eq!(returned(&first)[0], expected["persistSameId"]);
+            second.call("read", ["persisted"]).await.assert_status(200);
+            assert_eq!(returned(&second)[0], expected["persistOtherId"]);
+            first.call("read", ["shared"]).await.assert_status(200);
+            assert_eq!(returned(&first)[0], expected["cache"]);
+            second.call("read", ["shared"]).await.assert_status(200);
+            assert_eq!(returned(&second)[0], expected["cacheOtherId"]);
+            first.call("forget", ["shared"]).await.assert_status(200);
+            assert_eq!(returned(&first), expected["cacheForgotten"]);
+            app.travel(Duration::from_secs(3));
+            second.call("read", ["shared"]).await.assert_status(200);
+            assert_eq!(returned(&second)[0], expected["cacheExpired"]);
+            first.call("read", ["empty"]).await.assert_status(200);
+            assert_eq!(
+                NULL.load(Ordering::SeqCst),
+                expected["nullCalls"].as_u64().unwrap() as u32
+            );
+            first.call("legacy_values", ()).await.assert_status(200);
+            assert_eq!(
+                returned(&first),
+                json!([
+                    expected["legacy"],
+                    expected["legacyRepeat"],
+                    expected["legacyForgotten"]
+                ])
+            );
 
-        app.scope(async || {
-            laravel::cache::put("domain-rich", json!("old untyped data"), Duration::from_secs(30)).await
+            app.scope(async || {
+                laravel::cache::put("domain-rich", json!("old untyped data"), Duration::from_secs(30)).await
+            })
+            .await
+            .unwrap();
+            first.call("read", ["rich"]).await.assert_status(200);
+            let date = returned(&first)[0].clone();
+            assert_eq!(date, "2026-07-12T10:20:30.654321+02:00[Europe/Brussels]");
+            second.call("read", ["rich"]).await.assert_status(200);
+            assert_eq!(returned(&second)[0], date);
         })
-        .await
-        .unwrap();
-        first.call("read", ["rich"]).await.assert_status(200);
-        let date = returned(&first)[0].clone();
-        assert_eq!(date, "2026-07-12T10:20:30.654321+02:00[Europe/Brussels]");
-        second.call("read", ["rich"]).await.assert_status(200);
-        assert_eq!(returned(&second)[0], date);
     }
 
     #[oxwire::component(template = "<div>{{ value }}</div>")]
@@ -348,28 +350,30 @@ mod adapter {
     #[oxwire::actions]
     impl RichSession {}
 
-    #[tokio::test]
-    async fn declaration_order_and_dynamic_session_mounts_match_php() {
-        let app = app();
-        let oracle = fixture();
-        bound::<SessionFirst>(&app, "oracle-first", &oracle).await;
-        bound::<UrlFirst>(&app, "oracle-second", &oracle).await;
-        bound::<LegacyUrl>(&app, "oracle-third", &oracle).await;
-        let mut one = oxwire::test::<RichSession>(&app)
-            .mount(json!({"account":1}))
-            .await;
-        one.set("sort", "published").await.assert_status(200);
-        let cookie = cookies(&one);
-        let same = oxwire::test::<RichSession>(&app)
-            .with_headers([("cookie", &cookie)])
-            .mount(json!({"account":1}))
-            .await;
-        let other = oxwire::test::<RichSession>(&app)
-            .with_headers([("cookie", &cookie)])
-            .mount(json!({"account":2}))
-            .await;
-        assert_eq!(same.get("sort"), Some(json!("published")));
-        assert_eq!(other.get("sort"), Some(json!("draft")));
+    #[test]
+    fn declaration_order_and_dynamic_session_mounts_match_php() {
+        oxwire::test::run(async {
+            let app = app();
+            let oracle = fixture();
+            bound::<SessionFirst>(&app, "oracle-first", &oracle).await;
+            bound::<UrlFirst>(&app, "oracle-second", &oracle).await;
+            bound::<LegacyUrl>(&app, "oracle-third", &oracle).await;
+            let mut one = oxwire::test::<RichSession>(&app)
+                .mount(json!({"account":1}))
+                .await;
+            one.set("sort", "published").await.assert_status(200);
+            let cookie = cookies(&one);
+            let same = oxwire::test::<RichSession>(&app)
+                .with_headers([("cookie", &cookie)])
+                .mount(json!({"account":1}))
+                .await;
+            let other = oxwire::test::<RichSession>(&app)
+                .with_headers([("cookie", &cookie)])
+                .mount(json!({"account":2}))
+                .await;
+            assert_eq!(same.get("sort"), Some(json!("published")));
+            assert_eq!(other.get("sort"), Some(json!("draft")));
+        })
     }
 
     static OLD_ROW_ALLOWED: AtomicBool = AtomicBool::new(true);
@@ -416,29 +420,31 @@ mod adapter {
         }
     }
 
-    #[tokio::test]
-    async fn session_cannot_restore_a_revoked_row_after_guard_approves_another() {
-        let app = app();
-        let mut mounted = oxwire::test::<GuardedSession>(&app)
-            .mount(json!({"row": 1}))
-            .await;
-        mounted.assert_status(200);
-        let cookie = cookies(&mounted);
-        assert!(!cookie.is_empty());
-        OLD_ROW_ALLOWED.store(false, Ordering::SeqCst);
-        oxwire::test::<GuardedSession>(&app)
-            .with_headers([("cookie", &cookie)])
-            .mount(json!({"row": 1}))
-            .await
-            .assert_status(403);
-        oxwire::test::<GuardedSession>(&app)
-            .with_headers([("cookie", &cookie)])
-            .mount(json!({"row": 2}))
-            .await
-            .assert_status(403);
-        assert_eq!(MOUNT_APPROVALS.load(Ordering::SeqCst), 2);
-        assert_eq!(MODEL_BOOTS.load(Ordering::SeqCst), 1);
-        assert_eq!(ROW_LOADS.load(Ordering::SeqCst), 0);
+    #[test]
+    fn session_cannot_restore_a_revoked_row_after_guard_approves_another() {
+        oxwire::test::run(async {
+            let app = app();
+            let mut mounted = oxwire::test::<GuardedSession>(&app)
+                .mount(json!({"row": 1}))
+                .await;
+            mounted.assert_status(200);
+            let cookie = cookies(&mounted);
+            assert!(!cookie.is_empty());
+            OLD_ROW_ALLOWED.store(false, Ordering::SeqCst);
+            oxwire::test::<GuardedSession>(&app)
+                .with_headers([("cookie", &cookie)])
+                .mount(json!({"row": 1}))
+                .await
+                .assert_status(403);
+            oxwire::test::<GuardedSession>(&app)
+                .with_headers([("cookie", &cookie)])
+                .mount(json!({"row": 2}))
+                .await
+                .assert_status(403);
+            assert_eq!(MOUNT_APPROVALS.load(Ordering::SeqCst), 2);
+            assert_eq!(MODEL_BOOTS.load(Ordering::SeqCst), 1);
+            assert_eq!(ROW_LOADS.load(Ordering::SeqCst), 0);
+        })
     }
 
     #[oxwire::component(guard = allow_key, template = "<div>session key</div>")]
@@ -452,17 +458,19 @@ mod adapter {
         cx.key_of("row").map(|_| ())
     }
 
-    #[tokio::test]
-    async fn persisted_model_key_cannot_replace_the_guard_approved_key() {
-        let app = app();
-        let mut first = oxwire::test::<GuardedKey>(&app).mount(json!({"row":1})).await;
-        first.assert_status(200);
-        let cookie = cookies(&first);
-        oxwire::test::<GuardedKey>(&app)
-            .with_headers([("cookie", &cookie)])
-            .mount(json!({"row":2}))
-            .await
-            .assert_status(403);
+    #[test]
+    fn persisted_model_key_cannot_replace_the_guard_approved_key() {
+        oxwire::test::run(async {
+            let app = app();
+            let mut first = oxwire::test::<GuardedKey>(&app).mount(json!({"row":1})).await;
+            first.assert_status(200);
+            let cookie = cookies(&first);
+            oxwire::test::<GuardedKey>(&app)
+                .with_headers([("cookie", &cookie)])
+                .mount(json!({"row":2}))
+                .await
+                .assert_status(403);
+        })
     }
 
     #[derive(Serialize, Deserialize, Default)]
@@ -476,17 +484,19 @@ mod adapter {
         value: Opaque,
     }
 
-    #[tokio::test]
-    async fn serde_only_opaque_field_can_persist_in_the_session() {
-        let app = app();
-        let mut first = oxwire::test::<OpaqueSession>(&app).mount(()).await;
-        first.set("value", json!(["saved", 4])).await.assert_status(200);
-        let cookie = cookies(&first);
-        let second = oxwire::test::<OpaqueSession>(&app)
-            .with_headers([("cookie", &cookie)])
-            .mount(())
-            .await;
-        assert_eq!(second.get("value"), Some(json!(["saved", 4])));
+    #[test]
+    fn serde_only_opaque_field_can_persist_in_the_session() {
+        oxwire::test::run(async {
+            let app = app();
+            let mut first = oxwire::test::<OpaqueSession>(&app).mount(()).await;
+            first.set("value", json!(["saved", 4])).await.assert_status(200);
+            let cookie = cookies(&first);
+            let second = oxwire::test::<OpaqueSession>(&app)
+                .with_headers([("cookie", &cookie)])
+                .mount(())
+                .await;
+            assert_eq!(second.get("value"), Some(json!(["saved", 4])));
+        })
     }
 
     struct ReadableRow(u32);
@@ -521,20 +531,22 @@ mod adapter {
         }
     }
 
-    #[tokio::test]
-    async fn matching_session_model_is_loaded_before_remount_hooks() {
-        let app = app();
-        let mut first = oxwire::test::<ReadableSession>(&app)
-            .mount(json!({"row":7}))
-            .await;
-        first.assert_status(200);
-        let cookie = cookies(&first);
-        let mut second = oxwire::test::<ReadableSession>(&app)
-            .with_headers([("cookie", &cookie)])
-            .mount(json!({"row":7,"require_loaded":true}))
-            .await;
-        second.assert_status(200);
-        assert_eq!(second.get("loaded"), Some(json!(7)));
+    #[test]
+    fn matching_session_model_is_loaded_before_remount_hooks() {
+        oxwire::test::run(async {
+            let app = app();
+            let mut first = oxwire::test::<ReadableSession>(&app)
+                .mount(json!({"row":7}))
+                .await;
+            first.assert_status(200);
+            let cookie = cookies(&first);
+            let mut second = oxwire::test::<ReadableSession>(&app)
+                .with_headers([("cookie", &cookie)])
+                .mount(json!({"row":7,"require_loaded":true}))
+                .await;
+            second.assert_status(200);
+            assert_eq!(second.get("loaded"), Some(json!(7)));
+        })
     }
 
     #[oxwire::component(template = "<div>ordered session</div>")]
@@ -552,24 +564,26 @@ mod adapter {
         }
     }
 
-    #[tokio::test]
-    async fn session_remount_restores_order_only_changes() {
-        let app = app();
-        let mut first = oxwire::test::<OrderedSession>(&app).mount(()).await;
-        first
-            .set("values", json!({"right":"R","left":"L"}))
-            .await
-            .assert_status(200);
-        let cookie = cookies(&first);
-        let second = oxwire::test::<OrderedSession>(&app)
-            .with_headers([("cookie", &cookie)])
-            .mount(())
-            .await;
-        let ordered = second.get("values").unwrap();
-        assert_eq!(
-            ordered.as_object().unwrap().keys().collect::<Vec<_>>(),
-            ["right", "left"]
-        );
+    #[test]
+    fn session_remount_restores_order_only_changes() {
+        oxwire::test::run(async {
+            let app = app();
+            let mut first = oxwire::test::<OrderedSession>(&app).mount(()).await;
+            first
+                .set("values", json!({"right":"R","left":"L"}))
+                .await
+                .assert_status(200);
+            let cookie = cookies(&first);
+            let second = oxwire::test::<OrderedSession>(&app)
+                .with_headers([("cookie", &cookie)])
+                .mount(())
+                .await;
+            let ordered = second.get("values").unwrap();
+            assert_eq!(
+                ordered.as_object().unwrap().keys().collect::<Vec<_>>(),
+                ["right", "left"]
+            );
+        })
     }
 
     #[oxwire::component(template = "<div>reactive query</div>")]
@@ -588,14 +602,16 @@ mod adapter {
         }
     }
 
-    #[tokio::test]
-    async fn runtime_url_registration_cannot_override_reactive_props() {
-        let app = app();
-        let mounted = oxwire::test::<OwnedQuery>(&app)
-            .with_query_params(json!({"value":"query"}))
-            .mount(json!({"value":"parent"}))
-            .await;
-        assert_eq!(mounted.get("value"), Some(json!("parent")));
+    #[test]
+    fn runtime_url_registration_cannot_override_reactive_props() {
+        oxwire::test::run(async {
+            let app = app();
+            let mounted = oxwire::test::<OwnedQuery>(&app)
+                .with_query_params(json!({"value":"query"}))
+                .mount(json!({"value":"parent"}))
+                .await;
+            assert_eq!(mounted.get("value"), Some(json!("parent")));
+        })
     }
 
     #[oxwire::component(template = "<div>query</div>")]
@@ -608,31 +624,35 @@ mod adapter {
     #[oxwire::actions]
     impl MixedQuery {}
 
-    #[tokio::test]
-    async fn sparse_bracket_keys_merge_without_padding_nulls() {
-        let app = app();
-        let mounted = oxwire::test::<MixedQuery>(&app)
-            .with_query_params(json!({"q[2]":"rust","q[]":"go","q[tag]":"php"}))
-            .mount(())
-            .await;
-        assert_eq!(
-            mounted.get("value"),
-            Some(fixture()["query"]["?q[2]=rust&q[]=go&q[tag]=php"].clone())
-        );
+    #[test]
+    fn sparse_bracket_keys_merge_without_padding_nulls() {
+        oxwire::test::run(async {
+            let app = app();
+            let mounted = oxwire::test::<MixedQuery>(&app)
+                .with_query_params(json!({"q[2]":"rust","q[]":"go","q[tag]":"php"}))
+                .mount(())
+                .await;
+            assert_eq!(
+                mounted.get("value"),
+                Some(fixture()["query"]["?q[2]=rust&q[]=go&q[tag]=php"].clone())
+            );
+        })
     }
 
-    #[tokio::test]
-    async fn url_json_duplicate_keys_remain_literal_instead_of_overwriting_state() {
-        let app = app();
-        let oracle = fixture();
-        let expected = &oracle["query"]["duplicateJson"];
-        assert_eq!(expected["value"], json!({"a":"last"}));
-        let mut mounted = oxwire::test::<MixedQuery>(&app)
-            .with_query_params(json!({"q":expected["input"]}))
-            .mount(())
-            .await;
-        mounted.assert_status(200);
-        assert_eq!(mounted.get("value"), Some(json!([])));
+    #[test]
+    fn url_json_duplicate_keys_remain_literal_instead_of_overwriting_state() {
+        oxwire::test::run(async {
+            let app = app();
+            let oracle = fixture();
+            let expected = &oracle["query"]["duplicateJson"];
+            assert_eq!(expected["value"], json!({"a":"last"}));
+            let mut mounted = oxwire::test::<MixedQuery>(&app)
+                .with_query_params(json!({"q":expected["input"]}))
+                .mount(())
+                .await;
+            mounted.assert_status(200);
+            assert_eq!(mounted.get("value"), Some(json!([])));
+        })
     }
 }
 

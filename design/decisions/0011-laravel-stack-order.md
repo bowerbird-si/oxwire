@@ -131,7 +131,7 @@ at 8 stalled on 50 concurrent pages, even with timer-only mounts. The admission 
   - `#[tokio::test]` and `#[laravel::test]` build runtimes Oxwire doesn't support: current-thread by default,
     and even with `flavor = "multi_thread"`, a runtime admission didn't size. Laravel's test macro has no
     option to change that.
-  - Tests use a plain `#[test]` with Oxwire's test helper (`oxwire::test`). The helper builds the runtime
+  - Tests use a plain `#[test]` with Oxwire's test runtime helper (`oxwire::test::run`). The helper builds the runtime
     through the runtime-builder helper and runs each render on a spawned request task, as the server does.
     Its docs show that pattern.
   - A test that renders on a current-thread runtime gets the configuration error, not a silent different
@@ -246,10 +246,9 @@ headers, fragments and view-test metadata.
 - **Admission tests:**
   - N concurrent pages, each with three nested levels: the permits in use never exceed the cap, and every page
     completes with no stall.
-  - **Acceptance criterion, not yet run:** the spike's cap-8 stall (`max_blocking_threads = 8` set through
-    the runtime-builder helper, 50 concurrent pages, timer mounts) completes under admission, run as a
-    regression test under an external watchdog. The spike reproduced the stall without admission. Nothing has
-    run it with admission yet.
+  - **Acceptance criterion:** the spike's cap-8 stall (`max_blocking_threads = 8` set through
+    the runtime-builder helper, 50 concurrent pages, timer mounts) completes under admission. Run the
+    `cap8_acceptance_fifty_three_level_timer_pages` regression under an external watchdog.
   - A mount awaiting `spawn_blocking` at the minimum allowed headroom completes.
   - Repeated render timeouts while long blocking calls (through Oxwire's wrapper) keep running never exhaust
     the headroom. New requests get a 503 until the jobs exit and capacity returns, then succeed.

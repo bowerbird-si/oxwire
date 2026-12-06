@@ -1,0 +1,326 @@
+//! Runtime sizing and render admission.
+
+use std::{
+    collections::HashMap,
+    future::Future,
+    ops::Deref,
+    sync::{Arc, Mutex, OnceLock, Weak},
+    time::Duration,
+};
+use tokio::{
+    runtime::{Builder, Handle, Id, Runtime, RuntimeFlavor},
+    sync::Notify,
+    time::{Instant, timeout_at},
+};
+
+use crate::{OxwireConfig, Result};
+
+const DEFAULT_BLOCKING: usize = 512;
+static POOLS: Mutex<Option<HashMap<Id, Weak<Pool>>>> = Mutex::new(None);
+
+/// An Oxwire-sized Tokio runtime. Keep it alive while serving requests.
+///
+/// ```no_run
+/// let mut builder = tokio::runtime::Builder::new_multi_thread();
+/// builder.enable_all();
+/// let runtime = oxwire::build_runtime(builder, 64)?;
+/// runtime.block_on(async { /* boot and serve your application here */ });
+/// # Ok::<(), std::io::Error>(())
+/// ```
+pub struct RenderRuntime {
+    runtime: Runtime,
+    _pool: Arc<Pool>,
+}
+
+impl Deref for RenderRuntime {
+    type Target = Runtime;
+
+    fn deref(&self) -> &Runtime {
+        &self.runtime
+    }
+}
+
+impl Drop for RenderRuntime {
+    fn drop(&mut self) {
+        if let Ok(mut pools) = POOLS.lock()
+            && let Some(pools) = pools.as_mut()
+        {
+            pools.remove(&self.runtime.handle().id());
+        }
+    }
+}
+
+/// Set the blocking capacity on a custom Tokio builder, build it, and
+/// register its actual capacity for Oxwire admission.
+///
+/// Use a multi-thread builder with timers and I/O enabled. Laravel's standard
+/// launcher does not need this helper. It uses Tokio's default pool size.
+///
+/// ```
+/// let mut builder = tokio::runtime::Builder::new_multi_thread();
+/// builder.worker_threads(2).enable_all();
+/// let _runtime = oxwire::build_runtime(builder, 8)?;
+/// # Ok::<(), std::io::Error>(())
+/// ```
+pub fn build_runtime(mut builder: Builder, max_blocking_threads: usize) -> std::io::Result<RenderRuntime> {
+    if max_blocking_threads == 0 {
+        return Err(std::io::Error::other("Oxwire blocking capacity must be nonzero"));
+    }
+    let runtime = builder.max_blocking_threads(max_blocking_threads).build()?;
+    let pool = Arc::new(Pool::new(runtime.handle(), max_blocking_threads));
+    POOLS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get_or_insert_with(HashMap::new)
+        .insert(runtime.handle().id(), Arc::downgrade(&pool));
+    Ok(RenderRuntime { runtime, _pool: pool })
+}
+
+struct Pool {
+    blocking: usize,
+    workers: usize,
+    counts: Mutex<Counts>,
+    changed: Notify,
+}
+
+#[derive(Default)]
+struct Counts {
+    renders: usize,
+    blocking: usize,
+}
+
+impl Pool {
+    fn new(handle: &Handle, blocking: usize) -> Self {
+        Self {
+            blocking,
+            workers: handle.metrics().num_workers(),
+            counts: Mutex::default(),
+            changed: Notify::new(),
+        }
+    }
+
+    fn current(handle: &Handle) -> Arc<Self> {
+        let mut registry = POOLS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let pools = registry.get_or_insert_with(HashMap::new);
+        pools.retain(|_, entry| entry.strong_count() > 0);
+        if let Some(pool) = pools.get(&handle.id()).and_then(Weak::upgrade) {
+            return pool;
+        }
+        let pool = Arc::new(Self::new(handle, DEFAULT_BLOCKING));
+        pools.insert(handle.id(), Arc::downgrade(&pool));
+        pool
+    }
+
+    fn reserve(self: &Arc<Self>, kind: Kind, cap: usize) -> Option<Reservation> {
+        let mut counts = self
+            .counts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let used = counts.renders + counts.blocking;
+        // Leave room for scheduler handoffs plus at least one real blocking job.
+        let available = self.blocking.saturating_sub(self.workers);
+        match kind {
+            Kind::Render if counts.renders < cap && used + 1 < available => counts.renders += 1,
+            Kind::Blocking if used < available => counts.blocking += 1,
+            _ => return None,
+        }
+        Some(Reservation {
+            pool: self.clone(),
+            kind,
+        })
+    }
+
+    async fn acquire(self: &Arc<Self>, kind: Kind, cap: usize, deadline: Instant) -> Result<Reservation> {
+        let expired = || {
+            laravel::abort(match kind {
+                Kind::Render => 503,
+                Kind::Blocking => 504,
+            })
+        };
+        loop {
+            let changed = self.changed.notified();
+            tokio::pin!(changed);
+            changed.as_mut().enable();
+            if Instant::now() >= deadline {
+                return Err(expired());
+            }
+            if let Some(permit) = self.reserve(kind, cap) {
+                if Instant::now() >= deadline {
+                    return Err(expired());
+                }
+                return Ok(permit);
+            }
+            timeout_at(deadline, changed).await.map_err(|_| expired())?;
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Kind {
+    Render,
+    Blocking,
+}
+
+struct Reservation {
+    pool: Arc<Pool>,
+    kind: Kind,
+}
+
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        let mut counts = self
+            .pool
+            .counts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match self.kind {
+            Kind::Render => counts.renders -= 1,
+            Kind::Blocking => counts.blocking -= 1,
+        }
+        drop(counts);
+        self.pool.changed.notify_waiters();
+    }
+}
+
+pub(crate) struct Admission {
+    pool: Arc<Pool>,
+    runtime: Id,
+    cap: usize,
+    wait: Duration,
+    timeout: Duration,
+}
+
+impl Admission {
+    pub(crate) fn boot(config: &OxwireConfig, target: &OnceLock<Self>) -> Result<()> {
+        let handle = Handle::current();
+        let pool = Pool::current(&handle);
+        let cap = config.render_concurrency.unwrap_or(pool.blocking / 2);
+        if cap == 0 || pool.blocking.saturating_sub(cap) <= pool.workers {
+            return Err(laravel::abort_with(
+                500,
+                "Invalid Oxwire render concurrency: leave at least worker_threads + 1 blocking slots free",
+            ));
+        }
+        let _ = target.set(Self {
+            pool,
+            runtime: handle.id(),
+            cap,
+            wait: config.admission_timeout,
+            timeout: config.render_timeout,
+        });
+        Ok(())
+    }
+
+    pub(crate) async fn run<T>(&self, future: impl Future<Output = Result<T>>) -> Result<T> {
+        let handle = Handle::current();
+        if handle.runtime_flavor() != RuntimeFlavor::MultiThread || handle.id() != self.runtime {
+            return Err(laravel::abort_with(
+                500,
+                "Oxwire must render on its application's multi-thread Tokio runtime. Use Application::run or oxwire::build_runtime.",
+            ));
+        }
+        let permit = self
+            .pool
+            .acquire(Kind::Render, self.cap, Instant::now() + self.wait)
+            .await?;
+        let deadline = Instant::now() + self.timeout;
+        ACTIVE
+            .scope(permit, DEADLINE.scope(deadline, stage(future)))
+            .await
+    }
+}
+
+tokio::task_local! {
+    static ACTIVE: Reservation;
+    static DEADLINE: Instant;
+}
+
+fn deadline() -> Result<Instant> {
+    DEADLINE
+        .try_with(|deadline| *deadline)
+        .map_err(|_| laravel::abort_with(500, "Oxwire render entered without admission"))
+}
+
+pub(crate) fn check() -> Result<()> {
+    if Instant::now() >= deadline()? {
+        return Err(laravel::abort(504));
+    }
+    Ok(())
+}
+
+async fn stage<T>(future: impl Future<Output = Result<T>>) -> Result<T> {
+    check()?;
+    let result = timeout_at(deadline()?, future)
+        .await
+        .map_err(|_| laravel::abort(504))?;
+    check()?;
+    result
+}
+
+pub(crate) fn wait<T>(future: impl Future<Output = Result<T>>) -> Result<T> {
+    check()?;
+    Handle::current().block_on(stage(future))
+}
+
+pub(crate) fn in_place<T>(run: impl FnOnce() -> Result<T>) -> Result<T> {
+    check()?;
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| tokio::task::block_in_place(run)))
+        .map_err(|_| {
+            tracing::error!("Oxwire render panicked");
+            laravel::abort(500)
+        })?;
+    check()?;
+    result
+}
+
+/// Run blocking work from an admitted Oxwire hook without losing track of its
+/// capacity when the render times out. The reservation lasts until the job exits.
+///
+/// ```no_run
+/// # async fn mount() -> oxwire::Result<()> {
+/// let contents = oxwire::spawn_blocking(|| std::fs::read("example.txt")).await?;
+/// # let _ = contents;
+/// # Ok(())
+/// # }
+/// ```
+pub async fn spawn_blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T> {
+    let deadline = deadline()?;
+    let pool = ACTIVE.with(|permit| permit.pool.clone());
+    let token = pool.acquire(Kind::Blocking, 0, deadline).await?;
+    stage(async {
+        tokio::task::spawn_blocking(move || {
+            let _token = token;
+            work()
+        })
+        .await
+        .map_err(|error| laravel::Error::new(500, error))
+    })
+    .await
+}
+
+/// Run an in-process test on an admitted multi-thread runtime.
+///
+/// Unlike running a test future directly on the runtime's entry thread, the
+/// spawned task exercises the same scheduler handoff as a server request.
+/// Call this helper from a plain `#[test]`.
+///
+/// ```
+/// oxwire::test::run(async {
+///     assert!(tokio::task::try_id().is_some());
+/// });
+/// ```
+pub fn run_test<F: Future + Send + 'static>(future: F) -> F::Output
+where
+    F::Output: Send + 'static,
+{
+    let mut builder = Builder::new_multi_thread();
+    builder.worker_threads(2).enable_all();
+    let runtime = build_runtime(builder, 32).unwrap_or_else(|error| panic!("{error}"));
+    runtime.block_on(async {
+        match tokio::spawn(future).await {
+            Ok(output) => output,
+            Err(error) if error.is_panic() => std::panic::resume_unwind(error.into_panic()),
+            Err(error) => panic!("{error}"),
+        }
+    })
+}

@@ -6,6 +6,12 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+- **Breaking:** Mount child components inline on the request task. Use
+  `oxwire::view` for ordinary Blade pages with component tags. Set status,
+  headers, and fragments on that response instead of using `recorded_view`.
+  Custom hosts must use `oxwire::build_runtime`. Render admission and deadlines
+  replace the old per-mount concurrency and discovery budget settings.
+
 ### Added
 
 - Publish the bundled Tailwind and Bootstrap pagination views with

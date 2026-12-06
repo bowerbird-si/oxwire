@@ -74,8 +74,13 @@ impl Counter {
     }
 }
 
-#[tokio::main]
-async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
+fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
+    let mut builder = tokio::runtime::Builder::new_multi_thread();
+    builder.enable_all();
+    oxwire::build_runtime(builder, 512)?.block_on(serve())
+}
+
+async fn serve() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let csp = std::env::args().nth(1).as_deref() == Some("csp");
     let port = std::env::args()
         .nth(2)

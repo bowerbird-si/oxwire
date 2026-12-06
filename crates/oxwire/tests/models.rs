@@ -123,108 +123,111 @@ impl ModelPanel {
     }
 }
 
-#[tokio::test]
-async fn model_fields_share_one_batch_and_missing_rows_are_404()
--> std::result::Result<(), Box<dyn std::error::Error>> {
-    let application = Application::configure()
-        .replace_env(Env::default())
-        .with_env("APP_URL", "http://app.test")
-        .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
-        .with_providers(|providers| {
-            providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
-            providers.add(OxwireServiceProvider::default());
-        })
-        .with_config(|config, _| {
-            let mut connection = ConnectionConfig::new("sqlite::memory:");
-            connection.max_connections = 1;
-            config
-                .section_mut::<oxwire::OxwireConfig>()
-                .payload
-                .max_container_entries = 2;
-            config.database.default = "test".into();
-            config.database.add_connection("test", connection);
-        })
-        .try_create()?;
-    application
-        .scope(async || -> Result<()> {
-            db::query!("CREATE TABLE framework_notes (id INTEGER PRIMARY KEY, slug TEXT NOT NULL)")
-                .statement()
-                .await?;
-            db::query!("INSERT INTO framework_notes VALUES (8, 'note')")
-                .statement()
-                .await?;
-            let notes = FrameworkNote::load_many(vec![8]).await?;
-            assert_eq!(notes.first().map(WireModel::wire_key), Some(8));
-            Ok(())
-        })
-        .await
-        .map_err(|error| error.to_string())?;
-    let mut component = oxwire::test::<ModelPanel>(&application).mount(()).await;
-    component.assert_see("from mount");
-    let data = oxwire::dehydrate(component.instance())?;
-    assert_eq!(data["row"], json!([null, {"class": "Row", "key": 1, "s": "mdl"}]));
-    assert_eq!(
-        data["rows"],
-        json!([null, {"keys": [1], "class": "Illuminate\\Database\\Eloquent\\Collection", "modelClass": "Row", "s": "elcln"}])
-    );
-    assert_eq!(component.get("row"), Some(Value::Null));
-    component
-        .refresh()
-        .await
-        .assert_status(200)
-        .assert_see("from database");
-    assert_eq!(BATCHES.load(Ordering::Relaxed), 1);
-    component.set("row", 2).await.assert_status(419);
-    component.set("rows.0", 2).await.assert_status(419);
-    // Hydration precedes live lock checks in the sequential update lifecycle.
-    // Each denied request still loads one declared batch, never an edited key.
-    assert_eq!(BATCHES.load(Ordering::Relaxed), 3);
+#[test]
+fn model_fields_share_one_batch_and_missing_rows_are_404()
+-> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    oxwire::test::run(async {
+        let application = Application::configure()
+            .replace_env(Env::default())
+            .with_env("APP_URL", "http://app.test")
+            .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+            .with_providers(|providers| {
+                providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+                providers.add(OxwireServiceProvider::default());
+            })
+            .with_config(|config, _| {
+                let mut connection = ConnectionConfig::new("sqlite::memory:");
+                connection.max_connections = 1;
+                config
+                    .section_mut::<oxwire::OxwireConfig>()
+                    .payload
+                    .max_container_entries = 2;
+                config.database.default = "test".into();
+                config.database.add_connection("test", connection);
+            })
+            .try_create()?;
+        application
+            .scope(async || -> Result<()> {
+                db::query!("CREATE TABLE framework_notes (id INTEGER PRIMARY KEY, slug TEXT NOT NULL)")
+                    .statement()
+                    .await?;
+                db::query!("INSERT INTO framework_notes VALUES (8, 'note')")
+                    .statement()
+                    .await?;
+                let notes = FrameworkNote::load_many(vec![8]).await?;
+                assert_eq!(notes.first().map(WireModel::wire_key), Some(8));
+                Ok(())
+            })
+            .await
+            .map_err(|error| error.to_string())?;
+        let mut component = oxwire::test::<ModelPanel>(&application).mount(()).await;
+        component.assert_see("from mount");
+        let data = oxwire::dehydrate(component.instance())?;
+        assert_eq!(data["row"], json!([null, {"class": "Row", "key": 1, "s": "mdl"}]));
+        assert_eq!(
+            data["rows"],
+            json!([null, {"keys": [1], "class": "Illuminate\\Database\\Eloquent\\Collection", "modelClass": "Row", "s": "elcln"}])
+        );
+        assert_eq!(component.get("row"), Some(Value::Null));
+        component
+            .refresh()
+            .await
+            .assert_status(200)
+            .assert_see("from database");
+        assert_eq!(BATCHES.load(Ordering::Relaxed), 1);
+        component.set("row", 2).await.assert_status(419);
+        component.set("rows.0", 2).await.assert_status(419);
+        // Hydration precedes live lock checks in the sequential update lifecycle.
+        // Each denied request still loads one declared batch, never an edited key.
+        assert_eq!(BATCHES.load(Ordering::Relaxed), 3);
 
-    component.set("count", "not a number").await.assert_status(419);
-    assert_eq!(BATCHES.load(Ordering::Relaxed), 3);
+        component.set("count", "not a number").await.assert_status(419);
+        assert_eq!(BATCHES.load(Ordering::Relaxed), 3);
 
-    let native: Value = serde_json::from_str(include_str!("../../../conformance/native/domain-codecs.json"))?;
-    let incomplete = &native["updateArguments"]["incompletePair"];
-    assert_eq!(incomplete["error"], "InvalidArgumentException");
-    assert_eq!(
-        incomplete["trace"],
-        json!([["boot"], ["updating", "count", "int", 5]])
-    );
-    // Oxwire deliberately validates complete replacements before side effects.
-    let boots = PANEL_BOOTS.load(Ordering::Relaxed);
-    let hooks = PANEL_UPDATES.load(Ordering::Relaxed);
-    component
-        .set_batch(json!({"count":"5","pair":{"first":"written"}}))
-        .await
-        .assert_status(419);
-    assert_eq!(BATCHES.load(Ordering::Relaxed), 3);
-    assert_eq!(PANEL_BOOTS.load(Ordering::Relaxed), boots);
-    assert_eq!(PANEL_UPDATES.load(Ordering::Relaxed), hooks);
-    assert_eq!(component.get("count"), Some(json!(0)));
+        let native: Value =
+            serde_json::from_str(include_str!("../../../conformance/native/domain-codecs.json"))?;
+        let incomplete = &native["updateArguments"]["incompletePair"];
+        assert_eq!(incomplete["error"], "InvalidArgumentException");
+        assert_eq!(
+            incomplete["trace"],
+            json!([["boot"], ["updating", "count", "int", 5]])
+        );
+        // Oxwire deliberately validates complete replacements before side effects.
+        let boots = PANEL_BOOTS.load(Ordering::Relaxed);
+        let hooks = PANEL_UPDATES.load(Ordering::Relaxed);
+        component
+            .set_batch(json!({"count":"5","pair":{"first":"written"}}))
+            .await
+            .assert_status(419);
+        assert_eq!(BATCHES.load(Ordering::Relaxed), 3);
+        assert_eq!(PANEL_BOOTS.load(Ordering::Relaxed), boots);
+        assert_eq!(PANEL_UPDATES.load(Ordering::Relaxed), hooks);
+        assert_eq!(component.get("count"), Some(json!(0)));
 
-    let mut missing = oxwire::test::<ModelPanel>(&application)
-        .mount(json!({"missing":true}))
-        .await;
-    missing.refresh().await.assert_status(404);
-    assert_eq!(BATCHES.load(Ordering::Relaxed), 4);
-    // Two raw updates and two raw children fit the per-container limit,
-    // but expansion of the present form plus the absent root yields three.
-    let boots = PANEL_BOOTS.load(Ordering::Relaxed);
-    component
-        .set_batch(json!({"present_form":{"first":"new","second":"new"},"absent_form":{}}))
-        .await
-        .assert_status(413);
-    assert_eq!(BATCHES.load(Ordering::Relaxed), 4);
-    assert_eq!(PANEL_BOOTS.load(Ordering::Relaxed), boots);
-    assert_eq!(PANEL_UPDATES.load(Ordering::Relaxed), hooks);
-    // A required empty form always disappears from the expanded list.
-    component
-        .set_batch(json!({"present_form":{"first":"new","second":"new"},"other_present_form":{}}))
-        .await
-        .assert_status(200);
-    assert_eq!(BATCHES.load(Ordering::Relaxed), 5);
-    assert_eq!(PANEL_UPDATES.load(Ordering::Relaxed), hooks + 2);
-    Ok(())
+        let mut missing = oxwire::test::<ModelPanel>(&application)
+            .mount(json!({"missing":true}))
+            .await;
+        missing.refresh().await.assert_status(404);
+        assert_eq!(BATCHES.load(Ordering::Relaxed), 4);
+        // Two raw updates and two raw children fit the per-container limit,
+        // but expansion of the present form plus the absent root yields three.
+        let boots = PANEL_BOOTS.load(Ordering::Relaxed);
+        component
+            .set_batch(json!({"present_form":{"first":"new","second":"new"},"absent_form":{}}))
+            .await
+            .assert_status(413);
+        assert_eq!(BATCHES.load(Ordering::Relaxed), 4);
+        assert_eq!(PANEL_BOOTS.load(Ordering::Relaxed), boots);
+        assert_eq!(PANEL_UPDATES.load(Ordering::Relaxed), hooks);
+        // A required empty form always disappears from the expanded list.
+        component
+            .set_batch(json!({"present_form":{"first":"new","second":"new"},"other_present_form":{}}))
+            .await
+            .assert_status(200);
+        assert_eq!(BATCHES.load(Ordering::Relaxed), 5);
+        assert_eq!(PANEL_UPDATES.load(Ordering::Relaxed), hooks + 2);
+        Ok(())
+    })
 }
 
 #[derive(Serialize)]
@@ -292,48 +295,50 @@ impl LegacyPanel {
     }
 }
 
-#[tokio::test]
-async fn legacy_rules_filter_and_protect_adjacent_fields_in_whole_writes_and_relations()
--> std::result::Result<(), Box<dyn std::error::Error>> {
-    let application = Application::configure()
-        .replace_env(Env::default())
-        .with_env("APP_URL", "http://app.test")
-        .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
-        .with_providers(|providers| {
-            providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
-            providers.add(OxwireServiceProvider::default());
-        })
-        .try_create()?;
-    let mut component = oxwire::test::<LegacyPanel>(&application).mount(()).await;
-    assert!(!component.html().contains("hidden attribute"));
-    assert!(!component.html().contains("hidden relation field"));
-    component
-        .set("draft.title", "changed")
-        .await
-        .assert_status(200)
-        .assert_see("changed");
-    component
-        .set("draft.comments.0.body", "changed")
-        .await
-        .assert_status(200);
-    component
-        .set("draft.secret", "not writable")
-        .await
-        .assert_status(500);
-    component
-        .set("draft", json!({"title": "next", "secret": "not writable"}))
-        .await
-        .assert_status(500);
-    component
-        .set(
-            "draft.comments",
-            json!([{"body": "next", "private_note": "not writable"}]),
-        )
-        .await
-        .assert_status(500);
-    component
-        .set("draft.comments.0.private_note", "__rm__")
-        .await
-        .assert_status(500);
-    Ok(())
+#[test]
+fn legacy_rules_filter_and_protect_adjacent_fields_in_whole_writes_and_relations()
+-> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    oxwire::test::run(async {
+        let application = Application::configure()
+            .replace_env(Env::default())
+            .with_env("APP_URL", "http://app.test")
+            .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+            .with_providers(|providers| {
+                providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+                providers.add(OxwireServiceProvider::default());
+            })
+            .try_create()?;
+        let mut component = oxwire::test::<LegacyPanel>(&application).mount(()).await;
+        assert!(!component.html().contains("hidden attribute"));
+        assert!(!component.html().contains("hidden relation field"));
+        component
+            .set("draft.title", "changed")
+            .await
+            .assert_status(200)
+            .assert_see("changed");
+        component
+            .set("draft.comments.0.body", "changed")
+            .await
+            .assert_status(200);
+        component
+            .set("draft.secret", "not writable")
+            .await
+            .assert_status(500);
+        component
+            .set("draft", json!({"title": "next", "secret": "not writable"}))
+            .await
+            .assert_status(500);
+        component
+            .set(
+                "draft.comments",
+                json!([{"body": "next", "private_note": "not writable"}]),
+            )
+            .await
+            .assert_status(500);
+        component
+            .set("draft.comments.0.private_note", "__rm__")
+            .await
+            .assert_status(500);
+        Ok(())
+    })
 }

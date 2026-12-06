@@ -25,7 +25,7 @@ use oxwire::{
 use tower::ServiceExt as _;
 
 const ORIGIN: &str = "http://app.test";
-type TestResult<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
+type TestResult<T = ()> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 static LOADS: AtomicUsize = AtomicUsize::new(0);
 static BOOTS: AtomicUsize = AtomicUsize::new(0);
@@ -146,11 +146,11 @@ async fn login_form() -> &'static str {
     "Log in"
 }
 
-async fn protected() -> oxblade_laravel::RecordedView {
+async fn protected() -> oxwire::PageView {
     oxwire::view("security::guard-context", ())
 }
 
-async fn plain() -> oxblade_laravel::RecordedView {
+async fn plain() -> oxwire::PageView {
     oxwire::view("security::binding", ())
 }
 
@@ -313,138 +313,146 @@ async fn commit(router: &axum::Router, cookie: &str, token: &str, snapshot: &str
     Ok(router.clone().oneshot(request).await?.status().as_u16())
 }
 
-#[tokio::test]
-async fn guards_stop_mount_and_update_before_hooks_and_models() -> TestResult {
-    let router = router(BindMode::Off, "memory", Arc::new(tokio::sync::Barrier::new(2))).await?;
-    let guest = get_raw(&router, "/protected", "").await?;
-    assert_eq!(guest.status(), 302);
-    assert_eq!(guest.headers()[header::LOCATION], format!("{ORIGIN}/login"));
-    let (_, two, _) = get(&router, "/as-two", "").await?;
-    assert_eq!(get(&router, "/protected", &two).await?.0, 403);
-    assert_eq!(BOOTS.load(Ordering::SeqCst), 0);
-    assert_eq!(LOADS.load(Ordering::SeqCst), 0);
+#[test]
+fn guards_stop_mount_and_update_before_hooks_and_models() -> TestResult {
+    oxwire::test::run(async {
+        let router = router(BindMode::Off, "memory", Arc::new(tokio::sync::Barrier::new(2))).await?;
+        let guest = get_raw(&router, "/protected", "").await?;
+        assert_eq!(guest.status(), 302);
+        assert_eq!(guest.headers()[header::LOCATION], format!("{ORIGIN}/login"));
+        let (_, two, _) = get(&router, "/as-two", "").await?;
+        assert_eq!(get(&router, "/protected", &two).await?.0, 403);
+        assert_eq!(BOOTS.load(Ordering::SeqCst), 0);
+        assert_eq!(LOADS.load(Ordering::SeqCst), 0);
 
-    let (_, one, _) = get(&router, "/as-one", "").await?;
-    let (status, one, html) = get(&router, "/protected", &one).await?;
-    assert_eq!(status, 200, "{html}");
-    let snapshot = attribute(&html, "wire:snapshot")?;
-    let token = attribute(&html, "data-csrf")?;
-    assert_eq!(commit(&router, &one, &token, &snapshot).await?, 200);
-    assert_eq!(BOOTS.load(Ordering::SeqCst), 2);
-    assert_eq!(LOADS.load(Ordering::SeqCst), 1);
-
-    let (_, one, token) = get(&router, "/revoke", &one).await?;
-    assert_eq!(commit(&router, &one, &token, &snapshot).await?, 403);
-    assert_eq!(BOOTS.load(Ordering::SeqCst), 2);
-    assert_eq!(LOADS.load(Ordering::SeqCst), 1);
-    let (_, one, token) = get(&router, "/block", &one).await?;
-    assert_eq!(commit(&router, &one, &token, &snapshot).await?, 404);
-    assert_eq!(BOOTS.load(Ordering::SeqCst), 2);
-
-    let (_, cookie, _) = get(&router, "/default-deny", "").await?;
-    assert_eq!(get(&router, "/public", &cookie).await?.0, 403);
-    Ok(())
-}
-
-#[tokio::test]
-async fn binding_survives_login_only_in_session_mode_and_expires_on_logout() -> TestResult {
-    for mode in [BindMode::Off, BindMode::Session, BindMode::Strict] {
-        let router = router(mode, "memory", Arc::new(tokio::sync::Barrier::new(2))).await?;
-        let (status, guest, html) = get(&router, "/public", "").await?;
+        let (_, one, _) = get(&router, "/as-one", "").await?;
+        let (status, one, html) = get(&router, "/protected", &one).await?;
         assert_eq!(status, 200, "{html}");
         let snapshot = attribute(&html, "wire:snapshot")?;
-        let memo: Value = serde_json::from_str(&snapshot)?;
-        assert_eq!(memo["memo"].get("bind").is_some(), mode != BindMode::Off);
-        let (_, other, other_token) = get(&router, "/seed", "").await?;
-        assert_eq!(
-            commit(&router, &other, &other_token, &snapshot).await?,
-            if mode == BindMode::Off { 200 } else { 419 }
-        );
-        let (_, one, token) = get(&router, "/as-one", &guest).await?;
-        assert_ne!(guest, one);
-        assert_ne!(attribute(&html, "data-csrf")?, token);
-        assert_eq!(
-            commit(&router, &one, &token, &snapshot).await?,
-            if mode == BindMode::Strict { 419 } else { 200 }
-        );
+        let token = attribute(&html, "data-csrf")?;
+        assert_eq!(commit(&router, &one, &token, &snapshot).await?, 200);
+        assert_eq!(BOOTS.load(Ordering::SeqCst), 2);
+        assert_eq!(LOADS.load(Ordering::SeqCst), 1);
 
-        let (_, one, html) = get(&router, "/public", &one).await?;
-        let snapshot = attribute(&html, "wire:snapshot")?;
-        let (_, switched_tenant, token) = get(&router, "/tenant", &one).await?;
-        assert_eq!(
-            commit(&router, &switched_tenant, &token, &snapshot).await?,
-            if mode == BindMode::Strict { 419 } else { 200 }
-        );
-        let (_, switched_tenant, html) = get(&router, "/public", &switched_tenant).await?;
-        let snapshot = attribute(&html, "wire:snapshot")?;
-        let (_, two, token) = get(&router, "/as-two", &switched_tenant).await?;
-        assert_eq!(
-            commit(&router, &two, &token, &snapshot).await?,
-            if mode == BindMode::Strict { 419 } else { 200 }
-        );
+        let (_, one, token) = get(&router, "/revoke", &one).await?;
+        assert_eq!(commit(&router, &one, &token, &snapshot).await?, 403);
+        assert_eq!(BOOTS.load(Ordering::SeqCst), 2);
+        assert_eq!(LOADS.load(Ordering::SeqCst), 1);
+        let (_, one, token) = get(&router, "/block", &one).await?;
+        assert_eq!(commit(&router, &one, &token, &snapshot).await?, 404);
+        assert_eq!(BOOTS.load(Ordering::SeqCst), 2);
 
-        let (_, two, html) = get(&router, "/public", &two).await?;
-        let snapshot = attribute(&html, "wire:snapshot")?;
-        let (_, logged_out, token) = get(&router, "/logout", &two).await?;
-        assert_eq!(
-            commit(&router, &logged_out, &token, &snapshot).await?,
-            if mode == BindMode::Off { 200 } else { 419 }
-        );
-
-        // A server-side session dropped at logout cannot recover its old binding,
-        // even if the old cookie is retained and remounts obtain valid CSRF tokens.
-        let (_, old_cookie, html) = get(&router, "/public", &two).await?;
-        assert_eq!(
-            commit(&router, &old_cookie, &attribute(&html, "data-csrf")?, &snapshot).await?,
-            if mode == BindMode::Off { 200 } else { 419 }
-        );
-    }
-    Ok(())
+        let (_, cookie, _) = get(&router, "/default-deny", "").await?;
+        assert_eq!(get(&router, "/public", &cookie).await?.0, 403);
+        Ok(())
+    })
 }
 
-#[tokio::test]
-async fn strict_full_page_uses_route_tenancy_without_capture_middleware() -> TestResult {
-    let router = router(BindMode::Strict, "memory", Arc::new(tokio::sync::Barrier::new(2))).await?;
-    let (status, cookie, html) = get(&router, "/full", "").await?;
-    assert_eq!(status, 200, "{html}");
-    let snapshot = attribute(&html, "wire:snapshot")?;
-    let token = attribute(&html, "data-csrf")?;
-    assert_eq!(commit(&router, &cookie, &token, &snapshot).await?, 200);
-    let (_, cookie, token) = get(&router, "/tenant", &cookie).await?;
-    assert_eq!(commit(&router, &cookie, &token, &snapshot).await?, 419);
-    Ok(())
+#[test]
+fn binding_survives_login_only_in_session_mode_and_expires_on_logout() -> TestResult {
+    oxwire::test::run(async {
+        for mode in [BindMode::Off, BindMode::Session, BindMode::Strict] {
+            let router = router(mode, "memory", Arc::new(tokio::sync::Barrier::new(2))).await?;
+            let (status, guest, html) = get(&router, "/public", "").await?;
+            assert_eq!(status, 200, "{html}");
+            let snapshot = attribute(&html, "wire:snapshot")?;
+            let memo: Value = serde_json::from_str(&snapshot)?;
+            assert_eq!(memo["memo"].get("bind").is_some(), mode != BindMode::Off);
+            let (_, other, other_token) = get(&router, "/seed", "").await?;
+            assert_eq!(
+                commit(&router, &other, &other_token, &snapshot).await?,
+                if mode == BindMode::Off { 200 } else { 419 }
+            );
+            let (_, one, token) = get(&router, "/as-one", &guest).await?;
+            assert_ne!(guest, one);
+            assert_ne!(attribute(&html, "data-csrf")?, token);
+            assert_eq!(
+                commit(&router, &one, &token, &snapshot).await?,
+                if mode == BindMode::Strict { 419 } else { 200 }
+            );
+
+            let (_, one, html) = get(&router, "/public", &one).await?;
+            let snapshot = attribute(&html, "wire:snapshot")?;
+            let (_, switched_tenant, token) = get(&router, "/tenant", &one).await?;
+            assert_eq!(
+                commit(&router, &switched_tenant, &token, &snapshot).await?,
+                if mode == BindMode::Strict { 419 } else { 200 }
+            );
+            let (_, switched_tenant, html) = get(&router, "/public", &switched_tenant).await?;
+            let snapshot = attribute(&html, "wire:snapshot")?;
+            let (_, two, token) = get(&router, "/as-two", &switched_tenant).await?;
+            assert_eq!(
+                commit(&router, &two, &token, &snapshot).await?,
+                if mode == BindMode::Strict { 419 } else { 200 }
+            );
+
+            let (_, two, html) = get(&router, "/public", &two).await?;
+            let snapshot = attribute(&html, "wire:snapshot")?;
+            let (_, logged_out, token) = get(&router, "/logout", &two).await?;
+            assert_eq!(
+                commit(&router, &logged_out, &token, &snapshot).await?,
+                if mode == BindMode::Off { 200 } else { 419 }
+            );
+
+            // A server-side session dropped at logout cannot recover its old binding,
+            // even if the old cookie is retained and remounts obtain valid CSRF tokens.
+            let (_, old_cookie, html) = get(&router, "/public", &two).await?;
+            assert_eq!(
+                commit(&router, &old_cookie, &attribute(&html, "data-csrf")?, &snapshot).await?,
+                if mode == BindMode::Off { 200 } else { 419 }
+            );
+        }
+        Ok(())
+    })
 }
 
-#[tokio::test]
-async fn concurrent_first_mounts_share_a_binding_in_both_session_drivers() -> TestResult {
-    for driver in ["memory", "cookie"] {
-        for mode in [BindMode::Session, BindMode::Strict] {
-            let router = router(mode, driver, Arc::new(tokio::sync::Barrier::new(2))).await?;
-            let (_, cookie, token) = get(&router, "/seed", "").await?;
-            let (first, second) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
-                tokio::join!(
-                    get(&router, "/concurrent", &cookie),
-                    get(&router, "/concurrent", &cookie)
-                )
-            })
-            .await?;
-            let (200, first_cookie, first_html) = first? else {
-                return Err("first mount denied".into());
-            };
-            let (200, second_cookie, second_html) = second? else {
-                return Err("second mount denied".into());
-            };
-            for html in [first_html, second_html] {
-                let snapshot = attribute(&html, "wire:snapshot")?;
-                for cookie in [&first_cookie, &second_cookie] {
-                    assert_eq!(
-                        commit(&router, cookie, &token, &snapshot).await?,
-                        200,
-                        "{driver} {mode:?}"
-                    );
+#[test]
+fn strict_full_page_uses_route_tenancy_without_capture_middleware() -> TestResult {
+    oxwire::test::run(async {
+        let router = router(BindMode::Strict, "memory", Arc::new(tokio::sync::Barrier::new(2))).await?;
+        let (status, cookie, html) = get(&router, "/full", "").await?;
+        assert_eq!(status, 200, "{html}");
+        let snapshot = attribute(&html, "wire:snapshot")?;
+        let token = attribute(&html, "data-csrf")?;
+        assert_eq!(commit(&router, &cookie, &token, &snapshot).await?, 200);
+        let (_, cookie, token) = get(&router, "/tenant", &cookie).await?;
+        assert_eq!(commit(&router, &cookie, &token, &snapshot).await?, 419);
+        Ok(())
+    })
+}
+
+#[test]
+fn concurrent_first_mounts_share_a_binding_in_both_session_drivers() -> TestResult {
+    oxwire::test::run(async {
+        for driver in ["memory", "cookie"] {
+            for mode in [BindMode::Session, BindMode::Strict] {
+                let router = router(mode, driver, Arc::new(tokio::sync::Barrier::new(2))).await?;
+                let (_, cookie, token) = get(&router, "/seed", "").await?;
+                let (first, second) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                    tokio::join!(
+                        get(&router, "/concurrent", &cookie),
+                        get(&router, "/concurrent", &cookie)
+                    )
+                })
+                .await?;
+                let (200, first_cookie, first_html) = first? else {
+                    return Err("first mount denied".into());
+                };
+                let (200, second_cookie, second_html) = second? else {
+                    return Err("second mount denied".into());
+                };
+                for html in [first_html, second_html] {
+                    let snapshot = attribute(&html, "wire:snapshot")?;
+                    for cookie in [&first_cookie, &second_cookie] {
+                        assert_eq!(
+                            commit(&router, cookie, &token, &snapshot).await?,
+                            200,
+                            "{driver} {mode:?}"
+                        );
+                    }
                 }
             }
         }
-    }
-    Ok(())
+        Ok(())
+    })
 }

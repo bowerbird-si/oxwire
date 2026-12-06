@@ -48,6 +48,11 @@ See [getting started](docs/getting-started.md) for the application setup,
 [configuration](docs/configuration.md) for defaults, and
 [migrating from Livewire](docs/migrating-from-livewire.md) for what carries over.
 
+Components mount inline as Blade reaches their tags. Return `oxwire::view(...)`
+for ordinary Blade pages with component tags. Axum requests must run on
+Laravel's standard Tokio launcher or a runtime built through
+`oxwire::build_runtime`. See [runtime and render capacity](docs/configuration.md#tokio-runtime-and-render-capacity).
+
 ## Compatibility
 
 <!-- kit:compatibility -->
@@ -59,7 +64,7 @@ See [getting started](docs/getting-started.md) for the application setup,
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-154 tests · 10 fuzz targets (counted by `kit readme`)
+155 tests · 10 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 ## Contributing

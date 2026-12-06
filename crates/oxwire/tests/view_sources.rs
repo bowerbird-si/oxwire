@@ -12,7 +12,7 @@ use oxwire::{OxwireConfig, OxwireServiceProvider, prelude::*};
 use tower::ServiceExt as _;
 
 const ORIGIN: &str = "http://app.test";
-type TestResult<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
+type TestResult<T = ()> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 #[oxwire::component(name = "view-source-behavior", template = "<div>class template</div>")]
 #[derive(Serialize, Deserialize, Default)]
@@ -173,27 +173,28 @@ body { color: black; }
     Ok(tree)
 }
 
-#[tokio::test]
-async fn view_first_binding_and_placeholder_fallbacks() -> TestResult {
-    let tree = fixtures()?;
-    let with_global = router(&tree, true).await?;
-    let (status, bound) = get(&with_global, "/bound").await?;
-    assert_eq!(status, 200, "{bound}");
-    assert!(bound.contains("Bound count: 7"), "{bound}");
-    assert!(!bound.contains("class template"));
-    let mounted = with_global
-        .clone()
-        .oneshot(Request::get(format!("{ORIGIN}/bound")).body(Body::empty())?)
-        .await?;
-    let cookies = mounted
-        .headers()
-        .get_all("set-cookie")
-        .iter()
-        .filter_map(|header| header.to_str().ok()?.split(';').next())
-        .collect::<Vec<_>>()
-        .join("; ");
-    let html = String::from_utf8(to_bytes(mounted.into_body(), 2_000_000).await?.to_vec())?;
-    let request = Request::post(format!("{ORIGIN}/oxwire/update"))
+#[test]
+fn view_first_binding_and_placeholder_fallbacks() -> TestResult {
+    oxwire::test::run(async {
+        let tree = fixtures()?;
+        let with_global = router(&tree, true).await?;
+        let (status, bound) = get(&with_global, "/bound").await?;
+        assert_eq!(status, 200, "{bound}");
+        assert!(bound.contains("Bound count: 7"), "{bound}");
+        assert!(!bound.contains("class template"));
+        let mounted = with_global
+            .clone()
+            .oneshot(Request::get(format!("{ORIGIN}/bound")).body(Body::empty())?)
+            .await?;
+        let cookies = mounted
+            .headers()
+            .get_all("set-cookie")
+            .iter()
+            .filter_map(|header| header.to_str().ok()?.split(';').next())
+            .collect::<Vec<_>>()
+            .join("; ");
+        let html = String::from_utf8(to_bytes(mounted.into_body(), 2_000_000).await?.to_vec())?;
+        let request = Request::post(format!("{ORIGIN}/oxwire/update"))
         .header("Cookie", cookies)
         .header("Content-Type", "application/json")
         .header("X-Livewire", "1")
@@ -201,123 +202,126 @@ async fn view_first_binding_and_placeholder_fallbacks() -> TestResult {
             "_token": attribute(&html, "data-csrf")?,
             "components": [{ "snapshot": attribute(&html, "wire:snapshot")?, "updates": { "count": 12 }, "calls": [] }]
         }).to_string()))?;
-    let updated = with_global.clone().oneshot(request).await?;
-    let status = updated.status();
-    let body = to_bytes(updated.into_body(), 2_000_000).await?;
-    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
-    let payload: Value = serde_json::from_slice(&body)?;
-    let html = payload["components"][0]["effects"]["html"]
-        .as_str()
-        .ok_or("missing bound view update")?;
-    assert!(html.contains("Bound count: 12"), "{html}");
-    assert!(html.contains(r#"wire:name="bound""#));
+        let updated = with_global.clone().oneshot(request).await?;
+        let status = updated.status();
+        let body = to_bytes(updated.into_body(), 2_000_000).await?;
+        assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+        let payload: Value = serde_json::from_slice(&body)?;
+        let html = payload["components"][0]["effects"]["html"]
+            .as_str()
+            .ok_or("missing bound view update")?;
+        assert!(html.contains("Bound count: 12"), "{html}");
+        assert!(html.contains(r#"wire:name="bound""#));
 
-    for (path, expected) in [
-        ("/local", "Loading from file"),
-        ("/global", "Global skeleton"),
-        ("/explicit", "</div>"),
-    ] {
-        let (status, body) = get(&with_global, path).await?;
-        assert_eq!(status, 200, "{body}");
-        assert!(body.contains(expected), "{body}");
-        assert!(body.contains("__lazyLoad"));
-        assert!(!body.contains("Do not use extracted"));
-        assert!(!body.contains("Bound count:"));
-        if path == "/explicit" {
-            assert!(!body.contains("Global skeleton"));
+        for (path, expected) in [
+            ("/local", "Loading from file"),
+            ("/global", "Global skeleton"),
+            ("/explicit", "</div>"),
+        ] {
+            let (status, body) = get(&with_global, path).await?;
+            assert_eq!(status, 200, "{body}");
+            assert!(body.contains(expected), "{body}");
+            assert!(body.contains("__lazyLoad"));
+            assert!(!body.contains("Do not use extracted"));
+            assert!(!body.contains("Bound count:"));
+            if path == "/explicit" {
+                assert!(!body.contains("Global skeleton"));
+            }
         }
-    }
-    let without_global = router(&tree, false).await?;
-    let (status, body) = get(&without_global, "/global").await?;
-    assert_eq!(status, 200, "{body}");
-    assert!(body.contains("</div>"));
-    assert!(!body.contains("Global skeleton"));
-    Ok(())
+        let without_global = router(&tree, false).await?;
+        let (status, body) = get(&without_global, "/global").await?;
+        assert_eq!(status, 200, "{body}");
+        assert!(body.contains("</div>"));
+        assert!(!body.contains("Global skeleton"));
+        Ok(())
+    })
 }
 
-#[tokio::test]
-async fn module_bodies_and_mount_delivery_match_php_and_generation_reloads_sidecars() -> TestResult {
-    let tree = fixtures()?;
-    let before = router(&tree, false).await?;
-    assert_eq!(get(&before, "/oxwire/js/panel.js").await?.0, 404);
-    tree.put(
-        "panel/panel.js",
-        "import thing from './thing.js';\nconsole.log(thing);\n",
-    )?;
-    tree.put("panel/panel.css", "main { color: red; }\n")?;
-    tree.put("panel/panel.global.css", "body { color: black; }\n")?;
+#[test]
+fn module_bodies_and_mount_delivery_match_php_and_generation_reloads_sidecars() -> TestResult {
+    oxwire::test::run(async {
+        let tree = fixtures()?;
+        let before = router(&tree, false).await?;
+        assert_eq!(get(&before, "/oxwire/js/panel.js").await?.0, 404);
+        tree.put(
+            "panel/panel.js",
+            "import thing from './thing.js';\nconsole.log(thing);\n",
+        )?;
+        tree.put("panel/panel.css", "main { color: red; }\n")?;
+        tree.put("panel/panel.global.css", "body { color: black; }\n")?;
 
-    let loaded = router(&tree, false).await?;
-    // Native Livewire v4.4.11, conformance/php/view-preparation-oracle.php.
-    let oracle: Value = serde_json::from_str(include_str!(
-        "../../../conformance/native/view-preparation/wp4-view-modules.json"
-    ))?;
-    for name in ["panel", "single"] {
-        let (status, html) = get(&loaded, &format!("/{name}")).await?;
-        assert_eq!(status, 200, "{html}");
-        assert!(html.contains("Module panel"));
-        assert!(!html.contains("<script>\nimport"));
-        let effects = effects(&html)?;
-        for key in oracle["effects"].as_array().ok_or("oracle effect list")? {
+        let loaded = router(&tree, false).await?;
+        // Native Livewire v4.4.11, conformance/php/view-preparation-oracle.php.
+        let oracle: Value = serde_json::from_str(include_str!(
+            "../../../conformance/native/view-preparation/wp4-view-modules.json"
+        ))?;
+        for name in ["panel", "single"] {
+            let (status, html) = get(&loaded, &format!("/{name}")).await?;
+            assert_eq!(status, 200, "{html}");
+            assert!(html.contains("Module panel"));
+            assert!(!html.contains("<script>\nimport"));
+            let effects = effects(&html)?;
+            for key in oracle["effects"].as_array().ok_or("oracle effect list")? {
+                assert!(
+                    effects[key.as_str().ok_or("effect key")?].as_u64().is_some(),
+                    "{effects}"
+                );
+            }
+            let version = effects["scriptModule"].as_u64().ok_or("script version")?;
             assert!(
-                effects[key.as_str().ok_or("effect key")?].as_u64().is_some(),
-                "{effects}"
+                html.contains(&format!(
+                    r#"rel="modulepreload" href="{ORIGIN}/oxwire/js/{name}.js?v={version}""#
+                )),
+                "{html}"
+            );
+            let js = get(&loaded, &format!("/oxwire/js/{name}.js")).await?;
+            let scoped = get(&loaded, &format!("/oxwire/css/{name}.css")).await?;
+            let global = get(&loaded, &format!("/oxwire/css/{name}.global.css")).await?;
+            assert_eq!(js, (200, oracle["js"].as_str().ok_or("oracle js")?.into()));
+            assert_eq!(
+                scoped,
+                (
+                    200,
+                    oracle["scoped"]
+                        .as_str()
+                        .ok_or("oracle css")?
+                        .replace("{name}", name)
+                )
+            );
+            assert_eq!(
+                global,
+                (200, oracle["global"].as_str().ok_or("oracle global css")?.into())
+            );
+            assert_eq!(
+                get(&loaded, &format!("/oxwire/js/{name}.js?v={version}")).await?,
+                js
             );
         }
-        let version = effects["scriptModule"].as_u64().ok_or("script version")?;
-        assert!(
-            html.contains(&format!(
-                r#"rel="modulepreload" href="{ORIGIN}/oxwire/js/{name}.js?v={version}""#
-            )),
-            "{html}"
-        );
-        let js = get(&loaded, &format!("/oxwire/js/{name}.js")).await?;
-        let scoped = get(&loaded, &format!("/oxwire/css/{name}.css")).await?;
-        let global = get(&loaded, &format!("/oxwire/css/{name}.global.css")).await?;
-        assert_eq!(js, (200, oracle["js"].as_str().ok_or("oracle js")?.into()));
-        assert_eq!(
-            scoped,
-            (
-                200,
-                oracle["scoped"]
-                    .as_str()
-                    .ok_or("oracle css")?
-                    .replace("{name}", name)
-            )
-        );
-        assert_eq!(
-            global,
-            (200, oracle["global"].as_str().ok_or("oracle global css")?.into())
-        );
-        assert_eq!(
-            get(&loaded, &format!("/oxwire/js/{name}.js?v={version}")).await?,
-            js
-        );
-    }
-    let original = effects(&get(&loaded, "/panel").await?.1)?["scriptModule"].clone();
-    let (status, lazy) = get(&loaded, "/local").await?;
-    assert_eq!(status, 200, "{lazy}");
-    assert!(lazy.contains("rel=\"modulepreload\""));
-    assert!(effects(&lazy)?.get("scriptModule").is_none());
+        let original = effects(&get(&loaded, "/panel").await?.1)?["scriptModule"].clone();
+        let (status, lazy) = get(&loaded, "/local").await?;
+        assert_eq!(status, 200, "{lazy}");
+        assert!(lazy.contains("rel=\"modulepreload\""));
+        assert!(effects(&lazy)?.get("scriptModule").is_none());
 
-    tree.put("panel/panel.js", "console.log('changed');")?;
-    fs::remove_file(tree.0.join("panel/panel.global.css"))?;
-    let after = router(&tree, false).await?;
-    assert!(
-        get(&loaded, "/oxwire/js/panel.js")
-            .await?
-            .1
-            .contains("console.log(thing)")
-    );
-    assert!(
-        get(&after, "/oxwire/js/panel.js")
-            .await?
-            .1
-            .contains("console.log('changed')")
-    );
-    assert_eq!(get(&after, "/oxwire/css/panel.global.css").await?.0, 404);
-    let next = effects(&get(&after, "/panel").await?.1)?;
-    assert_ne!(original, next["scriptModule"]);
-    assert!(next.get("globalStyleModule").is_none());
-    Ok(())
+        tree.put("panel/panel.js", "console.log('changed');")?;
+        fs::remove_file(tree.0.join("panel/panel.global.css"))?;
+        let after = router(&tree, false).await?;
+        assert!(
+            get(&loaded, "/oxwire/js/panel.js")
+                .await?
+                .1
+                .contains("console.log(thing)")
+        );
+        assert!(
+            get(&after, "/oxwire/js/panel.js")
+                .await?
+                .1
+                .contains("console.log('changed')")
+        );
+        assert_eq!(get(&after, "/oxwire/css/panel.global.css").await?.0, 404);
+        let next = effects(&get(&after, "/panel").await?.1)?;
+        assert_ne!(original, next["scriptModule"]);
+        assert!(next.get("globalStyleModule").is_none());
+        Ok(())
+    })
 }

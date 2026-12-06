@@ -50,8 +50,12 @@ pub struct OxwireConfig {
     pub max_mounts: usize,
     /// Maximum depth of nested mounts.
     pub max_mount_depth: usize,
-    /// Maximum number of mounts executing concurrently.
-    pub concurrent_mounts: usize,
+    /// Maximum number of admitted renders. None uses half the runtime's blocking pool.
+    pub render_concurrency: Option<usize>,
+    /// Maximum time to wait for admission before returning 503.
+    pub admission_timeout: std::time::Duration,
+    /// Maximum elapsed time from admission before returning 504.
+    pub render_timeout: std::time::Duration,
     /// Default theme selected by the Oxwire pagination view helper.
     pub pagination_theme: crate::PaginationTheme,
     /// Settings for multipart uploads and previews.
@@ -62,8 +66,6 @@ pub struct OxwireConfig {
     pub render_on_redirect: bool,
     /// Maximum aggregate rendered bytes, including final response HTML.
     pub max_output_bytes: usize,
-    /// Resource policy for the discovery pass of a full page render.
-    pub discovery_budget: DiscoveryBudget,
 }
 
 impl Default for OxwireConfig {
@@ -94,13 +96,14 @@ impl Default for OxwireConfig {
             payload: Limits::default(),
             max_mounts: 200,
             max_mount_depth: 10,
-            concurrent_mounts: 8,
+            render_concurrency: None,
+            admission_timeout: std::time::Duration::from_secs(5),
+            render_timeout: std::time::Duration::from_secs(30),
             pagination_theme: Default::default(),
             temporary_file_upload: Default::default(),
             max_download_bytes: 10 * 1024 * 1024,
             render_on_redirect: false,
             max_output_bytes: 8 * 1024 * 1024,
-            discovery_budget: DiscoveryBudget::PerRender,
         }
     }
 }
@@ -148,19 +151,4 @@ pub enum BindMode {
     Session,
     /// Also bind to the resolved user and configured tenant.
     Strict,
-}
-
-/// Resource policy for the discovery pass.
-///
-/// ```
-/// use oxwire::{DiscoveryBudget, OxwireConfig};
-/// let config = OxwireConfig { discovery_budget: DiscoveryBudget::PerRender, ..Default::default() };
-/// assert_eq!(config.discovery_budget, DiscoveryBudget::PerRender);
-/// ```
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DiscoveryBudget {
-    /// Give each discovery render its own engine budget, subject to Oxwire's request caps.
-    #[default]
-    PerRender,
 }

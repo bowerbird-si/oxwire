@@ -6,6 +6,7 @@
 
 mod assertions;
 
+pub use crate::runtime::run_test as run;
 pub use assertions::{ErrorExpectation, PageAssertions};
 
 use std::{
@@ -29,7 +30,6 @@ use laravel::{
     auth::{Auth, Authenticatable},
     cookie::Cookie as WebCookie,
     http::{NoContent, Request as LaravelRequest, Response as LaravelResponse},
-    view::Html,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -71,9 +71,7 @@ pub(crate) async fn mount_page(request: LaravelRequest) -> Result<LaravelRespons
     }
 
     let mount = request.extension::<Mount>().ok_or_else(|| laravel::abort(404))?;
-    let marker = crate::page::record(mount.name, mount.props.clone(), String::new())
-        .map_err(|error| laravel::Error::new(500, error))?;
-    Ok(LaravelResponse::new(Html::raw(marker)))
+    Ok(crate::page::test_document(mount.name, mount.props.clone()))
 }
 
 #[derive(Default)]

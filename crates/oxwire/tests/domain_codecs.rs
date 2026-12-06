@@ -429,78 +429,80 @@ mod adapter {
         }
     }
 
-    #[tokio::test]
-    async fn optional_form_preserves_siblings_literals_and_locked_echoes() {
-        let php = fixture();
-        assert_eq!(
-            php["protectedEdits"]["unchangedLockedEcho"],
-            "Livewire\\Features\\SupportLockedProperties\\CannotUpdateLockedPropertyException"
-        );
-        assert_eq!(php["protectedEdits"]["literalRemovalMarker"], "Exception");
-        let app = application();
-        let mut mounted = oxwire::test::<OptionalFormProbe>(&app).mount(()).await;
-        mounted
-            .set(
-                "form",
-                json!({"title":"__rm__","owner":"owner","factor":1,
+    #[test]
+    fn optional_form_preserves_siblings_literals_and_locked_echoes() {
+        oxwire::test::run(async {
+            let php = fixture();
+            assert_eq!(
+                php["protectedEdits"]["unchangedLockedEcho"],
+                "Livewire\\Features\\SupportLockedProperties\\CannotUpdateLockedPropertyException"
+            );
+            assert_eq!(php["protectedEdits"]["literalRemovalMarker"], "Exception");
+            let app = application();
+            let mut mounted = oxwire::test::<OptionalFormProbe>(&app).mount(()).await;
+            mounted
+                .set(
+                    "form",
+                    json!({"title":"__rm__","owner":"owner","factor":1,
                                  "nested":{"weight":1000000000000000001_u64,"title":"new"}}),
-            )
-            .await
-            .assert_status(200);
-        assert_eq!(mounted.get("form.title"), Some(json!("__rm__")));
-        assert_eq!(mounted.get("form.sibling"), Some(json!("sibling")));
-        assert_eq!(mounted.get("finished"), Some(json!(["form.title"])));
-        assert_eq!(mounted.get("form.nested.title"), Some(json!("new")));
-        assert_eq!(mounted.get("hook_argument"), Some(json!({"title":"new"})));
-        assert_eq!(mounted.instance().form.as_ref().unwrap().nested.weight, 1e18);
+                )
+                .await
+                .assert_status(200);
+            assert_eq!(mounted.get("form.title"), Some(json!("__rm__")));
+            assert_eq!(mounted.get("form.sibling"), Some(json!("sibling")));
+            assert_eq!(mounted.get("finished"), Some(json!(["form.title"])));
+            assert_eq!(mounted.get("form.nested.title"), Some(json!("new")));
+            assert_eq!(mounted.get("hook_argument"), Some(json!({"title":"new"})));
+            assert_eq!(mounted.instance().form.as_ref().unwrap().nested.weight, 1e18);
 
-        mounted
-            .set("form", json!({"nested":{"weight":1000000000000000001_u64}}))
-            .await
-            .assert_status(200);
-        assert_eq!(mounted.get("hook_argument"), Some(json!({"title":"new"})));
-        let title_hooks = TITLE_UPDATING.load(std::sync::atomic::Ordering::SeqCst);
-        let nested_hooks = NESTED_UPDATING.load(std::sync::atomic::Ordering::SeqCst);
-        mounted
-            .set("form", json!({"title":"allowed","nested":{"weight":2}}))
-            .await
-            .assert_status(419);
-        assert_eq!(
-            TITLE_UPDATING.load(std::sync::atomic::Ordering::SeqCst),
-            title_hooks + 1
-        );
-        assert_eq!(
-            NESTED_UPDATING.load(std::sync::atomic::Ordering::SeqCst),
-            nested_hooks
-        );
-        assert_eq!(mounted.instance().form.as_ref().unwrap().nested.weight, 1e18);
-        let hooks = FORM_HOOKS.load(std::sync::atomic::Ordering::SeqCst);
-        mounted
-            .set_batch(json!({"form.title":"never runs","form.nested.title":false}))
-            .await
-            .assert_status(419);
-        assert_eq!(
-            TITLE_UPDATING.load(std::sync::atomic::Ordering::SeqCst),
-            title_hooks + 1
-        );
-        let mut deep = Value::Null;
-        for _ in 0..47 {
-            deep = json!({"child":deep});
-        }
-        mounted.set("form.factor", deep.clone()).await.assert_status(500);
-        mounted
-            .set("form", json!({"dynamic":deep}))
-            .await
-            .assert_status(500);
-        assert_eq!(FORM_HOOKS.load(std::sync::atomic::Ordering::SeqCst), hooks);
-        mounted
-            .set("form", json!({"factor":"1"}))
-            .await
-            .assert_status(419);
-        mounted
-            .set("form", json!({"owner":"other"}))
-            .await
-            .assert_status(419);
+            mounted
+                .set("form", json!({"nested":{"weight":1000000000000000001_u64}}))
+                .await
+                .assert_status(200);
+            assert_eq!(mounted.get("hook_argument"), Some(json!({"title":"new"})));
+            let title_hooks = TITLE_UPDATING.load(std::sync::atomic::Ordering::SeqCst);
+            let nested_hooks = NESTED_UPDATING.load(std::sync::atomic::Ordering::SeqCst);
+            mounted
+                .set("form", json!({"title":"allowed","nested":{"weight":2}}))
+                .await
+                .assert_status(419);
+            assert_eq!(
+                TITLE_UPDATING.load(std::sync::atomic::Ordering::SeqCst),
+                title_hooks + 1
+            );
+            assert_eq!(
+                NESTED_UPDATING.load(std::sync::atomic::Ordering::SeqCst),
+                nested_hooks
+            );
+            assert_eq!(mounted.instance().form.as_ref().unwrap().nested.weight, 1e18);
+            let hooks = FORM_HOOKS.load(std::sync::atomic::Ordering::SeqCst);
+            mounted
+                .set_batch(json!({"form.title":"never runs","form.nested.title":false}))
+                .await
+                .assert_status(419);
+            assert_eq!(
+                TITLE_UPDATING.load(std::sync::atomic::Ordering::SeqCst),
+                title_hooks + 1
+            );
+            let mut deep = Value::Null;
+            for _ in 0..47 {
+                deep = json!({"child":deep});
+            }
+            mounted.set("form.factor", deep.clone()).await.assert_status(500);
+            mounted
+                .set("form", json!({"dynamic":deep}))
+                .await
+                .assert_status(500);
+            assert_eq!(FORM_HOOKS.load(std::sync::atomic::Ordering::SeqCst), hooks);
+            mounted
+                .set("form", json!({"factor":"1"}))
+                .await
+                .assert_status(419);
+            mounted
+                .set("form", json!({"owner":"other"}))
+                .await
+                .assert_status(419);
+        })
     }
 
     #[derive(Serialize, Deserialize, Wire)]
@@ -555,37 +557,39 @@ mod adapter {
         }
     }
 
-    #[tokio::test]
-    async fn positional_writes_follow_the_live_keyed_order() {
-        let app = application();
-        let mut mounted = oxwire::test::<KeyedBatch>(&app).mount(()).await;
-        let hooks = BATCH_HOOKS.load(std::sync::atomic::Ordering::SeqCst);
-        mounted
-            .set_batch(json!({
-                "rows":[{"id":2},{"id":1}],
-                "rows.0":{"owner":"first","title":"rejected"}
-            }))
-            .await
-            .assert_status(419);
-        assert_eq!(BATCH_HOOKS.load(std::sync::atomic::Ordering::SeqCst), hooks + 2);
-        mounted
-            .set_batch(json!({
-                "rows.0":{"owner":"first","title":"stays with first"},
-                "rows":[{"id":2},{"id":1}]
-            }))
-            .await
-            .assert_status(200);
-        assert_eq!(mounted.get("rows.1.title"), Some(json!("stays with first")));
-        mounted
-            .set_batch(json!({
-                "rows":[{"id":2},{"id":1}],
-                "rows.0":{"owner":"second","title":"accepted"}
-            }))
-            .await
-            .assert_status(200);
-        assert_eq!(mounted.get("rows.0.title"), Some(json!("accepted")));
-        assert_eq!(mounted.get("rows.0.owner"), Some(json!("second")));
-        assert_eq!(mounted.get("last_updating_id"), Some(json!(2)));
+    #[test]
+    fn positional_writes_follow_the_live_keyed_order() {
+        oxwire::test::run(async {
+            let app = application();
+            let mut mounted = oxwire::test::<KeyedBatch>(&app).mount(()).await;
+            let hooks = BATCH_HOOKS.load(std::sync::atomic::Ordering::SeqCst);
+            mounted
+                .set_batch(json!({
+                    "rows":[{"id":2},{"id":1}],
+                    "rows.0":{"owner":"first","title":"rejected"}
+                }))
+                .await
+                .assert_status(419);
+            assert_eq!(BATCH_HOOKS.load(std::sync::atomic::Ordering::SeqCst), hooks + 2);
+            mounted
+                .set_batch(json!({
+                    "rows.0":{"owner":"first","title":"stays with first"},
+                    "rows":[{"id":2},{"id":1}]
+                }))
+                .await
+                .assert_status(200);
+            assert_eq!(mounted.get("rows.1.title"), Some(json!("stays with first")));
+            mounted
+                .set_batch(json!({
+                    "rows":[{"id":2},{"id":1}],
+                    "rows.0":{"owner":"second","title":"accepted"}
+                }))
+                .await
+                .assert_status(200);
+            assert_eq!(mounted.get("rows.0.title"), Some(json!("accepted")));
+            assert_eq!(mounted.get("rows.0.owner"), Some(json!("second")));
+            assert_eq!(mounted.get("last_updating_id"), Some(json!(2)));
+        })
     }
 
     #[derive(Serialize, Deserialize, Wire)]
@@ -657,62 +661,64 @@ mod adapter {
         }
     }
 
-    #[tokio::test]
-    async fn sequential_paths_match_livewire_when_hooks_change_rows() {
-        let app = application();
-        let oracle = fixture();
-        for (case, mode, updates, field) in [
-            (
-                "recreate",
-                "",
-                json!({"rows":[{"id":1,"title":"recreated"},{"id":2,"title":"two"}]}),
-                "rows",
-            ),
-            ("map", "", json!({"row_map.slot.title":"written"}), "row_map"),
-            (
-                "duplicate",
-                "duplicate",
-                json!({"mode":"","rows.1.title":"written"}),
-                "rows",
-            ),
-            (
-                "moved",
-                "move",
-                json!({"mode":"","rows.0.title":"zero","rows.1.title":"one"}),
-                "rows",
-            ),
-            (
-                "optional",
-                "",
-                json!({"optional":{"id":7,"title":"new"}}),
-                "optional",
-            ),
-            ("deletion", "", json!({"plain.0":"__rm__"}), "plain"),
-        ] {
-            let mut mounted = oxwire::test::<SequentialDomain>(&app)
-                .mount(json!({"mode":mode}))
-                .await;
-            mounted.set_batch(updates).await.assert_status(200);
-            let mut value = mounted.get(field).unwrap();
-            if field == "rows" {
-                for row in value.as_array_mut().unwrap() {
-                    row.as_object_mut().unwrap().shift_remove("owner");
+    #[test]
+    fn sequential_paths_match_livewire_when_hooks_change_rows() {
+        oxwire::test::run(async {
+            let app = application();
+            let oracle = fixture();
+            for (case, mode, updates, field) in [
+                (
+                    "recreate",
+                    "",
+                    json!({"rows":[{"id":1,"title":"recreated"},{"id":2,"title":"two"}]}),
+                    "rows",
+                ),
+                ("map", "", json!({"row_map.slot.title":"written"}), "row_map"),
+                (
+                    "duplicate",
+                    "duplicate",
+                    json!({"mode":"","rows.1.title":"written"}),
+                    "rows",
+                ),
+                (
+                    "moved",
+                    "move",
+                    json!({"mode":"","rows.0.title":"zero","rows.1.title":"one"}),
+                    "rows",
+                ),
+                (
+                    "optional",
+                    "",
+                    json!({"optional":{"id":7,"title":"new"}}),
+                    "optional",
+                ),
+                ("deletion", "", json!({"plain.0":"__rm__"}), "plain"),
+            ] {
+                let mut mounted = oxwire::test::<SequentialDomain>(&app)
+                    .mount(json!({"mode":mode}))
+                    .await;
+                mounted.set_batch(updates).await.assert_status(200);
+                let mut value = mounted.get(field).unwrap();
+                if field == "rows" {
+                    for row in value.as_array_mut().unwrap() {
+                        row.as_object_mut().unwrap().shift_remove("owner");
+                    }
                 }
+                if case == "recreate" {
+                    assert!(mounted.instance().rows[0].owner.is_empty());
+                }
+                // Native PHP retains sparse indices after array unset. Vec is the
+                // declared dense Rust counterpart; compare the surviving values.
+                let expected = &oracle["sequential"][case];
+                let native = if case == "deletion" {
+                    Value::Array(expected[0].as_object().unwrap().values().cloned().collect())
+                } else {
+                    expected[0].clone()
+                };
+                assert_eq!(value, native, "{case}");
+                assert_eq!(mounted.get("finished"), Some(expected[1].clone()), "{case}");
             }
-            if case == "recreate" {
-                assert!(mounted.instance().rows[0].owner.is_empty());
-            }
-            // Native PHP retains sparse indices after array unset. Vec is the
-            // declared dense Rust counterpart; compare the surviving values.
-            let expected = &oracle["sequential"][case];
-            let native = if case == "deletion" {
-                Value::Array(expected[0].as_object().unwrap().values().cloned().collect())
-            } else {
-                expected[0].clone()
-            };
-            assert_eq!(value, native, "{case}");
-            assert_eq!(mounted.get("finished"), Some(expected[1].clone()), "{case}");
-        }
+        })
     }
 
     #[derive(Serialize, Deserialize, Wire, Default)]
@@ -803,167 +809,183 @@ mod adapter {
         }
     }
 
-    #[tokio::test]
-    async fn whole_parent_preserves_defaulted_nested_identity() {
-        let app = application();
-        let mut mounted = oxwire::test::<RoundSix>(&app).mount(()).await;
-        mounted
-            .set("wrapper", json!({"nested":{"id":12,"title":"after"}}))
-            .await
-            .assert_status(200);
-        assert_eq!(mounted.instance().wrapper.nested.id, 12);
-        assert_eq!(mounted.instance().wrapper.nested.title, "after");
-        assert_eq!(mounted.get("argument"), Some(json!({"nested":{"title":"after"}})));
-        mounted
-            .set("wrapper", json!({"nested":{"id":9,"title":"different"}}))
-            .await
-            .assert_status(419);
-    }
-
-    #[tokio::test]
-    async fn numeric_hook_argument_uses_native_hydration_not_weak_assignment() {
-        let app = application();
-        let oracle = fixture();
-        for (case, input, kind) in [("integer", "42", "int"), ("fraction", "4.5", "string")] {
-            let native = &oracle["updateArguments"][case];
-            assert_eq!(native["trace"][1][2], kind);
+    #[test]
+    fn whole_parent_preserves_defaulted_nested_identity() {
+        oxwire::test::run(async {
+            let app = application();
             let mut mounted = oxwire::test::<RoundSix>(&app).mount(()).await;
-            mounted.set("count", input).await.assert_status(200);
-            assert_eq!(mounted.get("argument").as_ref(), Some(&native["trace"][1][3]));
-            assert_eq!(mounted.get("count").as_ref(), Some(&native["value"]));
-        }
+            mounted
+                .set("wrapper", json!({"nested":{"id":12,"title":"after"}}))
+                .await
+                .assert_status(200);
+            assert_eq!(mounted.instance().wrapper.nested.id, 12);
+            assert_eq!(mounted.instance().wrapper.nested.title, "after");
+            assert_eq!(mounted.get("argument"), Some(json!({"nested":{"title":"after"}})));
+            mounted
+                .set("wrapper", json!({"nested":{"id":9,"title":"different"}}))
+                .await
+                .assert_status(419);
+        })
     }
 
-    #[tokio::test]
-    async fn approved_id_only_reorder_replaces_membership_after_its_own_hook() {
-        let app = application();
-        let oracle = fixture();
-        let native = &oracle["updateArguments"]["reorderWithHookAppend"];
-        let hooks = REORDER_HOOKS.load(std::sync::atomic::Ordering::SeqCst);
-        let mut mounted = oxwire::test::<RoundSix>(&app).mount(()).await;
-        mounted
-            .set("rows", json!([{"id":2},{"id":1}]))
-            .await
-            .assert_status(200);
-        assert_eq!(mounted.get("argument").as_ref(), Some(&native["trace"][1][3]));
-        assert_eq!(
-            json!(
+    #[test]
+    fn numeric_hook_argument_uses_native_hydration_not_weak_assignment() {
+        oxwire::test::run(async {
+            let app = application();
+            let oracle = fixture();
+            for (case, input, kind) in [("integer", "42", "int"), ("fraction", "4.5", "string")] {
+                let native = &oracle["updateArguments"][case];
+                assert_eq!(native["trace"][1][2], kind);
+                let mut mounted = oxwire::test::<RoundSix>(&app).mount(()).await;
+                mounted.set("count", input).await.assert_status(200);
+                assert_eq!(mounted.get("argument").as_ref(), Some(&native["trace"][1][3]));
+                assert_eq!(mounted.get("count").as_ref(), Some(&native["value"]));
+            }
+        })
+    }
+
+    #[test]
+    fn approved_id_only_reorder_replaces_membership_after_its_own_hook() {
+        oxwire::test::run(async {
+            let app = application();
+            let oracle = fixture();
+            let native = &oracle["updateArguments"]["reorderWithHookAppend"];
+            let hooks = REORDER_HOOKS.load(std::sync::atomic::Ordering::SeqCst);
+            let mut mounted = oxwire::test::<RoundSix>(&app).mount(()).await;
+            mounted
+                .set("rows", json!([{"id":2},{"id":1}]))
+                .await
+                .assert_status(200);
+            assert_eq!(mounted.get("argument").as_ref(), Some(&native["trace"][1][3]));
+            assert_eq!(
+                json!(
+                    mounted
+                        .instance()
+                        .rows
+                        .iter()
+                        .map(|row| json!({"id":row.id}))
+                        .collect::<Vec<_>>()
+                ),
+                native["value"]
+            );
+            assert_eq!(mounted.instance().rows[1].owner, "first");
+            assert_eq!(mounted.get("finished"), Some(json!([native["trace"][2][1]])));
+
+            // No post-hook exception can approve a missing pre-hook member.
+            mounted.set("rows", json!([{"id":2}])).await.assert_status(419);
+            assert_eq!(REORDER_HOOKS.load(std::sync::atomic::Ordering::SeqCst), hooks + 1);
+        })
+    }
+
+    #[test]
+    fn setter_can_fail_after_its_own_hook_makes_the_path_unwritable() {
+        oxwire::test::run(async {
+            let app = application();
+            let oracle = fixture();
+            let native = &oracle["updateArguments"]["unwritableAfterHook"];
+            assert_eq!(native["error"], "Exception");
+            assert_eq!(native["trace"].as_array().unwrap().len(), 2);
+            let mut mounted = oxwire::test::<RoundSix>(&app).mount(()).await;
+            let before = CLOSED_TARGET_HOOKS.load(std::sync::atomic::Ordering::SeqCst);
+            mounted
+                .set("entries.nested.title", "written")
+                .await
+                .assert_status(419);
+            assert_eq!(
+                CLOSED_TARGET_HOOKS.load(std::sync::atomic::Ordering::SeqCst),
+                before + 1
+            );
+            assert_eq!(mounted.get("finished"), Some(json!([])));
+        })
+    }
+
+    #[test]
+    fn locked_index_map_requires_the_same_key_order() {
+        oxwire::test::run(async {
+            let app = application();
+            let mut mounted = oxwire::test::<RoundSix>(&app).mount(()).await;
+            mounted
+                .set("order", json!({"first":1,"second":2}))
+                .await
+                .assert_status(200);
+            assert_eq!(mounted.get("argument"), Some(Value::Null));
+            mounted
+                .set("order", json!({"second":2,"first":1}))
+                .await
+                .assert_status(419);
+            assert_eq!(
                 mounted
                     .instance()
-                    .rows
-                    .iter()
-                    .map(|row| json!({"id":row.id}))
-                    .collect::<Vec<_>>()
-            ),
-            native["value"]
-        );
-        assert_eq!(mounted.instance().rows[1].owner, "first");
-        assert_eq!(mounted.get("finished"), Some(json!([native["trace"][2][1]])));
-
-        // No post-hook exception can approve a missing pre-hook member.
-        mounted.set("rows", json!([{"id":2}])).await.assert_status(419);
-        assert_eq!(REORDER_HOOKS.load(std::sync::atomic::Ordering::SeqCst), hooks + 1);
+                    .order
+                    .keys()
+                    .map(String::as_str)
+                    .collect::<Vec<_>>(),
+                ["first", "second"]
+            );
+        })
     }
 
-    #[tokio::test]
-    async fn setter_can_fail_after_its_own_hook_makes_the_path_unwritable() {
-        let app = application();
-        let oracle = fixture();
-        let native = &oracle["updateArguments"]["unwritableAfterHook"];
-        assert_eq!(native["error"], "Exception");
-        assert_eq!(native["trace"].as_array().unwrap().len(), 2);
-        let mut mounted = oxwire::test::<RoundSix>(&app).mount(()).await;
-        let before = CLOSED_TARGET_HOOKS.load(std::sync::atomic::Ordering::SeqCst);
-        mounted
-            .set("entries.nested.title", "written")
-            .await
-            .assert_status(419);
-        assert_eq!(
-            CLOSED_TARGET_HOOKS.load(std::sync::atomic::Ordering::SeqCst),
-            before + 1
-        );
-        assert_eq!(mounted.get("finished"), Some(json!([])));
-    }
-
-    #[tokio::test]
-    async fn locked_index_map_requires_the_same_key_order() {
-        let app = application();
-        let mut mounted = oxwire::test::<RoundSix>(&app).mount(()).await;
-        mounted
-            .set("order", json!({"first":1,"second":2}))
-            .await
-            .assert_status(200);
-        assert_eq!(mounted.get("argument"), Some(Value::Null));
-        mounted
-            .set("order", json!({"second":2,"first":1}))
-            .await
-            .assert_status(419);
-        assert_eq!(
+    #[test]
+    fn whole_parent_creates_nested_optional_row_with_approved_selector() {
+        oxwire::test::run(async {
+            let app = application();
+            let oracle = fixture();
+            let native = &oracle["updateArguments"]["nestedOptionalCreation"];
+            let mut mounted = oxwire::test::<RoundSix>(&app).mount(()).await;
             mounted
-                .instance()
-                .order
-                .keys()
-                .map(String::as_str)
-                .collect::<Vec<_>>(),
-            ["first", "second"]
-        );
+                .set("optional_wrapper", json!({"nested":{"id":7,"title":"new"}}))
+                .await
+                .assert_status(200);
+            assert_eq!(mounted.get("optional_wrapper").as_ref(), Some(&native["value"]));
+            assert_eq!(mounted.get("argument").as_ref(), Some(&native["trace"][1][3]));
+            assert_eq!(mounted.get("finished"), Some(json!(["optional_wrapper"])));
+        })
     }
 
-    #[tokio::test]
-    async fn whole_parent_creates_nested_optional_row_with_approved_selector() {
-        let app = application();
-        let oracle = fixture();
-        let native = &oracle["updateArguments"]["nestedOptionalCreation"];
-        let mut mounted = oxwire::test::<RoundSix>(&app).mount(()).await;
-        mounted
-            .set("optional_wrapper", json!({"nested":{"id":7,"title":"new"}}))
-            .await
-            .assert_status(200);
-        assert_eq!(mounted.get("optional_wrapper").as_ref(), Some(&native["value"]));
-        assert_eq!(mounted.get("argument").as_ref(), Some(&native["trace"][1][3]));
-        assert_eq!(mounted.get("finished"), Some(json!(["optional_wrapper"])));
+    #[test]
+    fn mixed_reorder_passes_selectors_and_writable_fields_to_hook() {
+        oxwire::test::run(async {
+            let app = application();
+            let oracle = fixture();
+            let native = &oracle["updateArguments"]["mixedReorder"];
+            let mut mounted = oxwire::test::<RoundSix>(&app).mount(()).await;
+            mounted
+                .set(
+                    "rows",
+                    json!([{"id":2,"title":"written"},{"id":1,"owner":"first"}]),
+                )
+                .await
+                .assert_status(200);
+            assert_eq!(mounted.get("argument").as_ref(), Some(&native["trace"][1][3]));
+            assert_eq!(mounted.instance().rows[0].title, "written");
+            assert_eq!(mounted.instance().rows[1].owner, "first");
+        })
     }
 
-    #[tokio::test]
-    async fn mixed_reorder_passes_selectors_and_writable_fields_to_hook() {
-        let app = application();
-        let oracle = fixture();
-        let native = &oracle["updateArguments"]["mixedReorder"];
-        let mut mounted = oxwire::test::<RoundSix>(&app).mount(()).await;
-        mounted
-            .set(
-                "rows",
-                json!([{"id":2,"title":"written"},{"id":1,"owner":"first"}]),
-            )
-            .await
-            .assert_status(200);
-        assert_eq!(mounted.get("argument").as_ref(), Some(&native["trace"][1][3]));
-        assert_eq!(mounted.instance().rows[0].title, "written");
-        assert_eq!(mounted.instance().rows[1].owner, "first");
-    }
+    #[test]
+    fn float_property_and_array_slot_hooks_follow_native_value_types() {
+        oxwire::test::run(async {
+            let app = application();
+            let oracle = fixture();
+            let cases = &oracle["updateArguments"];
+            let mut mounted = oxwire::test::<RoundSix>(&app).mount(()).await;
+            mounted.set("weight", 42).await.assert_status(200);
+            let argument = mounted.get("argument").unwrap();
+            assert_eq!(cases["floatProperty"]["trace"][1][2], "float");
+            assert!(argument.is_f64());
+            assert_eq!(argument, cases["floatProperty"]["trace"][1][3]);
+            assert_eq!(mounted.instance().weight, 42.0);
 
-    #[tokio::test]
-    async fn float_property_and_array_slot_hooks_follow_native_value_types() {
-        let app = application();
-        let oracle = fixture();
-        let cases = &oracle["updateArguments"];
-        let mut mounted = oxwire::test::<RoundSix>(&app).mount(()).await;
-        mounted.set("weight", 42).await.assert_status(200);
-        let argument = mounted.get("argument").unwrap();
-        assert_eq!(cases["floatProperty"]["trace"][1][2], "float");
-        assert!(argument.is_f64());
-        assert_eq!(argument, cases["floatProperty"]["trace"][1][3]);
-        assert_eq!(mounted.instance().weight, 42.0);
-
-        mounted.set("numbers.0", "42").await.assert_status(200);
-        assert_eq!(cases["arrayElement"]["trace"][1][2], "string");
-        assert_eq!(
-            mounted.get("argument").as_ref(),
-            Some(&cases["arrayElement"]["trace"][1][3])
-        );
-        // Rust still applies its declared Vec element type at assignment.
-        assert_eq!(mounted.instance().numbers, [42]);
-        assert_eq!(cases["arrayElement"]["value"], json!(["42"]));
+            mounted.set("numbers.0", "42").await.assert_status(200);
+            assert_eq!(cases["arrayElement"]["trace"][1][2], "string");
+            assert_eq!(
+                mounted.get("argument").as_ref(),
+                Some(&cases["arrayElement"]["trace"][1][3])
+            );
+            // Rust still applies its declared Vec element type at assignment.
+            assert_eq!(mounted.instance().numbers, [42]);
+            assert_eq!(cases["arrayElement"]["value"], json!(["42"]));
+        })
     }
 
     #[derive(Serialize, Deserialize, Wire)]
@@ -1016,29 +1038,31 @@ mod adapter {
         }
     }
 
-    #[tokio::test]
-    async fn collection_approval_cannot_move_to_a_different_keyed_owner() {
-        let app = application();
-        let oracle = fixture();
-        let native = &oracle["updateArguments"]["ownerSwap"];
-        assert_eq!(native["value"][0]["id"], 20);
-        assert_eq!(
-            native["value"][0]["children"],
-            json!([{"id":1,"title":"written"}])
-        );
-        assert_eq!(native["trace"][2], json!(["updated", "parents.0.children"]));
-        let mut mounted = oxwire::test::<OwnerSwap>(&app).mount(()).await;
-        mounted
-            .set("parents.0.children", json!([{"id":1,"title":"written"}]))
-            .await
-            .assert_status(419);
-        assert_eq!(
-            REJECTED_PARENTS.lock().unwrap().take(),
-            Some(json!([
-                {"id":20,"children":[{"id":2,"owner":"second","title":"two"}]},
-                {"id":10,"children":[{"id":1,"owner":"first","title":"one"}]}
-            ]))
-        );
+    #[test]
+    fn collection_approval_cannot_move_to_a_different_keyed_owner() {
+        oxwire::test::run(async {
+            let app = application();
+            let oracle = fixture();
+            let native = &oracle["updateArguments"]["ownerSwap"];
+            assert_eq!(native["value"][0]["id"], 20);
+            assert_eq!(
+                native["value"][0]["children"],
+                json!([{"id":1,"title":"written"}])
+            );
+            assert_eq!(native["trace"][2], json!(["updated", "parents.0.children"]));
+            let mut mounted = oxwire::test::<OwnerSwap>(&app).mount(()).await;
+            mounted
+                .set("parents.0.children", json!([{"id":1,"title":"written"}]))
+                .await
+                .assert_status(419);
+            assert_eq!(
+                REJECTED_PARENTS.lock().unwrap().take(),
+                Some(json!([
+                    {"id":20,"children":[{"id":2,"owner":"second","title":"two"}]},
+                    {"id":10,"children":[{"id":1,"owner":"first","title":"one"}]}
+                ]))
+            );
+        })
     }
 
     #[derive(Serialize, Deserialize, Wire)]
@@ -1068,17 +1092,19 @@ mod adapter {
         }
     }
 
-    #[tokio::test]
-    async fn repeated_descendants_resolve_the_same_long_key() {
-        let app = application();
-        let mut mounted = oxwire::test::<LongRowBatch>(&app).mount(()).await;
-        let batch = (0..64_u32)
-            .map(|i| (format!("rows.0.fields.field{i}"), json!(i)))
-            .collect::<serde_json::Map<_, _>>();
-        mounted.set_batch(batch).await.assert_status(200);
-        assert_eq!(mounted.get("rows.0.fields.field0"), Some(json!(0)));
-        assert_eq!(mounted.get("rows.0.fields.field63"), Some(json!(63)));
-        assert_eq!(mounted.instance().rows[0].id.len(), 16_384);
+    #[test]
+    fn repeated_descendants_resolve_the_same_long_key() {
+        oxwire::test::run(async {
+            let app = application();
+            let mut mounted = oxwire::test::<LongRowBatch>(&app).mount(()).await;
+            let batch = (0..64_u32)
+                .map(|i| (format!("rows.0.fields.field{i}"), json!(i)))
+                .collect::<serde_json::Map<_, _>>();
+            mounted.set_batch(batch).await.assert_status(200);
+            assert_eq!(mounted.get("rows.0.fields.field0"), Some(json!(0)));
+            assert_eq!(mounted.get("rows.0.fields.field63"), Some(json!(63)));
+            assert_eq!(mounted.instance().rows[0].id.len(), 16_384);
+        })
     }
 
     #[oxwire::component(template = "<div>refreshed form</div>")]
@@ -1114,19 +1140,21 @@ mod adapter {
         }
     }
 
-    #[tokio::test]
-    async fn live_form_edit_does_not_restore_locked_snapshot_state_over_hydrate() {
-        let app = application();
-        let mut mounted = oxwire::test::<RefreshedForm>(&app).mount(()).await;
-        mounted
-            .commit_batch(
-                json!({"form":{"title":"after"}}),
-                json!([{"method":"observe","params":[]}]),
-            )
-            .await
-            .assert_status(200);
-        assert_eq!(mounted.get("observed"), Some(json!([9, "after"])));
-        assert_eq!(mounted.instance().form.weight, 9.0);
+    #[test]
+    fn live_form_edit_does_not_restore_locked_snapshot_state_over_hydrate() {
+        oxwire::test::run(async {
+            let app = application();
+            let mut mounted = oxwire::test::<RefreshedForm>(&app).mount(()).await;
+            mounted
+                .commit_batch(
+                    json!({"form":{"title":"after"}}),
+                    json!([{"method":"observe","params":[]}]),
+                )
+                .await
+                .assert_status(200);
+            assert_eq!(mounted.get("observed"), Some(json!([9, "after"])));
+            assert_eq!(mounted.instance().form.weight, 9.0);
+        })
     }
 
     #[oxwire::component(template = "<div>{{ count }}</div>")]
@@ -1167,31 +1195,35 @@ mod adapter {
             .unwrap()
     }
 
-    #[tokio::test]
-    async fn consolidated_form_runs_hooks_in_livewire_order() {
-        let app = application();
-        let mut mounted = oxwire::test::<FormProbe>(&app).mount(()).await;
-        mounted
-            .set("form", json!({"title": "Updated", "tags": ["go"]}))
-            .await
-            .assert_status(200);
-        assert_eq!(mounted.get("trace"), Some(fixture()["trace"].clone()));
-        mounted.assert_see("Updated");
+    #[test]
+    fn consolidated_form_runs_hooks_in_livewire_order() {
+        oxwire::test::run(async {
+            let app = application();
+            let mut mounted = oxwire::test::<FormProbe>(&app).mount(()).await;
+            mounted
+                .set("form", json!({"title": "Updated", "tags": ["go"]}))
+                .await
+                .assert_status(200);
+            assert_eq!(mounted.get("trace"), Some(fixture()["trace"].clone()));
+            mounted.assert_see("Updated");
+        })
     }
 
-    #[tokio::test]
-    async fn eager_missing_single_is_404_but_collections_drop_the_missing_row() {
-        let app = application();
-        assert_eq!(fixture()["missing"]["deferred"], true);
-        let mut collection = oxwire::test::<RowsProbe>(&app).mount(()).await;
-        collection.refresh().await.assert_status(200).assert_see("2");
-        assert_eq!(
-            dehydrate(collection.instance()).unwrap()["rows"][1]["keys"],
-            json!([12, 12])
-        );
-        let mut single = oxwire::test::<RowsProbe>(&app)
-            .mount(json!({"missing": true}))
-            .await;
-        single.refresh().await.assert_status(404);
+    #[test]
+    fn eager_missing_single_is_404_but_collections_drop_the_missing_row() {
+        oxwire::test::run(async {
+            let app = application();
+            assert_eq!(fixture()["missing"]["deferred"], true);
+            let mut collection = oxwire::test::<RowsProbe>(&app).mount(()).await;
+            collection.refresh().await.assert_status(200).assert_see("2");
+            assert_eq!(
+                dehydrate(collection.instance()).unwrap()["rows"][1]["keys"],
+                json!([12, 12])
+            );
+            let mut single = oxwire::test::<RowsProbe>(&app)
+                .mount(json!({"missing": true}))
+                .await;
+            single.refresh().await.assert_status(404);
+        })
     }
 }

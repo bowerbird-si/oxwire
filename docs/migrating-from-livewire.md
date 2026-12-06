@@ -146,8 +146,8 @@ For ordinary Blade routes with Oxwire tags, return `oxwire::view(name, data)`
 instead of Laravel's `view(name, data)`. Full-page `oxwire::page()` routes
 need no change. Native stacks and once keys are shared on the initial page
 load. As in Livewire, updates don't rerender outer layout stacks. Use `@assets`
-for head markup on updates. Unlike Livewire, Oxwire's `rendered` hook receives
-discovery HTML, before shared stacks and once keys are applied.
+for head markup on updates. The `rendered` hook sees its original markup
+before render finishers like `wire:ref` and mount attributes are applied.
 Add explicit markers around conditional
 blocks where the client needs them, as in the demo's [form](validation.md).
 

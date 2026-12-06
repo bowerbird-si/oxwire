@@ -29,9 +29,10 @@ The dotted names below describe fields, not environment variable names.
 | `oxwire.render_on_redirect` | `false` | Render before returning a redirect effect. |
 | `oxwire.max_mounts` | `200` | Total mounts in a request, including nested mounts. |
 | `oxwire.max_mount_depth` | `10` | Maximum nested mount depth. |
-| `oxwire.concurrent_mounts` | `8` | Maximum simultaneous mount invocations. |
+| `oxwire.render_concurrency` | Half the runtime's blocking pool | Maximum admitted pages or update bundles. Set an explicit cap with `Some(n)`. |
+| `oxwire.admission_timeout` | 5 seconds | Time a request can wait for admission before returning 503. |
+| `oxwire.render_timeout` | 30 seconds | Deadline from admission. Returns 504, or clean EOF if an update already streamed a frame. |
 | `oxwire.max_output_bytes` | `8388608` (8 MiB) | Aggregate rendered HTML budget and, separately, total encoded stream frame budget. |
-| `oxwire.discovery_budget` | `PerRender` (`"per_render"`) | Give each discovery render its own Blade limits. |
 | `oxwire.max_download_bytes` | `10485760` (10 MiB) | Maximum unencoded bytes per collected download. Livewire has no equivalent cap. |
 | `oxwire.pagination_theme` | `PaginationTheme::Tailwind` | Selects the view returned by `oxwirePaginationView()` and `oxwirePaginationView(true)`. |
 | `oxwire.payload` | `Limits::default()` | Update envelope limits below. |
@@ -155,14 +156,28 @@ Livewire's `navigate` table is flat here. Legacy model binding is an explicit
 wrapper. Global component locations, a default placeholder, automatic morph
 markers and smart wire keys are not configurable.
 
-## Discovery budget
+## Tokio runtime and render capacity
 
-`OxwireConfig::discovery_budget` currently supports only
-`DiscoveryBudget::PerRender` (`"per_render"`). Each discovery render gets
-its own Blade budget. For a recorded route, the initial render uses the
-Blade engine's defaults. Component discovery renders use the response
-limits, capped by the engine's settings. Oxwire still enforces the request's
-mount count, mount depth, and aggregate output limits. Engine work during
-discovery can therefore reach roughly `max_mounts` times the per-render
-limits, plus the outer views. The final pass shares one response budget.
-This is interim until oxblade's WP62 shared discovery budget is available.
+Laravel's `Application::run` and standard serve command use Tokio's default
+512 blocking threads. On custom multi-thread runtimes, including when calling
+`Application::serve` directly, use `oxwire::build_runtime(builder, max_blocking_threads)`
+to set and register the actual blocking pool size. Enable Tokio's I/O and time
+drivers on the builder. Boot rejects a zero render cap or one that leaves fewer
+than `worker_threads + 1` blocking slots free.
+
+Each admitted request holds one permit. Children reuse it. Waiting requests do
+not block a thread, and a 503 from admission means no component code ran. Await
+blocking code through `oxwire::spawn_blocking` in hooks. A blocking job still
+counts against capacity if its render times out before the job exits. Set
+statement and connect timeouts on database and other drivers whose internal
+blocking work is not visible to Oxwire.
+
+Current-thread runtimes fail at the first render. `LocalSet` hosts cannot be
+detected and may panic inside Tokio. Serving from a blocking job, sharing the
+pool with unrelated long-running work, and blocking synchronously in hooks
+are unsupported. The render deadline cannot interrupt synchronous Blade or
+a hook that does not yield. It rejects the response when control returns.
+
+Use a plain `#[test]` and wrap the test body with
+`oxwire::test::run(async { /* boot and exercise the app */ })`. It builds a
+supported runtime and drives the test from a spawned request task.

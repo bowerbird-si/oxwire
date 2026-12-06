@@ -216,258 +216,266 @@ macro_rules! fails {
     };
 }
 
-#[tokio::test]
-async fn real_mount_updates_preserve_the_browser_and_typed_instance() {
-    let user = member();
-    let mut panel = test::<Panel>(&app())
-        .acting_as(&user)
-        .with_query_params(json!({"search": "old"}))
-        .with_url_params(json!({"search": "<draft>"}))
-        .with_cookies([("theme", "dark")])
-        .with_headers([("x-test", "yes")])
-        .without_lazy_loading()
-        .mount(json!({"initial": 5}))
-        .await;
-    assert_eq!(panel.instance().private, 19);
-    assert_eq!(panel.view_data()["view_only"], 42);
-    assert!(panel.html().contains(panel.id()));
-    panel
-        .assert_ok()
-        .assert_successful()
-        .assert_set("q", "<draft>")
-        .assert_see_html("<i>5</i>");
-
-    let id = panel.id().to_owned();
-    let expected =
-        json!({"seen": 1, "user": 7, "header": "yes", "cookie": true, "mount_user": 7, "mount_cookie": true});
-    panel
-        .call("browser", ())
-        .await
-        .assert_returned(&expected)
-        .call("browser", ())
-        .await
-        .assert_returned(&expected);
-    assert_eq!(panel.id(), id);
-    assert_eq!(panel.instance().private, 0);
-
-    panel.cross_site_commit().await.assert_csrf_rejected();
-    panel.set("count", "abc").await.assert_status(419);
-    panel
-        .toggle("open")
-        .await
-        .assert_set("open", true)
-        .fill(json!({"count": 6, "title": "draft"}))
-        .await
-        .assert_set("title", "draft")
-        .dispatch("add-count", json!({"by": 2}))
-        .await
-        .assert_set("count", 8)
-        .call("add", [2])
-        .await
-        .assert_status(419)
-        .refresh()
-        .await
-        .assert_ok()
-        .assert_render_not_skipped();
-    panel
-        .call("$set", ("count", 9))
-        .await
-        .assert_set("count", 9)
-        .call("$set", [json!({"count": 10, "open": false})])
-        .await
-        .assert_set("count", 10)
-        .call("$refresh", ())
-        .await
-        .assert_ok()
-        .assert_render_not_skipped();
-    assert!(
+#[test]
+fn real_mount_updates_preserve_the_browser_and_typed_instance() {
+    crate::test::run(async {
+        let user = member();
+        let mut panel = test::<Panel>(&app())
+            .acting_as(&user)
+            .with_query_params(json!({"search": "old"}))
+            .with_url_params(json!({"search": "<draft>"}))
+            .with_cookies([("theme", "dark")])
+            .with_headers([("x-test", "yes")])
+            .without_lazy_loading()
+            .mount(json!({"initial": 5}))
+            .await;
+        assert_eq!(panel.instance().private, 19);
+        assert_eq!(panel.view_data()["view_only"], 42);
+        assert!(panel.html().contains(panel.id()));
         panel
-            .upload("photo", [Upload::new("photo.png", Vec::new())])
+            .assert_ok()
+            .assert_successful()
+            .assert_set("q", "<draft>")
+            .assert_see_html("<i>5</i>");
+
+        let id = panel.id().to_owned();
+        let expected = json!({"seen": 1, "user": 7, "header": "yes", "cookie": true, "mount_user": 7, "mount_cookie": true});
+        panel
+            .call("browser", ())
             .await
-            .is_err()
-    );
-}
-
-#[tokio::test]
-async fn property_and_render_assertions() {
-    let mut panel = test::<Panel>(&app()).mount(json!({"initial": 5})).await;
-    panel
-        .assert_set("count", "5")
-        .assert_not_set("count", 6)
-        .assert_set_strict("count", 5)
-        .assert_not_set_strict("count", "5")
-        .assert_set_where("count", |x| x == 5)
-        .assert_count("items", 2)
-        .assert_snapshot_set_strict("items.0", 1)
-        .assert_snapshot_set("count", "5")
-        .assert_snapshot_not_set("count", 6)
-        .assert_snapshot_set_strict("wide", u64::MAX.to_string())
-        .assert_snapshot_not_set_strict("wide", u64::MAX)
-        .assert_snapshot_set_where("count", |x| x == 5)
-        .assert_snapshot_not_set_where("count", |x| x.is_null());
-    fails!(panel.assert_set("count", 6));
-    fails!(panel.assert_not_set("count", "5"));
-    fails!(panel.assert_set_strict("count", "5"));
-    fails!(panel.assert_not_set_strict("count", 5));
-    fails!(panel.assert_set_where("count", |_| false));
-    fails!(panel.assert_count("items", 1));
-    fails!(panel.assert_snapshot_set("count", 6));
-    fails!(panel.assert_snapshot_not_set("count", "5"));
-    fails!(panel.assert_snapshot_set_strict("wide", u64::MAX));
-    fails!(panel.assert_snapshot_not_set_strict("wide", u64::MAX.to_string()));
-    fails!(panel.assert_snapshot_set_where("count", |_| false));
-    fails!(panel.assert_snapshot_not_set_where("count", |_| true));
-
-    panel
-        .assert_see("attribute-only")
-        .assert_dont_see("wire:snapshot")
-        .assert_see_html("<b>10</b>")
-        .assert_dont_see_html("<b>11</b>")
-        .assert_see_html_in_order(["<b>10</b>", "<i>5</i>"])
-        .assert_see_text("105")
-        .assert_dont_see_text("attribute-only");
-    fails!(panel.assert_see("<b>10</b>"));
-    fails!(panel.assert_dont_see("attribute-only"));
-    fails!(panel.assert_see_html("<b>11</b>"));
-    fails!(panel.assert_dont_see_html("<b>10</b>"));
-    fails!(panel.assert_see_html_in_order(["<i>5</i>", "<b>10</b>"]));
-    fails!(panel.assert_see_text("attribute-only"));
-    fails!(panel.assert_dont_see_text("105"));
-    panel.response().assert_see_oxwire::<Panel>();
-    "".assert_dont_see_oxwire::<Panel>();
-    fails!(panel.response().assert_dont_see_oxwire::<Panel>());
-    fails!("<!-- <div wire:name=\"panel\"></div> -->".assert_see_oxwire::<Panel>());
-
-    let mut skipped = test::<Panel>(&app()).mount(json!({"skip": true})).await;
-    skipped.assert_render_skipped();
-    fails!(skipped.assert_render_not_skipped());
-
-    panel.assert_render_not_skipped();
-    fails!(panel.assert_render_skipped());
-    let html = panel.html().to_owned();
-    panel
-        .call("skip", ())
-        .await
-        .assert_render_skipped()
-        .assert_set("count", 6);
-    assert_eq!(panel.html(), html);
-    fails!(panel.assert_render_not_skipped());
-    panel
-        .commit()
-        .await
-        .assert_render_not_skipped()
-        .assert_see_html("<b>12</b>");
-}
-
-#[tokio::test]
-async fn validation_assertions() {
-    let mut panel = test::<Panel>(&app()).mount(()).await;
-    panel.assert_has_no_errors();
-    fails!(panel.assert_has_errors(["title"]));
-    panel
-        .call("validate_form", ())
-        .await
-        .assert_has_errors(["title", "other"])
-        .assert_only_has_errors([
-            ErrorExpectation::Rule("title", "required"),
-            ErrorExpectation::Field("other"),
-        ])
-        .assert_has_errors([ErrorExpectation::Message("title", "Enter a title.")]);
-    fails!(panel.assert_only_has_errors(["title"]));
-    fails!(panel.assert_has_errors([ErrorExpectation::Rule("title", "email")]));
-    fails!(panel.assert_has_errors([ErrorExpectation::Message("title", "A different message")]));
-    fails!(panel.assert_has_no_errors());
-    panel
-        .commit()
-        .await
-        .assert_has_errors([ErrorExpectation::Rule("title", "required")]);
-    panel
-        .fill(json!({"title": "Set", "other": "Set"}))
-        .await
-        .call("validate_form", ())
-        .await
-        .assert_has_no_errors();
-}
-
-#[tokio::test]
-async fn effect_assertions() {
-    let mut panel = test::<Panel>(&app()).mount(json!({"initial": 5})).await;
-    panel
-        .assert_not_dispatched("saved")
-        .assert_no_redirect()
-        .assert_no_js()
-        .assert_no_file_downloaded();
-    panel
-        .call("emit", ())
-        .await
-        .assert_returned(5)
-        .assert_returned_where(|x| x == 5)
-        .assert_dispatched("saved")
-        .assert_dispatched_with("saved", json!({"count": 5}))
-        .assert_dispatched_where("saved", |p| p["count"] == 5)
-        .assert_dispatched_to("panel", "saved")
-        .assert_redirect("/done/5")
-        .assert_redirect(None)
-        .assert_redirect_contains("done")
-        .assert_redirect_to_route(done, 5)
-        .await
-        .assert_js("notify", [5]);
-    fails!(panel.assert_returned(6));
-    fails!(panel.assert_returned_where(|_| false));
-    fails!(panel.assert_dispatched("other"));
-    fails!(panel.assert_not_dispatched("saved"));
-    fails!(panel.assert_dispatched_with("saved", json!({"count": "5"})));
-    fails!(panel.assert_dispatched_where("saved", |_| false));
-    fails!(panel.assert_dispatched_to("other", "saved"));
-    fails!(panel.assert_redirect("/other"));
-    fails!(panel.assert_redirect_contains("other"));
-    assert!(
-        AssertUnwindSafe(panel.assert_redirect_to_route(done, 6))
-            .catch_unwind()
+            .assert_returned(&expected)
+            .call("browser", ())
             .await
-            .is_err()
-    );
-    fails!(panel.assert_no_redirect());
-    fails!(panel.assert_js("notify", [6]));
-    fails!(panel.assert_no_js());
-    fails!(panel.assert_file_downloaded("note.txt"));
-    panel
-        .call("download", ())
-        .await
-        .assert_file_downloaded("note.txt")
-        .assert_file_downloaded(None)
-        .assert_file_downloaded_with(Some("note.txt"), Some(b"hi"), Some("text/plain"));
-    fails!(panel.assert_file_downloaded("wrong.txt"));
-    fails!(panel.assert_file_downloaded_with(None, Some(b"wrong"), None));
-    fails!(panel.assert_no_file_downloaded());
+            .assert_returned(&expected);
+        assert_eq!(panel.id(), id);
+        assert_eq!(panel.instance().private, 0);
+
+        panel.cross_site_commit().await.assert_csrf_rejected();
+        panel.set("count", "abc").await.assert_status(419);
+        panel
+            .toggle("open")
+            .await
+            .assert_set("open", true)
+            .fill(json!({"count": 6, "title": "draft"}))
+            .await
+            .assert_set("title", "draft")
+            .dispatch("add-count", json!({"by": 2}))
+            .await
+            .assert_set("count", 8)
+            .call("add", [2])
+            .await
+            .assert_status(419)
+            .refresh()
+            .await
+            .assert_ok()
+            .assert_render_not_skipped();
+        panel
+            .call("$set", ("count", 9))
+            .await
+            .assert_set("count", 9)
+            .call("$set", [json!({"count": 10, "open": false})])
+            .await
+            .assert_set("count", 10)
+            .call("$refresh", ())
+            .await
+            .assert_ok()
+            .assert_render_not_skipped();
+        assert!(
+            panel
+                .upload("photo", [Upload::new("photo.png", Vec::new())])
+                .await
+                .is_err()
+        );
+    })
 }
 
-#[tokio::test]
-async fn response_assertions_and_private_mount_route() {
-    let app = app();
-    let router = OxwireServiceProvider::router(app.clone()).await;
-    if let Ok(router) = router {
-        let request = Request::builder().uri(PAGE).body(Body::empty());
-        let Ok(request) = request else {
-            panic!("invalid test page request")
-        };
-        let Ok(response) = router.oneshot(request).await;
-        assert_eq!(response.status(), 404);
-    } else {
-        panic!("router failed")
-    }
-    let mut panel = test::<Panel>(&app).mount(()).await;
-    fails!(panel.assert_csrf_rejected());
-    fails!(panel.assert_status(403));
-    fails!(panel.assert_client_error());
-    fails!(panel.assert_server_error());
-    panel
-        .cross_site_commit()
-        .await
-        .assert_status(419)
-        .assert_client_error();
-    fails!(panel.assert_successful());
-    macro_rules! statuses {
+#[test]
+fn property_and_render_assertions() {
+    crate::test::run(async {
+        let mut panel = test::<Panel>(&app()).mount(json!({"initial": 5})).await;
+        panel
+            .assert_set("count", "5")
+            .assert_not_set("count", 6)
+            .assert_set_strict("count", 5)
+            .assert_not_set_strict("count", "5")
+            .assert_set_where("count", |x| x == 5)
+            .assert_count("items", 2)
+            .assert_snapshot_set_strict("items.0", 1)
+            .assert_snapshot_set("count", "5")
+            .assert_snapshot_not_set("count", 6)
+            .assert_snapshot_set_strict("wide", u64::MAX.to_string())
+            .assert_snapshot_not_set_strict("wide", u64::MAX)
+            .assert_snapshot_set_where("count", |x| x == 5)
+            .assert_snapshot_not_set_where("count", |x| x.is_null());
+        fails!(panel.assert_set("count", 6));
+        fails!(panel.assert_not_set("count", "5"));
+        fails!(panel.assert_set_strict("count", "5"));
+        fails!(panel.assert_not_set_strict("count", 5));
+        fails!(panel.assert_set_where("count", |_| false));
+        fails!(panel.assert_count("items", 1));
+        fails!(panel.assert_snapshot_set("count", 6));
+        fails!(panel.assert_snapshot_not_set("count", "5"));
+        fails!(panel.assert_snapshot_set_strict("wide", u64::MAX));
+        fails!(panel.assert_snapshot_not_set_strict("wide", u64::MAX.to_string()));
+        fails!(panel.assert_snapshot_set_where("count", |_| false));
+        fails!(panel.assert_snapshot_not_set_where("count", |_| true));
+
+        panel
+            .assert_see("attribute-only")
+            .assert_dont_see("wire:snapshot")
+            .assert_see_html("<b>10</b>")
+            .assert_dont_see_html("<b>11</b>")
+            .assert_see_html_in_order(["<b>10</b>", "<i>5</i>"])
+            .assert_see_text("105")
+            .assert_dont_see_text("attribute-only");
+        fails!(panel.assert_see("<b>10</b>"));
+        fails!(panel.assert_dont_see("attribute-only"));
+        fails!(panel.assert_see_html("<b>11</b>"));
+        fails!(panel.assert_dont_see_html("<b>10</b>"));
+        fails!(panel.assert_see_html_in_order(["<i>5</i>", "<b>10</b>"]));
+        fails!(panel.assert_see_text("attribute-only"));
+        fails!(panel.assert_dont_see_text("105"));
+        panel.response().assert_see_oxwire::<Panel>();
+        "".assert_dont_see_oxwire::<Panel>();
+        fails!(panel.response().assert_dont_see_oxwire::<Panel>());
+        fails!("<!-- <div wire:name=\"panel\"></div> -->".assert_see_oxwire::<Panel>());
+
+        let mut skipped = test::<Panel>(&app()).mount(json!({"skip": true})).await;
+        skipped.assert_render_skipped();
+        fails!(skipped.assert_render_not_skipped());
+
+        panel.assert_render_not_skipped();
+        fails!(panel.assert_render_skipped());
+        let html = panel.html().to_owned();
+        panel
+            .call("skip", ())
+            .await
+            .assert_render_skipped()
+            .assert_set("count", 6);
+        assert_eq!(panel.html(), html);
+        fails!(panel.assert_render_not_skipped());
+        panel
+            .commit()
+            .await
+            .assert_render_not_skipped()
+            .assert_see_html("<b>12</b>");
+    })
+}
+
+#[test]
+fn validation_assertions() {
+    crate::test::run(async {
+        let mut panel = test::<Panel>(&app()).mount(()).await;
+        panel.assert_has_no_errors();
+        fails!(panel.assert_has_errors(["title"]));
+        panel
+            .call("validate_form", ())
+            .await
+            .assert_has_errors(["title", "other"])
+            .assert_only_has_errors([
+                ErrorExpectation::Rule("title", "required"),
+                ErrorExpectation::Field("other"),
+            ])
+            .assert_has_errors([ErrorExpectation::Message("title", "Enter a title.")]);
+        fails!(panel.assert_only_has_errors(["title"]));
+        fails!(panel.assert_has_errors([ErrorExpectation::Rule("title", "email")]));
+        fails!(panel.assert_has_errors([ErrorExpectation::Message("title", "A different message")]));
+        fails!(panel.assert_has_no_errors());
+        panel
+            .commit()
+            .await
+            .assert_has_errors([ErrorExpectation::Rule("title", "required")]);
+        panel
+            .fill(json!({"title": "Set", "other": "Set"}))
+            .await
+            .call("validate_form", ())
+            .await
+            .assert_has_no_errors();
+    })
+}
+
+#[test]
+fn effect_assertions() {
+    crate::test::run(async {
+        let mut panel = test::<Panel>(&app()).mount(json!({"initial": 5})).await;
+        panel
+            .assert_not_dispatched("saved")
+            .assert_no_redirect()
+            .assert_no_js()
+            .assert_no_file_downloaded();
+        panel
+            .call("emit", ())
+            .await
+            .assert_returned(5)
+            .assert_returned_where(|x| x == 5)
+            .assert_dispatched("saved")
+            .assert_dispatched_with("saved", json!({"count": 5}))
+            .assert_dispatched_where("saved", |p| p["count"] == 5)
+            .assert_dispatched_to("panel", "saved")
+            .assert_redirect("/done/5")
+            .assert_redirect(None)
+            .assert_redirect_contains("done")
+            .assert_redirect_to_route(done, 5)
+            .await
+            .assert_js("notify", [5]);
+        fails!(panel.assert_returned(6));
+        fails!(panel.assert_returned_where(|_| false));
+        fails!(panel.assert_dispatched("other"));
+        fails!(panel.assert_not_dispatched("saved"));
+        fails!(panel.assert_dispatched_with("saved", json!({"count": "5"})));
+        fails!(panel.assert_dispatched_where("saved", |_| false));
+        fails!(panel.assert_dispatched_to("other", "saved"));
+        fails!(panel.assert_redirect("/other"));
+        fails!(panel.assert_redirect_contains("other"));
+        assert!(
+            AssertUnwindSafe(panel.assert_redirect_to_route(done, 6))
+                .catch_unwind()
+                .await
+                .is_err()
+        );
+        fails!(panel.assert_no_redirect());
+        fails!(panel.assert_js("notify", [6]));
+        fails!(panel.assert_no_js());
+        fails!(panel.assert_file_downloaded("note.txt"));
+        panel
+            .call("download", ())
+            .await
+            .assert_file_downloaded("note.txt")
+            .assert_file_downloaded(None)
+            .assert_file_downloaded_with(Some("note.txt"), Some(b"hi"), Some("text/plain"));
+        fails!(panel.assert_file_downloaded("wrong.txt"));
+        fails!(panel.assert_file_downloaded_with(None, Some(b"wrong"), None));
+        fails!(panel.assert_no_file_downloaded());
+    })
+}
+
+#[test]
+fn response_assertions_and_private_mount_route() {
+    crate::test::run(async {
+        let app = app();
+        let router = OxwireServiceProvider::router(app.clone()).await;
+        if let Ok(router) = router {
+            let request = Request::builder().uri(PAGE).body(Body::empty());
+            let Ok(request) = request else {
+                panic!("invalid test page request")
+            };
+            let Ok(response) = router.oneshot(request).await;
+            assert_eq!(response.status(), 404);
+        } else {
+            panic!("router failed")
+        }
+        let mut panel = test::<Panel>(&app).mount(()).await;
+        fails!(panel.assert_csrf_rejected());
+        fails!(panel.assert_status(403));
+        fails!(panel.assert_client_error());
+        fails!(panel.assert_server_error());
+        panel
+            .cross_site_commit()
+            .await
+            .assert_status(419)
+            .assert_client_error();
+        fails!(panel.assert_successful());
+        macro_rules! statuses {
         ($($code:literal => $assertion:ident),* $(,)?) => {$(
             panel.refresh().await.assert_ok();
             fails!(panel.$assertion());
@@ -475,39 +483,40 @@ async fn response_assertions_and_private_mount_route() {
             fails!(panel.assert_ok());
         )*}
     }
-    statuses!(
-        201 => assert_created,
-        202 => assert_accepted,
-        301 => assert_moved_permanently,
-        302 => assert_found,
-        304 => assert_not_modified,
-        307 => assert_temporary_redirect,
-        308 => assert_permanent_redirect,
-        400 => assert_bad_request,
-        401 => assert_unauthorized,
-        402 => assert_payment_required,
-        403 => assert_forbidden,
-        404 => assert_not_found,
-        405 => assert_method_not_allowed,
-        406 => assert_not_acceptable,
-        408 => assert_request_timeout,
-        409 => assert_conflict,
-        410 => assert_gone,
-        415 => assert_unsupported_media_type,
-        422 => assert_unprocessable,
-        424 => assert_failed_dependency,
-        429 => assert_too_many_requests,
-        500 => assert_internal_server_error,
-        503 => assert_service_unavailable,
-    );
-    panel.call("fail", [500]).await.assert_server_error();
-    panel.call("fail", [204]).await.assert_status(204);
-    fails!(panel.assert_no_content());
-    panel
-        .browser
-        .headers
-        .insert("x-test-empty", HeaderValue::from_static("1"));
-    panel.commit().await.assert_no_content();
+        statuses!(
+            201 => assert_created,
+            202 => assert_accepted,
+            301 => assert_moved_permanently,
+            302 => assert_found,
+            304 => assert_not_modified,
+            307 => assert_temporary_redirect,
+            308 => assert_permanent_redirect,
+            400 => assert_bad_request,
+            401 => assert_unauthorized,
+            402 => assert_payment_required,
+            403 => assert_forbidden,
+            404 => assert_not_found,
+            405 => assert_method_not_allowed,
+            406 => assert_not_acceptable,
+            408 => assert_request_timeout,
+            409 => assert_conflict,
+            410 => assert_gone,
+            415 => assert_unsupported_media_type,
+            422 => assert_unprocessable,
+            424 => assert_failed_dependency,
+            429 => assert_too_many_requests,
+            500 => assert_internal_server_error,
+            503 => assert_service_unavailable,
+        );
+        panel.call("fail", [500]).await.assert_server_error();
+        panel.call("fail", [204]).await.assert_status(204);
+        fails!(panel.assert_no_content());
+        panel
+            .browser
+            .headers
+            .insert("x-test-empty", HeaderValue::from_static("1"));
+        panel.commit().await.assert_no_content();
+    })
 }
 
 #[crate::component(
@@ -532,135 +541,141 @@ impl UploadPanel {
     }
 }
 
-#[tokio::test]
-async fn temporary_files_are_scoped_and_served_as_attachments() -> Result<()> {
-    let path = std::env::temp_dir().join(format!("oxwire-test-{}", laravel::str::random(32)));
-    struct Directory(std::path::PathBuf);
-    impl Drop for Directory {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
+#[test]
+fn temporary_files_are_scoped_and_served_as_attachments() -> Result<()> {
+    crate::test::run(async {
+        let path = std::env::temp_dir().join(format!("oxwire-test-{}", laravel::str::random(32)));
+        struct Directory(std::path::PathBuf);
+        impl Drop for Directory {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
         }
-    }
-    let dir = Directory(path);
-    let setting = dir.0.clone();
-    let app = Application::configure()
-        .replace_env(Env::default())
-        .with_env("APP_URL", "https://test.example")
-        .with_env("APP_ENV", "testing")
-        .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
-        .with_providers(|providers| {
-            providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
-            providers.add(OxwireServiceProvider::default());
-        })
-        .with_config(move |config, _| {
-            config
-                .filesystems
-                .add_disk("local", laravel::config::filesystems::LocalDisk::new(&setting));
-        })
-        .create();
-    let mut panel = test::<UploadPanel>(&app).mount(()).await;
-    let mut another = test::<UploadPanel>(&app).mount(()).await;
-    assert_eq!(
-        panel.response().status(),
-        StatusCode::OK,
-        "{}",
-        panel.response().body()
-    );
-    another.assert_ok();
-    let svg = || {
-        Upload::new(
-            "safe-name.svg",
-            b"<svg xmlns='http://www.w3.org/2000/svg'></svg>".to_vec(),
-        )
-    };
-    let info = json!([{"name":"safe-name.svg","type":"image/svg+xml","size":45}]);
-    panel
-        .call("_startUpload", json!(["photo", info, false]))
-        .await
-        .assert_ok();
-    let url = panel.effects["dispatches"][0]["params"]["url"]
-        .as_str()
-        .ok_or_else(|| laravel::abort(500))?
-        .to_owned();
-    let response = another
-        .browser
-        .send(multipart_request(&url, &another.csrf, &[svg()])?)
-        .await;
-    assert_eq!(response.status, StatusCode::FORBIDDEN);
-    let response = panel
-        .browser
-        .send(multipart_request(&url, "invalid", &[svg()])?)
-        .await;
-    assert_eq!(response.status.as_u16(), 419);
+        let dir = Directory(path);
+        let setting = dir.0.clone();
+        let app = Application::configure()
+            .replace_env(Env::default())
+            .with_env("APP_URL", "https://test.example")
+            .with_env("APP_ENV", "testing")
+            .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+            .with_providers(|providers| {
+                providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+                providers.add(OxwireServiceProvider::default());
+            })
+            .with_config(move |config, _| {
+                config
+                    .filesystems
+                    .add_disk("local", laravel::config::filesystems::LocalDisk::new(&setting));
+            })
+            .create();
+        let mut panel = test::<UploadPanel>(&app).mount(()).await;
+        let mut another = test::<UploadPanel>(&app).mount(()).await;
+        assert_eq!(
+            panel.response().status(),
+            StatusCode::OK,
+            "{}",
+            panel.response().body()
+        );
+        another.assert_ok();
+        let svg = || {
+            Upload::new(
+                "safe-name.svg",
+                b"<svg xmlns='http://www.w3.org/2000/svg'></svg>".to_vec(),
+            )
+        };
+        let info = json!([{"name":"safe-name.svg","type":"image/svg+xml","size":45}]);
+        panel
+            .call("_startUpload", json!(["photo", info, false]))
+            .await
+            .assert_ok();
+        let url = panel.effects["dispatches"][0]["params"]["url"]
+            .as_str()
+            .ok_or_else(|| laravel::abort(500))?
+            .to_owned();
+        let response = another
+            .browser
+            .send(multipart_request(&url, &another.csrf, &[svg()])?)
+            .await;
+        assert_eq!(response.status, StatusCode::FORBIDDEN);
+        let response = panel
+            .browser
+            .send(multipart_request(&url, "invalid", &[svg()])?)
+            .await;
+        assert_eq!(response.status.as_u16(), 419);
 
-    panel
-        .upload("checked", [svg()])
-        .await?
-        .assert_ok()
-        .assert_has_errors(["checked"]);
-    panel.upload("photo", [svg()]).await?;
-    assert_eq!(
-        panel.response().status(),
-        StatusCode::OK,
-        "{}",
-        panel.response().body()
-    );
-    let handle = panel.effects["dispatches"][0]["params"]["tmpFilenames"][0]
-        .as_str()
-        .ok_or_else(|| laravel::abort(500))?
-        .to_owned();
-    panel.set("photo", Value::Null).await;
-    assert_eq!(panel.response().status().as_u16(), 419);
-    panel
-        .call("_finishUpload", json!(["checked", [handle], false, false]))
-        .await;
-    assert_eq!(panel.response().status(), StatusCode::FORBIDDEN);
+        panel
+            .upload("checked", [svg()])
+            .await?
+            .assert_ok()
+            .assert_has_errors(["checked"]);
+        panel.upload("photo", [svg()]).await?;
+        assert_eq!(
+            panel.response().status(),
+            StatusCode::OK,
+            "{}",
+            panel.response().body()
+        );
+        let handle = panel.effects["dispatches"][0]["params"]["tmpFilenames"][0]
+            .as_str()
+            .ok_or_else(|| laravel::abort(500))?
+            .to_owned();
+        panel.set("photo", Value::Null).await;
+        assert_eq!(panel.response().status().as_u16(), 419);
+        panel
+            .call("_finishUpload", json!(["checked", [handle], false, false]))
+            .await;
+        assert_eq!(panel.response().status(), StatusCode::FORBIDDEN);
 
-    let document = scraper::Html::parse_fragment(panel.html());
-    let selector = scraper::Selector::parse("a").map_err(|error| laravel::Error::msg(error.to_string()))?;
-    let preview = document
-        .select(&selector)
-        .next()
-        .and_then(|a| a.value().attr("href"))
-        .ok_or_else(|| laravel::abort(500))?;
-    let response = panel
-        .browser
-        .send(Request::get(preview).body(Body::empty())?)
-        .await;
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(response.headers()["x-content-type-options"], "nosniff");
-    assert_eq!(
-        response.headers()["content-security-policy"],
-        "sandbox; default-src 'none'"
-    );
-    assert!(
-        response.headers()[header::CONTENT_DISPOSITION]
-            .to_str()?
-            .starts_with("attachment")
-    );
-    let other = another
-        .browser
-        .send(Request::get(preview).body(Body::empty())?)
-        .await;
-    assert_eq!(other.status(), StatusCode::FORBIDDEN);
+        let preview = {
+            let document = scraper::Html::parse_fragment(panel.html());
+            let selector =
+                scraper::Selector::parse("a").map_err(|error| laravel::Error::msg(error.to_string()))?;
+            document
+                .select(&selector)
+                .next()
+                .and_then(|a| a.value().attr("href"))
+                .ok_or_else(|| laravel::abort(500))?
+                .to_owned()
+        };
+        let response = panel
+            .browser
+            .send(Request::get(preview.as_str()).body(Body::empty())?)
+            .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+        assert_eq!(
+            response.headers()["content-security-policy"],
+            "sandbox; default-src 'none'"
+        );
+        assert!(
+            response.headers()[header::CONTENT_DISPOSITION]
+                .to_str()?
+                .starts_with("attachment")
+        );
+        let other = another
+            .browser
+            .send(Request::get(preview.as_str()).body(Body::empty())?)
+            .await;
+        assert_eq!(other.status(), StatusCode::FORBIDDEN);
 
-    panel.call("save", ()).await.assert_ok();
-    assert!(dir.0.join("avatars/avatar.svg").is_file());
-    panel
-        .call("_removeUpload", json!(["checked", handle]))
-        .await
-        .assert_ok();
-    panel
-        .call("_removeUpload", json!(["photo", handle]))
-        .await
-        .assert_ok();
-    assert!(panel.instance().photo.is_none());
-    let missing = panel
-        .browser
-        .send(Request::get(preview).body(Body::empty())?)
-        .await;
-    assert_eq!(missing.status(), StatusCode::NOT_FOUND);
-    Ok(())
+        panel.call("save", ()).await.assert_ok();
+        assert!(dir.0.join("avatars/avatar.svg").is_file());
+        panel
+            .call("_removeUpload", json!(["checked", handle]))
+            .await
+            .assert_ok();
+        panel
+            .call("_removeUpload", json!(["photo", handle]))
+            .await
+            .assert_ok();
+        assert!(panel.instance().photo.is_none());
+        let missing = panel
+            .browser
+            .send(Request::get(preview.as_str()).body(Body::empty())?)
+            .await;
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+        Ok(())
+    })
 }
 
 #[crate::component(template = "<div>{{ result }}</div>")]
@@ -695,36 +710,38 @@ impl StreamPanel {
     }
 }
 
-#[tokio::test]
-async fn streaming_persists_session_and_only_trusted_content_reaches_the_frame() -> Result<()> {
-    let app = app_with_sessions("memory");
-    let mut panel = test::<StreamPanel>(&app).mount(()).await;
-    panel.call("emit", ()).await.assert_ok();
-    let response = panel.response();
-    assert_eq!(response.headers()[header::CONTENT_TYPE], "text/event-stream");
-    assert_eq!(response.headers()["x-livewire-stream"], "1");
-    assert_eq!(response.headers()["x-accel-buffering"], "no");
-    assert!(response.body().is_ascii());
-    assert_eq!(response.body().lines().count(), 2);
-    let frame = response.body().lines().next().unwrap_or_default();
-    let frame: Value = serde_json::from_str(frame)?;
-    assert_eq!(frame["body"]["content"], "é 🐦 &lt;img&gt;");
-    panel
-        .call("session_value", ())
-        .await
-        .assert_ok()
-        .assert_set("result", "persisted");
-    panel.call("oversized_download", ()).await.assert_status(413);
-    assert!(!panel.response().headers().contains_key("x-livewire-stream"));
-    let cookie_app = app_with_sessions("cookie");
-    let mut cookie_panel = test::<StreamPanel>(&cookie_app).mount(()).await;
-    cookie_panel.call("emit", ()).await.assert_ok();
-    cookie_panel
-        .call("session_value", ())
-        .await
-        .assert_ok()
-        .assert_set("result", "");
-    Ok(())
+#[test]
+fn streaming_persists_session_and_only_trusted_content_reaches_the_frame() -> Result<()> {
+    crate::test::run(async {
+        let app = app_with_sessions("memory");
+        let mut panel = test::<StreamPanel>(&app).mount(()).await;
+        panel.call("emit", ()).await.assert_ok();
+        let response = panel.response();
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "text/event-stream");
+        assert_eq!(response.headers()["x-livewire-stream"], "1");
+        assert_eq!(response.headers()["x-accel-buffering"], "no");
+        assert!(response.body().is_ascii());
+        assert_eq!(response.body().lines().count(), 2);
+        let frame = response.body().lines().next().unwrap_or_default();
+        let frame: Value = serde_json::from_str(frame)?;
+        assert_eq!(frame["body"]["content"], "é 🐦 &lt;img&gt;");
+        panel
+            .call("session_value", ())
+            .await
+            .assert_ok()
+            .assert_set("result", "persisted");
+        panel.call("oversized_download", ()).await.assert_status(413);
+        assert!(!panel.response().headers().contains_key("x-livewire-stream"));
+        let cookie_app = app_with_sessions("cookie");
+        let mut cookie_panel = test::<StreamPanel>(&cookie_app).mount(()).await;
+        cookie_panel.call("emit", ()).await.assert_ok();
+        cookie_panel
+            .call("session_value", ())
+            .await
+            .assert_ok()
+            .assert_set("result", "");
+        Ok(())
+    })
 }
 
 #[crate::component(
@@ -734,29 +751,31 @@ async fn streaming_persists_session_and_only_trusted_content_reaches_the_frame()
 #[derive(Default, Serialize, Deserialize)]
 struct ScopedStyle {}
 
-#[tokio::test]
-async fn module_routes_only_serve_the_manifest_entry_and_kind() -> Result<()> {
-    let mut panel = test::<ScopedStyle>(&app()).mount(()).await;
-    panel.assert_ok();
-    assert!(panel.effects["styleModule"].is_u64());
-    assert!(panel.effects["scriptModule"].is_null());
-    for (route, expect) in [
-        ("css/test---scoped-style.css", StatusCode::OK),
-        ("css/test---scoped-style.global.css", StatusCode::NOT_FOUND),
-        ("js/test---scoped-style.js", StatusCode::NOT_FOUND),
-        ("css/test---unknown.css", StatusCode::NOT_FOUND),
-        ("css/test%2Fscoped-style.css", StatusCode::NOT_FOUND),
-    ] {
-        let request = Request::get(format!("https://test.example/oxwire/{route}")).body(Body::empty())?;
-        let response = panel.browser.send(request).await;
-        assert_eq!(response.status(), expect, "{route}");
-        if expect == StatusCode::OK {
-            assert_eq!(
-                response.headers()[header::CONTENT_TYPE],
-                "text/css; charset=utf-8"
-            );
-            assert!(response.body().contains(r#"[wire\:name="test::scoped-style"]"#));
+#[test]
+fn module_routes_only_serve_the_manifest_entry_and_kind() -> Result<()> {
+    crate::test::run(async {
+        let mut panel = test::<ScopedStyle>(&app()).mount(()).await;
+        panel.assert_ok();
+        assert!(panel.effects["styleModule"].is_u64());
+        assert!(panel.effects["scriptModule"].is_null());
+        for (route, expect) in [
+            ("css/test---scoped-style.css", StatusCode::OK),
+            ("css/test---scoped-style.global.css", StatusCode::NOT_FOUND),
+            ("js/test---scoped-style.js", StatusCode::NOT_FOUND),
+            ("css/test---unknown.css", StatusCode::NOT_FOUND),
+            ("css/test%2Fscoped-style.css", StatusCode::NOT_FOUND),
+        ] {
+            let request = Request::get(format!("https://test.example/oxwire/{route}")).body(Body::empty())?;
+            let response = panel.browser.send(request).await;
+            assert_eq!(response.status(), expect, "{route}");
+            if expect == StatusCode::OK {
+                assert_eq!(
+                    response.headers()[header::CONTENT_TYPE],
+                    "text/css; charset=utf-8"
+                );
+                assert!(response.body().contains(r#"[wire\:name="test::scoped-style"]"#));
+            }
         }
-    }
-    Ok(())
+        Ok(())
+    })
 }

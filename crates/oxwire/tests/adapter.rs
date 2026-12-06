@@ -19,7 +19,7 @@ use oxwire::{BindingScope, OxwireServiceProvider, PersistentMiddleware, Persiste
 use tower::ServiceExt as _;
 
 const ORIGIN: &str = "http://app.test";
-type TestResult<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
+type TestResult<T = ()> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 #[oxwire::component(name = "test-panel", template = "<div>{{ note }}|{{ amount }}</div>")]
 #[derive(Serialize, Deserialize, Default)]
@@ -239,7 +239,7 @@ fn application(provider: OxwireServiceProvider) -> ApplicationBuilder {
         })
 }
 
-fn tag_page() -> oxblade_laravel::RecordedView {
+fn tag_page() -> oxwire::PageView {
     oxwire::view("oxwire-test::tag", ())
 }
 
@@ -415,285 +415,301 @@ fn lazy_argument(html: &str, directive: &str) -> TestResult<String> {
         .to_owned())
 }
 
-#[tokio::test]
-async fn lazy_containers_bind_to_each_instance_and_page_mounts_restore_the_route() -> TestResult {
-    let router = router(None, false, false).await?;
-    let response = router
-        .clone()
-        .oneshot(HttpRequest::get(format!("{ORIGIN}/lazy-pair")).body(Body::empty())?)
-        .await?;
-    assert_eq!(response.status(), 200);
-    let cookies = response_cookies(&response);
-    let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
-    let (a, b) = html.split_once("</section>").ok_or("missing first placeholder")?;
-    let first = Page {
-        token: attribute(&html, "data-csrf")?,
-        snapshot: attribute(a, "wire:snapshot")?,
-        cookies,
-    };
-    let second: Value = serde_json::from_str(&attribute(b, "wire:snapshot")?)?;
-    let first_memo: Value = serde_json::from_str(&first.snapshot)?;
-    assert_eq!(first_memo["memo"]["lazyIsolated"], true);
-    assert_eq!(second["memo"]["lazyIsolated"], false);
-    let spoofed = component(
-        &first,
-        json!({}),
-        json!([action("__lazyLoad", json!([lazy_argument(b, "x-init")?]))]),
-    );
-    assert_eq!(
-        send(&router, &first, &first.token, vec![spoofed]).await?.status(),
-        419
-    );
+#[test]
+fn lazy_containers_bind_to_each_instance_and_page_mounts_restore_the_route() -> TestResult {
+    oxwire::test::run(async {
+        let router = router(None, false, false).await?;
+        let response = router
+            .clone()
+            .oneshot(HttpRequest::get(format!("{ORIGIN}/lazy-pair")).body(Body::empty())?)
+            .await?;
+        assert_eq!(response.status(), 200);
+        let cookies = response_cookies(&response);
+        let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
+        let (a, b) = html.split_once("</section>").ok_or("missing first placeholder")?;
+        let first = Page {
+            token: attribute(&html, "data-csrf")?,
+            snapshot: attribute(a, "wire:snapshot")?,
+            cookies,
+        };
+        let second: Value = serde_json::from_str(&attribute(b, "wire:snapshot")?)?;
+        let first_memo: Value = serde_json::from_str(&first.snapshot)?;
+        assert_eq!(first_memo["memo"]["lazyIsolated"], true);
+        assert_eq!(second["memo"]["lazyIsolated"], false);
+        let spoofed = component(
+            &first,
+            json!({}),
+            json!([action("__lazyLoad", json!([lazy_argument(b, "x-init")?]))]),
+        );
+        assert_eq!(
+            send(&router, &first, &first.token, vec![spoofed]).await?.status(),
+            419
+        );
 
-    let response = router
-        .clone()
-        .oneshot(HttpRequest::get(format!("{ORIGIN}/lazy-page/12")).body(Body::empty())?)
-        .await?;
-    assert_eq!(response.status(), 200);
-    let cookies = response_cookies(&response);
-    let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
-    let page = Page {
-        token: attribute(&html, "data-csrf")?,
-        snapshot: attribute(&html, "wire:snapshot")?,
-        cookies,
-    };
-    let resume = action("__lazyLoad", json!([lazy_argument(&html, "x-init")?]));
-    let loaded = update(&router, &page, vec![component(&page, json!({}), json!([resume]))]).await?;
-    let loaded = &loaded["components"][0];
-    let snapshot: Value =
-        serde_json::from_str(loaded["snapshot"].as_str().ok_or("missing loaded snapshot")?)?;
-    assert_eq!(snapshot["memo"]["lazyLoaded"], true);
-    assert!(snapshot["memo"].get("lazyIsolated").is_none());
-    assert_eq!(snapshot["data"]["amount"], 12);
-    assert_eq!(loaded["effects"]["listeners"], json!(["lazy-notice"]));
-    Ok(())
+        let response = router
+            .clone()
+            .oneshot(HttpRequest::get(format!("{ORIGIN}/lazy-page/12")).body(Body::empty())?)
+            .await?;
+        assert_eq!(response.status(), 200);
+        let cookies = response_cookies(&response);
+        let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
+        let page = Page {
+            token: attribute(&html, "data-csrf")?,
+            snapshot: attribute(&html, "wire:snapshot")?,
+            cookies,
+        };
+        let resume = action("__lazyLoad", json!([lazy_argument(&html, "x-init")?]));
+        let loaded = update(&router, &page, vec![component(&page, json!({}), json!([resume]))]).await?;
+        let loaded = &loaded["components"][0];
+        let snapshot: Value =
+            serde_json::from_str(loaded["snapshot"].as_str().ok_or("missing loaded snapshot")?)?;
+        assert_eq!(snapshot["memo"]["lazyLoaded"], true);
+        assert!(snapshot["memo"].get("lazyIsolated").is_none());
+        assert_eq!(snapshot["data"]["amount"], 12);
+        assert_eq!(loaded["effects"]["listeners"], json!(["lazy-notice"]));
+        Ok(())
+    })
 }
 
-#[tokio::test]
-async fn child_bundle_checks_identity_before_calls_and_renders_parents_first() -> TestResult {
-    use std::sync::atomic::Ordering::Relaxed;
+#[test]
+fn child_bundle_checks_identity_before_calls_and_renders_parents_first() -> TestResult {
+    oxwire::test::run(async {
+        use std::sync::atomic::Ordering::Relaxed;
 
-    let router = router(None, false, false).await?;
-    let response = router
-        .clone()
-        .oneshot(HttpRequest::get(format!("{ORIGIN}/bundle")).body(Body::empty())?)
-        .await?;
-    assert_eq!(response.status(), 200);
-    let cookies = response_cookies(&response);
-    let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
-    let (parent_html, child_html) = html.split_once("<aside").ok_or("missing child")?;
-    let parent = Page {
-        token: attribute(&html, "data-csrf")?,
-        snapshot: attribute(parent_html, "wire:snapshot")?,
-        cookies,
-    };
-    let child = json!({
-        "snapshot": attribute(child_html, "wire:snapshot")?,
-        "updates": {},
-        "calls": [action("increment", json!([]))]
-    });
+        let router = router(None, false, false).await?;
+        let response = router
+            .clone()
+            .oneshot(HttpRequest::get(format!("{ORIGIN}/bundle")).body(Body::empty())?)
+            .await?;
+        assert_eq!(response.status(), 200);
+        let cookies = response_cookies(&response);
+        let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
+        let (parent_html, child_html) = html.split_once("<aside").ok_or("missing child")?;
+        let parent = Page {
+            token: attribute(&html, "data-csrf")?,
+            snapshot: attribute(parent_html, "wire:snapshot")?,
+            cookies,
+        };
+        let child = json!({
+            "snapshot": attribute(child_html, "wire:snapshot")?,
+            "updates": {},
+            "calls": [action("increment", json!([]))]
+        });
 
-    let duplicate = send(
-        &router,
-        &parent,
-        &parent.token,
-        vec![child.clone(), child.clone()],
-    )
-    .await?;
-    assert_eq!(duplicate.status(), 419);
-    assert_eq!(NESTING_CALLS.load(Relaxed), 0);
-
-    let untouched = update(&router, &parent, vec![component(&parent, json!({}), json!([]))]).await?;
-    let stub = untouched["components"][0]["effects"]["html"]
-        .as_str()
-        .ok_or("missing stub")?;
-    assert!(stub.contains("<aside wire:id=\""));
-    assert!(stub.contains("wire:key=\"bundle-child-0\"></aside>"));
-
-    let result = update(
-        &router,
-        &parent,
-        vec![
-            child,
-            component(&parent, json!({}), json!([action("hide", json!([]))])),
-        ],
-    )
-    .await?;
-    assert!(result["components"][0]["effects"].get("html").is_none());
-    let next_child: Value = serde_json::from_str(
-        result["components"][0]["snapshot"]
-            .as_str()
-            .ok_or("missing child snapshot")?,
-    )?;
-    assert_eq!(next_child["data"]["count"], 1);
-    assert_eq!(NESTING_CALLS.load(Relaxed), 1);
-    assert!(
-        !result["components"][1]["effects"]["html"]
-            .as_str()
-            .ok_or("missing parent HTML")?
-            .contains("<aside")
-    );
-    Ok(())
-}
-
-#[tokio::test]
-async fn raw_updates_stock_csrf_and_action_shims() -> TestResult {
-    let router = router(Some(Policy::CheckParameter), false, false).await?;
-    let page = page(&router, "/one/9", None).await?;
-    let snapshot: Value = serde_json::from_str(&page.snapshot)?;
-    assert_eq!(snapshot["data"], json!({ "amount": 4, "note": "" }));
-    let invalid = component(&page, json!({}), json!([]));
-    let denied = send(&router, &page, "not-the-session-token", vec![invalid]).await?;
-    assert_eq!(denied.status(), 419);
-
-    let result = update(
-        &router,
-        &page,
-        vec![component(
-            &page,
-            json!({"note": "  x  "}),
-            json!([
-                {"method": "add", "params": {"value": 2}, "metadata": {}},
-                {"method": "add", "params": [3, 5], "metadata": {}},
-                {"method": "$refresh", "params": [], "metadata": {}},
-                {"method": "$commit", "params": [], "metadata": {}},
-                {"method": "$sync", "params": [], "metadata": {}},
-                {"method": "$set", "params": [], "metadata": {}},
-            ]),
-        )],
-    )
-    .await?;
-    let effects = &result["components"][0]["effects"];
-    assert_eq!(
-        effects["returns"][0],
-        json!({
-            "amount": 6, "cache": [], "mounted": true, "page": "http://app.test/one/9",
-        })
-    );
-    assert_eq!(effects["returns"][1]["amount"], 14);
-    assert_eq!(effects["returns"].as_array().map(Vec::len), Some(6));
-    let updated = effects["html"].as_str().ok_or("missing update HTML")?;
-    assert!(updated.ends_with(">  x  |14</div>"), "{updated}");
-
-    let result = update(
-        &router,
-        &page,
-        vec![component(&page, json!({"note": ""}), json!([]))],
-    )
-    .await?;
-    assert!(
-        result["components"][0]["effects"]["html"]
-            .as_str()
-            .ok_or("missing HTML")?
-            .ends_with(">|4</div>")
-    );
-    Ok(())
-}
-
-#[tokio::test]
-async fn current_route_policy_rematch_and_redirect() -> TestResult {
-    let original = router(None, false, false).await?;
-    let page = page(&original, "/one/9", None).await?;
-    for (policy, static_route, expected) in [
-        (Some(Policy::Deny), false, StatusCode::FORBIDDEN),
-        (Some(Policy::Redirect), false, StatusCode::FOUND),
-        (None, true, StatusCode::NOT_FOUND),
-    ] {
-        let current = router(policy, static_route, false).await?;
-        let response = send(
-            &current,
-            &page,
-            &page.token,
-            vec![component(&page, json!({}), json!([]))],
+        let duplicate = send(
+            &router,
+            &parent,
+            &parent.token,
+            vec![child.clone(), child.clone()],
         )
         .await?;
-        assert_eq!(response.status(), expected);
-        if expected == StatusCode::FOUND {
-            assert_eq!(
-                response
-                    .headers()
-                    .get(header::LOCATION)
-                    .and_then(|v| v.to_str().ok()),
-                Some("/login")
-            );
-        }
-    }
-    Ok(())
+        assert_eq!(duplicate.status(), 419);
+        assert_eq!(NESTING_CALLS.load(Relaxed), 0);
+
+        let untouched = update(&router, &parent, vec![component(&parent, json!({}), json!([]))]).await?;
+        let stub = untouched["components"][0]["effects"]["html"]
+            .as_str()
+            .ok_or("missing stub")?;
+        assert!(stub.contains("<aside wire:id=\""));
+        assert!(stub.contains("wire:key=\"bundle-child-0\"></aside>"));
+
+        let result = update(
+            &router,
+            &parent,
+            vec![
+                child,
+                component(&parent, json!({}), json!([action("hide", json!([]))])),
+            ],
+        )
+        .await?;
+        assert!(result["components"][0]["effects"].get("html").is_none());
+        let next_child: Value = serde_json::from_str(
+            result["components"][0]["snapshot"]
+                .as_str()
+                .ok_or("missing child snapshot")?,
+        )?;
+        assert_eq!(next_child["data"]["count"], 1);
+        assert_eq!(NESTING_CALLS.load(Relaxed), 1);
+        assert!(
+            !result["components"][1]["effects"]["html"]
+                .as_str()
+                .ok_or("missing parent HTML")?
+                .contains("<aside")
+        );
+        Ok(())
+    })
 }
 
-#[tokio::test]
-async fn an_unlisted_middleware_does_not_run_on_replay() -> TestResult {
-    let router = router(None, false, false).await?;
-    let page = page(&router, "/unlisted?page=yes", None).await?;
-    update(&router, &page, vec![component(&page, json!({}), json!([]))]).await?;
-    Ok(())
-}
+#[test]
+fn raw_updates_stock_csrf_and_action_shims() -> TestResult {
+    oxwire::test::run(async {
+        let router = router(Some(Policy::CheckParameter), false, false).await?;
+        let page = page(&router, "/one/9", None).await?;
+        let snapshot: Value = serde_json::from_str(&page.snapshot)?;
+        assert_eq!(snapshot["data"], json!({ "amount": 4, "note": "" }));
+        let invalid = component(&page, json!({}), json!([]));
+        let denied = send(&router, &page, "not-the-session-token", vec![invalid]).await?;
+        assert_eq!(denied.status(), 419);
 
-#[tokio::test]
-async fn a_snapshot_from_a_different_origin_is_rejected() -> TestResult {
-    let router = router(None, false, false).await?;
-    let page = page(&router, "/two", None).await?;
-    let request = HttpRequest::post("http://different.app.test/oxwire/update")
-        .header(header::COOKIE, &page.cookies)
-        .header(header::CONTENT_TYPE, "application/json")
-        .header("x-livewire", "1")
-        .body(Body::from(
+        let result = update(
+            &router,
+            &page,
+            vec![component(
+                &page,
+                json!({"note": "  x  "}),
+                json!([
+                    {"method": "add", "params": {"value": 2}, "metadata": {}},
+                    {"method": "add", "params": [3, 5], "metadata": {}},
+                    {"method": "$refresh", "params": [], "metadata": {}},
+                    {"method": "$commit", "params": [], "metadata": {}},
+                    {"method": "$sync", "params": [], "metadata": {}},
+                    {"method": "$set", "params": [], "metadata": {}},
+                ]),
+            )],
+        )
+        .await?;
+        let effects = &result["components"][0]["effects"];
+        assert_eq!(
+            effects["returns"][0],
             json!({
-                "_token": page.token,
-                "components": [component(&page, json!({}), json!([]))],
+                "amount": 6, "cache": [], "mounted": true, "page": "http://app.test/one/9",
             })
-            .to_string(),
-        ))?;
-    assert_eq!(router.oneshot(request).await?.status(), 404);
-    Ok(())
+        );
+        assert_eq!(effects["returns"][1]["amount"], 14);
+        assert_eq!(effects["returns"].as_array().map(Vec::len), Some(6));
+        let updated = effects["html"].as_str().ok_or("missing update HTML")?;
+        assert!(updated.ends_with(">  x  |14</div>"), "{updated}");
+
+        let result = update(
+            &router,
+            &page,
+            vec![component(&page, json!({"note": ""}), json!([]))],
+        )
+        .await?;
+        assert!(
+            result["components"][0]["effects"]["html"]
+                .as_str()
+                .ok_or("missing HTML")?
+                .ends_with(">|4</div>")
+        );
+        Ok(())
+    })
 }
 
-#[tokio::test]
-async fn a_bundle_checks_both_original_routes() -> TestResult {
-    let original = router(None, false, true).await?;
-    let first = page(&original, "/one/9", None).await?;
-    let second = page(&original, "/two", Some(&first.cookies)).await?;
-
-    let call = json!([{"method": "add", "params": [1], "metadata": {}}]);
-    let bundle = vec![
-        component(&second, json!({}), call.clone()),
-        component(&first, json!({}), call),
-    ];
-    let current = router(Some(Policy::Deny), false, true).await?;
-    let response = send(&current, &second, &second.token, bundle.clone()).await?;
-    assert_eq!(response.status(), StatusCode::FORBIDDEN);
-
-    let current = router(Some(Policy::CheckParameter), false, true).await?;
-    let response = update(&current, &second, bundle).await?;
-    assert_eq!(
-        response["components"][0]["effects"]["returns"][0]["page"],
-        "http://app.test/two"
-    );
-    assert_eq!(
-        response["components"][1]["effects"]["returns"][0]["page"],
-        "http://app.test/one/9"
-    );
-    Ok(())
+#[test]
+fn current_route_policy_rematch_and_redirect() -> TestResult {
+    oxwire::test::run(async {
+        let original = router(None, false, false).await?;
+        let page = page(&original, "/one/9", None).await?;
+        for (policy, static_route, expected) in [
+            (Some(Policy::Deny), false, StatusCode::FORBIDDEN),
+            (Some(Policy::Redirect), false, StatusCode::FOUND),
+            (None, true, StatusCode::NOT_FOUND),
+        ] {
+            let current = router(policy, static_route, false).await?;
+            let response = send(
+                &current,
+                &page,
+                &page.token,
+                vec![component(&page, json!({}), json!([]))],
+            )
+            .await?;
+            assert_eq!(response.status(), expected);
+            if expected == StatusCode::FOUND {
+                assert_eq!(
+                    response
+                        .headers()
+                        .get(header::LOCATION)
+                        .and_then(|v| v.to_str().ok()),
+                    Some("/login")
+                );
+            }
+        }
+        Ok(())
+    })
 }
 
-#[tokio::test]
-async fn headers_and_snapshot_failure_quota_precede_protocol_work() -> TestResult {
-    let router = router(None, false, false).await?;
-    let request = HttpRequest::post(format!("{ORIGIN}/oxwire/update"))
-        .header(header::CONTENT_TYPE, "application/json")
-        .body(Body::empty())?;
-    assert_eq!(router.clone().oneshot(request).await?.status(), 404);
+#[test]
+fn an_unlisted_middleware_does_not_run_on_replay() -> TestResult {
+    oxwire::test::run(async {
+        let router = router(None, false, false).await?;
+        let page = page(&router, "/unlisted?page=yes", None).await?;
+        update(&router, &page, vec![component(&page, json!({}), json!([]))]).await?;
+        Ok(())
+    })
+}
 
-    let page = page(&router, "/two", None).await?;
-    let invalid = json!({"snapshot": "not signed", "updates": {}, "calls": []});
-    for _ in 0..10 {
-        let response = send(&router, &page, &page.token, vec![invalid.clone()]).await?;
-        assert_eq!(response.status(), 419);
-    }
-    let valid = component(&page, json!({}), json!([]));
-    let limited = send(&router, &page, &page.token, vec![valid]).await?;
-    assert_eq!(limited.status(), 429);
-    Ok(())
+#[test]
+fn a_snapshot_from_a_different_origin_is_rejected() -> TestResult {
+    oxwire::test::run(async {
+        let router = router(None, false, false).await?;
+        let page = page(&router, "/two", None).await?;
+        let request = HttpRequest::post("http://different.app.test/oxwire/update")
+            .header(header::COOKIE, &page.cookies)
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("x-livewire", "1")
+            .body(Body::from(
+                json!({
+                    "_token": page.token,
+                    "components": [component(&page, json!({}), json!([]))],
+                })
+                .to_string(),
+            ))?;
+        assert_eq!(router.oneshot(request).await?.status(), 404);
+        Ok(())
+    })
+}
+
+#[test]
+fn a_bundle_checks_both_original_routes() -> TestResult {
+    oxwire::test::run(async {
+        let original = router(None, false, true).await?;
+        let first = page(&original, "/one/9", None).await?;
+        let second = page(&original, "/two", Some(&first.cookies)).await?;
+
+        let call = json!([{"method": "add", "params": [1], "metadata": {}}]);
+        let bundle = vec![
+            component(&second, json!({}), call.clone()),
+            component(&first, json!({}), call),
+        ];
+        let current = router(Some(Policy::Deny), false, true).await?;
+        let response = send(&current, &second, &second.token, bundle.clone()).await?;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+
+        let current = router(Some(Policy::CheckParameter), false, true).await?;
+        let response = update(&current, &second, bundle).await?;
+        assert_eq!(
+            response["components"][0]["effects"]["returns"][0]["page"],
+            "http://app.test/two"
+        );
+        assert_eq!(
+            response["components"][1]["effects"]["returns"][0]["page"],
+            "http://app.test/one/9"
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn headers_and_snapshot_failure_quota_precede_protocol_work() -> TestResult {
+    oxwire::test::run(async {
+        let router = router(None, false, false).await?;
+        let request = HttpRequest::post(format!("{ORIGIN}/oxwire/update"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::empty())?;
+        assert_eq!(router.clone().oneshot(request).await?.status(), 404);
+
+        let page = page(&router, "/two", None).await?;
+        let invalid = json!({"snapshot": "not signed", "updates": {}, "calls": []});
+        for _ in 0..10 {
+            let response = send(&router, &page, &page.token, vec![invalid.clone()]).await?;
+            assert_eq!(response.status(), 419);
+        }
+        let valid = component(&page, json!({}), json!([]));
+        let limited = send(&router, &page, &page.token, vec![valid]).await?;
+        assert_eq!(limited.status(), 429);
+        Ok(())
+    })
 }
 
 #[derive(Clone, Authenticatable)]
@@ -759,53 +775,55 @@ fn auth_app(provider: OxwireServiceProvider) -> ApplicationBuilder {
         })
 }
 
-#[tokio::test]
-async fn native_authentication_redirects_like_the_real_route() -> TestResult {
-    let build = |protected| {
-        auth_app(OxwireServiceProvider::default())
-            .with_routing(move |routing, _| {
-                routing.web(move |routes| {
-                    let route = routes.get("/private", || async { tag_page() });
-                    if protected {
-                        route.middleware(Authenticate);
-                    }
-                });
-            })
-            .try_create()
-    };
-    let original = OxwireServiceProvider::router(build(false)?)
-        .await
-        .map_err(|error| error.to_string())?;
-    let page = page(&original, "/private", None).await?;
-    let current = OxwireServiceProvider::router(build(true)?)
-        .await
-        .map_err(|error| error.to_string())?;
-    let direct = current
-        .clone()
-        .oneshot(HttpRequest::get(format!("{ORIGIN}/private")).body(Body::empty())?)
-        .await?;
-    let replay = send(
-        &current,
-        &page,
-        &page.token,
-        vec![component(&page, json!({}), json!([]))],
-    )
-    .await?;
-    assert_eq!(direct.status(), 302);
-    assert_eq!(replay.status(), direct.status());
-    assert_eq!(
-        replay.headers()[header::LOCATION],
-        direct.headers()[header::LOCATION]
-    );
-    let intended = current
-        .oneshot(
-            HttpRequest::get(format!("{ORIGIN}/test-sign-in"))
-                .header(header::COOKIE, response_cookies(&replay))
-                .body(Body::empty())?,
+#[test]
+fn native_authentication_redirects_like_the_real_route() -> TestResult {
+    oxwire::test::run(async {
+        let build = |protected| {
+            auth_app(OxwireServiceProvider::default())
+                .with_routing(move |routing, _| {
+                    routing.web(move |routes| {
+                        let route = routes.get("/private", || async { tag_page() });
+                        if protected {
+                            route.middleware(Authenticate);
+                        }
+                    });
+                })
+                .try_create()
+        };
+        let original = OxwireServiceProvider::router(build(false)?)
+            .await
+            .map_err(|error| error.to_string())?;
+        let page = page(&original, "/private", None).await?;
+        let current = OxwireServiceProvider::router(build(true)?)
+            .await
+            .map_err(|error| error.to_string())?;
+        let direct = current
+            .clone()
+            .oneshot(HttpRequest::get(format!("{ORIGIN}/private")).body(Body::empty())?)
+            .await?;
+        let replay = send(
+            &current,
+            &page,
+            &page.token,
+            vec![component(&page, json!({}), json!([]))],
         )
         .await?;
-    assert_eq!(intended.headers()[header::LOCATION], format!("{ORIGIN}/private"));
-    Ok(())
+        assert_eq!(direct.status(), 302);
+        assert_eq!(replay.status(), direct.status());
+        assert_eq!(
+            replay.headers()[header::LOCATION],
+            direct.headers()[header::LOCATION]
+        );
+        let intended = current
+            .oneshot(
+                HttpRequest::get(format!("{ORIGIN}/test-sign-in"))
+                    .header(header::COOKIE, response_cookies(&replay))
+                    .body(Body::empty())?,
+            )
+            .await?;
+        assert_eq!(intended.headers()[header::LOCATION], format!("{ORIGIN}/private"));
+        Ok(())
+    })
 }
 
 #[laravel::model::model]
@@ -844,85 +862,103 @@ impl Middleware for MayEdit {
     }
 }
 
-#[tokio::test]
-async fn model_binding_and_ownership_are_checked_again_on_replay() -> TestResult {
-    let provider = OxwireServiceProvider::default()
-        .persistent_middleware([PersistentMiddleware::authorize::<MayEdit>(|request| {
-            Box::pin(authorize_edit(request))
-        })])
-        .binding_scope(
-            laravel::http::Method::GET,
-            "/scoped/{team}/{record}",
-            None,
-            BindingScope::Scoped,
-        )
-        .binding_scope(
-            laravel::http::Method::GET,
-            "/unscoped/{team}/{record:slug}",
-            None,
-            BindingScope::Unscoped,
-        );
-    let app = auth_app(provider)
-        .with_config(|config, _| {
-            let mut connection = ConnectionConfig::new("sqlite::memory:");
-            connection.max_connections = 1;
-            config.database.default = "test".into();
-            config.database.add_connection("test", connection);
-        })
-        .with_routing(|routing, _| {
-            routing.web(|routes| {
-                let page = || async { tag_page() };
-                routes
-                    .get("/default/{team}/{record:slug}", page)
-                    .middleware(MayEdit);
-                routes.get("/plain/{team}/{record}", page).middleware(MayEdit);
-                routes
-                    .get("/scoped/{team}/{record}", page)
-                    .scope_bindings()
-                    .middleware(MayEdit);
-                routes
-                    .get("/unscoped/{team}/{record:slug}", page)
-                    .without_scoped_bindings()
-                    .middleware(MayEdit);
-            });
-        })
-        .try_create()?;
-    app.scope(async || -> Result<()> {
+#[test]
+fn model_binding_and_ownership_are_checked_again_on_replay() -> TestResult {
+    oxwire::test::run(async {
+        let provider = OxwireServiceProvider::default()
+            .persistent_middleware([PersistentMiddleware::authorize::<MayEdit>(|request| {
+                Box::pin(authorize_edit(request))
+            })])
+            .binding_scope(
+                laravel::http::Method::GET,
+                "/scoped/{team}/{record}",
+                None,
+                BindingScope::Scoped,
+            )
+            .binding_scope(
+                laravel::http::Method::GET,
+                "/unscoped/{team}/{record:slug}",
+                None,
+                BindingScope::Unscoped,
+            );
+        let app = auth_app(provider)
+            .with_config(|config, _| {
+                let mut connection = ConnectionConfig::new("sqlite::memory:");
+                connection.max_connections = 1;
+                config.database.default = "test".into();
+                config.database.add_connection("test", connection);
+            })
+            .with_routing(|routing, _| {
+                routing.web(|routes| {
+                    let page = || async { tag_page() };
+                    routes
+                        .get("/default/{team}/{record:slug}", page)
+                        .middleware(MayEdit);
+                    routes.get("/plain/{team}/{record}", page).middleware(MayEdit);
+                    routes
+                        .get("/scoped/{team}/{record}", page)
+                        .scope_bindings()
+                        .middleware(MayEdit);
+                    routes
+                        .get("/unscoped/{team}/{record:slug}", page)
+                        .without_scoped_bindings()
+                        .middleware(MayEdit);
+                });
+            })
+            .try_create()?;
+        app.scope(async || -> Result<()> {
         db::query!("CREATE TABLE teams (id INTEGER PRIMARY KEY)").statement().await?;
         db::query!("CREATE TABLE records (id INTEGER PRIMARY KEY, team_id INTEGER NOT NULL, owner_id INTEGER NOT NULL, slug TEXT NOT NULL)").statement().await?;
         db::query!("INSERT INTO teams (id) VALUES (1), (2)").statement().await?;
         db::query!("INSERT INTO records (id, team_id, owner_id, slug) VALUES (9, 1, 1, 'first')").statement().await?;
         Ok(())
     }).await.map_err(|error| error.to_string())?;
-    let router = OxwireServiceProvider::router(app.clone())
+        let router = OxwireServiceProvider::router(app.clone())
+            .await
+            .map_err(|error| error.to_string())?;
+        let login = router
+            .clone()
+            .oneshot(HttpRequest::get(format!("{ORIGIN}/test-sign-in")).body(Body::empty())?)
+            .await?;
+        let session = response_cookies(&login);
+        assert!(!session.is_empty(), "login did not issue a session cookie");
+        let mut pages = Vec::new();
+        for (path, status) in [
+            ("/default/1/first", StatusCode::NOT_FOUND),
+            ("/plain/1/9", StatusCode::OK),
+            ("/scoped/1/9", StatusCode::NOT_FOUND),
+            ("/unscoped/1/first", StatusCode::OK),
+        ] {
+            let page = page(&router, path, Some(&session)).await?;
+            update(&router, &page, vec![component(&page, json!({}), json!([]))]).await?;
+            pages.push((page, status));
+        }
+
+        app.scope(async || {
+            db::query!("UPDATE records SET team_id = 2 WHERE id = 9")
+                .statement()
+                .await
+        })
         .await
         .map_err(|error| error.to_string())?;
-    let login = router
-        .clone()
-        .oneshot(HttpRequest::get(format!("{ORIGIN}/test-sign-in")).body(Body::empty())?)
-        .await?;
-    let session = response_cookies(&login);
-    assert!(!session.is_empty(), "login did not issue a session cookie");
-    let mut pages = Vec::new();
-    for (path, status) in [
-        ("/default/1/first", StatusCode::NOT_FOUND),
-        ("/plain/1/9", StatusCode::OK),
-        ("/scoped/1/9", StatusCode::NOT_FOUND),
-        ("/unscoped/1/first", StatusCode::OK),
-    ] {
-        let page = page(&router, path, Some(&session)).await?;
-        update(&router, &page, vec![component(&page, json!({}), json!([]))]).await?;
-        pages.push((page, status));
-    }
-
-    app.scope(async || {
-        db::query!("UPDATE records SET team_id = 2 WHERE id = 9")
-            .statement()
-            .await
-    })
-    .await
-    .map_err(|error| error.to_string())?;
-    for (page, status) in &pages {
+        for (page, status) in &pages {
+            let response = send(
+                &router,
+                page,
+                &page.token,
+                vec![component(page, json!({}), json!([]))],
+            )
+            .await?;
+            assert_eq!(response.status(), *status);
+        }
+        app.scope(async || {
+            db::query!("UPDATE records SET owner_id = 2 WHERE id = 9")
+                .statement()
+                .await
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+        let (page, _) = &pages[1];
         let response = send(
             &router,
             page,
@@ -930,25 +966,9 @@ async fn model_binding_and_ownership_are_checked_again_on_replay() -> TestResult
             vec![component(page, json!({}), json!([]))],
         )
         .await?;
-        assert_eq!(response.status(), *status);
-    }
-    app.scope(async || {
-        db::query!("UPDATE records SET owner_id = 2 WHERE id = 9")
-            .statement()
-            .await
+        assert_eq!(response.status(), 403);
+        Ok(())
     })
-    .await
-    .map_err(|error| error.to_string())?;
-    let (page, _) = &pages[1];
-    let response = send(
-        &router,
-        page,
-        &page.token,
-        vec![component(page, json!({}), json!([]))],
-    )
-    .await?;
-    assert_eq!(response.status(), 403);
-    Ok(())
 }
 
 struct HeaderGuard;
@@ -977,287 +997,299 @@ async fn require_member(request: &Request) -> Result<()> {
     }
 }
 
-#[tokio::test]
-async fn replayed_request_guard_supplies_the_principal_to_later_policies() -> TestResult {
-    let build = |protected| {
-        let provider = OxwireServiceProvider::default().persistent_middleware([
-            PersistentMiddleware::guard::<HeaderGuard>(),
-            PersistentMiddleware::authorize::<RequireMember>(|request| Box::pin(require_member(request))),
-        ]);
-        auth_app(provider)
-            .with_services(|services| {
-                services.instance(HeaderGuard);
+#[test]
+fn replayed_request_guard_supplies_the_principal_to_later_policies() -> TestResult {
+    oxwire::test::run(async {
+        let build = |protected| {
+            let provider = OxwireServiceProvider::default().persistent_middleware([
+                PersistentMiddleware::guard::<HeaderGuard>(),
+                PersistentMiddleware::authorize::<RequireMember>(|request| Box::pin(require_member(request))),
+            ]);
+            auth_app(provider)
+                .with_services(|services| {
+                    services.instance(HeaderGuard);
+                })
+                .with_routing(move |routing, _| {
+                    routing.web(move |routes| {
+                        let route = routes.get("/guarded", || async { tag_page() });
+                        if protected {
+                            route
+                                .middleware(Authenticate::via::<HeaderGuard>())
+                                .middleware(RequireMember);
+                        }
+                    });
+                })
+                .try_create()
+        };
+        let original = OxwireServiceProvider::router(build(false)?)
+            .await
+            .map_err(|error| error.to_string())?;
+        let page = page(&original, "/guarded", None).await?;
+        let current = OxwireServiceProvider::router(build(true)?)
+            .await
+            .map_err(|error| error.to_string())?;
+        let payload = vec![component(&page, json!({}), json!([]))];
+        let denied = send(&current, &page, &page.token, payload.clone()).await?;
+        assert_eq!(denied.status(), 302);
+
+        let authenticated = HttpRequest::post(format!("{ORIGIN}/oxwire/update"))
+            .header(header::COOKIE, &page.cookies)
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("x-livewire", "1")
+            .header("x-test-member", "present")
+            .body(Body::from(
+                json!({ "_token": page.token, "components": payload }).to_string(),
+            ))?;
+        assert_eq!(current.oneshot(authenticated).await?.status(), 200);
+        Ok(())
+    })
+}
+
+#[test]
+fn lifecycle_callbacks_are_not_actions() -> TestResult {
+    oxwire::test::run(async {
+        let router = router(None, false, false).await?;
+        let page = page(&router, "/two", None).await?;
+        for (method, status) in [("mount", 500), ("rendering", 500), ("note_changed", 419)] {
+            let request = component(
+                &page,
+                json!({}),
+                json!([{
+                    "method": method, "params": [], "metadata": {}
+                }]),
+            );
+            let response = send(&router, &page, &page.token, vec![request]).await?;
+            assert_eq!(response.status(), status, "{method}");
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn session_properties_are_typed_and_isolated_between_browser_sessions() -> TestResult {
+    oxwire::test::run(async {
+        let router = router(None, false, false).await?;
+        let alice = page(&router, "/stored", None).await?;
+        let bob = page(&router, "/stored", None).await?;
+
+        let updated = send(
+            &router,
+            &alice,
+            &alice.token,
+            vec![component(
+                &alice,
+                json!({"bucket":"_token","order":"old","amount":42}),
+                json!([]),
+            )],
+        )
+        .await?;
+        assert_eq!(updated.status(), 200);
+        let alice_cookies = response_cookies(&updated);
+        let remount = page(&router, "/stored?bucket=_token", Some(&alice_cookies)).await?;
+        let snapshot: Value = serde_json::from_str(&remount.snapshot)?;
+        assert_eq!(
+            snapshot["data"],
+            json!({"bucket":"_token","order":"old","amount":42})
+        );
+        assert_eq!(
+            remount.token, alice.token,
+            "property storage must not overwrite the CSRF token"
+        );
+
+        let remount_bob = page(&router, "/stored?bucket=_token", Some(&bob.cookies)).await?;
+        let snapshot: Value = serde_json::from_str(&remount_bob.snapshot)?;
+        assert_eq!(
+            snapshot["data"],
+            json!({"bucket":"_token","order":"new","amount":1})
+        );
+
+        let corrupt = page(&router, "/stored/corrupt", Some(&remount.cookies)).await?;
+        let snapshot: Value = serde_json::from_str(&corrupt.snapshot)?;
+        assert_eq!(snapshot["data"], json!({"bucket":"one","order":"old","amount":1}));
+        Ok(())
+    })
+}
+
+#[test]
+fn child_mount_during_update_reads_referer_query() -> TestResult {
+    oxwire::test::run(async {
+        let router = router(None, false, false).await?;
+        let parent = page(&router, "/reveal?bucket=original", None).await?;
+        let request = HttpRequest::post(format!("{ORIGIN}/oxwire/update?bucket=endpoint"))
+            .header(header::COOKIE, &parent.cookies)
+            .header(header::REFERER, format!("{ORIGIN}/reveal?bucket=referer"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("x-livewire", "1")
+            .body(Body::from(
+                json!({
+                    "_token": parent.token,
+                    "components": [component(&parent, json!({"show":true}), json!([]))]
+                })
+                .to_string(),
+            ))?;
+        let response = router.oneshot(request).await?;
+        assert_eq!(response.status(), 200);
+        let response: Value = serde_json::from_slice(&to_bytes(response.into_body(), 2_000_000).await?)?;
+        let html = response["components"][0]["effects"]["html"]
+            .as_str()
+            .ok_or("missing child HTML")?;
+        let child: Value = serde_json::from_str(&attribute(html, "wire:snapshot")?)?;
+        assert_eq!(child["data"]["bucket"], "referer");
+        let effects: Value = serde_json::from_str(&attribute(html, "wire:effects")?)?;
+        assert_eq!(effects["url"]["bucket"]["use"], "replace");
+        Ok(())
+    })
+}
+
+#[test]
+fn live_form_rules_see_siblings_and_keep_unrelated_errors() -> TestResult {
+    oxwire::test::run(async {
+        let router = router(None, false, false).await?;
+        let mut page = page(&router, "/confirm", None).await?;
+        let result = update(
+            &router,
+            &page,
+            vec![component(
+                &page,
+                json!({"form.email":"same"}),
+                json!([{"method":"seed_errors","params":[],"metadata":{}}]),
+            )],
+        )
+        .await?;
+        page.snapshot = result["components"][0]["snapshot"]
+            .as_str()
+            .ok_or("snapshot missing")?
+            .into();
+
+        let result = update(
+            &router,
+            &page,
+            vec![component(
+                &page,
+                json!({"form.confirmation":"different"}),
+                json!([{"method":"save","params":[],"metadata":{}}]),
+            )],
+        )
+        .await?;
+        page.snapshot = result["components"][0]["snapshot"]
+            .as_str()
+            .ok_or("snapshot missing")?
+            .into();
+        let snapshot: Value = serde_json::from_str(&page.snapshot)?;
+        assert_eq!(snapshot["data"]["saved"], false);
+        assert_eq!(
+            snapshot["memo"]["errors"],
+            json!({
+                "form.confirmation":["The email confirmation must match."],
+                "form.email":["An independent error."],
             })
-            .with_routing(move |routing, _| {
-                routing.web(move |routes| {
-                    let route = routes.get("/guarded", || async { tag_page() });
-                    if protected {
-                        route
-                            .middleware(Authenticate::via::<HeaderGuard>())
-                            .middleware(RequireMember);
-                    }
+        );
+        assert!(
+            result["components"][0]["effects"]["html"]
+                .as_str()
+                .is_some_and(|html| html.contains("The email confirmation must match."))
+        );
+
+        let result = update(
+            &router,
+            &page,
+            vec![component(
+                &page,
+                json!({"form.confirmation":"same"}),
+                json!([{"method":"save","params":[],"metadata":{}}]),
+            )],
+        )
+        .await?;
+        let snapshot: Value = serde_json::from_str(
+            result["components"][0]["snapshot"]
+                .as_str()
+                .ok_or("snapshot missing")?,
+        )?;
+        assert_eq!(snapshot["data"]["saved"], true);
+        assert_eq!(
+            snapshot["memo"]["errors"],
+            json!({"form.email":["An independent error."]})
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn computed_keys_scope_by_instance_or_component_share_and_expire() -> TestResult {
+    oxwire::test::run(async {
+        let app = application(OxwireServiceProvider::default())
+            .with_env("CACHE_STORE", "memory")
+            .with_routing(|routing, _| {
+                routing.web(|routes| {
+                    routes.get("/cached", || async { oxwire::view("oxwire-test::cached", ()) });
                 });
             })
-            .try_create()
-    };
-    let original = OxwireServiceProvider::router(build(false)?)
-        .await
-        .map_err(|error| error.to_string())?;
-    let page = page(&original, "/guarded", None).await?;
-    let current = OxwireServiceProvider::router(build(true)?)
-        .await
-        .map_err(|error| error.to_string())?;
-    let payload = vec![component(&page, json!({}), json!([]))];
-    let denied = send(&current, &page, &page.token, payload.clone()).await?;
-    assert_eq!(denied.status(), 302);
-
-    let authenticated = HttpRequest::post(format!("{ORIGIN}/oxwire/update"))
-        .header(header::COOKIE, &page.cookies)
-        .header(header::CONTENT_TYPE, "application/json")
-        .header("x-livewire", "1")
-        .header("x-test-member", "present")
-        .body(Body::from(
-            json!({ "_token": page.token, "components": payload }).to_string(),
-        ))?;
-    assert_eq!(current.oneshot(authenticated).await?.status(), 200);
-    Ok(())
-}
-
-#[tokio::test]
-async fn lifecycle_callbacks_are_not_actions() -> TestResult {
-    let router = router(None, false, false).await?;
-    let page = page(&router, "/two", None).await?;
-    for (method, status) in [("mount", 500), ("rendering", 500), ("note_changed", 419)] {
-        let request = component(
-            &page,
-            json!({}),
-            json!([{
-                "method": method, "params": [], "metadata": {}
-            }]),
+            .try_create()?;
+        let router = OxwireServiceProvider::router(app.clone())
+            .await
+            .map_err(|error| error.to_string())?;
+        let mut alice = page(&router, "/cached?units=2", None).await?;
+        let bob = page(&router, "/cached?units=9", None).await?;
+        assert_ne!(
+            alice.token, bob.token,
+            "test mounts need independent web sessions"
         );
-        let response = send(&router, &page, &page.token, vec![request]).await?;
-        assert_eq!(response.status(), status, "{method}");
-    }
-    Ok(())
-}
 
-#[tokio::test]
-async fn session_properties_are_typed_and_isolated_between_browser_sessions() -> TestResult {
-    let router = router(None, false, false).await?;
-    let alice = page(&router, "/stored", None).await?;
-    let bob = page(&router, "/stored", None).await?;
-
-    let updated = send(
-        &router,
-        &alice,
-        &alice.token,
-        vec![component(
+        let response = update(
+            &router,
             &alice,
-            json!({"bucket":"_token","order":"old","amount":42}),
-            json!([]),
-        )],
-    )
-    .await?;
-    assert_eq!(updated.status(), 200);
-    let alice_cookies = response_cookies(&updated);
-    let remount = page(&router, "/stored?bucket=_token", Some(&alice_cookies)).await?;
-    let snapshot: Value = serde_json::from_str(&remount.snapshot)?;
-    assert_eq!(
-        snapshot["data"],
-        json!({"bucket":"_token","order":"old","amount":42})
-    );
-    assert_eq!(
-        remount.token, alice.token,
-        "property storage must not overwrite the CSRF token"
-    );
-
-    let remount_bob = page(&router, "/stored?bucket=_token", Some(&bob.cookies)).await?;
-    let snapshot: Value = serde_json::from_str(&remount_bob.snapshot)?;
-    assert_eq!(
-        snapshot["data"],
-        json!({"bucket":"_token","order":"new","amount":1})
-    );
-
-    let corrupt = page(&router, "/stored/corrupt", Some(&remount.cookies)).await?;
-    let snapshot: Value = serde_json::from_str(&corrupt.snapshot)?;
-    assert_eq!(snapshot["data"], json!({"bucket":"one","order":"old","amount":1}));
-    Ok(())
-}
-
-#[tokio::test]
-async fn child_mount_during_update_reads_referer_query() -> TestResult {
-    let router = router(None, false, false).await?;
-    let parent = page(&router, "/reveal?bucket=original", None).await?;
-    let request = HttpRequest::post(format!("{ORIGIN}/oxwire/update?bucket=endpoint"))
-        .header(header::COOKIE, &parent.cookies)
-        .header(header::REFERER, format!("{ORIGIN}/reveal?bucket=referer"))
-        .header(header::CONTENT_TYPE, "application/json")
-        .header("x-livewire", "1")
-        .body(Body::from(
-            json!({
-                "_token": parent.token,
-                "components": [component(&parent, json!({"show":true}), json!([]))]
-            })
-            .to_string(),
-        ))?;
-    let response = router.oneshot(request).await?;
-    assert_eq!(response.status(), 200);
-    let response: Value = serde_json::from_slice(&to_bytes(response.into_body(), 2_000_000).await?)?;
-    let html = response["components"][0]["effects"]["html"]
-        .as_str()
-        .ok_or("missing child HTML")?;
-    let child: Value = serde_json::from_str(&attribute(html, "wire:snapshot")?)?;
-    assert_eq!(child["data"]["bucket"], "referer");
-    let effects: Value = serde_json::from_str(&attribute(html, "wire:effects")?)?;
-    assert_eq!(effects["url"]["bucket"]["use"], "replace");
-    Ok(())
-}
-
-#[tokio::test]
-async fn live_form_rules_see_siblings_and_keep_unrelated_errors() -> TestResult {
-    let router = router(None, false, false).await?;
-    let mut page = page(&router, "/confirm", None).await?;
-    let result = update(
-        &router,
-        &page,
-        vec![component(
-            &page,
-            json!({"form.email":"same"}),
-            json!([{"method":"seed_errors","params":[],"metadata":{}}]),
-        )],
-    )
-    .await?;
-    page.snapshot = result["components"][0]["snapshot"]
-        .as_str()
-        .ok_or("snapshot missing")?
-        .into();
-
-    let result = update(
-        &router,
-        &page,
-        vec![component(
-            &page,
-            json!({"form.confirmation":"different"}),
-            json!([{"method":"save","params":[],"metadata":{}}]),
-        )],
-    )
-    .await?;
-    page.snapshot = result["components"][0]["snapshot"]
-        .as_str()
-        .ok_or("snapshot missing")?
-        .into();
-    let snapshot: Value = serde_json::from_str(&page.snapshot)?;
-    assert_eq!(snapshot["data"]["saved"], false);
-    assert_eq!(
-        snapshot["memo"]["errors"],
-        json!({
-            "form.confirmation":["The email confirmation must match."],
-            "form.email":["An independent error."],
-        })
-    );
-    assert!(
-        result["components"][0]["effects"]["html"]
+            vec![component(&alice, json!({"units":3}), json!([]))],
+        )
+        .await?;
+        assert!(
+            response["components"][0]["effects"]["html"]
+                .as_str()
+                .is_some_and(|html| html.contains(">2|2</div>"))
+        );
+        alice.snapshot = response["components"][0]["snapshot"]
             .as_str()
-            .is_some_and(|html| html.contains("The email confirmation must match."))
-    );
+            .ok_or("snapshot missing")?
+            .into();
 
-    let result = update(
-        &router,
-        &page,
-        vec![component(
-            &page,
-            json!({"form.confirmation":"same"}),
-            json!([{"method":"save","params":[],"metadata":{}}]),
-        )],
-    )
-    .await?;
-    let snapshot: Value = serde_json::from_str(
-        result["components"][0]["snapshot"]
-            .as_str()
-            .ok_or("snapshot missing")?,
-    )?;
-    assert_eq!(snapshot["data"]["saved"], true);
-    assert_eq!(
-        snapshot["memo"]["errors"],
-        json!({"form.email":["An independent error."]})
-    );
-    Ok(())
-}
+        let response = update(&router, &bob, vec![component(&bob, json!({}), json!([]))]).await?;
+        assert!(
+            response["components"][0]["effects"]["html"]
+                .as_str()
+                .is_some_and(|html| html.contains(">9|2</div>"))
+        );
 
-#[tokio::test]
-async fn computed_keys_scope_by_instance_or_component_share_and_expire() -> TestResult {
-    let app = application(OxwireServiceProvider::default())
-        .with_env("CACHE_STORE", "memory")
-        .with_routing(|routing, _| {
-            routing.web(|routes| {
-                routes.get("/cached", || async { oxwire::view("oxwire-test::cached", ()) });
-            });
-        })
-        .try_create()?;
-    let router = OxwireServiceProvider::router(app.clone())
-        .await
-        .map_err(|error| error.to_string())?;
-    let mut alice = page(&router, "/cached?units=2", None).await?;
-    let bob = page(&router, "/cached?units=9", None).await?;
-    assert_ne!(
-        alice.token, bob.token,
-        "test mounts need independent web sessions"
-    );
-
-    let response = update(
-        &router,
-        &alice,
-        vec![component(&alice, json!({"units":3}), json!([]))],
-    )
-    .await?;
-    assert!(
-        response["components"][0]["effects"]["html"]
-            .as_str()
-            .is_some_and(|html| html.contains(">2|2</div>"))
-    );
-    alice.snapshot = response["components"][0]["snapshot"]
-        .as_str()
-        .ok_or("snapshot missing")?
-        .into();
-
-    let response = update(&router, &bob, vec![component(&bob, json!({}), json!([]))]).await?;
-    assert!(
-        response["components"][0]["effects"]["html"]
-            .as_str()
-            .is_some_and(|html| html.contains(">9|2</div>"))
-    );
-
-    let response = update(
-        &router,
-        &alice,
-        vec![component(
+        let response = update(
+            &router,
             &alice,
-            json!({}),
-            json!([{
-                "method":"wipe", "params":[], "metadata":{}
-            }]),
-        )],
-    )
-    .await?;
-    assert!(
-        response["components"][0]["effects"]["html"]
-            .as_str()
-            .is_some_and(|html| html.contains(">3|3</div>"))
-    );
+            vec![component(
+                &alice,
+                json!({}),
+                json!([{
+                    "method":"wipe", "params":[], "metadata":{}
+                }]),
+            )],
+        )
+        .await?;
+        assert!(
+            response["components"][0]["effects"]["html"]
+                .as_str()
+                .is_some_and(|html| html.contains(">3|3</div>"))
+        );
 
-    app.travel(std::time::Duration::from_secs(6));
-    let response = update(
-        &router,
-        &bob,
-        vec![component(&bob, json!({"units":8}), json!([]))],
-    )
-    .await?;
-    assert!(
-        response["components"][0]["effects"]["html"]
-            .as_str()
-            .is_some_and(|html| html.contains(">8|8</div>"))
-    );
-    Ok(())
+        app.travel(std::time::Duration::from_secs(6));
+        let response = update(
+            &router,
+            &bob,
+            vec![component(&bob, json!({"units":8}), json!([]))],
+        )
+        .await?;
+        assert!(
+            response["components"][0]["effects"]["html"]
+                .as_str()
+                .is_some_and(|html| html.contains(">8|8</div>"))
+        );
+        Ok(())
+    })
 }
 
 #[oxwire::component(
@@ -1456,258 +1488,270 @@ fn action(method: &str, params: Value) -> Value {
     json!({"method": method, "params": params, "metadata": {}})
 }
 
-#[tokio::test]
-async fn bundled_json_errors_preserve_status_and_action_index() -> TestResult {
-    let router = effects_router().await?;
-    let page = page(&router, "/actions", None).await?;
-    let initial: Value = serde_json::from_str(&page.snapshot)?;
-    assert_eq!(initial["memo"]["release"], "o3-a-2-p1");
-    assert_eq!(initial["memo"]["isolate"], true);
-    assert_eq!(
-        initial["memo"]["json"],
-        json!(["forbidden", "internal_error", "not_found", "invalid"])
-    );
-    assert_eq!(
-        initial["memo"]["async"],
-        json!(["forbidden", "add", "internal_error", "not_found", "invalid"])
-    );
-    assert!(initial["memo"]["kids"].is_object());
-    let result = update(
-        &router,
-        &page,
-        vec![component(
-            &page,
-            json!({}),
-            json!([
-                action("add", json!([3])),
-                action("forbidden", json!([])),
-                action("internal_error", json!([])),
-                action("not_found", json!([])),
-                action("not_found", json!([1])),
-                action("invalid", json!([])),
-                action("session_side_effect", json!([])),
-                action("add", json!({"count": 2})),
-            ]),
-        )],
-    )
-    .await?;
-    let result = &result["components"][0];
-    let snapshot: Value = serde_json::from_str(result["snapshot"].as_str().ok_or("snapshot missing")?)?;
-    assert_eq!(snapshot["data"], json!({"value": 5, "protected_calls": 0}));
-    assert_eq!(snapshot["memo"]["kids"], initial["memo"]["kids"]);
-    assert_eq!(snapshot["memo"]["children"], initial["memo"]["children"]);
-    assert_eq!(snapshot["memo"]["errors"], json!([]));
-    let effects = &result["effects"];
-    assert_eq!(
-        effects["returns"],
-        json!([3, null, null, null, null, null, false, 5])
-    );
-    assert_eq!(
-        effects["returnsMeta"],
-        json!({
-            "1": {"status": 403}, "2": {"status": 500},
-            "3": {"status": 404},
-            "4": {"status": 500},
-            "5": {"errors": {"form.confirmation": ["The email confirmation must match."]}},
-        })
-    );
-    assert!(!effects.as_object().ok_or("effects missing")?.contains_key("html"));
-    assert_eq!(effects["js"]["client_only"], "return 7");
-
-    for (method, status) in [
-        ("add", 419),
-        ("listen", 419),
-        ("client_only", 419),
-        ("forbidden_normal", 403),
-        ("large_download", 413),
-    ] {
-        let input = component(&page, json!({}), json!([action(method, json!([]))]));
+#[test]
+fn bundled_json_errors_preserve_status_and_action_index() -> TestResult {
+    oxwire::test::run(async {
+        let router = effects_router().await?;
+        let page = page(&router, "/actions", None).await?;
+        let initial: Value = serde_json::from_str(&page.snapshot)?;
+        assert_eq!(initial["memo"]["release"], "o3-a-2-p1");
+        assert_eq!(initial["memo"]["isolate"], true);
         assert_eq!(
-            send(&router, &page, &page.token, vec![input]).await?.status(),
-            status,
-            "{method}"
+            initial["memo"]["json"],
+            json!(["forbidden", "internal_error", "not_found", "invalid"])
         );
-    }
-    Ok(())
-}
-
-#[tokio::test]
-async fn persistence_rejects_signed_snapshots_from_both_intermediate_formats() -> TestResult {
-    let router = effects_router().await?;
-    let page = page(&router, "/actions", None).await?;
-    let keys = oxwire::SnapshotKeys::new(b"0123456789abcdef0123456789abcdef", &[])?;
-    let snapshot = keys.verify(&page.snapshot)?;
-    assert_eq!(snapshot.memo().release, "o3-a-2-p1");
-    for release in ["o2-a-2-p1", "o3-a-2"] {
-        let mut memo = snapshot.memo().clone();
-        memo.release = release.to_owned();
-        let signed = keys.sign(&memo, snapshot.child_hints(), snapshot.encoded_data())?;
-        assert!(keys.verify(&signed).is_ok());
-        let response = send(
+        assert_eq!(
+            initial["memo"]["async"],
+            json!(["forbidden", "add", "internal_error", "not_found", "invalid"])
+        );
+        assert!(initial["memo"]["kids"].is_object());
+        let result = update(
             &router,
             &page,
-            &page.token,
-            vec![json!({"snapshot": signed, "updates": {}, "calls": []})],
+            vec![component(
+                &page,
+                json!({}),
+                json!([
+                    action("add", json!([3])),
+                    action("forbidden", json!([])),
+                    action("internal_error", json!([])),
+                    action("not_found", json!([])),
+                    action("not_found", json!([1])),
+                    action("invalid", json!([])),
+                    action("session_side_effect", json!([])),
+                    action("add", json!({"count": 2})),
+                ]),
+            )],
         )
         .await?;
-        assert_eq!(response.status().as_u16(), 419, "{release}");
-    }
-    Ok(())
-}
-
-#[tokio::test]
-async fn listener_binding_and_download_effects() -> TestResult {
-    let router = effects_router().await?;
-    let page = page(&router, "/actions", None).await?;
-    let result = update(
-        &router,
-        &page,
-        vec![component(
-            &page,
-            json!({}),
-            json!([
-                action("__dispatch", json!(["update.0", {"amount": 4}])),
-                action("__dispatch", json!(["update.4", [3]])),
-                action("download", json!([])),
-            ]),
-        )],
-    )
-    .await?;
-    let effects = &result["components"][0]["effects"];
-    assert_eq!(
-        effects["download"],
-        json!({"name":"bytes.bin", "contentType":"application/octet-stream", "content":"AP8="})
-    );
-    assert!(effects["html"].as_str().ok_or("no HTML")?.contains(">7"));
-    for (params, status) in [(json!(["unknown", []]), 500), (json!(["update.0", 1]), 404)] {
-        let input = component(&page, json!({}), json!([action("__dispatch", params)]));
+        let result = &result["components"][0];
+        let snapshot: Value = serde_json::from_str(result["snapshot"].as_str().ok_or("snapshot missing")?)?;
+        assert_eq!(snapshot["data"], json!({"value": 5, "protected_calls": 0}));
+        assert_eq!(snapshot["memo"]["kids"], initial["memo"]["kids"]);
+        assert_eq!(snapshot["memo"]["children"], initial["memo"]["children"]);
+        assert_eq!(snapshot["memo"]["errors"], json!([]));
+        let effects = &result["effects"];
         assert_eq!(
-            send(&router, &page, &page.token, vec![input]).await?.status(),
-            status
+            effects["returns"],
+            json!([3, null, null, null, null, null, false, 5])
         );
-    }
-    Ok(())
+        assert_eq!(
+            effects["returnsMeta"],
+            json!({
+                "1": {"status": 403}, "2": {"status": 500},
+                "3": {"status": 404},
+                "4": {"status": 500},
+                "5": {"errors": {"form.confirmation": ["The email confirmation must match."]}},
+            })
+        );
+        assert!(!effects.as_object().ok_or("effects missing")?.contains_key("html"));
+        assert_eq!(effects["js"]["client_only"], "return 7");
+
+        for (method, status) in [
+            ("add", 419),
+            ("listen", 419),
+            ("client_only", 419),
+            ("forbidden_normal", 403),
+            ("large_download", 413),
+        ] {
+            let input = component(&page, json!({}), json!([action(method, json!([]))]));
+            assert_eq!(
+                send(&router, &page, &page.token, vec![input]).await?.status(),
+                status,
+                "{method}"
+            );
+        }
+        Ok(())
+    })
 }
 
-#[tokio::test]
-async fn full_page_model_locale_layout_and_mount_redirect() -> TestResult {
-    let router = effects_router().await?;
-    let path = "/page/entry/4";
-    let response = router
-        .clone()
-        .oneshot(HttpRequest::get(format!("{ORIGIN}{path}")).body(Body::empty())?)
+#[test]
+fn persistence_rejects_signed_snapshots_from_both_intermediate_formats() -> TestResult {
+    oxwire::test::run(async {
+        let router = effects_router().await?;
+        let page = page(&router, "/actions", None).await?;
+        let keys = oxwire::SnapshotKeys::new(b"0123456789abcdef0123456789abcdef", &[])?;
+        let snapshot = keys.verify(&page.snapshot)?;
+        assert_eq!(snapshot.memo().release, "o3-a-2-p1");
+        for release in ["o2-a-2-p1", "o3-a-2"] {
+            let mut memo = snapshot.memo().clone();
+            memo.release = release.to_owned();
+            let signed = keys.sign(&memo, snapshot.child_hints(), snapshot.encoded_data())?;
+            assert!(keys.verify(&signed).is_ok());
+            let response = send(
+                &router,
+                &page,
+                &page.token,
+                vec![json!({"snapshot": signed, "updates": {}, "calls": []})],
+            )
+            .await?;
+            assert_eq!(response.status().as_u16(), 419, "{release}");
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn listener_binding_and_download_effects() -> TestResult {
+    oxwire::test::run(async {
+        let router = effects_router().await?;
+        let page = page(&router, "/actions", None).await?;
+        let result = update(
+            &router,
+            &page,
+            vec![component(
+                &page,
+                json!({}),
+                json!([
+                    action("__dispatch", json!(["update.0", {"amount": 4}])),
+                    action("__dispatch", json!(["update.4", [3]])),
+                    action("download", json!([])),
+                ]),
+            )],
+        )
         .await?;
-    assert_eq!(response.headers()[header::PRAGMA], "no-cache");
-    let cookies = response_cookies(&response);
-    let status = response.status();
-    let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
-    assert_eq!(status, 200, "{html}");
-    assert!(html.contains("<title>A full page</title>"), "{html}");
-    assert!(html.contains("<header><b>Hello</b></header>"), "{html}");
-    assert!(html.contains(">Hello|4</section>"), "{html}");
-    let mounted = Page {
-        cookies,
-        token: attribute(&html, "data-csrf")?,
-        snapshot: attribute(&html, "wire:snapshot")?,
-    };
-    let snapshot: Value = serde_json::from_str(&mounted.snapshot)?;
-    assert_eq!(snapshot["memo"]["locale"], "nl");
-    let updated = update(
-        &router,
-        &mounted,
-        vec![component(
-            &mounted,
-            json!({}),
-            json!([action("language", json!([]))]),
-        )],
-    )
-    .await?;
-    assert_eq!(updated["components"][0]["effects"]["returns"], json!(["nl"]));
-    let moved = update(
-        &router,
-        &mounted,
-        vec![component(
-            &mounted,
-            json!({}),
-            json!([action("back_to_self", json!([]))]),
-        )],
-    )
-    .await?;
-    assert_eq!(
-        moved["components"][0]["effects"]["redirect"],
-        format!("{ORIGIN}{path}")
-    );
-    for (path, status) in [("/page/entry/0", 302), ("/page/missing/4", 404)] {
+        let effects = &result["components"][0]["effects"];
+        assert_eq!(
+            effects["download"],
+            json!({"name":"bytes.bin", "contentType":"application/octet-stream", "content":"AP8="})
+        );
+        assert!(effects["html"].as_str().ok_or("no HTML")?.contains(">7"));
+        for (params, status) in [(json!(["unknown", []]), 500), (json!(["update.0", 1]), 404)] {
+            let input = component(&page, json!({}), json!([action("__dispatch", params)]));
+            assert_eq!(
+                send(&router, &page, &page.token, vec![input]).await?.status(),
+                status
+            );
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn full_page_model_locale_layout_and_mount_redirect() -> TestResult {
+    oxwire::test::run(async {
+        let router = effects_router().await?;
+        let path = "/page/entry/4";
         let response = router
             .clone()
             .oneshot(HttpRequest::get(format!("{ORIGIN}{path}")).body(Body::empty())?)
             .await?;
-        assert_eq!(response.status(), status);
-        if status == 302 {
-            assert_eq!(response.headers()[header::LOCATION], "/two");
-        }
-    }
-    Ok(())
-}
-
-#[tokio::test]
-async fn flash_is_kept_only_for_an_update_redirect() -> TestResult {
-    let router = effects_router().await?;
-    for (redirect, text) in [(false, "missing"), (true, "saved")] {
-        let mounted = page(&router, "/actions", None).await?;
-        let response = send(
+        assert_eq!(response.headers()[header::PRAGMA], "no-cache");
+        let cookies = response_cookies(&response);
+        let status = response.status();
+        let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
+        assert_eq!(status, 200, "{html}");
+        assert!(html.contains("<title>A full page</title>"), "{html}");
+        assert!(html.contains("<header><b>Hello</b></header>"), "{html}");
+        assert!(html.contains(">Hello|4</section>"), "{html}");
+        let mounted = Page {
+            cookies,
+            token: attribute(&html, "data-csrf")?,
+            snapshot: attribute(&html, "wire:snapshot")?,
+        };
+        let snapshot: Value = serde_json::from_str(&mounted.snapshot)?;
+        assert_eq!(snapshot["memo"]["locale"], "nl");
+        let updated = update(
             &router,
             &mounted,
-            &mounted.token,
             vec![component(
                 &mounted,
                 json!({}),
-                json!([action("flash", json!([redirect])),]),
+                json!([action("language", json!([]))]),
             )],
         )
         .await?;
-        assert_eq!(response.status(), 200);
-        let cookies = response_cookies(&response);
-        let result: Value = serde_json::from_slice(&to_bytes(response.into_body(), 2_000_000).await?)?;
-        let effects = &result["components"][0]["effects"];
-        if redirect {
-            assert_eq!(effects["redirect"], "/flash-status");
-            assert_eq!(effects["redirectUsingNavigate"], true);
-            assert!(effects.get("html").is_none());
-        } else {
-            assert!(effects["html"].is_string());
+        assert_eq!(updated["components"][0]["effects"]["returns"], json!(["nl"]));
+        let moved = update(
+            &router,
+            &mounted,
+            vec![component(
+                &mounted,
+                json!({}),
+                json!([action("back_to_self", json!([]))]),
+            )],
+        )
+        .await?;
+        assert_eq!(
+            moved["components"][0]["effects"]["redirect"],
+            format!("{ORIGIN}{path}")
+        );
+        for (path, status) in [("/page/entry/0", 302), ("/page/missing/4", 404)] {
+            let response = router
+                .clone()
+                .oneshot(HttpRequest::get(format!("{ORIGIN}{path}")).body(Body::empty())?)
+                .await?;
+            assert_eq!(response.status(), status);
+            if status == 302 {
+                assert_eq!(response.headers()[header::LOCATION], "/two");
+            }
         }
-        let response = router
-            .clone()
-            .oneshot(
-                HttpRequest::get(format!("{ORIGIN}/flash-status"))
-                    .header(header::COOKIE, cookies)
-                    .body(Body::empty())?,
-            )
-            .await?;
-        assert_eq!(to_bytes(response.into_body(), 1024).await?, text);
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
-#[tokio::test]
-async fn redirect_can_keep_rendering_enabled() -> TestResult {
-    let router = effects_router_with_render_on_redirect(true).await?;
-    let mounted = page(&router, "/actions", None).await?;
-    let response = update(
-        &router,
-        &mounted,
-        vec![component(
+#[test]
+fn flash_is_kept_only_for_an_update_redirect() -> TestResult {
+    oxwire::test::run(async {
+        let router = effects_router().await?;
+        for (redirect, text) in [(false, "missing"), (true, "saved")] {
+            let mounted = page(&router, "/actions", None).await?;
+            let response = send(
+                &router,
+                &mounted,
+                &mounted.token,
+                vec![component(
+                    &mounted,
+                    json!({}),
+                    json!([action("flash", json!([redirect])),]),
+                )],
+            )
+            .await?;
+            assert_eq!(response.status(), 200);
+            let cookies = response_cookies(&response);
+            let result: Value = serde_json::from_slice(&to_bytes(response.into_body(), 2_000_000).await?)?;
+            let effects = &result["components"][0]["effects"];
+            if redirect {
+                assert_eq!(effects["redirect"], "/flash-status");
+                assert_eq!(effects["redirectUsingNavigate"], true);
+                assert!(effects.get("html").is_none());
+            } else {
+                assert!(effects["html"].is_string());
+            }
+            let response = router
+                .clone()
+                .oneshot(
+                    HttpRequest::get(format!("{ORIGIN}/flash-status"))
+                        .header(header::COOKIE, cookies)
+                        .body(Body::empty())?,
+                )
+                .await?;
+            assert_eq!(to_bytes(response.into_body(), 1024).await?, text);
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn redirect_can_keep_rendering_enabled() -> TestResult {
+    oxwire::test::run(async {
+        let router = effects_router_with_render_on_redirect(true).await?;
+        let mounted = page(&router, "/actions", None).await?;
+        let response = update(
+            &router,
             &mounted,
-            json!({}),
-            json!([action("flash", json!([true])),]),
-        )],
-    )
-    .await?;
-    let effects = &response["components"][0]["effects"];
-    assert_eq!(effects["redirect"], "/flash-status");
-    assert!(effects["html"].is_string());
-    Ok(())
+            vec![component(
+                &mounted,
+                json!({}),
+                json!([action("flash", json!([true])),]),
+            )],
+        )
+        .await?;
+        let effects = &response["components"][0]["effects"];
+        assert_eq!(effects["redirect"], "/flash-status");
+        assert!(effects["html"].is_string());
+        Ok(())
+    })
 }
 
 #[oxwire::component(template = r#"<div><span>{{ count }}</span>
@@ -1723,77 +1767,80 @@ struct EffectSites {
     count: u32,
 }
 
-#[tokio::test]
-async fn blade_effect_keys_follow_template_sites_not_rendered_bodies() -> TestResult {
-    let router = effects_router().await?;
-    let response = router
-        .clone()
-        .oneshot(HttpRequest::get(format!("{ORIGIN}/effect-sites")).body(Body::empty())?)
-        .await?;
-    assert_eq!(response.status(), StatusCode::OK);
-    let cookies = response_cookies(&response);
-    let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
-    assert_eq!(html.matches(r#"name="effect-site""#).count(), 1);
-    let token = attribute(&html, "data-csrf")?;
-    let mut pages = Vec::new();
-    let mut snapshots = Vec::new();
-    for (count, root) in html.split("<div ").skip(1).enumerate() {
-        let snapshot = attribute(root, "wire:snapshot")?;
-        let effects: Value = serde_json::from_str(&attribute(root, "wire:effects")?)?;
-        let scripts = effects["scripts"].as_object().ok_or("missing scripts")?;
-        assert_eq!(
-            scripts.values().filter_map(Value::as_str).collect::<Vec<_>>(),
-            [
-                format!("<script>first({count})</script>"),
-                "<script>same()</script>".into(),
-                "<script>same()</script>".into(),
-                format!("<script>explicit({count})</script>"),
-            ]
-        );
-        let explicit = "key-a7937b64b8caa58f03721bb6bacf5c78cb235febe0e70b1b84cd99541461a08e";
-        assert!(scripts.contains_key(explicit));
-        let state: Value = serde_json::from_str(&snapshot)?;
-        assert_eq!(
-            state["memo"]["scripts"],
-            json!(scripts.keys().collect::<Vec<_>>())
-        );
-        snapshots.push(state);
-        pages.push(Page {
-            snapshot,
-            token: token.clone(),
-            cookies: cookies.clone(),
-        });
-    }
-    assert_eq!(pages.len(), 2);
-    assert_ne!(snapshots[0]["memo"]["id"], snapshots[1]["memo"]["id"]);
-    assert_eq!(snapshots[0]["memo"]["scripts"], snapshots[1]["memo"]["scripts"]);
+#[test]
+fn blade_effect_keys_follow_template_sites_not_rendered_bodies() -> TestResult {
+    oxwire::test::run(async {
+        let router = effects_router().await?;
+        let response = router
+            .clone()
+            .oneshot(HttpRequest::get(format!("{ORIGIN}/effect-sites")).body(Body::empty())?)
+            .await?;
+        assert_eq!(response.status(), StatusCode::OK);
+        let cookies = response_cookies(&response);
+        let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
+        assert_eq!(html.matches(r#"name="effect-site""#).count(), 1);
+        let token = attribute(&html, "data-csrf")?;
+        let mut pages = Vec::new();
+        let mut snapshots = Vec::new();
+        for (count, root) in html.split("<div ").skip(1).enumerate() {
+            let snapshot = attribute(root, "wire:snapshot")?;
+            let effects: Value = serde_json::from_str(&attribute(root, "wire:effects")?)?;
+            let scripts = effects["scripts"].as_object().ok_or("missing scripts")?;
+            assert_eq!(
+                scripts.values().filter_map(Value::as_str).collect::<Vec<_>>(),
+                [
+                    format!("<script>first({count})</script>"),
+                    "<script>same()</script>".into(),
+                    "<script>same()</script>".into(),
+                    format!("<script>explicit({count})</script>"),
+                ]
+            );
+            let explicit = "key-a7937b64b8caa58f03721bb6bacf5c78cb235febe0e70b1b84cd99541461a08e";
+            assert!(scripts.contains_key(explicit));
+            let state: Value = serde_json::from_str(&snapshot)?;
+            assert_eq!(
+                state["memo"]["scripts"],
+                json!(scripts.keys().collect::<Vec<_>>())
+            );
+            snapshots.push(state);
+            pages.push(Page {
+                snapshot,
+                token: token.clone(),
+                cookies: cookies.clone(),
+            });
+        }
+        assert_eq!(pages.len(), 2);
+        assert_ne!(snapshots[0]["memo"]["id"], snapshots[1]["memo"]["id"]);
+        assert_eq!(snapshots[0]["memo"]["scripts"], snapshots[1]["memo"]["scripts"]);
 
-    let result = update(
-        &router,
-        &pages[0],
-        pages
-            .iter()
-            .map(|page| component(page, json!({"count": 2}), json!([])))
-            .collect(),
-    )
-    .await?;
-    assert_eq!(result["assets"], json!([]));
-    let components = result["components"].as_array().ok_or("missing components")?;
-    assert_eq!(components.len(), snapshots.len());
-    for (component, before) in components.iter().zip(snapshots) {
-        let effects = &component["effects"];
-        assert!(effects["scripts"].is_null());
-        assert!(
-            effects["html"]
-                .as_str()
-                .ok_or("missing HTML")?
-                .contains(">2</span>")
-        );
-        let after: Value = serde_json::from_str(component["snapshot"].as_str().ok_or("missing snapshot")?)?;
-        assert_eq!(after["memo"]["scripts"], before["memo"]["scripts"]);
-        assert_eq!(after["memo"]["assets"], before["memo"]["assets"]);
-    }
-    Ok(())
+        let result = update(
+            &router,
+            &pages[0],
+            pages
+                .iter()
+                .map(|page| component(page, json!({"count": 2}), json!([])))
+                .collect(),
+        )
+        .await?;
+        assert_eq!(result["assets"], json!([]));
+        let components = result["components"].as_array().ok_or("missing components")?;
+        assert_eq!(components.len(), snapshots.len());
+        for (component, before) in components.iter().zip(snapshots) {
+            let effects = &component["effects"];
+            assert!(effects["scripts"].is_null());
+            assert!(
+                effects["html"]
+                    .as_str()
+                    .ok_or("missing HTML")?
+                    .contains(">2</span>")
+            );
+            let after: Value =
+                serde_json::from_str(component["snapshot"].as_str().ok_or("missing snapshot")?)?;
+            assert_eq!(after["memo"]["scripts"], before["memo"]["scripts"]);
+            assert_eq!(after["memo"]["assets"], before["memo"]["assets"]);
+        }
+        Ok(())
+    })
 }
 
 #[oxwire::component(template = r#"<main>
@@ -1834,78 +1881,80 @@ impl NamespaceChild {
     }
 }
 
-#[tokio::test]
-async fn namespace_tags_share_props_slots_keys_and_model_binding_and_finalize_document_order() -> TestResult {
-    let router = router(None, false, false).await?;
-    let router = &router;
-    let read = |path: &'static str| async move {
-        let request = HttpRequest::get(format!("{ORIGIN}{path}")).body(Body::empty())?;
-        let response = router.clone().oneshot(request).await?;
-        assert_eq!(response.status(), 200);
-        let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
-        assert!(!html.contains("oxwire-effect:"));
-        assert!(html.contains("5|from parent|"));
-        assert!(html.contains("8||"));
-        assert!(html.contains(r#"class="wide""#));
-        assert!(html.contains("Heading"));
-        assert!(html.contains("Body"));
-        let asset_at = |part| {
-            html.find(&format!(r#"name="asset-{part}""#))
-                .unwrap_or_else(|| panic!("missing asset-{part}"))
+#[test]
+fn namespace_tags_share_props_slots_keys_and_model_binding_and_finalize_document_order() -> TestResult {
+    oxwire::test::run(async {
+        let router = router(None, false, false).await?;
+        let router = &router;
+        let read = |path: &'static str| async move {
+            let request = HttpRequest::get(format!("{ORIGIN}{path}")).body(Body::empty())?;
+            let response = router.clone().oneshot(request).await?;
+            assert_eq!(response.status(), 200);
+            let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
+            assert!(!html.contains("oxwire-effect:"));
+            assert!(html.contains("5|from parent|"));
+            assert!(html.contains("8||"));
+            assert!(html.contains(r#"class="wide""#));
+            assert!(html.contains("Heading"));
+            assert!(html.contains("Body"));
+            let asset_at = |part| {
+                html.find(&format!(r#"name="asset-{part}""#))
+                    .unwrap_or_else(|| panic!("missing asset-{part}"))
+            };
+            assert!(
+                asset_at("first") < asset_at("child") && asset_at("child") < asset_at("last"),
+                "{html}"
+            );
+            assert_eq!(html.matches(r#"name="asset-child""#).count(), 1);
+            let mut children = Vec::new();
+            for section in html.split("<section ").skip(1) {
+                let (section, _) = section.split_once("</section>").ok_or("section end")?;
+                let stable = ["wire:snapshot", "wire:id"].into_iter().try_fold(
+                    section.to_owned(),
+                    |mut text, field| {
+                        let pattern = format!(r#"{field}=""#);
+                        let start = text.find(&pattern).ok_or("missing generated attribute")? + pattern.len();
+                        let end = start + text[start..].find('"').ok_or("attribute end")?;
+                        text.replace_range(start..end, "<generated>");
+                        Ok::<_, Box<dyn std::error::Error + Send + Sync>>(text)
+                    },
+                )?;
+                let stable = stable.split("<!--[if ").fold(String::new(), |mut markup, part| {
+                    // Slot pairing tokens incorporate random parent and child IDs.
+                    // Compare the authenticated slot records below, and retain every
+                    // other byte of the rendered child.
+                    if let Some((_, rest)) = part.split_once("]><![endif]-->") {
+                        markup.push_str(rest);
+                    } else {
+                        markup.push_str(part);
+                    }
+                    markup
+                });
+                let snapshot: Value = serde_json::from_str(&attribute(section, "wire:snapshot")?)?;
+                let memo = &snapshot["memo"];
+                children.push(json!({
+                    "html": stable,
+                    "data": snapshot["data"],
+                    "attributes": memo["attributes"],
+                    "bindings": memo["bindings"],
+                    "key": memo["parent"][1],
+                    "slots": memo["slots"].as_array().into_iter().flatten().map(|slot| {
+                        json!([slot["name"], slot["content"]])
+                    }).collect::<Vec<_>>(),
+                }));
+            }
+            Ok::<_, Box<dyn std::error::Error + Send + Sync>>(children)
         };
-        assert!(
-            asset_at("first") < asset_at("child") && asset_at("child") < asset_at("last"),
-            "{html}"
-        );
-        assert_eq!(html.matches(r#"name="asset-child""#).count(), 1);
-        let mut children = Vec::new();
-        for section in html.split("<section ").skip(1) {
-            let (section, _) = section.split_once("</section>").ok_or("section end")?;
-            let stable = ["wire:snapshot", "wire:id"].into_iter().try_fold(
-                section.to_owned(),
-                |mut text, field| {
-                    let pattern = format!(r#"{field}=""#);
-                    let start = text.find(&pattern).ok_or("missing generated attribute")? + pattern.len();
-                    let end = start + text[start..].find('"').ok_or("attribute end")?;
-                    text.replace_range(start..end, "<generated>");
-                    Ok::<_, Box<dyn std::error::Error>>(text)
-                },
-            )?;
-            let stable = stable.split("<!--[if ").fold(String::new(), |mut markup, part| {
-                // Slot pairing tokens incorporate random parent and child IDs.
-                // Compare the authenticated slot records below, and retain every
-                // other byte of the rendered child.
-                if let Some((_, rest)) = part.split_once("]><![endif]-->") {
-                    markup.push_str(rest);
-                } else {
-                    markup.push_str(part);
-                }
-                markup
-            });
-            let snapshot: Value = serde_json::from_str(&attribute(section, "wire:snapshot")?)?;
-            let memo = &snapshot["memo"];
-            children.push(json!({
-                "html": stable,
-                "data": snapshot["data"],
-                "attributes": memo["attributes"],
-                "bindings": memo["bindings"],
-                "key": memo["parent"][1],
-                "slots": memo["slots"].as_array().into_iter().flatten().map(|slot| {
-                    json!([slot["name"], slot["content"]])
-                }).collect::<Vec<_>>(),
-            }));
-        }
-        Ok::<_, Box<dyn std::error::Error>>(children)
-    };
-    let modern = read("/namespace-new").await?;
-    let legacy = read("/namespace-old").await?;
-    assert_eq!(modern, legacy);
-    assert_eq!(modern.len(), 2);
-    assert_eq!(modern[0]["bindings"], json!({ "text": "value" }));
-    assert_eq!(modern[0]["data"], json!({ "amount": 5, "value": "from parent" }));
-    assert_eq!(modern[0]["key"], json!(oxwire::encode_child_key("child")));
-    assert_eq!(modern[1]["key"], json!(oxwire::encode_child_key("second")));
-    Ok(())
+        let modern = read("/namespace-new").await?;
+        let legacy = read("/namespace-old").await?;
+        assert_eq!(modern, legacy);
+        assert_eq!(modern.len(), 2);
+        assert_eq!(modern[0]["bindings"], json!({ "text": "value" }));
+        assert_eq!(modern[0]["data"], json!({ "amount": 5, "value": "from parent" }));
+        assert_eq!(modern[0]["key"], json!(oxwire::encode_child_key("child")));
+        assert_eq!(modern[1]["key"], json!(oxwire::encode_child_key("second")));
+        Ok(())
+    })
 }
 
 #[oxwire::component(view = "oxwire-test::stack-parent")]
@@ -2030,10 +2079,7 @@ async fn stack_router(iterations: usize) -> TestResult<axum::Router> {
                 routes.get("/stacks-mismatch", || async {
                     oxwire::view("oxwire-test::stack-mismatch", ())
                 });
-                routes.get("/stacks-budget-discovery", || async {
-                    oxwire::view("oxwire-test::stack-budget", json!({"first":2,"second":1}))
-                });
-                routes.get("/stacks-budget-final", || async {
+                routes.get("/stacks-budget", || async {
                     oxwire::view("oxwire-test::stack-budget", json!({"first":1,"second":1}))
                 });
             });
@@ -2051,115 +2097,114 @@ async fn stack_response(router: &axum::Router, path: &str) -> TestResult<axum::r
         .await?)
 }
 
-#[tokio::test]
-async fn page_stacks_follow_template_order_and_share_once_across_nested_components() -> TestResult {
-    let router = stack_router(100).await?;
-    let response = stack_response(&router, "/stacks").await?;
-    let status = response.status();
-    let cookies = response_cookies(&response);
-    let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
-    assert_eq!(status, StatusCode::OK, "{html}");
-    let expected =
-        "[prepend-two][prepend-one][before][after][child-one][push-once][child-two][leaf-one][leaf-two]";
-    assert!(
-        html.contains(&format!(r#"<output id="stacks">{expected}</output>"#)),
-        "{html}"
-    );
-    let (_, after) = html
-        .split_once(r#"<output id="after">"#)
-        .ok_or("missing later yield")?;
-    assert!(after.contains("[leaf-late]"), "{html}");
-    assert_eq!(html.matches("<b>once body</b>").count(), 1);
-    assert!(!html.contains("[lazy-mounted]"));
-    assert!(html.contains("lazy placeholder"));
-
-    let (_, article) = html.split_once("<article ").ok_or("missing child")?;
-    let page = Page {
-        token: attribute(&html, "data-csrf")?,
-        snapshot: attribute(article, "wire:snapshot")?,
-        cookies,
-    };
-    let result = update(
-        &router,
-        &page,
-        vec![component(
-            &page,
-            json!({}),
-            json!([action("increment", json!([]))]),
-        )],
-    )
-    .await?;
-    let update = result["components"][0]["effects"]["html"]
-        .as_str()
-        .ok_or("missing HTML")?;
-    assert!(update.contains(">1</button>"), "{update}");
-    assert!(!update.contains("[child-one]"));
-    assert_eq!(result["assets"], json!([]));
-    Ok(())
-}
-
-#[tokio::test]
-async fn full_page_component_mounts_its_tree_before_the_layout() -> TestResult {
-    let router = stack_router(100).await?;
-    let response = stack_response(&router, "/stacks-full").await?;
-    let status = response.status();
-    let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
-    assert_eq!(status, StatusCode::OK, "{html}");
-    assert!(
-        html.contains(
-            "<head>[prepend-two][prepend-one][child-one][push-once][child-two][leaf-one][leaf-two]"
-        ),
-        "{html}"
-    );
-    assert_eq!(html.matches("<b>once body</b>").count(), 1);
-    Ok(())
-}
-
-#[tokio::test]
-async fn different_tag_site_during_replay_fails_closed() -> TestResult {
-    let router = stack_router(100).await?;
-    assert_eq!(
-        stack_response(&router, "/stacks-mismatch").await?.status(),
-        StatusCode::INTERNAL_SERVER_ERROR
-    );
-    Ok(())
-}
-
-#[tokio::test]
-async fn unrecorded_page_obeys_debug_or_release_fallback() -> TestResult {
-    let router = stack_router(100).await?;
-    let response = stack_response(&router, "/stacks-bare").await?;
-    if cfg!(debug_assertions) {
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-    } else {
-        assert_eq!(response.status(), StatusCode::OK);
+#[test]
+fn page_stacks_follow_template_order_and_share_once_across_nested_components() -> TestResult {
+    oxwire::test::run(async {
+        let router = stack_router(100).await?;
+        let response = stack_response(&router, "/stacks").await?;
+        let status = response.status();
+        let cookies = response_cookies(&response);
         let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
+        assert_eq!(status, StatusCode::OK, "{html}");
+        let expected =
+            "[prepend-two][prepend-one][before][after][child-one][push-once][child-two][leaf-one][leaf-two]";
         assert!(
-            html.contains(r#"<output id="stacks">[before][after]</output>"#),
+            html.contains(&format!(r#"<output id="stacks">{expected}</output>"#)),
             "{html}"
         );
-    }
-    Ok(())
+        let (_, after) = html
+            .split_once(r#"<output id="after">"#)
+            .ok_or("missing later yield")?;
+        assert!(after.contains("[leaf-late]"), "{html}");
+        assert_eq!(html.matches("<b>once body</b>").count(), 1);
+        assert!(!html.contains("[lazy-mounted]"));
+        assert!(html.contains("lazy placeholder"));
+
+        let (_, article) = html.split_once("<article ").ok_or("missing child")?;
+        let page = Page {
+            token: attribute(&html, "data-csrf")?,
+            snapshot: attribute(article, "wire:snapshot")?,
+            cookies,
+        };
+        let result = update(
+            &router,
+            &page,
+            vec![component(
+                &page,
+                json!({}),
+                json!([action("increment", json!([]))]),
+            )],
+        )
+        .await?;
+        let update = result["components"][0]["effects"]["html"]
+            .as_str()
+            .ok_or("missing HTML")?;
+        assert!(update.contains(">1</button>"), "{update}");
+        assert!(!update.contains("[child-one]"));
+        assert_eq!(result["assets"], json!([]));
+        Ok(())
+    })
 }
 
-#[tokio::test]
-async fn discovery_and_final_render_have_separate_iteration_allowances() -> TestResult {
-    use std::sync::atomic::Ordering;
-    let router = stack_router(1).await?;
-    assert_eq!(
-        stack_response(&router, "/stacks-budget-discovery")
-            .await?
-            .status(),
-        StatusCode::INTERNAL_SERVER_ERROR
-    );
-    let after_discovery_failure = BUDGET_HOOKS.load(Ordering::Relaxed);
-    assert!(after_discovery_failure <= 1);
-    assert_eq!(
-        stack_response(&router, "/stacks-budget-final").await?.status(),
-        StatusCode::INTERNAL_SERVER_ERROR
-    );
-    assert_eq!(BUDGET_HOOKS.load(Ordering::Relaxed) - after_discovery_failure, 2);
-    Ok(())
+#[test]
+fn full_page_component_mounts_its_tree_before_the_layout() -> TestResult {
+    oxwire::test::run(async {
+        let router = stack_router(100).await?;
+        let response = stack_response(&router, "/stacks-full").await?;
+        let status = response.status();
+        let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
+        assert_eq!(status, StatusCode::OK, "{html}");
+        assert!(
+            html.contains(
+                "<head>[prepend-two][prepend-one][child-one][push-once][child-two][leaf-one][leaf-two]"
+            ),
+            "{html}"
+        );
+        assert_eq!(html.matches("<b>once body</b>").count(), 1);
+        Ok(())
+    })
+}
+
+#[test]
+fn a_view_expression_is_evaluated_once() -> TestResult {
+    oxwire::test::run(async {
+        let router = stack_router(100).await?;
+        let first = stack_response(&router, "/stacks-mismatch").await?;
+        let second = stack_response(&router, "/stacks-mismatch").await?;
+        assert_eq!(first.status(), StatusCode::OK);
+        assert_eq!(second.status(), StatusCode::OK);
+        let first = to_bytes(first.into_body(), 2_000_000).await?;
+        let second = to_bytes(second.into_body(), 2_000_000).await?;
+        let first = std::str::from_utf8(&first)?;
+        let second = std::str::from_utf8(&second)?;
+        assert!(first.contains(">old</i>"), "{first}");
+        assert!(second.contains(">new</i>"), "{second}");
+        Ok(())
+    })
+}
+
+#[test]
+fn an_unadmitted_view_cannot_mount() -> TestResult {
+    oxwire::test::run(async {
+        let router = stack_router(100).await?;
+        let response = stack_response(&router, "/stacks-bare").await?;
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        Ok(())
+    })
+}
+
+#[test]
+fn parent_and_child_spend_the_same_iteration_allowance() -> TestResult {
+    oxwire::test::run(async {
+        use std::sync::atomic::Ordering;
+        let router = stack_router(1).await?;
+        assert_eq!(
+            stack_response(&router, "/stacks-budget").await?.status(),
+            StatusCode::INTERNAL_SERVER_ERROR
+        );
+        assert_eq!(BUDGET_HOOKS.load(Ordering::Relaxed), 1);
+        Ok(())
+    })
 }
 
 #[oxwire::component(template = r#"<aside>{{ count }}</aside>
@@ -2176,110 +2221,114 @@ struct FinderTarget {
 #[derive(Serialize, Deserialize, Default)]
 struct FinderHost {}
 
-#[tokio::test]
-async fn finder_names_are_consistent_in_dynamic_tags_named_pages_and_updates() -> TestResult {
-    let provider = OxwireServiceProvider::default()
-        .resolve_missing_component(|_| None)
-        .resolve_missing_component(|name| (name == "finder-fallback").then_some("finder-target"));
-    let app = application(provider)
-        .with_config(|config, _| {
-            config
-                .section_mut::<oxwire::OxwireConfig>()
-                .component_aliases
-                .insert("pages::old.inbox".into(), "finder-target".into());
-        })
-        .with_routing(|routing, _| {
-            routing.web(|routes| {
-                routes.get(
-                    "/finder-host",
-                    oxwire::page::<FinderHost>()
-                        .layout("oxwire-test::lazy-layout")
-                        .handler(),
-                );
-                routes.get(
-                    "/finder-alias",
-                    oxwire::page_named("pages::old/⚡inbox")
-                        .layout("oxwire-test::lazy-layout")
-                        .handler(),
-                );
-                routes.get(
-                    "/finder-fallback",
-                    oxwire::page_named("finder-fallback")
-                        .layout("oxwire-test::lazy-layout")
-                        .handler(),
-                );
-            });
-        })
-        .try_create()?;
-    let router = OxwireServiceProvider::router(app)
-        .await
-        .map_err(|error| error.to_string())?;
-    let stylesheet = router
-        .clone()
-        .oneshot(HttpRequest::get(format!("{ORIGIN}/oxwire/css/pages---old--inbox.css")).body(Body::empty())?)
-        .await?;
-    assert_eq!(stylesheet.status(), StatusCode::OK);
-    let css = String::from_utf8(to_bytes(stylesheet.into_body(), 2_000_000).await?.to_vec())?;
-    assert!(css.contains(r#"[wire\:name="pages::old.inbox"]"#), "{css}");
+#[test]
+fn finder_names_are_consistent_in_dynamic_tags_named_pages_and_updates() -> TestResult {
+    oxwire::test::run(async {
+        let provider = OxwireServiceProvider::default()
+            .resolve_missing_component(|_| None)
+            .resolve_missing_component(|name| (name == "finder-fallback").then_some("finder-target"));
+        let app = application(provider)
+            .with_config(|config, _| {
+                config
+                    .section_mut::<oxwire::OxwireConfig>()
+                    .component_aliases
+                    .insert("pages::old.inbox".into(), "finder-target".into());
+            })
+            .with_routing(|routing, _| {
+                routing.web(|routes| {
+                    routes.get(
+                        "/finder-host",
+                        oxwire::page::<FinderHost>()
+                            .layout("oxwire-test::lazy-layout")
+                            .handler(),
+                    );
+                    routes.get(
+                        "/finder-alias",
+                        oxwire::page_named("pages::old/⚡inbox")
+                            .layout("oxwire-test::lazy-layout")
+                            .handler(),
+                    );
+                    routes.get(
+                        "/finder-fallback",
+                        oxwire::page_named("finder-fallback")
+                            .layout("oxwire-test::lazy-layout")
+                            .handler(),
+                    );
+                });
+            })
+            .try_create()?;
+        let router = OxwireServiceProvider::router(app)
+            .await
+            .map_err(|error| error.to_string())?;
+        let stylesheet = router
+            .clone()
+            .oneshot(
+                HttpRequest::get(format!("{ORIGIN}/oxwire/css/pages---old--inbox.css")).body(Body::empty())?,
+            )
+            .await?;
+        assert_eq!(stylesheet.status(), StatusCode::OK);
+        let css = String::from_utf8(to_bytes(stylesheet.into_body(), 2_000_000).await?.to_vec())?;
+        assert!(css.contains(r#"[wire\:name="pages::old.inbox"]"#), "{css}");
 
-    let response = router
-        .clone()
-        .oneshot(HttpRequest::get(format!("{ORIGIN}/finder-host")).body(Body::empty())?)
-        .await?;
-    assert_eq!(response.status(), StatusCode::OK);
-    let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
-    for (path, name) in [
-        ("/finder-alias", "pages::old.inbox"),
-        ("/finder-fallback", "finder-fallback"),
-    ] {
-        assert!(html.contains(&format!(r#"wire:name="{name}""#)), "{html}");
-        let page = page(&router, path, None).await?;
-        let initial: Value = serde_json::from_str(&page.snapshot)?;
-        assert_eq!(initial["memo"]["name"], name);
-        let result = update(
-            &router,
-            &page,
-            vec![component(&page, json!({"count": 4}), json!([]))],
+        let response = router
+            .clone()
+            .oneshot(HttpRequest::get(format!("{ORIGIN}/finder-host")).body(Body::empty())?)
+            .await?;
+        assert_eq!(response.status(), StatusCode::OK);
+        let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
+        for (path, name) in [
+            ("/finder-alias", "pages::old.inbox"),
+            ("/finder-fallback", "finder-fallback"),
+        ] {
+            assert!(html.contains(&format!(r#"wire:name="{name}""#)), "{html}");
+            let page = page(&router, path, None).await?;
+            let initial: Value = serde_json::from_str(&page.snapshot)?;
+            assert_eq!(initial["memo"]["name"], name);
+            let result = update(
+                &router,
+                &page,
+                vec![component(&page, json!({"count": 4}), json!([]))],
+            )
+            .await?;
+            let snapshot: Value = serde_json::from_str(
+                result["components"][0]["snapshot"]
+                    .as_str()
+                    .ok_or("missing snapshot")?,
+            )?;
+            assert_eq!(snapshot["memo"]["name"], name);
+            assert_eq!(snapshot["data"]["count"], 4);
+        }
+        let old_page = page(&router, "/finder-alias", None).await?;
+        let retargeted = application(OxwireServiceProvider::default())
+            .with_config(|config, _| {
+                config
+                    .section_mut::<oxwire::OxwireConfig>()
+                    .component_aliases
+                    .insert("pages::old.inbox".into(), "bundle-child".into());
+            })
+            .with_routing(|routing, _| {
+                routing.web(|routes| {
+                    routes.get(
+                        "/finder-alias",
+                        oxwire::page_named("pages::old.inbox")
+                            .layout("oxwire-test::lazy-layout")
+                            .handler(),
+                    );
+                });
+            })
+            .try_create()?;
+        let retargeted = OxwireServiceProvider::router(retargeted)
+            .await
+            .map_err(|error| error.to_string())?;
+        // Same component release and state shape, but a different registered component.
+        let result = send(
+            &retargeted,
+            &old_page,
+            &old_page.token,
+            vec![component(&old_page, json!({"count": 7}), json!([]))],
         )
         .await?;
-        let snapshot: Value = serde_json::from_str(
-            result["components"][0]["snapshot"]
-                .as_str()
-                .ok_or("missing snapshot")?,
-        )?;
-        assert_eq!(snapshot["memo"]["name"], name);
-        assert_eq!(snapshot["data"]["count"], 4);
-    }
-    let old_page = page(&router, "/finder-alias", None).await?;
-    let retargeted = application(OxwireServiceProvider::default())
-        .with_config(|config, _| {
-            config
-                .section_mut::<oxwire::OxwireConfig>()
-                .component_aliases
-                .insert("pages::old.inbox".into(), "bundle-child".into());
-        })
-        .with_routing(|routing, _| {
-            routing.web(|routes| {
-                routes.get(
-                    "/finder-alias",
-                    oxwire::page_named("pages::old.inbox")
-                        .layout("oxwire-test::lazy-layout")
-                        .handler(),
-                );
-            });
-        })
-        .try_create()?;
-    let retargeted = OxwireServiceProvider::router(retargeted)
-        .await
-        .map_err(|error| error.to_string())?;
-    // Same component release and state shape, but a different registered component.
-    let result = send(
-        &retargeted,
-        &old_page,
-        &old_page.token,
-        vec![component(&old_page, json!({"count": 7}), json!([]))],
-    )
-    .await?;
-    assert_eq!(result.status(), 419);
-    Ok(())
+        assert_eq!(result.status(), 419);
+        Ok(())
+    })
 }

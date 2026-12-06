@@ -262,8 +262,13 @@ async fn check(router: axum::Router) -> std::result::Result<(), Box<dyn std::err
     Ok(())
 }
 
-#[tokio::main]
-async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
+fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
+    let mut builder = tokio::runtime::Builder::new_multi_thread();
+    builder.enable_all();
+    oxwire::build_runtime(builder, 512)?.block_on(serve())
+}
+
+async fn serve() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let storage = tempfile::tempdir()?;
     if std::env::var_os("OXWIRE_DEMO_CHECK").is_some() {
         let router = router("http://localhost", storage.path().to_owned())

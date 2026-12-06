@@ -131,6 +131,7 @@ mod page;
 mod pagination;
 mod provider;
 mod routes;
+mod runtime;
 mod view_sources;
 
 /// Detect a Livewire request signal, regardless of route, MIME type or header value.
@@ -145,16 +146,23 @@ pub fn has_livewire_header(request: &laravel::http::Request) -> bool {
     request.headers().contains_key("x-livewire")
 }
 
-pub use config::{BindMode, DiscoveryBudget, OxwireConfig};
-pub use page::{Page, page, page_named, recorded_view, view};
+pub use config::{BindMode, OxwireConfig};
+pub use page::{Page, PageView, page, page_named, view};
 pub use pagination::{PaginationTheme, Paginators};
 pub use provider::OxwireServiceProvider;
 pub use routes::{BindingScope, PersistentMiddleware, PersistentPolicy};
+pub use runtime::{RenderRuntime, build_runtime, spawn_blocking};
 
 #[cfg(fuzzing)]
 #[doc(hidden)]
 pub mod fuzzing;
 #[cfg(feature = "testing")]
 pub mod test;
+#[cfg(not(feature = "testing"))]
+/// Run tests on the same kind of Tokio runtime used for Oxwire requests.
+pub mod test {
+    pub use crate::runtime::run_test as run;
+}
+
 #[cfg(feature = "testing")]
 pub use test::test;

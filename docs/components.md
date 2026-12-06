@@ -70,20 +70,19 @@ Use `@assets` or `@script` for markup or scripts that need to reach the
 browser on an update. Updates do not rerender the outer layout.
 
 Return `oxwire::view("dashboard", data)` instead of Laravel's ordinary view
-helper for Blade routes that embed Oxwire tags. To preserve custom response view
-settings, pass the built Laravel view to `oxwire::recorded_view(view)`.
-Full-page routes made with `oxwire::page()` do not need either wrapper.
-On an unrecorded Blade response with Oxwire tags, debug builds report an error.
-Release builds log a warning and mount the children without sharing layout stacks.
+helper for Blade routes that embed Oxwire tags. Apply `.with_status()`,
+`.with_header()`, and `.fragment()` to that response. Laravel view-test
+metadata stays on the response. Full-page routes made with `oxwire::page()`
+already use the inline renderer. An ordinary Laravel view cannot mount an
+Oxwire tag without admission.
 
-On full page loads the templates render twice. Creators and composers also run
-twice for replayed views, so keep them free of side effects. Component mount,
-view data loading, and lifecycle hooks still run once. The `rendered` hook
-receives discovery HTML, before the final pass applies shared stacks and once
-keys.
-Both passes must reach the same component tags. If a nondeterministic helper
-or a shared once block changes which tags are reached, Oxwire reports a render
-error instead of mounting a different child.
+A child mounts and finishes where Blade reaches its tag, before the next
+sibling runs. Templates, creators, and composers run once per view render.
+`rendered` receives the original HTML with the component's `wire:id` and
+`wire:name`. It sees completed children and reused children as empty stubs.
+The component's own snapshot, effects, key, and render decorations such as
+`wire:ref` are not in the hook argument. Stacks and once keys are shared across
+components, but sections captured in a child cannot be yielded by its parent.
 
 The demo's counter shows an inline view. Its book table uses a named
 view and an async `with` query. See [getting started](getting-started.md).

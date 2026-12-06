@@ -117,22 +117,42 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
     let quota_key = format!("oxwire:snapshot:{client}");
     let quota = Limit::per(10, Duration::from_secs(600));
     rate_limit::check(&quota_key, quota).await??;
-    let parse = |bytes| {
-        UpdateRequest::parse(bytes, &runtime.config.payload).map_err(|error| {
-            if matches!(error, Error::Call) && laravel::config().app.debug {
-                laravel::abort_with(500, "Invalid Oxwire call structure")
-            } else {
-                protocol(error)
-            }
-        })
-    };
-    let mut input = parse(&raw)?;
+    let input = parse_update(&raw, &runtime.config)?;
+    let admission = runtime.admission.get().ok_or_else(|| laravel::abort(500))?;
+    admission
+        .run(process_update(
+            &runtime, request, origin, client, raw, input, &quota_key, quota,
+        ))
+        .await
+}
+
+fn parse_update(bytes: &[u8], config: &crate::OxwireConfig) -> Result<UpdateRequest> {
+    UpdateRequest::parse(bytes, &config.payload).map_err(|error| {
+        if matches!(error, Error::Call) && laravel::config().app.debug {
+            laravel::abort_with(500, "Invalid Oxwire call structure")
+        } else {
+            protocol(error)
+        }
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn process_update(
+    runtime: &Arc<Runtime>,
+    request: Request,
+    origin: String,
+    client: std::net::IpAddr,
+    raw: Bytes,
+    mut input: UpdateRequest,
+    quota_key: &str,
+    quota: Limit,
+) -> Result<Response> {
     if !runtime.request_hooks.is_empty() {
         for hook in &runtime.request_hooks {
             hook(&raw, &mut input)?;
         }
         let rewritten = serde_json::to_vec(&input).map_err(|_| protocol(Error::Dehydrate))?;
-        input = parse(&rewritten)?;
+        input = parse_update(&rewritten, &runtime.config)?;
     }
 
     // Authenticate every snapshot before authorizing routes or running any
@@ -143,7 +163,7 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
         let snapshot = match runtime.keys()?.verify(&component.snapshot) {
             Ok(snapshot) => snapshot,
             Err(Error::Checksum) => {
-                rate_limit::attempt(&quota_key, quota).await??;
+                rate_limit::attempt(quota_key, quota).await??;
                 tracing::warn!("Oxwire snapshot authentication failed");
                 return Err(protocol(Error::Checksum));
             }
@@ -258,7 +278,7 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
     let order = render_order(&verified)?;
 
     let render = Render {
-        runtime: &runtime,
+        runtime,
         budget: Arc::new(Budget::new(&runtime.config)),
         request: &parts,
         security_request: None,
@@ -269,7 +289,7 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
         jiff::tz::TimeZone::get(&runtime.config.timezone).map_err(|error| laravel::Error::new(500, error))?;
     for (entry, component) in registry.iter().zip(&input.components) {
         oxwire_core::with_date_timezone(zone.clone(), || {
-            validate_update_inputs(entry, &component.updates, &runtime)
+            validate_update_inputs(entry, &component.updates, runtime)
         })?;
     }
     let mut prepared = crate::model::hydrate(|| {
@@ -392,7 +412,7 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
         // SupportReactiveProps::provide (MIT): hydrate sees the new value,
         // updating sees the old value, and updated sees the new value again.
         for (name, old, new) in reactive_updates {
-            let path = checked_path(&name, &runtime)?;
+            let path = checked_path(&name, runtime)?;
             set_server(instance.as_mut(), &name, old)?;
             instance.hook(Lifecycle::Updating(&path, &new), &mut cx).await?;
             set_server(instance.as_mut(), &name, new)?;
@@ -401,10 +421,10 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
 
         // Livewire 4.4.11 checks, invokes updating, and writes each path
         // in order. Its updated callbacks are deferred until all writes finish.
-        let literals = expand_form_updates(instance.as_ref(), &mut component.updates, &runtime)?;
+        let literals = expand_form_updates(instance.as_ref(), &mut component.updates, runtime)?;
         let mut paths = Vec::with_capacity(component.updates.len());
         for (name, value) in &component.updates {
-            let path = checked_path(name, &runtime)?;
+            let path = checked_path(name, runtime)?;
             if path
                 .segments()
                 .first()
@@ -510,7 +530,7 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
                     // searching its action table.
                     method if lifecycle_method(method) => return Err(laravel::abort(500)),
                     "_startUpload" | "_finishUpload" | "_uploadErrored" | "_removeUpload" => {
-                        crate::upload::call(entry, instance.as_mut(), &runtime, &memo, &mut cx, &call).await?
+                        crate::upload::call(entry, instance.as_mut(), runtime, &memo, &mut cx, &call).await?
                     }
                     _ => instance.call(&mut cx, call).await?,
                 }
@@ -525,9 +545,15 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
         if all_renderless || removed_by_parent {
             cx.skip_render();
         }
-        let (html, hints, instance) = render
-            .update(entry, instance, &mut cx, &mut memo, &retained, lazy_mounted)
-            .await?;
+        let (html, hints, instance) = render.update(
+            runtime.clone(),
+            entry,
+            instance,
+            &mut cx,
+            &mut memo,
+            retained,
+            lazy_mounted,
+        )?;
         if html.is_some() {
             for (key, old) in &snapshot.memo().kids {
                 if memo.kids.get(key).is_none_or(|new| new.id != old.id) {
