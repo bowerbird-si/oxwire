@@ -11,13 +11,27 @@ selector.
 Place `#[on("notice")]` on a method in a `#[oxwire::actions]` block.
 A named payload field `message` maps to a Rust argument of that name.
 The demo targets its notice receiver and changes the rendered text in
-the listener. A listener can be private.
+the listener. In Livewire 4.4.11, a public listener method is also callable by
+method name. Oxwire now matches that behavior for `pub` methods, even if the
+current event subscription does not match. Authorize the operation inside
+the listener or use `#[authorize(...)]` to protect both entry points.
+Remove `pub` from existing
+`#[on]` methods that should remain event-only. A private attributed method
+is an Oxwire extension and still checks the current event name.
 
-Use a field in a pattern such as `#[on("notice.{topic}")]` to listen for
-an instance-specific event name. Echo names such as
+Use a pattern such as `#[on("notice.{topic}.{channel}")]` to listen for
+an instance-specific event name with one or more placeholders. A missing
+or null component property fails resolution. Echo names such as
 `echo-private:orders,Notice` use the Livewire client's Echo integration.
-Set up Echo and channel authorization separately. Arbitrary runtime
-listener lists are not implemented.
+Set up Echo and channel authorization separately.
+
+For a runtime listener list, define `get_listeners(&self)` inside the
+actions block. It returns `Vec<(String, &'static str)>` of event and public
+action names. For example, return
+`vec![(format!("notice.{}", self.topic), "receive")]`. An attribute for
+the same pattern takes precedence. The server checks its current listener
+list before dispatching an event to a listener. The browser only registers listeners on
+initial mount or after a lazy component has mounted.
 
 Use `@saved="refresh_list"` on a child mount to react in the parent when
 the child dispatches `saved`. In JavaScript, the existing

@@ -70,6 +70,15 @@ jobs:
           assert.deepEqual(current, recorded);
           JS
           done
+      - name: Compare dynamic event placeholders against native Livewire
+        run: |
+          php conformance/php/event-placeholders-oracle.php > "$RUNNER_TEMP/oxwire-event-placeholders.json"
+          cmp conformance/native/event-placeholders/nullable.json "$RUNNER_TEMP/oxwire-event-placeholders.json"
+      - name: Compare literal wildcard validation against Laravel and Livewire
+        run: |
+          php conformance/php/literal-validation-oracle.php > "$RUNNER_TEMP/oxwire-literal-validation.json"
+          cmp conformance/native/literal-validation/wildcards.json "$RUNNER_TEMP/oxwire-literal-validation.json"
+          cargo test --locked -p oxwire --lib literal_wildcard_validation_matches_laravel_and_livewire
       - name: Record and compare native PHP view modules
         run: |
           php conformance/php/view-preparation-oracle.php > "$RUNNER_TEMP/oxwire-wp4-view-modules.json"

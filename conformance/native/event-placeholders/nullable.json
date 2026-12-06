@@ -1,0 +1,10 @@
+{
+    "false_property": "optional.",
+    "null_entry": "entry.",
+    "null_property": null,
+    "missing_entry": null,
+    "null_collection_entry": "collection.",
+    "null_dynamic_array_entry": "dynamic.",
+    "null_nested_array_entry": "nested.",
+    "null_dynamic_object_property": null
+}

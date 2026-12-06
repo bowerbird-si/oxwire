@@ -19,8 +19,20 @@ Put content between the mount tags for the default slot and use
 `<oxwire:slot name="caption">…</oxwire:slot>` for a named slot.
 The `<x-oxwire-…>` and `<x-oxwire-slot>` forms work the same way. The child
 prints `{{ slot }}` or `{{ slot_caption }}`. Slot content is rendered
-in the parent's scope. Forward unconsumed attributes with
-`<section {{ attributes }}>`.
+in the parent's scope. Only unclaimed scalar attributes go in the signed
+attribute bag. Known fields and mount parameters are consumed as props.
+Use `<section {{ attributes }}>` to print the bag, or use
+`{{ oxwireAttributes({ class: 'card' }) }}` to merge defaults. The defaults
+map accepts only `class`, `id`, `role`, `title` and `tabindex`. Unsupported
+names fail rendering. In particular, Livewire reads some `data-*` attributes
+as request or navigation settings. Put `data-*`, `aria-*`, and other attribute
+names directly in a trusted template or on the component tag, where you
+can still bind values to a fixed name. Evaluated `@oxwire(name, props)`
+maps and bags spread onto component tags can supply declared fields and mount
+parameters only. They cannot choose new HTML attribute names or mount directives.
+Use named attributes on the tag to forward attributes. The helper escapes
+attribute values. A supplied value wins over an ordinary default. Default and supplied
+classes are combined. False and null attributes do not render.
 
 Use `lazy` on the tag or `#[oxwire::component(lazy)]` to mount the
 component when it enters the viewport. `lazy="on-load"` and `defer`

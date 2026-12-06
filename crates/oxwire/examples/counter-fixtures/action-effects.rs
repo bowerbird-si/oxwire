@@ -54,7 +54,7 @@ impl ActionEffects {
 
     #[json]
     pub async fn invalid(&mut self, #[cx] cx: &mut Cx) -> Result<()> {
-        cx.validate(&Input { title: String::new() }).await
+        cx.validate(&Input { title: String::new() }).await.map(|_| ())
     }
 
     #[json]

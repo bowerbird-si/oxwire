@@ -14,7 +14,17 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   Replace `#[tokio::test]` and `#[laravel::test]` with plain `#[test]`
   and wrap the test body in `oxwire::test::run`.
 
+- Evaluated mount maps and attribute spreads accept declared props only.
+  Move forwarded HTML attributes, keys and mount directives onto the
+  component tag. Existing signed snapshots expire so they cannot replay
+  attributes admitted by the previous policy.
+
 ### Added
+
+- Validate components and their forms together, or validate one wildcard
+  path with runtime rules, message and label overrides, and after callbacks.
+- Declare runtime event listeners and merge component attributes with
+  `oxwireAttributes(defaults)`.
 
 - Add the opt-in `oxwire.work_limit` and `oxwire::render_hook_view` for Blade views
   rendered inside lifecycle hooks and actions.
@@ -65,6 +75,32 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ### Changed
 
+- **Breaking:** **Security.** Public `#[on]` listeners are client-callable
+  actions, matching Livewire 4.4.11. A caller can invoke the method without
+  dispatching its event, so authorize inside the listener or attach
+  `#[authorize(...)]`. Remove `pub` to keep an existing listener event-only.
+- **Breaking:** Awaiting `Cx::validate` or `Cx::validate_only` now returns
+  a map of validated values. Use `.await.map(|_| ())` if returning directly
+  from an action that still returns `Result<()>`.
+- **Breaking:** `ValidationErrors` is insertion-ordered. Construct it with
+  `ValidationErrors::from([...])` or convert an existing map with
+  `into_iter().collect()`. Errors without a component property no longer
+  survive into the next snapshot.
+- **Breaking:** Manual `Rules` implementations replace `__rules` and
+  `__tagged_rules` with `definitions() -> ValidationRules`. Stored validation
+  builders borrow their input until awaited or dropped. Bind temporary inputs
+  to a local and move state mutations outside that borrow.
+- **Breaking:** Explicit validation now requires `Rules` on the input so
+  preparation, messages and labels are available. For plain data, wrap it
+  in a named struct that derives `Serialize` and `Rules`.
+- **Breaking:** Feature hooks that match `Lifecycle::Updated(path)` now
+  match `Lifecycle::Updated(path, value)`. The `Hooks::updated` signature
+  is unchanged. Attributed write hooks can opt into the incoming value and
+  relative key.
+- **Breaking:** `oxwireAttributes` defaults accept only `class`, `id`,
+  `role`, `title` and `tabindex`. Move `data-*`, `aria-*` and other names
+  to trusted template markup or a component tag.
+- Validated list results no longer retain unchecked siblings.
 - **Breaking:** Blade limits now span the entire update bundle instead of resetting
   for each root. Before the response is committed, Blade limit errors return 413
   where they previously returned 500.

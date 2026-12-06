@@ -105,7 +105,7 @@ impl Panel {
     }
 
     pub async fn validate_form(&mut self, #[cx] cx: &mut Cx) -> Result<()> {
-        cx.validate(self).await
+        cx.validate(self).await.map(|_| ())
     }
 
     pub async fn browser(&mut self, #[cx] cx: &mut Cx) -> Result<Value> {

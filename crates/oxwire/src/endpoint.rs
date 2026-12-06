@@ -328,9 +328,11 @@ async fn process_update(
             && component.updates.is_empty()
             && component.calls.iter().all(|call| call.method == "$commit")
             && seed.as_ref().is_some_and(|seed| {
-                current
-                    .iter()
-                    .all(|(name, old)| seed.props.get(name).unwrap_or(&Value::Null) == old)
+                current.iter().all(|(name, old)| {
+                    // PHP compares ordinary parent values against dehydrated data.
+                    // A synthesized collection is a tuple, never the plain array.
+                    !old.is_array() && !old.is_object() && seed.props.get(name).unwrap_or(&Value::Null) == old
+                })
             })
         {
             responses[index] = Some(ComponentResponse::Skipped { id: memo.id });
@@ -389,10 +391,13 @@ async fn process_update(
                 .await?;
             memo.extra.insert("lazyLoaded".into(), Value::Bool(true));
             memo.extra.shift_remove("lazyIsolated");
-            if props.is_empty() {
-                memo.extra.shift_remove("attributes");
-            } else {
-                memo.extra.insert("attributes".into(), Value::Object(props));
+            if memo.extra.shift_remove("mountPropsOnly").is_none() {
+                if let Some(Value::Array(forwarded)) = memo.extra.shift_remove("forwardedMountProps") {
+                    for name in forwarded.iter().filter_map(Value::as_str) {
+                        props.shift_remove(name);
+                    }
+                }
+                crate::page::keep_scalar_attributes(&mut memo, &mut cx, props);
             }
             true
         } else {
@@ -415,8 +420,8 @@ async fn process_update(
             let path = checked_path(&name, runtime)?;
             set_server(instance.as_mut(), &name, old)?;
             instance.hook(Lifecycle::Updating(&path, &new), &mut cx).await?;
-            set_server(instance.as_mut(), &name, new)?;
-            instance.hook(Lifecycle::Updated(&path), &mut cx).await?;
+            set_server(instance.as_mut(), &name, new.clone())?;
+            instance.hook(Lifecycle::Updated(&path, &new), &mut cx).await?;
         }
 
         // Livewire 4.4.11 checks, invokes updating, and writes each path
@@ -442,22 +447,30 @@ async fn process_update(
             let Some(approved) = approved else {
                 continue;
             };
+            let bound = if let Some((inner, _)) = &model_seed {
+                let current = instance
+                    .get(&checked_path(inner, runtime)?)
+                    .map_err(crate::component::property_error)?;
+                Some((inner, current))
+            } else {
+                None
+            };
             instance
                 .hook(Lifecycle::Updating(&path, &approved.hook_value), &mut cx)
                 .await?;
+            let hook_value = approved.hook_value.clone();
             oxwire_core::with_date_timezone(zone.clone(), || instance.set_approved(&path, approved))
                 .map_err(crate::component::property_error)?;
-            paths.push(path);
+            paths.push((path, hook_value, bound));
         }
-        for path in &paths {
-            if let Some((inner, value)) = &model_seed
-                && path.segments().first() == Some(&inner.as_str())
-            {
-                // BaseModelable::update (MIT). A stale browser write must
-                // not undo an update seeded by the parent in this bundle.
-                set_server(instance.as_mut(), inner, value.clone())?;
+        for (path, hook_value, bound) in paths {
+            if let Some((inner, value)) = bound {
+                // BaseModelable::update (MIT) runs before the lifecycle finisher.
+                set_server(instance.as_mut(), inner, value)?;
             }
-            instance.hook(Lifecycle::Updated(path), &mut cx).await?;
+            instance
+                .hook(Lifecycle::Updated(&path, &hook_value), &mut cx)
+                .await?;
         }
         let calls = component.calls;
         let mut returns = Vec::with_capacity(calls.len());

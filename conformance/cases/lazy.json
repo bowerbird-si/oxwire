@@ -4,7 +4,10 @@
   "steps": [
     { "idle": true, "updates": 1 },
     { "text": "#lazy-value", "equals": "Deferred" },
-    { "text": "#lazy-slot", "equals": "From the parent" }
+    { "text": "#lazy-slot", "equals": "From the parent" },
+    { "component": "lazy-value", "dispatchEvent": "loaded.Deferred", "payload": { "text": "Received after mount" } },
+    { "idle": true, "updates": 2 },
+    { "text": "#lazy-value", "equals": "Received after mount" }
   ],
   "negative": {
     "checks": ["lazy-checksum"]

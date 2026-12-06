@@ -1,16 +1,49 @@
 # Validation and forms
 
-Derive validation rules on a component or a nested form and validate it before using the browser's input.
+Declare field rules on a component or form, then validate the submitted values before using them in an action.
 
-A form is a normal Rust struct. Derive `Serialize`, `Deserialize`,
-`Wire` and `oxwire::Rules`. Add field rules such as
-`#[rules(required, max_length(120))]`. Use `message(required, "Enter a task.")`
-to replace the rule's message. Give the component a `form` field of that
-type.
+Use `#[oxwire::form]` on a named struct with `Default`, `Serialize` and
+`Deserialize`. The form macro supplies the wire codec. Derive
+`oxwire::Rules` for validation. A non-optional form starts with its Rust
+default and hydrates from the component snapshot.
+
+```rust
+use oxwire::prelude::*;
+
+#[oxwire::form]
+#[derive(Default, Serialize, Deserialize, oxwire::Rules)]
+struct TaskForm {
+    #[validate(message(required, "Enter a task."), max_length(120))]
+    title: String,
+}
+
+#[oxwire::component]
+#[derive(Default, Serialize, Deserialize)]
+struct Tasks {
+    form: TaskForm,
+}
+
+#[oxwire::actions]
+impl Tasks {
+    pub async fn add(&mut self, #[cx] cx: &mut Cx) -> Result<()> {
+        let data = cx.validate_component(self).await?;
+        // Use data["title"] to save the validated title.
+        let _ = data;
+        Ok(())
+    }
+}
+```
+
+`validate_component` combines all declared forms and the component's own rules.
+The result is a map of validated values. Form data is merged in order, then
+the component's data, so a root field wins when names overlap. Errors from a
+form keep their component prefix. Use
+`cx.validate(&self.form).prefix("form")` to validate only the form, or
+`cx.validate_component_only("form.title", self)` for a single field.
 
 ```blade
 <form wire:submit="add">
-    <label>New task <input wire:model="form.title"></label>
+    <label>New task <input wire:model.live="form.title"></label>
     <button>Add</button>
     <!--[if BLOCK]><![endif]-->
     @error('form.title')
@@ -20,14 +53,58 @@ type.
 </form>
 ```
 
-In `add`, call `cx.validate(&self.form).prefix("form").await?` before
-writing anything. The prefix makes the error path `form.title`, the same
-path the input binds. Without a prefix, the error is on `title`.
-The demo uses that rule and appends the title only after validation passes.
+`#[validate(...)]` revalidates the changed field on update by default. Use
+`manual` on that attribute to validate only when called. The older
+`#[rules(..., live)]` spelling still works. A bare `#[validate]` marks a
+field that gets its rules at runtime. Use
+`#[validate(path("items.*.name"), required)]` for entries in a collection.
 
-Use `cx.validate_only` to check one field. Mark a rule `live` to validate
-when the browser sends a matching update. Pair it with a client modifier
-such as `wire:model.live` if you want validation while typing.
-Use `cx.add_error` for a custom error, `cx.errors()` to inspect the bag,
-and `cx.reset_validation()` to clear it. The client also exposes errors
-through `$wire.$errors`.
+Implement `ValidationHooks` on a type deriving `Rules` to provide runtime
+`rules`, `messages`, `validation_attributes` or `prepare_for_validation`.
+Rules are typed Laravel for Rust `Rule` values. Key messages by
+`field.rule` and display names by field. Use `validate_with` or
+`validate_only_with` on a type implementing `Rules` to supply explicit
+rules. These methods still prepare the input and use the type's messages and
+labels unless you provide the corresponding map. `data_overrides` overlays
+temporary inputs before preparation without changing component state.
+
+`with_validator` attaches a one-shot callback to the next root validator.
+A delegated form check, including live validation, does not consume it.
+`prefix` only changes message keys. It neither changes validator ownership
+nor prevents the callback from running. A setup error such as a rule for a
+missing property leaves the callback available for the next check.
+
+A concrete wildcard check narrows that collection to the requested key and
+keeps other input available for cross-field rules. To save validated rows,
+declare rules for each key you want back. A plain array or list rule uses
+only its concrete descendant rules to choose keys. If none expand, as with
+an empty list, the whole value is kept. To accept an object with only named
+keys and keep it whole, use `("allowed_keys", Rule::allowed_keys(["a", "b"]))`
+for Laravel's `array:a,b` behavior.
+
+Use `cx.add_error` to add an error, `cx.get_error_bag()` to inspect the bag,
+`cx.set_error_bag(bag)` to replace it, and `cx.reset_validation()` to clear
+it. Pass specific paths or wildcard patterns to `cx.reset_error_bag` or
+`cx.reset_validation_fields` to preserve unrelated messages. The client
+exposes persisted property errors through `$wire.$errors`.
+
+## Migrate manual rules and stored builders
+
+If you implemented `Rules` by hand, replace the hidden `__rules` and
+`__tagged_rules` methods with `definitions() -> ValidationRules`. Return
+named rules with `ValidationRules::new().field("title", [("required",
+Rule::required())])`. Oxwire selects fields and tags errors from those
+definitions. Types deriving `Rules` need no change. If an explicit check
+previously used plain JSON, pass a named struct deriving `Serialize` and
+`Rules`. The struct does not need to declare any rules for an explicit check.
+
+Validation builders borrow their input until you await or drop them. Bind
+temporary inputs to a local before storing a builder. If you need to modify
+state first, make the change before building the check, or await the check
+before mutating the borrowed value.
+
+```rust,ignore
+let input = make_form();
+let check = cx.validate(&input).prefix("form");
+let validated = check.await?;
+```

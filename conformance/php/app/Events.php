@@ -9,10 +9,16 @@ final class Events extends Component
 {
     public int $count = 0;
     public int $topic = 7;
+    public array $suffixes = [null];
+
+    protected function getListeners(): array
+    {
+        return ["runtime.{$this->topic}" => 'ping', 'notice.{topic}.{count}' => 'ping'];
+    }
 
     public function publish(): void
     {
-        $this->dispatch("notice.{$this->topic}", amount: 2)->self();
+        $this->dispatch("notice.{$this->topic}.{$this->count}", amount: 2)->self();
     }
 
     public function targeted(): void
@@ -30,7 +36,7 @@ final class Events extends Component
         $this->dispatch('ping')->el('#sink');
     }
 
-    #[On('notice.{topic}')]
+    #[On('notice.{topic}.{count}')]
     public function receive(int $amount): void
     {
         $this->count += $amount;
@@ -42,6 +48,12 @@ final class Events extends Component
     public function receiveBroadcast(array $notice): void
     {
         $this->count += $notice['amount'];
+    }
+
+    #[On('nullable.{suffixes.0}')]
+    public function receive_nullable(): void
+    {
+        $this->count++;
     }
 
     public function ping(): void

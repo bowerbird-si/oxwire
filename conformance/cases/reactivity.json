@@ -14,7 +14,18 @@
       { "component": "reactivity-child", "method": "own_call" }
     ] },
     { "idle": true, "updates": 3 },
-    { "text": "#own-call", "equals": "Own 1" }
+    { "text": "#own-call", "equals": "Own 1" },
+    { "callTogether": [
+      { "component": "reactivity", "method": "increment" },
+      { "component": "reactivity-child", "method": "$set", "args": ["items.0.name", "A"] },
+      { "component": "reactivity-child", "method": "$set", "args": ["items.1.name", "B"] }
+    ] },
+    { "idle": true, "updates": 4 },
+    { "text": "#reactive-state", "equals": "2:1:2" },
+    { "callTogether": [
+      { "component": "reactivity-child", "method": "$set", "args": ["items", []] }
+    ] },
+    { "idle": true, "updates": 5 }
   ],
   "negative": {
     "trigger": "#own-call",

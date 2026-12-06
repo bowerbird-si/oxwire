@@ -1,0 +1,7 @@
+@if(mode == 'spread')
+<oxwire:attribute-child :attributes="attributes" title="local" wire:key="mixed" />
+@elseif(mode == 'dynamic-spread')
+<oxwire:dynamic-component :is="'attribute-child'" :label="'local default'" {{ attributes }} :attributes="attributes" title="local" wire:key="mixed" />
+@elseif(mode == 'dynamic-only-spread')
+<oxwire:dynamic-component :attributes="attributes" />
+@endif

@@ -1066,8 +1066,8 @@ async fn write(
     value: Value,
 ) -> Result<()> {
     instance.hook(Lifecycle::Updating(path, &value), cx).await?;
-    instance.seed(name, value)?;
-    instance.hook(Lifecycle::Updated(path), cx).await
+    instance.seed(name, value.clone())?;
+    instance.hook(Lifecycle::Updated(path, &value), cx).await
 }
 
 async fn clean_after_finish(runtime: &Runtime, settings: &UploadConfig, disk: &Disk) {

@@ -1,1 +1,1 @@
-<div><button id="parent-count" wire:click="increment">{{ $count }}</button><button id="hide" wire:click="hide">Hide</button>@if($show)<livewire:nesting-child :seed="4" wire:key="child-fixture" />@endif</div>
+<div><button id="parent-count" wire:click="increment">{{ $count }}</button><button id="hide" wire:click="hide">Hide</button>@if($show)<livewire:nesting-child :seed="4" class="supplied" :hidden="false" :data-level="42" :data-enabled="true" :data-absent="null" wire:key="child-fixture" />@endif</div>
