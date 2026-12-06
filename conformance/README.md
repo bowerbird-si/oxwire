@@ -155,7 +155,11 @@ whitespace from the captured script and asset bodies.
 The `islands-inline` case compares mount output, root-update preservation,
 nested targets, lazy and deferred resume, `always`, `skip`, and runtime
 overlays. It also checks append/prepend, stock-client polling, and the
-ordered stream frames and DOM they produce.
+ordered stream frames and DOM they produce. The Oxwire-only
+`islands-repeated` case uses the same pinned client in both bundles and
+asserts that a group update reaches both ranges after a root refresh.
+Livewire 4.4.11 gives repeated visits the same token, so this is not a
+differential case.
 
 The `layout-stacks` case checks two component instances contributing pushes
 and prepends to the same layout stack, with shared `@once` and `@pushOnce`

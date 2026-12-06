@@ -34,22 +34,43 @@ pub(super) struct Inline {
     pub(super) site: Option<String>,
     pub(super) child_scope: String,
     pub(super) parents: Vec<String>,
-    visits: HashMap<(String, String, String), u32>,
+    visits: HashMap<(String, String), u32>,
+    pub(super) known: Arc<HashMap<String, String>>,
+    pub(super) skipped: BTreeSet<String>,
     mounted: Vec<Mounted>,
 }
 
 impl Inline {
-    pub(super) fn visit(&mut self, token: &str, name: &str) -> String {
+    pub(super) fn visited(memo: &Memo) -> Result<Arc<HashMap<String, String>>, Error> {
+        // Consuming a grant removes it, but never removes the visited entry.
+        memo.islands
+            .iter()
+            .map(|occurrence| {
+                let token = occurrence["token"].as_str().ok_or(Error::Snapshot)?;
+                let name = occurrence["name"].as_str().ok_or(Error::Snapshot)?;
+                Ok((token.to_owned(), name.to_owned()))
+            })
+            .collect::<Result<HashMap<_, _>, _>>()
+            .map(Arc::new)
+    }
+
+    fn visit(&mut self, site: &str) -> (String, String) {
+        let parent = self.child_scope.rsplit('.').next().unwrap_or_default();
         let visit = self
             .visits
-            .entry((self.child_scope.clone(), token.to_owned(), name.to_owned()))
+            .entry((parent.to_owned(), site.to_owned()))
             .or_default();
-        let scope = format!(
-            "{:x}",
-            Sha256::digest(format!("{}:{token}:{visit}:{name}", self.child_scope))
-        );
+        let digest = format!("{:x}", Sha256::digest(format!("{parent}:{site}:{visit}")));
         *visit += 1;
-        scope
+        // The site prefix commits to the source revision and preserves the
+        // default name shared by visits. The suffix addresses one DOM range.
+        let token = format!("{site}-{}", &digest[..32]);
+        let scope = if self.child_scope.is_empty() {
+            token.clone()
+        } else {
+            format!("{}.{token}", self.child_scope)
+        };
+        (token, scope)
     }
 }
 
@@ -73,9 +94,14 @@ pub(super) struct Binding {
 pub(crate) struct Resolved {
     bindings: HashMap<String, Arc<Binding>>,
     claims: BTreeSet<String>,
+    targets: BTreeSet<String>,
 }
 
 impl Resolved {
+    pub(super) fn targets(&self) -> impl Iterator<Item = &Binding> {
+        self.targets.iter().map(|id| self.bindings[id].as_ref())
+    }
+
     pub(super) fn get(&self, id: &str) -> Result<Arc<Binding>, Error> {
         self.bindings.get(id).cloned().ok_or(Error::Snapshot)
     }
@@ -130,7 +156,7 @@ impl Bindings {
         keys: &SnapshotKeys,
         memo: &Memo,
         calls: &[Call],
-        json_method: impl Fn(&str) -> bool,
+        no_implicit_render: impl Fn(&str) -> bool,
     ) -> Result<HashMap<String, BTreeSet<String>>, Error> {
         // Pin every available binding too, so server-chosen renders on a warm
         // worker need not consult the cache again after the action starts.
@@ -149,7 +175,8 @@ impl Bindings {
             let lazy = call.method == "__lazyLoadIsland";
             let name = if lazy {
                 load_target(call)?
-            } else if call.metadata.get("renderless") == Some(&Value::Bool(true)) || json_method(&call.method)
+            } else if call.metadata.get("renderless") == Some(&Value::Bool(true))
+                || no_implicit_render(&call.method)
             {
                 continue;
             } else if let Some((name, _)) = target_name_mode(call) {
@@ -159,7 +186,14 @@ impl Bindings {
             };
             for (index, occurrence) in memo.islands.iter().enumerate() {
                 if occurrence["name"].as_str() == Some(name) {
-                    resolved.get(binding_id(memo, index)?)?;
+                    let id = binding_id(memo, index)?;
+                    let binding = resolved.get(id)?;
+                    if binding.child_scope.rsplit('.').next() != occurrence["token"].as_str() {
+                        return Err(Error::Snapshot);
+                    }
+                    if call.metadata.get("renderless") != Some(&Value::Bool(true)) {
+                        resolved.targets.insert(id.to_owned());
+                    }
                 }
             }
             if lazy && !loads.contains_key(name) {
@@ -258,6 +292,10 @@ impl Inline {
 }
 
 pub(super) struct Selected(pub Island);
+
+// A selected entry has already been checked against the live loader and
+// compiled program by the time Oxblade dispatches this callback.
+pub(super) struct CheckSelection;
 
 /// How an island response changes its current DOM range.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -593,6 +631,9 @@ fn overlay<'a>(value: &BladeValue<'a>) -> BladeResult<ValueMap<'a>> {
 
 fn inline(region: &mut Region<'_, '_>) -> BladeResult<()> {
     if region.mode() == RegionMode::Standalone {
+        if region.state().get::<CheckSelection>().is_some() {
+            return Ok(());
+        }
         let Selected(options) = region
             .state()
             .get::<Selected>()
@@ -602,22 +643,30 @@ fn inline(region: &mut Region<'_, '_>) -> BladeResult<()> {
         // the authenticated mount's name and wire token.
         return region.out().raw(body.html().as_str());
     }
-    let Some((token, mounting)) = crate::page::take_island_site()? else {
+    let Some((site, mounting)) = crate::page::take_island_site()? else {
         return Ok(());
     };
     let (options, _) = arguments(region.eval_caller_args()?.args())?;
-    let name = options.name.as_deref().unwrap_or(&token);
+    // A skipped visit still occupies its position at this declaration site.
+    let (token, scope, known) = crate::page::with_islands(|islands| {
+        let (token, scope) = islands.visit(&site);
+        let known = islands.known.get(&token).cloned();
+        (token, scope, known)
+    })?;
+    let name = known.as_deref().or(options.name.as_deref()).unwrap_or(&site);
     if !valid_name(name) {
         return Err(blade_error("invalid @island name for fragment metadata"));
     }
-    // A skipped visit still occupies its position at this declaration site.
-    let scope = crate::page::with_islands(|islands| islands.visit(&token, name))?;
-    if !mounting && !options.always {
+    let fresh = mounting && known.is_none();
+    // A resumed parent must preserve a previously visited prefix range,
+    // even if that declaration would run on an ordinary always update.
+    if !fresh && (mounting || !options.always) {
+        crate::page::with_islands(|islands| islands.skipped.insert(scope))?;
         return fragment(region, name, &token, "skip", None);
     }
-    let lazy = mounting && !options.skip && (options.lazy || options.defer);
-    let placeholder = mounting && (options.skip || lazy);
-    let id = if mounting {
+    let lazy = fresh && !options.skip && (options.lazy || options.defer);
+    let placeholder = fresh && (options.skip || lazy);
+    let id = if fresh {
         let selection = region
             .bound_selection()
             .cloned()
@@ -637,13 +686,17 @@ fn inline(region: &mut Region<'_, '_>) -> BladeResult<()> {
                     pending: lazy.then(|| AtomicBool::new(true)),
                 }),
             });
-            islands.parents.push(id.clone());
         })?;
         Some(id)
     } else {
         None
     };
-    let previous = crate::page::with_islands(|islands| std::mem::replace(&mut islands.child_scope, scope))?;
+    let previous = crate::page::with_islands(|islands| {
+        if let Some(id) = &id {
+            islands.parents.push(id.clone());
+        }
+        std::mem::replace(&mut islands.child_scope, scope)
+    })?;
     let rendered = body(region, placeholder, crate::component::Props::new());
     crate::page::with_islands(|islands| {
         islands.child_scope = previous;

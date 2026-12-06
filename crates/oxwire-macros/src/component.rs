@@ -887,10 +887,11 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
             }
         } else {
             let json = options.json;
+            let renderless = options.renderless;
             let asynchronous = options.asynchronous || json;
             methods.push(quote! {
                 #(#cfg)*
-                #core::__adapter::MethodSpec { name: #name, asynchronous: #asynchronous, json: #json },
+                #core::__adapter::MethodSpec { name: #name, asynchronous: #asynchronous, json: #json, renderless: #renderless },
             });
             arms.push(quote! {
                 #(#cfg)*

@@ -726,6 +726,7 @@ pub struct MethodSpec {
     pub name: &'static str,
     pub asynchronous: bool,
     pub json: bool,
+    pub renderless: bool,
 }
 
 #[derive(Debug)]

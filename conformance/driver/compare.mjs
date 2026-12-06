@@ -85,17 +85,17 @@ function normalizeRun(run, { backend, origin, s3Origin, compareLimits }) {
   }
 
   const islandKeys = new Map();
-  const defaultIslandNames = new Set();
+  const defaultIslandNames = new Map();
   function islandKey(token) {
-    assert.match(token, backend === 'php' ? /^[a-f0-9]{8}-[1-9]\d*$/ : /^[a-f0-9]{64}$/);
+    assert.match(token, backend === 'php' ? /^[a-f0-9]{8}-[1-9]\d*$/ : /^[a-f0-9]{64}(?:-[a-f0-9]{32})?$/);
     if (!islandKeys.has(token)) islandKeys.set(token, '@island-' + (islandKeys.size + 1));
     return islandKeys.get(token);
   }
 
   function islandName(name, token) {
-    if (name !== token) return name;
-    defaultIslandNames.add(name);
-    return islandKey(token);
+    if (name !== token && !(backend === 'oxwire' && name === token.split('-')[0])) return name;
+    if (!defaultIslandNames.has(name)) defaultIslandNames.set(name, islandKey(token));
+    return defaultIslandNames.get(name);
   }
 
   function snapshot(value) {
@@ -106,6 +106,7 @@ function normalizeRun(run, { backend, origin, s3Origin, compareLimits }) {
       delete rest.bind;
       delete rest.kids;
       const entries = rest.islands ?? [];
+      assert.equal(new Set(entries.map(entry => entry.token)).size, entries.length, 'each mounted occurrence must address a distinct DOM range');
       const ids = rest.oxwireIslandBindingIds ?? [];
       assert.ok(Array.isArray(ids), 'mounted island binding IDs must be an array');
       assert.equal(ids.length, entries.length, 'each mounted occurrence must have a binding');
@@ -317,7 +318,7 @@ function normalizeRun(run, { backend, origin, s3Origin, compareLimits }) {
             }
             const island = call.metadata?.island;
             if (island && defaultIslandNames.has(island.name)) {
-              return { ...call, metadata: { ...call.metadata, island: { ...island, name: islandKeys.get(island.name) } } };
+              return { ...call, metadata: { ...call.metadata, island: { ...island, name: defaultIslandNames.get(island.name) } } };
             }
             return call;
           }),

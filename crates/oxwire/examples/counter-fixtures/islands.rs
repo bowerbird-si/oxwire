@@ -41,3 +41,16 @@ impl IslandsInline {
         self.count += 1;
     }
 }
+
+#[oxwire::component(view = "counter-fixture::islands-repeated")]
+#[derive(Default, Serialize, Deserialize)]
+pub struct IslandsRepeated {
+    count: i64,
+}
+
+#[oxwire::actions]
+impl IslandsRepeated {
+    pub fn increment(&mut self) {
+        self.count += 1;
+    }
+}

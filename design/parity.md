@@ -222,12 +222,30 @@ records both hook arguments, including their PHP types.
   region selection`. A compile-only operation to re-mint from an
   authenticated source identity, full revision, kind and entry is needed
   before removing worker affinity.
+- **Edited views.** Before running incoming targeted actions, Oxwire checks
+  the signed occurrence's revision-bearing token against its pinned
+  selection. It then opens the defining source through the adapter's
+  finder and verifies the full source and compiled revision without
+  evaluating the island body. A stale selection returns HTTP 419 before
+  component code runs. This also covers a defining include or slot, not
+  just the root view. A concurrent edit after this check, or an edit in a
+  dependency only opened by the body, can still fail after a targeted
+  write has finished. Retrying can repeat the write. Use immutable view
+  assets for deploys and update the application release when they change.
+  Oxblade's dedicated `check_selection` preflight
+  ([oxblade #108](https://github.com/bowerbird-si/oxblade/issues/108),
+  planned for 0.3.5) will replace the temporary no-output region entry.
+  Explicit renders chosen inside an action remain outside this check.
 - **View scope and sources.** Register named defining keys for partials,
   Blade component views and runtime-selected named sources. Framework
   view-shared data does not enter the standalone region scope. Directive
-  tokens and script/asset capture keys are Oxblade site keys, not PHP
-  path hashes. Oxwire protects authored text in `@verbatim`, while
-  Livewire rewrites the text of island directives there.
+  tokens use an Oxblade site revision and an occurrence suffix. Livewire
+  4.4.11 repeats the same token when a declaration runs more than once.
+  Its client finds the fragment by token, so Oxwire gives each occurrence
+  its own token while preserving name-based targeting. Script and asset
+  capture keys are Oxblade site keys, not PHP path hashes. Oxwire protects
+  authored text in `@verbatim`, while Livewire rewrites the text of island
+  directives there.
 - **Server actions.** Rust queues explicit island renders and streams at
   the end of the current action. Livewire renders or streams at the point
   of the call. Rust preserves their relative order, but not state changes
@@ -236,10 +254,13 @@ records both hook arguments, including their PHP types.
 - **Nested components.** Nested island declarations are supported.
   Child keys inside islands are scoped to each declaration occurrence to
   keep reactive props and slots from crossing into a sibling. Root skips
-  preserve these identities. Deletion of independently mounted children
-  after selected morphs is not yet tracked per region.
+  preserve identities only in skipped subtrees. Omitted islands and
+  rendered bodies that no longer contain a child retire those child IDs.
+  Deletion after selected morphs is not yet tracked per region.
 - **Lazy authorization.** Oxwire requires an independently signed
   occurrence grant, claims it once on the mounting worker, and does not
   turn previously consumed or eager same-name occurrences into mounts.
+  Re-entering a lazy parent's placeholder prefix preserves previously
+  visited occurrences and does not issue replacement grants.
   Livewire relies on the authenticated mounted-name list. Ordinary
   snapshot replay rules are unchanged.

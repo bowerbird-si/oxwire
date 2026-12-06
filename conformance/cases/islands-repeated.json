@@ -1,0 +1,16 @@
+{
+  "id": "islands-repeated",
+  "path": "/islands-repeated",
+  "steps": [
+    { "text": "#range-1 b", "equals": "Count:0" },
+    { "text": "#range-2 b", "equals": "Count:0" },
+    { "click": "#root" },
+    { "idle": true, "updates": 1 },
+    { "text": "#range-1 b", "equals": "Count:0" },
+    { "text": "#range-2 b", "equals": "Count:0" },
+    { "click": "#both" },
+    { "idle": true, "updates": 2 },
+    { "text": "#range-1 b", "equals": "Count:1" },
+    { "text": "#range-2 b", "equals": "Count:1" }
+  ]
+}

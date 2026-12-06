@@ -105,6 +105,12 @@ jobs:
             node conformance/driver/compare.mjs "$RUNNER_TEMP/oxwire-$case_id.json" "$fresh"
           done
 
+      - name: Check both browser ranges for one repeated island declaration
+        run: |
+          fresh="$RUNNER_TEMP/oxwire-islands-repeated.json"
+          node conformance/driver/record-rust.mjs "$fresh" target/debug/examples/counter islands-repeated
+          node conformance/driver/compare.mjs conformance/native/browser/islands-repeated.json "$fresh"
+
       - name: Record and compare native S3 uploads
         run: |
           set -e

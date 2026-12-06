@@ -263,6 +263,7 @@ async fn serve() -> std::result::Result<(), Box<dyn std::error::Error>> {
                     ("/blade-effects", "counter-fixture::blade-effects-page"),
                     ("/layout-stacks", "counter-fixture::layout-stacks-page"),
                     ("/islands-inline", "counter-fixture::islands-inline-page"),
+                    ("/islands-repeated", "counter-fixture::islands-repeated-page"),
                     ("/nesting", "counter-fixture::nesting-page"),
                     ("/lazy", "counter-fixture::lazy-page"),
                     ("/model", "counter-fixture::model-page"),

@@ -266,15 +266,14 @@ fn same_site_load_grants_mount_only_the_pending_occurrence() -> oxwire::Result<(
             .as_array()
             .unwrap_or_else(|| panic!("missing mounted island inventory"));
         assert_eq!(entries.len(), 6, "{state}");
-        assert_eq!(
-            entries[2], entries[4],
-            "both visits have the same name and site token"
-        );
+        assert_eq!(entries[2]["name"], entries[4]["name"]);
+        assert_ne!(entries[2]["token"], entries[4]["token"]);
         assert_ne!(
             state["oxwireIslandBindingIds"][2],
             state["oxwireIslandBindingIds"][4]
         );
-        assert_eq!(entries[3], entries[5]);
+        assert_eq!(entries[3]["name"], entries[5]["name"]);
+        assert_ne!(entries[3]["token"], entries[5]["token"]);
         assert_eq!(
             state["oxwireIslandLoads"]
                 .as_array()
@@ -465,6 +464,203 @@ fn selected_render_preserves_child_identity_request_facts_and_region_bytes() -> 
             assert!(slot.contains(id) && slot.contains("updated"), "{slot}");
             assert!(children[..2].iter().all(|(sibling, _)| !slot.contains(sibling)));
         }
+        Ok(())
+    })
+}
+
+#[oxwire::component(template = r#"<div>
+@island(name: 'parent', lazy: true)
+<section>
+@island(name: child_name, lazy: true, always: true)<b>Loaded child</b>@endisland
+@placeholder<p>Loading parent</p></section>@endplaceholder
+<p>Loaded parent</p></section>
+@endisland
+</div>"#)]
+#[derive(Serialize, Deserialize)]
+struct LazyPrefix {
+    child_name: String,
+}
+
+impl Default for LazyPrefix {
+    fn default() -> Self {
+        Self {
+            child_name: "prefix".into(),
+        }
+    }
+}
+
+#[test]
+fn parent_resume_preserves_pending_and_consumed_prefix_occurrences() -> oxwire::Result<()> {
+    oxwire::test::run(async {
+        let app = app()?;
+        for consume_first in [false, true] {
+            let mut panel = oxwire::test::<LazyPrefix>(&app).mount(()).await;
+            panel.assert_status(200);
+            // Capture a signed memo while both grants are pending.
+            panel.refresh().await.assert_status(200);
+            let before = memo(&response_component(panel.response().body()));
+            assert_eq!(before["oxwireIslandLoads"].as_array().map(Vec::len), Some(2));
+            if consume_first {
+                panel
+                    .commit_batch((), [target("__lazyLoadIsland", "prefix")])
+                    .await
+                    .assert_status(200);
+            }
+
+            // Even changing the evaluated name does not make the same
+            // declaration visit a new occurrence or mint a fresh grant.
+            panel
+                .commit_batch(
+                    json!({"child_name": "alternate"}),
+                    [target("__lazyLoadIsland", "parent")],
+                )
+                .await
+                .assert_status(200);
+            let response = response_component(panel.response().body());
+            let saved = memo(&response);
+            assert_eq!(saved["islands"], before["islands"]);
+            assert_eq!(saved["oxwireIslandBindingIds"], before["oxwireIslandBindingIds"]);
+            if consume_first {
+                assert!(saved["oxwireIslandLoads"].is_null());
+            } else {
+                assert_eq!(
+                    saved["oxwireIslandLoads"],
+                    json!([before["oxwireIslandLoads"][1]])
+                );
+            }
+            let fragment = response["effects"]["islandFragments"][0]
+                .as_str()
+                .unwrap_or_default();
+            assert!(fragment.contains("|name=prefix|"));
+            assert!(fragment.contains("|mode=skip"));
+            assert!(!fragment.contains("__lazyLoadIsland"));
+            if !consume_first {
+                panel
+                    .commit_batch((), [target("__lazyLoadIsland", "prefix")])
+                    .await
+                    .assert_status(200);
+            }
+            for name in ["prefix", "alternate"] {
+                panel
+                    .commit_batch((), [target("__lazyLoadIsland", name)])
+                    .await
+                    .assert_status(419);
+            }
+        }
+        Ok(())
+    })
+}
+
+#[oxwire::component(template = r#"<div>
+@if(show)
+@island(name: 'conditional')
+<x-oxwire-island-child key="conditional" label="conditional"><b>Slot</b></x-oxwire-island-child>
+@endisland
+@endif
+@island(name: 'always', always: true)
+@if(show)
+<x-oxwire-island-child key="always" label="always"><b>Slot</b></x-oxwire-island-child>
+@endif
+@endisland
+@island(name: 'skip-parent')
+@island(name: 'nested')
+<x-oxwire-island-child key="nested" label="nested"><b>Slot</b></x-oxwire-island-child>
+@endisland
+@endisland
+</div>"#)]
+#[derive(Serialize, Deserialize)]
+struct RetireIslandChildren {
+    show: bool,
+}
+
+impl Default for RetireIslandChildren {
+    fn default() -> Self {
+        Self { show: true }
+    }
+}
+
+#[test]
+fn a_root_render_retires_omitted_children_but_keeps_skipped_subtrees() -> oxwire::Result<()> {
+    oxwire::test::run(async {
+        let app = app()?;
+        let mut panel = oxwire::test::<RetireIslandChildren>(&app).mount(()).await;
+        panel.assert_status(200);
+        let children = child_attributes(panel.html());
+        assert_eq!(children.len(), 3);
+        panel.set("show", false).await.assert_status(200);
+        let state = memo(&response_component(panel.response().body()));
+        for (id, key) in &children[..2] {
+            assert!(state["children"].get(key).is_none());
+            assert!(state["kids"].get(key).is_none(), "{id} survived removal");
+        }
+        let (nested_id, nested_key) = &children[2];
+        assert_eq!(state["children"][nested_key][1], *nested_id);
+        assert_eq!(state["kids"][nested_key]["id"], *nested_id);
+
+        panel.set("show", true).await.assert_status(200);
+        let rendered = child_attributes(panel.html());
+        assert_eq!(rendered.len(), 1);
+        assert_eq!(rendered[0].1, children[1].1);
+        assert_ne!(rendered[0].0, children[1].0);
+        Ok(())
+    })
+}
+
+#[oxwire::component(template = "<div>@include('mutable-island::entry')</div>")]
+#[derive(Serialize, Deserialize, Default)]
+struct MutableIsland {}
+
+static EDIT_WRITES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+#[oxwire::actions]
+impl MutableIsland {
+    pub fn write(&mut self) {
+        EDIT_WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+#[test]
+fn edited_defining_partial_is_rejected_before_targeted_actions() -> oxwire::Result<()> {
+    use std::{fs, sync::atomic::Ordering::Relaxed};
+    oxwire::test::run(async {
+        let path = std::env::temp_dir().join(format!("oxwire-island-revision-{}", std::process::id()));
+        fs::create_dir(&path)?;
+        struct Remove(std::path::PathBuf);
+        impl Drop for Remove {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let _cleanup = Remove(path.clone());
+        let file = path.join("entry.blade.html");
+        fs::write(&file, "@island(name: 'editable')<b>Original</b>@endisland")?;
+        let app = Application::configure()
+            .replace_env(Env::default())
+            .with_env("APP_DEBUG", "false")
+            .with_env("APP_URL", "http://app.test")
+            .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+            .with_views(move |views, _| {
+                views.namespace("mutable-island", path);
+            })
+            .with_providers(|providers| {
+                providers.add(BladeServiceProvider::new(|_| {
+                    BladeEngine::new().extend(|builder| builder.region_view("mutable-island::entry"))
+                }));
+                providers.add(OxwireServiceProvider::default());
+            })
+            .try_create()
+            .map_err(|error| laravel::Error::new(500, error))?;
+        let mut panel = oxwire::test::<MutableIsland>(&app).mount(()).await;
+        panel.assert_status(200);
+        let write = target("write", "editable");
+        panel.commit_batch((), [write.clone()]).await.assert_status(200);
+        assert_eq!(EDIT_WRITES.load(Relaxed), 1);
+        fs::write(&file, "@island(name: 'editable')<b>Edited</b>@endisland")?;
+        panel
+            .commit_batch((), [json!({"method": "write", "params": []}), write])
+            .await
+            .assert_status(419);
+        assert_eq!(EDIT_WRITES.load(Relaxed), 1);
         Ok(())
     })
 }

@@ -795,6 +795,11 @@ impl IslandPreflight {
         ISLAND_WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
 
+    #[renderless]
+    pub fn background(&mut self) -> &'static str {
+        "no selection needed"
+    }
+
     pub async fn evict(&mut self) -> Result<()> {
         laravel::resolve::<Arc<crate::provider::Runtime>>()
             .await?
@@ -834,6 +839,14 @@ fn island_preflight_pins_bindings_and_claims_loads_before_actions() -> Result<()
         // Both actual writes must be prevented, including the untargeted one.
         panel.commit_batch((), [write, eager]).await.assert_status(419);
         assert_eq!(ISLAND_WRITES.load(Relaxed), 0);
+
+        panel
+            .commit_batch((), [json!({"method": "background", "params": [], "metadata": {"island": {"name": "eager", "mode": "morph"}}})])
+            .await
+            .assert_status(200)
+            .assert_returned("no selection needed")
+            .assert_render_skipped();
+        assert!(panel.effects.get("islandFragments").is_none());
 
         let mut panel = test::<IslandPreflight>(&app).mount(()).await;
         panel.assert_status(200);
