@@ -346,4 +346,59 @@ foreach (['string' => 'stop', 'integral_float' => 1.0, 'scientific' => 1.0e-5] a
     );
 }
 
+$parameterCases = [
+    'wildcard' => ['blue', '*'],
+    'number' => [42, '42'],
+    'decimal' => [1.5, '1.5'],
+    'true' => [true, 'true'],
+    'false' => [false, 'false'],
+    'null' => [null, 'null'],
+    'percent' => ['100%', '100%%'],
+    'numbered_capture' => ['sale-blue', 'sale-%1$s'],
+    'percent_before_capture' => ['%-blue', '%%-*'],
+];
+foreach ($parameterCases as $case => [$mode, $parameter]) {
+    $result['round9']['parameters'][$case] = recordValidation(
+        ['items' => ['blue' => [], 'red' => []], 'mode' => $mode],
+        ['items.*.name' => ['required_if:mode,'.$parameter]],
+        ['required_if' => 'A name is required.'],
+    );
+}
+$result['round9']['parameters']['without_capture'] = recordValidation(
+    ['items' => ['blue' => [], 'red' => []], 'mode' => '100%%'],
+    ['items.blue.name' => ['required_if:mode,100%%']],
+    ['required_if' => 'A name is required.'],
+);
+$result['round9']['parameters']['percent_in_dependency_path'] = recordValidation(
+    ['items' => ['blue' => ['100%' => 'go'], 'red' => ['100%' => 'stop']]],
+    ['items.*.name' => ['required_if:items.*.100%%,go']],
+    ['required_if' => 'A name is required.'],
+);
+
+foreach (['wildcard' => 'items.*.needed', 'escaped' => $only] as $kind => $declaration) {
+    $fixture = new EscapedSelectorFixture;
+    $fixture->items = ['a.b.c' => ['extra' => true], 'a' => ['b' => ['c' => ['needed' => 'decoy']]]];
+    $fixture->setErrorBag(['items.a.b.c.needed' => ['From full validation'], 'items.other.needed' => ['Other error']]);
+
+    foreach (['missing', 'still_missing', 'present'] as $case) {
+        if ($case === 'present') {
+            $fixture->items['a.b.c']['needed'] = 'ok';
+        }
+        try {
+            $validated = $fixture->validateOnly($only, [$declaration => ['required']]);
+            $errors = $fixture->getErrorBag()->toArray();
+        } catch (ValidationException $failure) {
+            $validated = [];
+            $errors = $failure->validator->errors()->toArray();
+            // The Livewire validation hook installs the exception's bag
+            // when it catches the exception during a component action.
+            $fixture->setErrorBag($failure->validator->errors());
+        }
+        // A MessageBag reset can leave sparse indexes after deduplication.
+        // Compare the ordered messages, which Oxwire represents as lists.
+        $errors = array_map('array_values', $errors);
+        $result['round9']['only'][$kind][$case] = ['errors' => (object) $errors, 'validated' => (object) $validated];
+    }
+}
+
 echo json_encode($result, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR), "\n";

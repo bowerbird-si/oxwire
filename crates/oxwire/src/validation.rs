@@ -5,7 +5,7 @@ use std::{
     pin::Pin,
 };
 
-use laravel::validation::{Rule, Rules as FrameworkRules, ValidationError};
+use laravel::validation::{InputValue, Rule, Rules as FrameworkRules, ValidationError};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -155,52 +155,111 @@ impl<T> NoValidationHooks for ValidationTarget<'_, T> {
     fn prepare(self, _: &mut Props) {}
 }
 
-// The derive resolves string comparison parameters just like field parameters,
-// without changing the types of Rust-only values such as booleans and numbers.
+// Normalize the argument before resolving any dependent parameter text. In
+// particular, Some, JSON and InputValue must not bypass string substitution.
+// Keep non-text Rust values typed for the native validator.
 #[doc(hidden)]
-pub struct DependentValue<T>(pub T);
-
-#[doc(hidden)]
-pub trait UnresolvedValue {
-    type Value;
-
-    fn resolve(self, resolve: &dyn Fn(&str) -> String) -> Self::Value;
+pub trait DependentParameter {
+    fn into_input(self) -> InputValue;
 }
 
-impl<T> UnresolvedValue for DependentValue<T> {
-    type Value = T;
-
-    fn resolve(self, _: &dyn Fn(&str) -> String) -> T {
-        self.0
+#[doc(hidden)]
+pub fn resolve_dependent_value(
+    value: impl DependentParameter,
+    resolve: &dyn Fn(&str) -> String,
+) -> InputValue {
+    let value = value.into_input();
+    let parameter: &str = match &value {
+        InputValue::String(text) => text,
+        InputValue::Number(number) => number.as_str(),
+        InputValue::Bool(true) => "true",
+        InputValue::Bool(false) => "false",
+        InputValue::Null => "null",
+        // Compound Rust comparisons have no scalar rule parameter.
+        _ => return value,
+    };
+    let resolved = resolve(parameter);
+    if resolved == parameter {
+        value
+    } else {
+        InputValue::String(resolved)
     }
 }
 
-macro_rules! dependent_string {
-    ($($ty:ty),+) => {$(
-        impl DependentValue<$ty> {
-            pub fn resolve(self, resolve: &dyn Fn(&str) -> String) -> String {
-                resolve(self.0.as_ref())
+impl DependentParameter for InputValue {
+    fn into_input(self) -> InputValue {
+        self
+    }
+}
+
+impl<T: DependentParameter> DependentParameter for Option<T> {
+    fn into_input(self) -> InputValue {
+        self.map_or(InputValue::Null, DependentParameter::into_input)
+    }
+}
+
+impl<T: Clone + DependentParameter> DependentParameter for &T {
+    fn into_input(self) -> InputValue {
+        self.clone().into_input()
+    }
+}
+
+impl<T: DependentParameter> DependentParameter for Vec<T> {
+    fn into_input(self) -> InputValue {
+        InputValue::Array(self.into_iter().map(DependentParameter::into_input).collect())
+    }
+}
+
+impl<T: DependentParameter, const N: usize> DependentParameter for [T; N] {
+    fn into_input(self) -> InputValue {
+        InputValue::Array(self.into_iter().map(DependentParameter::into_input).collect())
+    }
+}
+
+impl<T: Clone + DependentParameter> DependentParameter for &[T] {
+    fn into_input(self) -> InputValue {
+        InputValue::Array(self.iter().map(DependentParameter::into_input).collect())
+    }
+}
+
+impl DependentParameter for &str {
+    fn into_input(self) -> InputValue {
+        self.into()
+    }
+}
+
+impl DependentParameter for Cow<'_, str> {
+    fn into_input(self) -> InputValue {
+        self.into_owned().into()
+    }
+}
+
+macro_rules! json_parameters {
+    ($($ty:ty),+ $(,)?) => {$(
+        impl DependentParameter for $ty {
+            fn into_input(self) -> InputValue {
+                Value::from(self).into()
             }
         }
     )+};
 }
 
-dependent_string!(&str, String, &String, std::borrow::Cow<'_, str>);
+json_parameters!(
+    (), bool, i8, i16, i32, i64, isize, u8, u16, u32, u64, usize, f32, f64,
+    String, Value, serde_json::Number, serde_json::Map<String, Value>,
+);
 
-impl DependentValue<Value> {
-    pub fn resolve(self, resolve: &dyn Fn(&str) -> String) -> Value {
-        match self.0 {
-            Value::String(value) => Value::String(resolve(&value)),
-            value => value,
+macro_rules! wide_integer_parameters {
+    ($($ty:ty),+) => {$(
+        impl DependentParameter for $ty {
+            fn into_input(self) -> InputValue {
+                InputValue::Number(self.into())
+            }
         }
-    }
+    )+};
 }
 
-impl DependentValue<&Value> {
-    pub fn resolve(self, resolve: &dyn Fn(&str) -> String) -> Value {
-        DependentValue::<Value>(self.0.clone()).resolve(resolve)
-    }
-}
+wide_integer_parameters!(i128, u128);
 
 type PathRule = Box<dyn Fn(&dyn Fn(&str) -> String) -> Rule + Send + Sync>;
 
@@ -418,15 +477,7 @@ impl ValidationRules {
                     for (name, declared) in &field.rules {
                         let dependency = std::cell::OnceCell::new();
                         let resolve = |parameter: &str| {
-                            let escaped = data.rule_path(parameter);
-                            let mut keys = captures.iter();
-                            let mut concrete = String::new();
-                            for (i, part) in escaped.split('*').enumerate() {
-                                if i > 0 {
-                                    concrete.push_str(keys.next().map_or("*", |key| key.as_str()));
-                                }
-                                concrete.push_str(part);
-                            }
+                            let concrete = expand_dependent_parameter(data.rule_path(parameter), &captures);
                             let public = data.public(&concrete);
                             if let Some(label) = lookup_pattern(&self.attributes, &public) {
                                 referenced_labels
@@ -550,6 +601,41 @@ impl ValidationRules {
     fn has_rules(&self) -> bool {
         self.fields.iter().any(|(_, field)| !field.rules.is_empty())
     }
+}
+
+// Laravel applies vsprintf(str_replace('*', '%s', parameter), captures)
+// after encoding escaped dots, and only when there are wildcard captures.
+fn expand_dependent_parameter(parameter: String, captures: &[&String]) -> String {
+    if captures.is_empty() || !parameter.contains(['*', '%']) {
+        return parameter;
+    }
+
+    let format = parameter.replace('*', "%s");
+    let mut remaining = format.as_str();
+    let mut output = String::new();
+    let mut sequential = 0;
+    while let Some((text, specifier)) = remaining.split_once('%') {
+        output.push_str(text);
+        if let Some(tail) = specifier.strip_prefix('%') {
+            output.push('%');
+            remaining = tail;
+        } else if let Some(tail) = specifier.strip_prefix('s') {
+            output.push_str(captures.get(sequential).map_or("*", |key| key.as_str()));
+            sequential += 1;
+            remaining = tail;
+        } else if let Some((position, tail)) = specifier.split_once("$s")
+            && let Ok(position) = position.parse::<usize>()
+            && let Some(key) = position.checked_sub(1).and_then(|index| captures.get(index))
+        {
+            output.push_str(key);
+            remaining = tail;
+        } else {
+            output.push('%');
+            remaining = specifier;
+        }
+    }
+    output.push_str(remaining);
+    output
 }
 
 fn lookup_pattern<'a>(map: &'a indexmap::IndexMap<String, String>, key: &str) -> Option<&'a str> {
@@ -1102,10 +1188,9 @@ impl<'a> IntoFuture for Validate<'a> {
             if only.is_none() {
                 cx.reset_validation();
             }
-            let preserved = only.as_ref().map(|field| {
-                cx.reset_error_bag(&[&qualified(&base_prefix, &field.replace("\\.", "."))]);
-                cx.take_errors()
-            });
+            let preserved = only
+                .as_ref()
+                .map(|field| preserve_only_errors(cx, &base_prefix, field));
             let mut validated = Props::new();
             let mut valid = true;
             for (i, (scope, plan)) in plans.into_iter().enumerate() {
@@ -1187,10 +1272,10 @@ impl ValidationPlan {
     pub async fn apply(self, cx: &mut Cx, form: Option<&str>) -> Result<()> {
         self.preflight()?;
         let prefix = form.unwrap_or_default();
-        let preserved = self.only.as_ref().map(|field| {
-            cx.reset_error_bag(&[&qualified(prefix, &field.replace("\\.", "."))]);
-            cx.take_errors()
-        });
+        let preserved = self
+            .only
+            .as_ref()
+            .map(|field| preserve_only_errors(cx, prefix, field));
         let mut validator = Validator::default();
         if form.is_none()
             && let Some(configure) = cx.validator.take()
@@ -1263,12 +1348,27 @@ impl ValidationPlan {
     }
 }
 
-fn append_errors(cx: &mut Cx, errors: ValidationErrors) {
-    for (field, messages) in errors {
-        for message in messages {
-            cx.add_error(field.clone(), message);
-        }
+fn preserve_only_errors(cx: &mut Cx, prefix: &str, selector: &str) -> ValidationErrors {
+    // Livewire builds a new MessageBag from errorBagExcept using the raw
+    // selector, even when it selected no rules. Its constructor deduplicates
+    // messages before either resetting the bag or merging it into a failure.
+    cx.reset_error_bag(&[&qualified(prefix, selector)]);
+    let mut errors = cx.take_errors();
+    for messages in errors.values_mut().filter(|messages| messages.len() > 1) {
+        let unique: indexmap::IndexSet<_> = std::mem::take(messages).into_iter().collect();
+        messages.extend(unique);
     }
+    errors
+}
+
+fn append_errors(cx: &mut Cx, errors: ValidationErrors) {
+    // MessageBag::merge appends old entries after new ones, including
+    // repeated messages for the same key.
+    let mut merged = cx.take_errors();
+    for (field, messages) in errors {
+        merged.entry(field).or_default().extend(messages);
+    }
+    cx.put_errors(merged);
 }
 
 fn qualified(prefix: &str, name: &str) -> String {

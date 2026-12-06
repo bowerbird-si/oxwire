@@ -550,5 +550,197 @@
                 "validated": {}
             }
         }
+    },
+    "round9": {
+        "parameters": {
+            "wildcard": {
+                "errors": {
+                    "items.blue.name": [
+                        "A name is required."
+                    ]
+                },
+                "validated": {}
+            },
+            "number": {
+                "errors": {
+                    "items.blue.name": [
+                        "A name is required."
+                    ],
+                    "items.red.name": [
+                        "A name is required."
+                    ]
+                },
+                "validated": {}
+            },
+            "decimal": {
+                "errors": {
+                    "items.blue.name": [
+                        "A name is required."
+                    ],
+                    "items.red.name": [
+                        "A name is required."
+                    ]
+                },
+                "validated": {}
+            },
+            "true": {
+                "errors": {
+                    "items.blue.name": [
+                        "A name is required."
+                    ],
+                    "items.red.name": [
+                        "A name is required."
+                    ]
+                },
+                "validated": {}
+            },
+            "false": {
+                "errors": {
+                    "items.blue.name": [
+                        "A name is required."
+                    ],
+                    "items.red.name": [
+                        "A name is required."
+                    ]
+                },
+                "validated": {}
+            },
+            "null": {
+                "errors": {
+                    "items.blue.name": [
+                        "A name is required."
+                    ],
+                    "items.red.name": [
+                        "A name is required."
+                    ]
+                },
+                "validated": {}
+            },
+            "percent": {
+                "errors": {
+                    "items.blue.name": [
+                        "A name is required."
+                    ],
+                    "items.red.name": [
+                        "A name is required."
+                    ]
+                },
+                "validated": {}
+            },
+            "numbered_capture": {
+                "errors": {
+                    "items.blue.name": [
+                        "A name is required."
+                    ]
+                },
+                "validated": {}
+            },
+            "percent_before_capture": {
+                "errors": {
+                    "items.blue.name": [
+                        "A name is required."
+                    ]
+                },
+                "validated": {}
+            },
+            "without_capture": {
+                "errors": {
+                    "items.blue.name": [
+                        "A name is required."
+                    ]
+                },
+                "validated": {}
+            },
+            "percent_in_dependency_path": {
+                "errors": {
+                    "items.blue.name": [
+                        "A name is required."
+                    ]
+                },
+                "validated": {}
+            }
+        },
+        "only": {
+            "wildcard": {
+                "missing": {
+                    "errors": {
+                        "items.a.b.c.needed": [
+                            "From full validation"
+                        ],
+                        "items.other.needed": [
+                            "Other error"
+                        ]
+                    },
+                    "validated": {}
+                },
+                "still_missing": {
+                    "errors": {
+                        "items.a.b.c.needed": [
+                            "From full validation"
+                        ],
+                        "items.other.needed": [
+                            "Other error"
+                        ]
+                    },
+                    "validated": {}
+                },
+                "present": {
+                    "errors": {
+                        "items.a.b.c.needed": [
+                            "From full validation"
+                        ],
+                        "items.other.needed": [
+                            "Other error"
+                        ]
+                    },
+                    "validated": {}
+                }
+            },
+            "escaped": {
+                "missing": {
+                    "errors": {
+                        "items.a.b.c.needed": [
+                            "The items.a.b.c.needed field is required.",
+                            "From full validation"
+                        ],
+                        "items.other.needed": [
+                            "Other error"
+                        ]
+                    },
+                    "validated": {}
+                },
+                "still_missing": {
+                    "errors": {
+                        "items.a.b.c.needed": [
+                            "The items.a.b.c.needed field is required.",
+                            "The items.a.b.c.needed field is required.",
+                            "From full validation"
+                        ],
+                        "items.other.needed": [
+                            "Other error"
+                        ]
+                    },
+                    "validated": {}
+                },
+                "present": {
+                    "errors": {
+                        "items.a.b.c.needed": [
+                            "The items.a.b.c.needed field is required.",
+                            "From full validation"
+                        ],
+                        "items.other.needed": [
+                            "Other error"
+                        ]
+                    },
+                    "validated": {
+                        "items": {
+                            "a.b.c": {
+                                "needed": "ok"
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

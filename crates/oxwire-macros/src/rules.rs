@@ -210,11 +210,7 @@ fn constructor(input: ParseStream<'_>, ident: syn::Ident, core: &Tokens) -> Resu
         if !dependent {
             quote!(#arg)
         } else if i == 1 && matches!(key.as_str(), "required_if" | "required_unless") {
-            quote!({
-                #[allow(unused_imports)]
-                use #core::__adapter::UnresolvedValue as _;
-                #core::__adapter::DependentValue(#arg).resolve(__oxwire_resolve)
-            })
+            quote!(#core::__adapter::resolve_dependent_value(#arg, __oxwire_resolve))
         } else {
             quote!(__oxwire_resolve(&::std::convert::Into::<::std::string::String>::into(#arg)))
         }

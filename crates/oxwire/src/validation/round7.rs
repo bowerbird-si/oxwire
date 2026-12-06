@@ -1,5 +1,5 @@
 use super::*;
-use laravel::validation::{Field, InputValue, PasswordRule, RuleError, ValidationRule};
+use laravel::validation::{Field, PasswordRule, RuleError, ValidationRule};
 use serde_json::json;
 use std::sync::{Arc, Mutex};
 
@@ -57,6 +57,7 @@ async fn literal_wildcard_validation_matches_laravel_for_attributes_and_escaped_
     assert!(result.is_err());
     assert_eq!(observed(&cx, result), oracle["only"]["invalid"]);
     state.items["a.b.c"]["needed"] = json!("ok");
+    let mut cx = context();
     let result = cx.validate_only_with(only, &state, rules()).prefix("form").await;
     assert!(result.is_ok());
     assert_eq!(observed(&cx, result), oracle["only"]["valid"]);
@@ -296,4 +297,114 @@ async fn literal_wildcard_validation_matches_laravel_for_conditional_value_templ
             );
         }
     }
+}
+
+#[tokio::test]
+async fn dependent_parameter_representations_match_laravel() {
+    let fixture = fixture();
+    let oracle = &fixture["round9"]["parameters"];
+
+    macro_rules! compare {
+        ($case:literal, $parameter:expr, $mode:expr, $path:literal, $other:literal, $items:expr) => {{
+            #[derive(Serialize, crate::Rules)]
+            struct Comparison {
+                #[rules(path($path), message(required_if($other, $parameter), "A name is required."))]
+                items: Value,
+                mode: Value,
+            }
+
+            let state = Comparison {
+                items: $items,
+                mode: json!($mode),
+            };
+            let mut cx = context();
+            let result = cx.validate(&state).prefix("form").await;
+            assert!(result.is_err(), "{}", stringify!($parameter));
+            assert_eq!(observed(&cx, result), oracle[$case], "{}", stringify!($parameter));
+        }};
+        ($case:literal, $parameter:expr, $mode:expr) => {
+            compare!($case, $parameter, $mode, "items.*.name", "mode", json!({"blue":{},"red":{}}))
+        };
+    }
+
+    compare!("wildcard", "*", "blue");
+    compare!("wildcard", String::from("*"), "blue");
+    compare!("wildcard", &String::from("*"), "blue");
+    compare!("wildcard", Cow::Borrowed("*"), "blue");
+    compare!("wildcard", Some("*"), "blue");
+    compare!("wildcard", Some(Some(String::from("*"))), "blue");
+    compare!("wildcard", json!("*"), "blue");
+    compare!("wildcard", &json!("*"), "blue");
+    compare!("wildcard", InputValue::String("*".into()), "blue");
+    compare!("wildcard", Some(InputValue::String("*".into())), "blue");
+    compare!("number", 42, 42);
+    compare!("number", 42_u128, 42);
+    compare!("number", Some(json!(42)), 42);
+    compare!("decimal", 1.5, 1.5);
+    compare!("true", true, true);
+    compare!("false", Some(json!(false)), false);
+    compare!("null", None::<&str>, Value::Null);
+    compare!("percent", Some("100%%"), "100%");
+    compare!("numbered_capture", "sale-%1$s", "sale-blue");
+    compare!("percent_before_capture", "%%-*", "%-blue");
+    compare!(
+        "without_capture",
+        "100%%",
+        "100%%",
+        "items.blue.name",
+        "mode",
+        json!({"blue":{},"red":{}})
+    );
+    compare!(
+        "percent_in_dependency_path",
+        "go",
+        Value::Null,
+        "items.*.name",
+        "items.*.100%%",
+        json!({"blue":{"100%":"go"},"red":{"100%":"stop"}})
+    );
+}
+
+#[tokio::test]
+async fn escaped_selectors_keep_the_livewire_error_bag_on_manual_and_live_validation() -> Result<()> {
+    let fixture = fixture();
+    let oracle = &fixture["round9"]["only"];
+    let selector = r"items.a\.b\.c.needed";
+    for (kind, declaration) in [("wildcard", "items.*.needed"), ("escaped", selector)] {
+        let rules = || ValidationRules::new().field(declaration, [("required", Rule::required())]);
+        let mut state = State {
+            items: json!({"a.b.c":{"extra":true}, "a":{"b":{"c":{"needed":"decoy"}}}}),
+            mode: "blue",
+        };
+        let seeded_context = || {
+            let mut cx = context();
+            cx.add_error("form.items.a.b.c.needed", "From full validation");
+            cx.add_error("form.items.other.needed", "Other error");
+            cx
+        };
+        let (mut manual, mut live) = (seeded_context(), seeded_context());
+        for case in ["missing", "still_missing", "present"] {
+            if case == "present" {
+                state.items["a.b.c"]["needed"] = json!("ok");
+            }
+            let expected = &oracle[kind][case];
+            let failed = kind == "escaped" && case != "present";
+            let result = manual
+                .validate_only_with(selector, &state, rules())
+                .prefix("form")
+                .await;
+            assert_eq!(result.is_err(), failed);
+            assert_eq!(observed(&manual, result), *expected, "manual: {kind}, {case}");
+            let result = ValidationPlan::prepare(&state, Some(selector), rules(), &Props::new())?
+                .apply(&mut live, Some("form"))
+                .await;
+            assert_eq!(result.is_err(), failed);
+            assert_eq!(
+                observed(&live, Ok(Props::new()))["errors"],
+                expected["errors"],
+                "live: {kind}, {case}"
+            );
+        }
+    }
+    Ok(())
 }
