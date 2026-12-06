@@ -35,6 +35,24 @@ if (getenv('OXWIRE_ORACLE_CASE') === 'page-context') {
         \Livewire\Mechanisms\HandleRequests\EndpointResolver::updatePath());
 }
 
+if (getenv('OXWIRE_ORACLE_CASE') === 'request-followups') {
+    \Livewire\Livewire::setUpdateRoute(static fn ($handle) => Route::post('/{tenant}/fixture/actions', $handle)
+        ->middleware(\OxwireOracle\RequestFollowupsMiddleware::class.':update'));
+    \Livewire\Livewire::setScriptRoute(static fn ($handle) => Route::get('/fixture/runtime.js', $handle)
+        ->middleware(\OxwireOracle\RequestFollowupsMiddleware::class.':script'));
+    Route::get('/fixture/default-update', static fn () =>
+        \Livewire\Mechanisms\HandleRequests\EndpointResolver::updatePath());
+
+    Route::get('/{tenant}/request-followups', static function (Request $request) {
+        config(['livewire.csp_safe' => $request->query('bundle') === 'csp']);
+        \Illuminate\Support\Facades\URL::defaults(['tenant' => $request->route('tenant')]);
+        return response()->view('request-followups-page')
+            ->cookie('fixture_bundle', config('livewire.csp_safe') ? 'csp' : 'normal')
+            ->header('Content-Security-Policy', "script-src 'nonce-fixture-runtime'".
+                (config('livewire.csp_safe') ? "" : " 'unsafe-eval'")."; object-src 'none'; base-uri 'none'");
+    });
+}
+
 Route::livewire('/page-context/{entry}/{amount}', 'page-context')
     ->middleware([
         \OxwireOracle\PageLocale::class,

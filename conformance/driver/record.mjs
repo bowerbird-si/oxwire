@@ -147,14 +147,23 @@ async function fixturePage(bundle, inspect) {
     const filename = bundle === 'csp' ? 'livewire.csp.min.js' : 'livewire.min.js';
     const vendored = await readFile(new URL(`../../crates/oxwire/assets/livewire/${filename}`, import.meta.url));
     assert.equal(assetSha384, sha384(vendored), `${bundle} asset differs from the checked-in bundle`);
+    if (scenario.customScript) {
+      assert.equal(assetUrl.pathname, scenario.customScript);
+      assert.equal(asset.headers()['x-fixture-script-route'], 'custom');
+      assert.equal(await script.evaluate(el => el.nonce), scenario.scriptNonce);
+    }
     if (!options.php) {
       const expected = 'sha384-' + createHash('sha384').update(vendored).digest('base64');
       assert.equal(await script.getAttribute('integrity'), expected);
-      assert.equal(asset.headers()['cache-control'], 'public, max-age=31536000, immutable');
+      assert.equal(asset.headers()['cache-control'], scenario.customScript
+        ? 'private, no-cache' : 'public, max-age=31536000, immutable');
       const etag = asset.headers().etag;
       assert.ok(etag, 'framework asset must have an ETag');
       const conditional = await context.request.get(assetUrl.href, { headers: { 'if-none-match': etag } });
       assert.equal(conditional.status(), 304);
+      if (scenario.customScript) {
+        assert.equal(conditional.headers()['x-fixture-script-route'], 'custom');
+      }
     }
     await page.waitForFunction(() => window.Livewire?.all().length > 0);
     const idle = async expected => {
@@ -187,6 +196,19 @@ async function capture(request, headers) {
   const response = await request.response();
   assert.ok(response, 'update has no HTTP response');
   if (scenario.cacheHeaders) assertCacheHeaders(await response.allHeaders());
+  const exchange = {
+    cacheControl: response.headers()['cache-control'],
+    url: request.url(),
+    request: {
+      method: request.method(),
+      headers: { 'content-type': headers['content-type'], 'x-livewire': headers['x-livewire'] },
+      body: request.postDataJSON(),
+    },
+  };
+  if (scenario.steps.some(step => step.requestError && step.status === response.status())) {
+    // Record the exact status without keeping or comparing diagnostic bodies.
+    return { ...exchange, response: { status: response.status(), body: { components: [] } } };
+  }
   let data = await response.text();
   let stream;
   if (response.headers()['x-livewire-stream']) {
@@ -205,16 +227,7 @@ async function capture(request, headers) {
     throw new Error(`update returned non-JSON (HTTP ${response.status()})`);
   }
   if (scenario.responseHook) assert.equal(body.fixtureHook, true);
-  return {
-    cacheControl: response.headers()['cache-control'],
-    url: request.url(),
-    request: {
-      method: request.method(),
-      headers: { 'content-type': headers['content-type'], 'x-livewire': headers['x-livewire'] },
-      body: request.postDataJSON(),
-    },
-    response: { status: response.status(), body, ...(stream === undefined ? {} : { stream }) },
-  };
+  return { ...exchange, response: { status: response.status(), body, ...(stream === undefined ? {} : { stream }) } };
 }
 
 async function completedUpdates(updates, expected) {
@@ -222,7 +235,8 @@ async function completedUpdates(updates, expected) {
   const exchanges = await Promise.all(updates);
   for (const exchange of exchanges) {
     if (exchange.error) throw exchange.error;
-    assert.equal(exchange.response.status, 200, 'browser update status');
+    const expectedError = scenario.steps.some(step => step.requestError && step.status === exchange.response.status);
+    if (!expectedError) assert.equal(exchange.response.status, 200, 'browser update status');
     assert.ok(Array.isArray(exchange.response.body.components), 'update did not return components');
   }
   return exchanges;
@@ -395,6 +409,14 @@ async function record(bundle) {
         await idle(step.updates);
       } else if ('broadcast' in step) {
         await page.evaluate(({ broadcast, payload }) => window.fixtureBroadcast(broadcast, payload), step);
+      } else if ('requestError' in step) {
+        await page.evaluate(() => window.Livewire.interceptRequest(({ onError }) => {
+          onError(({ preventDefault }) => preventDefault());
+        }));
+        const received = page.waitForResponse(response => response.request().method() === 'POST'
+          && 'x-livewire' in response.request().headers());
+        await page.locator(step.requestError).click();
+        assert.equal((await received).status(), step.status);
       } else if ('rejectedAction' in step) {
         const rejected = await page.evaluate(async ({ rejectedAction, args = [] }) => {
           try {

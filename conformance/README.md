@@ -177,6 +177,12 @@ request with 403, while a JSON call missing a required argument returns HTTP
 A JSON action that aborts with 404 also returns HTTP 200 but reports 404 for
 that call. The recorder checks those JSON effects before comparing the HTTP reaction class.
 
+The `request-followups` fixture sets Laravel URL defaults from the fixture's
+current tenant and compares the advertised and requested update URLs. It
+also loads both pinned bundles through a custom script route with middleware
+and a CSP nonce, binds a model argument from a browser key, and records the
+exact 404 for a missing row without recording the error page.
+
 The `lazy-bundle` fixture also checks that PHP-falsy bound loading flags leave
 an ordinary component eager without adding a resume request.
 

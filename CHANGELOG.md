@@ -16,6 +16,12 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ### Added
 
+- Resolve required segments in a custom update route from request-local defaults.
+  Choose a custom path and middleware for the pinned client bundle.
+- Bind `Model<T>` action arguments from browser-supplied keys with the model's
+  loader. Missing rows return 404 for ordinary actions. Record authorization
+  remains the application's responsibility.
+
 - Add the opt-in `oxwire.work_limit` and `oxwire::render_hook_view` for Blade views
   rendered inside lifecycle hooks and actions.
 - Configure request-wide Blade iteration and collection expansion limits with
@@ -64,6 +70,9 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   opt-in `testing` feature.
 
 ### Changed
+
+- **Breaking:** Exhaustive `OxwireConfig` struct literals must supply `script_uri`.
+  Add `script_uri: None` to keep the default asset route, or use `..Default::default()`.
 
 - **Breaking:** Blade limits now span the entire update bundle instead of resetting
   for each root. Before the response is committed, Blade limit errors return 413

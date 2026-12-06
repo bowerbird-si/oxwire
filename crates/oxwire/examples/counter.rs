@@ -1,5 +1,8 @@
 //! Loopback-only example application for the differential browser harness.
 
+#[path = "counter-fixtures/request-followups.rs"]
+mod request_followups;
+
 #[path = "counter-fixtures/action-effects.rs"]
 mod action_effects;
 #[path = "counter-fixtures/blade-effects.rs"]
@@ -94,6 +97,7 @@ async fn serve() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let uploads = fixture.as_deref() == Ok("uploads");
     let streaming = fixture.as_deref() == Ok("streaming");
     let pagination = fixture.as_deref() == Ok("pagination");
+    let request_followups = fixture.as_deref() == Ok("request-followups");
     let lifecycle = fixture.as_deref() == Ok("lifecycle");
     let app = Application::configure()
         .replace_env(Env::default())
@@ -160,6 +164,14 @@ async fn serve() -> std::result::Result<(), Box<dyn std::error::Error>> {
             } else {
                 provider
             };
+            let provider = if request_followups {
+                provider
+                    .update_route_parameter(|request, name| request.route(name).map(str::to_owned))
+                    .update_middleware(request_followups::UpdateRoute)
+                    .script_middleware(request_followups::ScriptRoute)
+            } else {
+                provider
+            };
             providers.add(provider);
         })
         .with_config(move |config, _| {
@@ -178,6 +190,10 @@ async fn serve() -> std::result::Result<(), Box<dyn std::error::Error>> {
             }
             if pagination {
                 oxwire.pagination_theme = oxwire::PaginationTheme::Bootstrap;
+            }
+            if request_followups {
+                oxwire.update_uri = Some("/{tenant}/fixture/actions".into());
+                oxwire.script_uri = Some("/fixture/runtime.js".into());
             }
             if page_context {
                 oxwire.update_uri = Some("/fixture/actions".into());
@@ -220,6 +236,9 @@ async fn serve() -> std::result::Result<(), Box<dyn std::error::Error>> {
         })
         .with_routing(move |routing, _| {
             routing.web(move |routes| {
+                if request_followups {
+                    routes.get("/{tenant}/request-followups", request_followups::page);
+                }
                 routes
                     .get(
                         "/page-context/{entry}/{amount}",

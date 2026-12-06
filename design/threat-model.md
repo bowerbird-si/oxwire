@@ -174,6 +174,14 @@ redirects, and a bundled request whose components come from different original r
 bound or its body runs; a denial is a 403 (`crates/oxwire-macros/src/component.rs`, `shim`). A component-wide
 guard on every update is not built; put such checks in persistent middleware.
 
+**Action models.** A browser-supplied action key is not a signed model
+identity. Only a declared `Model<T>` or optional equivalent invokes a
+loader, and only after the whole argument envelope decodes. Context-only
+authorization runs first. Authorize the current user against each loaded
+row with a typed policy or inside the action before exposing or changing it.
+A dynamic update path selects a route, not a component's authority or
+tenant. The original signed route and configured security checks still apply.
+
 ## Locked state, children and lazy containers
 
 - `#[locked]` makes a path and everything under it immutable from the client. Server code can still change the
