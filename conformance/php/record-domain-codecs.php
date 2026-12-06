@@ -311,6 +311,7 @@ foreach ([
     'exponentInteger' => [['count' => " \t+.5e1\r"], 'count'],
     'underflowInteger' => [['count' => '-1e-9999'], 'count'],
     'overflowIntegerText' => [['count' => '9223372036854775808'], 'count'],
+    'wideUnsignedIntegerExponent' => [['count' => '18446744073709551615e0'], 'count'],
     'wideUnsignedIntegerText' => [['count' => '18446744073709551615'], 'count'],
     'numericPrefixInteger' => [['count' => '42x'], 'count'],
     'clearInteger' => [['optionalCount' => ''], 'optionalCount'],
@@ -350,7 +351,7 @@ foreach ([
     ProbeUpdateArguments::$trace = [];
     try {
         $observed->update([], $updates);
-        if ($case === 'wideUnsignedIntegerText') {
+        if (in_array($case, ['wideUnsignedIntegerText', 'wideUnsignedIntegerExponent'], true)) {
             $status = \Livewire\invade($observed)->lastState->getResponse()->getStatusCode();
             $result = ['status' => $status];
         } else {
