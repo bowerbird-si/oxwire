@@ -167,7 +167,10 @@ have array semantics.
 
 A declared backed enum, or an array slot with enum metadata in the signed
 snapshot, is exposed to hooks as its JSON backing value rather than as
-a PHP enum object. Clearing a nullable enum in either case passes null.
+a PHP enum object. PHP's weak enum conversion applies to the submitted
+value. For example, the number `1.5` selects string backing `"1"`,
+while the string `"1.5"` keeps that exact backing and `false` selects
+`"0"`. Clearing a nullable enum in either case passes null.
 A plain array slot with a previous null and no enum metadata still
 receives the submitted value. A whole array replacement uses the prior
 metadata by wire slot, not by keyed Rust row identity.
@@ -177,9 +180,15 @@ numeric string comparison, including the double rounding of decimal and
 exponent text. Admission and storage still use Rust's declared types
 and snapshot limits. Oxwire can reject malformed, out-of-range or
 non-finite values before hooks that PHP would reach. Integer assignment
-keeps Rust's exact decimal decoding for wide values, and finite `f32`
-assignments round to single precision. Typed Rust array elements can
-also coerce a submitted string at assignment where PHP keeps it as text.
+keeps Rust's exact decimal decoding for wide values. In particular,
+a browser update of `"18446744073709551615"` to a
+`#[wire(as_string)] u64` succeeds and the snapshot carries the same text.
+A native PHP `int` property rejects that update with 419 in production.
+Oxwire retains this extension so explicitly string-encoded fields can
+round-trip the full Rust integer range without JavaScript number
+rounding. Finite `f32` assignments round to single precision. Typed Rust
+array elements can also coerce a submitted string at assignment where PHP
+keeps it as text.
 
 The generic `updated` signature stays path-only. During that callback,
 `Cx::updated_value()` exposes the same incoming JSON value that the

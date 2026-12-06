@@ -834,7 +834,7 @@ fn snapshot_tuple(value: &Value) -> Option<(&Value, &serde_json::Map<String, Val
 
 fn snapshot_child<'a>(payload: &'a Value, key: &str) -> Option<&'a Value> {
     match payload {
-        Value::Array(children) => children.get(index(key).ok()?),
+        Value::Array(children) => children.as_slice().get(index(key).ok()?),
         _ => payload.get(key),
     }
 }
@@ -853,7 +853,7 @@ fn php_space(c: char) -> bool {
     matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c')
 }
 
-fn weak_integer(value: f64) -> Option<Number> {
+pub(crate) fn weak_integer(value: f64) -> Option<Number> {
     // Only permit finite values in PHP's cast range, without saturation.
     if value >= i64::MIN as f64 && value < -(i64::MIN as f64) {
         Some(Number::from(value.trunc() as i64))

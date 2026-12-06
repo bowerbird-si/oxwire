@@ -393,7 +393,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                 if let ::core::option::Option::Some((head, tail)) = path.split_first() {
                     return check(head, tail, value);
                 }
-                let shape = Self::shape();
+                let shape = <Self as #core::Wire>::shape();
                 if !shape.protected() {
                     return value.map_or(::core::result::Result::Ok(()), |value| #p::decode_new::<Self>(shape, value.clone()).map(::core::mem::drop));
                 }
@@ -413,9 +413,9 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                 }
                 let mut value = #p::Value::Object(::core::default::Default::default());
                 if let #p::Value::Object(object) = &mut value {
-                    for field in Self::shape().fields() {
+                    for field in <Self as #core::Wire>::shape().fields() {
                         if !::core::matches!((field.shape)(), #p::Shape::Skip) {
-                            object.insert(field.name.into(), self.read(&[field.name])?);
+                            object.insert(field.name.into(), <Self as #core::Wire>::read(self, &[field.name])?);
                         }
                     }
                 }
@@ -431,8 +431,8 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                 }
             }
             fn edit_after_hook(&self, path: &[&::core::primitive::str], value: ::core::option::Option<#p::Value>) -> ::core::result::Result<#p::Edit<Self>, #core::PathError> {
-                let ::core::option::Option::Some((head, tail)) = path.split_first() else { return self.edit(path, value); };
-                Self::shape().check_path(path)?;
+                let ::core::option::Option::Some((head, tail)) = path.split_first() else { return <Self as #core::Wire>::edit(self, path, value); };
+                <Self as #core::Wire>::shape().check_path(path)?;
                 if #is_form && tail.is_empty() && value.is_none() {
                     return ::core::result::Result::Err(#core::PathError::UnsupportedUnset);
                 }
@@ -444,7 +444,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
 
             fn edit(&self, path: &[&::core::primitive::str], value: ::core::option::Option<#p::Value>) -> ::core::result::Result<#p::Edit<Self>, #core::PathError> {
                 if let ::core::option::Option::Some((head, tail)) = path.split_first() {
-                    Self::shape().check_path(path)?;
+                    <Self as #core::Wire>::shape().check_path(path)?;
                     if #is_form && tail.is_empty() && value.is_none() {
                         return ::core::result::Result::Err(#core::PathError::UnsupportedUnset);
                     }
@@ -453,7 +453,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                         _ => ::core::result::Result::Err(#core::PathError::Protected),
                     };
                 }
-                let shape = Self::shape();
+                let shape = <Self as #core::Wire>::shape();
                 let value = value.ok_or(if shape.protected() {
                     #core::PathError::Protected
                 } else {

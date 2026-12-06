@@ -202,6 +202,20 @@
                 ]
             ]
         },
+        "wideUnsignedIntegerText": {
+            "status": 419,
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "count",
+                    "string",
+                    "18446744073709551615"
+                ]
+            ]
+        },
         "numericPrefixInteger": {
             "value": null,
             "trace": [
@@ -638,6 +652,94 @@
                         2,
                         "1"
                     ]
+                ]
+            ]
+        },
+        "stringEnumFloat": {
+            "value": [
+                "1"
+            ],
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "labels.0",
+                    "ProbeHookLabel",
+                    "1"
+                ],
+                [
+                    "updated",
+                    "labels.0",
+                    "ProbeHookLabel",
+                    "1"
+                ]
+            ]
+        },
+        "stringEnumFalse": {
+            "value": [
+                "0"
+            ],
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "labels.0",
+                    "ProbeHookLabel",
+                    "0"
+                ],
+                [
+                    "updated",
+                    "labels.0",
+                    "ProbeHookLabel",
+                    "0"
+                ]
+            ]
+        },
+        "stringEnumText": {
+            "value": [
+                "1.5"
+            ],
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "labels.0",
+                    "ProbeHookLabel",
+                    "1.5"
+                ],
+                [
+                    "updated",
+                    "labels.0",
+                    "ProbeHookLabel",
+                    "1.5"
+                ]
+            ]
+        },
+        "stringEnumLargeFloat": {
+            "value": [
+                "1.2345678901235E+20"
+            ],
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "labels.0",
+                    "ProbeHookLabel",
+                    "1.2345678901235E+20"
+                ],
+                [
+                    "updated",
+                    "labels.0",
+                    "ProbeHookLabel",
+                    "1.2345678901235E+20"
                 ]
             ]
         },
