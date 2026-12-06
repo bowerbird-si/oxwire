@@ -1436,6 +1436,7 @@ fn resolved_listeners<T: Component>(state: &T) -> Result<Vec<(String, Listener<T
                 Value::Number(value) => name.push_str(&value.to_string()),
                 Value::Bool(true) => name.push('1'),
                 Value::Bool(false) => {}
+                Value::Null if event_array_entry::<T>(&path) => {}
                 _ => return Err(protocol(Error::Dehydrate)),
             }
             rest = tail;
@@ -1444,6 +1445,26 @@ fn resolved_listeners<T: Component>(state: &T) -> Result<Vec<(String, Listener<T
         listeners.insert(name, listener);
     }
     Ok(listeners.into_iter().collect())
+}
+
+// Illuminate data_get uses isset on object properties and array_key_exists
+// on arrays. A successful Wire read has already established that the key exists.
+fn event_array_entry<T: Component>(path: &[&str]) -> bool {
+    use oxwire_core::__private::{OrderedKind, Shape};
+
+    let Some((_, parent)) = path.split_last().filter(|(_, parent)| !parent.is_empty()) else {
+        return false;
+    };
+    let Some(mut shape) = T::shape().shape_at(parent) else {
+        return false;
+    };
+    while let Shape::Option(inner) = shape {
+        shape = inner();
+    }
+    matches!(
+        shape,
+        Shape::List(_) | Shape::Map(_) | Shape::OrderedMap(_) | Shape::Ordered(OrderedKind::Array, _)
+    )
 }
 
 type InputValidator = fn(&[&str], Option<&Value>) -> std::result::Result<(), crate::PathError>;

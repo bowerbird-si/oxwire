@@ -669,6 +669,13 @@
                           "items": {
                             "a": "Alpha"
                           }
+                        },
+                        {
+                          "items": {
+                            "a.b": {
+                              "name": "kept"
+                            }
+                          }
                         }
                       ]
                     ],
@@ -1554,6 +1561,13 @@
                         {
                           "items": {
                             "a": "Alpha"
+                          }
+                        },
+                        {
+                          "items": {
+                            "a.b": {
+                              "name": "kept"
+                            }
                           }
                         }
                       ]

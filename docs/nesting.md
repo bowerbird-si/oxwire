@@ -27,8 +27,10 @@ map accepts only `class`, `id`, `role`, `title` and `tabindex`. Unsupported
 names fail rendering. In particular, Livewire reads some `data-*` attributes
 as request or navigation settings. Put `data-*`, `aria-*`, and other attribute
 names directly in a trusted template or on the component tag, where you
-can still bind values to a fixed name. Keep the keys in any
-`@oxwire(name, props)` map under server control too. The helper escapes
+can still bind values to a fixed name. Evaluated `@oxwire(name, props)`
+maps and bags spread onto component tags can supply declared fields and mount
+parameters only. They cannot choose new HTML attribute names or mount directives.
+Use named attributes on the tag to forward attributes. The helper escapes
 attribute values. A supplied value wins over an ordinary default. Default and supplied
 classes are combined. False and null attributes do not render.
 

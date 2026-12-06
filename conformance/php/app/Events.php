@@ -9,6 +9,7 @@ final class Events extends Component
 {
     public int $count = 0;
     public int $topic = 7;
+    public array $suffixes = [null];
 
     protected function getListeners(): array
     {
@@ -47,6 +48,12 @@ final class Events extends Component
     public function receiveBroadcast(array $notice): void
     {
         $this->count += $notice['amount'];
+    }
+
+    #[On('nullable.{suffixes.0}')]
+    public function receive_nullable(): void
+    {
+        $this->count++;
     }
 
     public function ping(): void

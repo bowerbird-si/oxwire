@@ -29,7 +29,10 @@
     { "text": "#count", "equals": "11" },
     { "invoke": "receive", "args": [2] },
     { "idle": true, "updates": 15 },
-    { "text": "#count", "equals": "13" }
+    { "text": "#count", "equals": "13" },
+    { "component": "events", "dispatchEvent": "nullable." },
+    { "idle": true, "updates": 16 },
+    { "text": "#count", "equals": "14" }
   ],
   "negative": {
     "trigger": "#ping",

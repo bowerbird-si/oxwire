@@ -13,6 +13,7 @@ use axum::{
     http::request::Parts,
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use heck::ToKebabCase as _;
 use laravel::{
     http::{Middleware, Next, Request, Response, StatusCode, header},
     session::Session,
@@ -653,6 +654,7 @@ struct Mount {
     name: String,
     key: Option<String>,
     props: Props,
+    template_attributes: bool,
     slots: LayoutSlots,
     page: Option<PageLoad>,
 }
@@ -766,10 +768,55 @@ fn render_tag(
     name: &str,
     mut props: Props,
     slot: String,
+    template_attributes: bool,
     request: &RequestContext<'_>,
 ) -> oxblade::error::Result<String> {
     let name = tag_name(name, &mut props)?;
-    inline::tag(name, props, slot, request)
+    inline::tag(name, props, slot, template_attributes, request)
+}
+
+// Oxblade's prefix callback gets a merged bag, without the origin of each
+// key. Admit attribute forwarding only for openers built entirely from
+// named attributes. The request-local marker cannot come from component data.
+const TEMPLATE_ATTRIBUTE_MARKER: &str = "oxwire-static-attributes";
+
+fn mark_template_attributes(source: &str, table: &oxblade::lexer::DirectiveTable) -> String {
+    use oxblade::{
+        ast::{ComponentAttrKind, NodeKind},
+        lexer::{Mode, TokenKind},
+        span::FileId,
+    };
+
+    let file = FileId(0);
+    let lexed = oxblade::lexer::lex(file, source, table, Mode::Template);
+    let mut marked = source.to_owned();
+    for mut token in lexed.tokens.into_iter().rev() {
+        let TokenKind::Tag(tag) = &mut token.kind else {
+            continue;
+        };
+        if tag.closing || !tag.name.starts_with("oxwire-") {
+            continue;
+        }
+        let offset = tag.attributes.start as usize;
+        // Parse just this opener with the same attribute grammar as Oxblade.
+        tag.self_closing = true;
+        let parsed = oxblade::parser::parse_tokens(file, source, &[token], Vec::new());
+        if parsed.errors.is_empty()
+            && let [node] = &parsed.template.nodes[..]
+            && let NodeKind::Component(component) = &node.kind
+            && component.attributes.iter().all(|attr| match &attr.kind {
+                ComponentAttrKind::Bound { name, .. } => name != "attributes",
+                ComponentAttrKind::Spread(_) => false,
+                _ => true,
+            })
+        {
+            marked.insert_str(
+                offset,
+                r#" :oxwire-static-attributes="oxwireTemplateAttributeProof()" "#,
+            );
+        }
+    }
+    marked
 }
 
 fn blade_value(value: &BladeValue<'_>) -> oxblade::error::Result<Value> {
@@ -903,6 +950,9 @@ fn try_extensions(
             })
             .unwrap_or_else(|_| source.to_owned())
     });
+    let mut tags = oxblade::lexer::DirectiveTable::new();
+    tags.register_tag_namespace(oxblade::lexer::TagNamespace::new("oxwire", "oxwire")?);
+    builder = builder.precompiler(move |source| mark_template_attributes(source, &tags));
     let style_options = config.section::<OxwireConfig>().clone();
     let pagination_theme = style_options.pagination_theme;
     let script_options = style_options.clone();
@@ -1005,6 +1055,14 @@ fn try_extensions(
                 Ok(BladeValue::string(cursor.to_owned()))
             }),
         )
+        .helper(
+            "oxwireTemplateAttributeProof",
+            Arc::new(|_| {
+                FRAME
+                    .try_with(|frame| BladeValue::string(frame.borrow().budget.nonce.clone()))
+                    .map_err(|_| blade_error("Oxwire tags require its web middleware"))
+            }),
+        )
         .tag_namespace("oxwire", "oxwire")?
         .component_prefix("oxwire", |_, name, context, output| {
             if name == "layout-slot" {
@@ -1048,7 +1106,7 @@ fn try_extensions(
                 output.raw(&marker)?;
                 return Ok(PrefixComponentRender::Direct);
             }
-            let props = context
+            let mut props: Props = context
                 .attributes()
                 .all()
                 .iter()
@@ -1057,7 +1115,19 @@ fn try_extensions(
             if context.plain_text() {
                 return Err(blade_error("Oxwire mounts require HTML views"));
             }
-            let html = render_tag(name, props, context.slots().text("slot"), context.request())?;
+            let proof = props.shift_remove(TEMPLATE_ATTRIBUTE_MARKER);
+            let template_attributes = FRAME
+                .try_with(|frame| {
+                    proof.as_ref().and_then(Value::as_str) == Some(frame.borrow().budget.nonce.as_str())
+                })
+                .unwrap_or(false);
+            let html = render_tag(
+                name,
+                props,
+                context.slots().text("slot"),
+                template_attributes,
+                context.request(),
+            )?;
             oxblade_laravel::RenderedView::Html(Html::raw(html)).write_to(output)?;
             Ok(PrefixComponentRender::Direct)
         })
@@ -1070,7 +1140,7 @@ fn try_extensions(
                     _ => return Err(blade_error("Oxwire directive props must be an object")),
                 },
             };
-            output.raw(&render_tag(name, props, String::new(), context.request())?)
+            output.raw(&render_tag(name, props, String::new(), false, context.request())?)
         })?
         .directive_fn("oxwireStyles", move |_, output, _| {
             FRAME
@@ -1244,10 +1314,13 @@ impl Render<'_> {
         let lazy = lazy_mode(&mut item.props, item.page, registration.lazy);
         #[cfg(feature = "testing")]
         let lazy = lazy.filter(|_| self.request.extensions.get::<crate::test::Eager>().is_none());
-        if let Some(reference) = item.props.shift_remove("wire:ref") {
+        if item.template_attributes
+            && let Some(reference) = item.props.shift_remove("wire:ref")
+        {
             memo.extra.insert("ref".into(), reference);
         }
-        if memo.parent.is_some()
+        if item.template_attributes
+            && memo.parent.is_some()
             && let Some(inner) = registration.modelable
             && let Some((directive, outer)) = model_attribute(&item.props)
         {
@@ -1258,7 +1331,11 @@ impl Render<'_> {
             memo.extra
                 .insert("bindingsDirectives".into(), json!({ (outer): directive }));
         }
-        let generated = nested_listeners(&mut item.props);
+        let generated = if item.template_attributes {
+            nested_listeners(&mut item.props)
+        } else {
+            Props::new()
+        };
         if !generated.is_empty() {
             memo.extra
                 .insert("generatedAttributes".into(), Value::Object(generated));
@@ -1318,7 +1395,13 @@ impl Render<'_> {
         if placeholder.is_some() {
             cx.reactive_values = reactive_values(instance.as_ref(), &memo.props)?;
         }
-        keep_scalar_attributes(&mut memo, &mut cx, item.props);
+        if item.template_attributes {
+            keep_scalar_attributes(&mut memo, &mut cx, item.props);
+        } else if placeholder.is_some() {
+            // The lazy container keeps mount values, not permission to turn
+            // any unclaimed values into attributes on the second request.
+            memo.extra.insert("mountPropsOnly".into(), Value::Bool(true));
+        }
         set_slots(&mut memo, &item.slots);
         Ok((
             Mounted {
@@ -1965,20 +2048,45 @@ fn strip_slot_content(memo: &mut Memo) {
     }
 }
 
+// Evaluated maps can supply values for declared fields and mount parameters,
+// but cannot supply mount controls or anything that might be emitted as markup.
+fn declared_mount_prop(registration: &Registration, name: &str) -> bool {
+    use oxwire_core::__private::Shape;
+
+    if name.is_empty()
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+        || matches!(name, "key" | "lazy" | "defer")
+    {
+        return false;
+    }
+    (registration.mount_args)().contains(&name)
+        || matches!((registration.shape)(), Shape::Struct { fields, .. }
+            if fields.iter().any(|field| !matches!((field.shape)(), Shape::Skip)
+                && (field.name == name || field.name.to_kebab_case() == name)))
+}
+
 // A defaults map can come from hydrated state. There is no provenance for
 // its keys, so keep a closed set of names. In both pinned Livewire bundles,
 // data-* includes request configuration and navigation/Alpine markers.
 // Template-owned attributes still go through the ordinary Blade bag.
 fn attribute_defaults(defaults: &Props) -> std::result::Result<AttributeBag, BladeError> {
-    if defaults.keys().any(|name| {
-        !matches!(
-            name.to_ascii_lowercase().as_str(),
-            "class" | "id" | "role" | "title" | "tabindex"
-        )
-    }) {
-        return Err(blade_error("unsupported oxwireAttributes default name"));
+    let mut names = Props::new();
+    for (name, value) in defaults {
+        let name = match name.to_ascii_lowercase().as_str() {
+            "class" => "class",
+            "id" => "id",
+            "role" => "role",
+            "title" => "title",
+            "tabindex" => "tabindex",
+            _ => return Err(blade_error("unsupported oxwireAttributes default name")),
+        };
+        if names.insert(name.into(), value.clone()).is_some() {
+            return Err(blade_error("duplicate oxwireAttributes default name"));
+        }
     }
-    Ok(scalar_attributes(defaults))
+    Ok(scalar_attributes(&names))
 }
 
 fn scalar_attributes(attributes: &Props) -> AttributeBag {

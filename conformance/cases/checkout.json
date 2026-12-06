@@ -45,7 +45,8 @@
       { "items": [{ "details": [] }] },
       { "items": { "a": "Alpha", "b": "Beta" } },
       { "items": { "a": "Alpha", "b": "Beta" } },
-      { "items": { "a": "Alpha" } }
+      { "items": { "a": "Alpha" } },
+      { "items": { "a.b": { "name": "kept" } } }
     ] },
     { "idle": true, "updates": 14 },
     { "invoke": "callback_timing", "equals": [0, true, 11, 11] },

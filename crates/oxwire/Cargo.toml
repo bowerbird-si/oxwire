@@ -22,6 +22,7 @@ database-mysql = ["laravel/database-mysql"]
 s3 = ["laravel/s3", "dep:aws-config", "dep:aws-sdk-s3", "dep:aws-smithy-http-client"]
 
 [dependencies]
+heck = "0.5"
 oxwire-core.workspace = true
 oxwire-macros.workspace = true
 

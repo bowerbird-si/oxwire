@@ -123,6 +123,10 @@ final class Checkout extends Component
             [$items, ['items' => 'array:a,b', 'items.a' => 'required']],
             [$items, ['items' => 'required', 'items.a' => 'required']],
             [$items, ['items' => 'array', 'items.a' => 'required']],
+            [
+                ['a.b' => ['name' => 'kept', 'extra' => true]],
+                ['items' => 'array', 'items.*.name' => 'required|max:4'],
+            ],
         ];
 
         return array_map(fn ($case) => \Illuminate\Support\Facades\Validator::make(

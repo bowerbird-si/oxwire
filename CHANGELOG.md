@@ -14,6 +14,11 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   Replace `#[tokio::test]` and `#[laravel::test]` with plain `#[test]`
   and wrap the test body in `oxwire::test::run`.
 
+- Evaluated mount maps and attribute spreads accept declared props only.
+  Move forwarded HTML attributes, keys and mount directives onto the
+  component tag. Existing signed snapshots expire so they cannot replay
+  attributes admitted by the previous policy.
+
 ### Added
 
 - Validate components and their forms together, or validate one wildcard
