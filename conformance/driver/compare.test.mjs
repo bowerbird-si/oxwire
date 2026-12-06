@@ -144,6 +144,7 @@ test('normalize island tokens consistently in markers, memos, and call targets',
       const component = exchange.request.body.components[0];
       const snapshot = JSON.parse(component.snapshot);
       snapshot.memo.islands = [{ name: token, token }];
+      if (backend === 'oxwire') snapshot.memo.oxwireIslandBindingIds = ['a'.repeat(32)];
       component.snapshot = JSON.stringify(snapshot);
       component.calls.push({ method: '$refresh', params: [], metadata: { island: { name: token, mode: 'morph' } } });
       exchange.response.body.components[0].effects.islandFragments = [fragment];
@@ -153,6 +154,15 @@ test('normalize island tokens consistently in markers, memos, and call targets',
   const oracle = recording('php', '12345678-1');
   const candidate = recording('oxwire', 'b'.repeat(64));
   assert.deepEqual(compare(oracle, candidate), []);
+  const missing = structuredClone(candidate);
+  const component = missing.bundles.normal.updates[0].request.body.components[0];
+  const snapshot = JSON.parse(component.snapshot);
+  snapshot.memo.oxwireIslandBindingIds = [null];
+  component.snapshot = JSON.stringify(snapshot);
+  assert.throws(() => compare(oracle, missing), /string/);
+  delete snapshot.memo.oxwireIslandBindingIds;
+  component.snapshot = JSON.stringify(snapshot);
+  assert.throws(() => compare(oracle, missing), /each mounted occurrence must have a binding/);
   const response = candidate.bundles.normal.updates[0].response.body.components[0];
   response.effects.islandFragments[0] = response.effects.islandFragments[0].replace('b'.repeat(64), 'c'.repeat(64));
   assert.match(compare(oracle, candidate)[0], /islandFragments/);

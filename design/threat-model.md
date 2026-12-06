@@ -237,18 +237,18 @@ templates and manifest, never request data.
   component snapshot MAC. Its opaque site tokens pair DOM markers and are
   never loader keys or client-supplied selectors. Names cannot contain
   marker delimiters, angle brackets or control characters.
-  An additional lazy grant uses the lazy MAC and carries the island name
-  and token under the `island-load` payload discriminator. The envelope
-  is bound to the component id and type, and checked against the verified
-  inventory. The browser sends only name and mode. Invalid
-  `__lazyLoadIsland` requests fail with 419 before application actions.
-  The authenticated memo also maps the ordered occurrences to opaque
-  worker-local binding IDs. The corresponding engine selection never
-  leaves the server. Missing bindings on a lazy resume fail with 419
-  before any action. Consume each grant in the returned snapshot.
-  As with other actions, a grant does not
-  provide server-side single-use protection against replaying an older
-  valid snapshot for the same instance and session.
+  An additional lazy grant uses the lazy MAC and carries the name, site
+  token, opaque occurrence ID and parent chain under the `island-load`
+  discriminator. Its envelope binds the component id and type. The browser
+  sends only name and mode. Invalid grants and missing bindings for any
+  incoming implicit target fail with 419 before component hooks or actions.
+  The bundle holds its bindings through rendering even if the worker cache
+  evicts them. A server-chosen target discovered inside an action cannot be
+  preflighted and can fail after that action runs. The engine selection never
+  leaves the server. Lazy grants are claimed once per occurrence on the
+  mounting worker and removed from the returned snapshot. Replaying a signed
+  older snapshot cannot redeem the same grant again. A cold worker has no
+  selection and cannot redeem it either.
 - **Slots.** Slot target ids come from the verified parent-child relationship in `memo.kids`. Lazy slot HTML is
   restored only from the authenticated `memo.slots`. The CRC tokens in slot markers only pair markers in the DOM
   and carry no authority.

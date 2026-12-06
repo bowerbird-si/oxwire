@@ -97,10 +97,25 @@ view globally from a name or short hash. An ambiguous, missing or stale binding 
 The adapter currently requires worker affinity and pre-registered defining loader keys. It has no
 trusted compile-only API to re-mint a selection on a cold worker.
 
-Before running a lazy call, validate its MAC, snapshot membership and the mounted bindings for
-the requested group. Consume matching grants in the next snapshot. An older valid snapshot is
-still replayable under the normal snapshot rules. Only a granted occurrence enters the mount
-path when its group resumes. Other occurrences in the group render normally.
+Do not emit a mounted entry, placeholder trigger or grant without a bound selection.
+An island in an unregistered defining view fails at mount with a registration error.
+
+Pin all incoming implicit targets before component hydration, hooks or calls, across the
+whole bundle. The admitted bundle keeps the trusted selections even if the cache evicts them.
+An action can choose an explicit target only once its code runs. On a cold worker such a
+render can fail after that action's writes. Applications that require atomicity for explicit
+targets must manage their transaction accordingly.
+
+Before a lazy call, verify the grant MAC, exact occurrence ID, snapshot membership and parent
+chain. Claim all authorized occurrences atomically after preflight and remove their grants
+from the returned snapshot. Claims are single-use on the mounting worker, even with an older
+valid snapshot. A failed request after the claim requires a new page mount. Only claimed
+occurrences enter the mount path. Other occurrences in the group render normally.
+
+Children inside islands use keys scoped to the owning declaration occurrence and its
+ancestor scopes. Inline and selected evaluation share the same scope and local child
+counters, including for authored keys. An island skipped by a root render keeps its child
+identities for later selection.
 
 The defining view selects the source, not the owning component. For an island in a slot, use the
 slot's defining caller source. A Blade component view can define islands of its own. In each
@@ -114,7 +129,7 @@ case, the active Livewire component still supplies the mount state, scope and ef
 2. Apply updates, then run calls in order. A valid implicit target suppresses the root render
    after its action. A renderless call adds no implicit render. Append and prepend render after
    their individual actions with that action's state. Queue morphs by name in first-seen order
-   and OR their mount flags. For a render by name, visit every matching entry from the list as
+   and union their claimed occurrence IDs. For a render by name, visit every matching entry from the list as
    it stood at the start of that render. A `__lazyLoadIsland` call with island metadata bypasses
    the user action. Render its selected body normally, temporarily enabling mount for nested
    islands, and restore the old flag even on failure. [Update loop][update], [call hook][calls],

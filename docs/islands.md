@@ -32,7 +32,7 @@ placeholder block is not evaluated.
 Use `lazy: true` to load on intersection or `defer: true` to load on
 initialization. `skip` takes precedence over both, and `lazy` takes precedence
 over `defer`. The client sends the island's name, and the server checks its
-mount grant before rendering.
+mount grant before rendering. Each occurrence can redeem its grant once.
 
 ## Target an island
 
@@ -65,12 +65,16 @@ selected rendering. If an island is defined in a partial, Blade component
 view, or runtime-selected named view, also register that defining loader key
 with `BladeEngine::extend(|builder| builder.region_view("reports.summary"))`.
 Use the directly registered Blade engine from `BladeServiceProvider`.
+An island without a registered defining view fails at mount, before a trigger
+can reach the browser.
 
 Oxblade 0.3.4 binds a selection to its live engine and view finder. Targeted
 updates need the worker that mounted the component. A worker restart,
 request routed to a different process, or eviction from the bounded
 selection cache requires a fresh page mount. Oxwire rejects a missing
-binding with HTTP 419 and does not render the full component as a fallback.
+binding for an incoming target with HTTP 419 before running component actions.
+It does not render the full component as a fallback. A target chosen within an
+action cannot be checked before the action runs.
 
 Oxwire emits `@island` inside `@verbatim` literally. Livewire rewrites the
 directive's text before protecting the verbatim block.
