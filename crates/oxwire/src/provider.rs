@@ -221,7 +221,9 @@ impl OxwireServiceProvider {
     }
 
     /// Supply request-local values for named update route segments, like Laravel URL defaults.
-    /// The callback runs before the handler on non-update web requests, once per name in the pattern.
+    /// Resolution starts when a page mounts a component or emits the script or script config.
+    /// The callback gets the original page request with no body stream. The result is reused
+    /// for the rest of the page.
     ///
     /// ```
     /// let provider = oxwire::OxwireServiceProvider::default()

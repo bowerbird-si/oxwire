@@ -8,7 +8,7 @@ use super::*;
 
 struct RequestState {
     runtime: Arc<Runtime>,
-    request: Parts,
+    request: Arc<Parts>,
     security_request: Option<Parts>,
     security_context: Option<Context>,
 }
@@ -119,13 +119,13 @@ fn render_view(view: &View, request: &RequestContext<'_>, frame: Frame) -> (Resu
         rendered
     });
     let failure = frame.dispatch.as_mut().and_then(|state| state.error.take());
-    (failure.map_or(rendered, Err), frame)
+    (frame.check_update_url().and(failure.map_or(rendered, Err)), frame)
 }
 
 pub(super) fn page(
     runtime: &Arc<Runtime>,
     budget: &Arc<Budget>,
-    parts: Parts,
+    parts: Arc<Parts>,
     memo: &Memo,
     document: Document,
     mut frame: Frame,
@@ -141,9 +141,7 @@ pub(super) fn page(
         let view = match document {
             Document::View(view, _) => *view,
             Document::Full(mut options) => {
-                if frame.update_path.is_none() {
-                    return Err(laravel::abort_with(500, NO_UPDATE_URL));
-                }
+                let memo = frame.mount_memo(memo.clone())?;
                 budget.next_mount().ok_or_else(|| protocol(Error::Limit))?;
                 let (markup, _, slots, presentation) = mount(
                     &state,
@@ -155,7 +153,7 @@ pub(super) fn page(
                         slots: LayoutSlots::new(),
                         page: Some(options.load),
                     },
-                    memo,
+                    &memo,
                     None,
                     None,
                     1,
@@ -167,6 +165,7 @@ pub(super) fn page(
             }
             #[cfg(feature = "testing")]
             Document::Test(name, props) => {
+                let memo = frame.mount_memo(memo.clone())?;
                 budget.next_mount().ok_or_else(|| protocol(Error::Limit))?;
                 let (html, _, _, _) = mount(
                     &state,
@@ -178,7 +177,7 @@ pub(super) fn page(
                         slots: LayoutSlots::new(),
                         page: None,
                     },
-                    memo,
+                    &memo,
                     None,
                     None,
                     1,
@@ -222,9 +221,6 @@ pub(super) fn tag(
     let (state, budget, memo, depth, parent, encoded, mut slots) = FRAME
         .try_with(|frame| {
             let mut frame = frame.borrow_mut();
-            if frame.page && frame.update_path.is_none() {
-                return Err(blade_error(NO_UPDATE_URL));
-            }
             let budget = frame.budget.clone();
             if frame.placeholder {
                 return Err(blade_error("Oxwire placeholders cannot mount a component"));
@@ -266,6 +262,7 @@ pub(super) fn tag(
     // No FRAME borrow is held across child hooks or nested rendering.
     let result = (|| -> Result<String> {
         check()?;
+        let memo = FRAME.with(|frame| frame.borrow().mount_memo(memo))?;
         budget.next_mount().ok_or_else(|| protocol(Error::Limit))?;
         if depth > state.runtime.config.max_mount_depth {
             return Err(protocol(Error::Limit));
@@ -465,7 +462,7 @@ impl Render<'_> {
                 let request = blade_request()?;
                 let state = Arc::new(RequestState {
                     runtime,
-                    request: self.request.clone(),
+                    request: Arc::new(self.request.clone()),
                     security_request: self.security_request.cloned(),
                     security_context: self.security_context.cloned(),
                 });

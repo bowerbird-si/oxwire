@@ -536,6 +536,116 @@ impl Middleware for TenantCanEdit {
     }
 }
 
+async fn strict_update_pages(resolutions: Arc<AtomicUsize>) -> TestResult<axum::Router> {
+    let app = Application::configure()
+        .replace_env(Env::default())
+        .with_env("APP_URL", ORIGIN)
+        .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+        .with_env("SESSION_DRIVER", "memory")
+        .with_providers(move |providers| {
+            providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+            providers.add(
+                OxwireServiceProvider::default()
+                    .binding_user::<Member>()
+                    .update_route_parameter(move |request, name| {
+                        resolutions.fetch_add(1, Ordering::SeqCst);
+                        request.route(name).map(str::to_owned)
+                    }),
+            );
+        })
+        .with_config(|config, _| {
+            let wire = config.section_mut::<OxwireConfig>();
+            wire.update_uri = Some("/{tenant}/actions".into());
+            wire.bind = BindMode::Strict;
+        })
+        .with_views(|views, _| {
+            views.namespace("security", laravel::embed!("tests/views"));
+        })
+        .with_services(|services| {
+            services.instance(Members);
+        })
+        .with_auth(|auth, _| {
+            auth.discover(env!("CARGO_CRATE_NAME")).session::<Members>();
+        })
+        .with_routing(|routing, _| {
+            routing.web(|routes| {
+                for (path, mode) in [
+                    ("/help", "plain"),
+                    ("/component", "component"),
+                    ("/scripts", "scripts"),
+                    ("/config", "config"),
+                    ("/pages/{tenant}/help", "component"),
+                ] {
+                    routes.get(path, move || async move {
+                        oxwire::view("security::strict-update", json!({ "mode": mode }))
+                    });
+                }
+                routes.get("/full", oxwire::page::<Public>().handler());
+            });
+        })
+        .try_create()?;
+    Ok(OxwireServiceProvider::router(app).await?)
+}
+
+#[test]
+fn strict_update_url_is_only_resolved_when_the_page_uses_it() -> TestResult {
+    oxwire::test::run(async {
+        let resolutions = Arc::new(AtomicUsize::new(0));
+        let router = strict_update_pages(resolutions.clone()).await?;
+
+        let (status, _, body) = get(&router, "/help", "").await?;
+        assert_eq!(status, 200);
+        assert_eq!(
+            body.trim(),
+            "<!doctype html><html><head></head><body><p>Help</p></body></html>"
+        );
+        assert_eq!(resolutions.load(Ordering::SeqCst), 0);
+
+        let (status, _, body) = get(&router, "/pages/orchard/help", "").await?;
+        assert_eq!(status, 200);
+        let snapshot: Value = serde_json::from_str(&attribute(&body, "wire:snapshot")?)?;
+        assert_eq!(snapshot["memo"]["oxwireUpdatePath"], "/orchard/actions");
+        assert_eq!(
+            snapshot["memo"]["oxwireUpdateParams"],
+            json!([["tenant", "orchard"]])
+        );
+        assert_eq!(
+            attribute(&body, "data-update-uri")?,
+            format!("{ORIGIN}/orchard/actions")
+        );
+        assert_eq!(resolutions.load(Ordering::SeqCst), 1);
+        Ok(())
+    })
+}
+
+#[test]
+fn strict_pages_with_components_or_scripts_fail_closed_without_an_update_url() -> TestResult {
+    oxwire::test::run(async {
+        let resolutions = Arc::new(AtomicUsize::new(0));
+        let router = strict_update_pages(resolutions.clone()).await?;
+
+        for path in ["/component", "/scripts", "/config", "/full"] {
+            let response = router
+                .clone()
+                .oneshot(
+                    HttpRequest::get(format!("{ORIGIN}{path}"))
+                        .header(header::ACCEPT, "application/json")
+                        .body(Body::empty())?,
+                )
+                .await?;
+            assert_eq!(response.status().as_u16(), 500, "{path}");
+            let body = to_bytes(response.into_body(), 2_000_000).await?;
+            assert_eq!(
+                serde_json::from_slice::<Value>(&body)?,
+                json!({ "message": "Missing, invalid or shadowed Oxwire update URL" }),
+                "{path}",
+            );
+        }
+        assert_eq!(resolutions.load(Ordering::SeqCst), 4);
+        Ok(())
+    })
+}
+
 #[test]
 fn strict_dynamic_route_rejects_cross_tenant_posts_and_mixed_bundles_before_loading() -> TestResult {
     oxwire::test::run(async {

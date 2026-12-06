@@ -3,7 +3,7 @@ use std::{
     collections::BTreeMap,
     future::Future,
     sync::{
-        Arc,
+        Arc, OnceLock,
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
 };
@@ -320,6 +320,50 @@ const NO_UPDATE_URL: &str = "Missing, invalid or shadowed Oxwire update URL";
 pub(crate) const SIGNED_UPDATE_PATH: &str = "oxwireUpdatePath";
 pub(crate) const SIGNED_UPDATE_PARAMS: &str = "oxwireUpdateParams";
 
+struct UpdateEndpoint {
+    path: String,
+    params: Vec<(String, String)>,
+}
+
+struct PageUpdate {
+    runtime: Arc<Runtime>,
+    request: Arc<Parts>,
+    // Both the snapshot and the script must use the same result. Remember
+    // failure too, so catching a Blade error cannot publish a partial page.
+    resolved: OnceLock<Option<UpdateEndpoint>>,
+}
+
+impl PageUpdate {
+    fn resolve(&self) -> Result<&UpdateEndpoint> {
+        self.resolved
+            .get_or_init(|| {
+                let request = crate::guard::bodyless(&self.request);
+                let runtime = &self.runtime;
+                let mut params = Vec::new();
+                let endpoint = crate::config::resolve_endpoint(&runtime.config.update_path(), |name| {
+                    let value = runtime.update_parameter.as_ref()?(&request, name)?;
+                    if runtime.config.bind == crate::BindMode::Strict {
+                        params.push((name.to_owned(), value.clone()));
+                    }
+                    Some(value)
+                })
+                .filter(|path| {
+                    request
+                        .extension::<Arc<crate::routes::Replay>>()
+                        .is_some_and(|replay| replay.matches_update(&request.host(), path))
+                })
+                .map(|path| UpdateEndpoint { path, params });
+                #[cfg(feature = "testing")]
+                if let Some(probe) = request.extension::<crate::test::Probe>() {
+                    probe.update_path(endpoint.as_ref().map(|endpoint| endpoint.path.clone()));
+                }
+                endpoint
+            })
+            .as_ref()
+            .ok_or_else(|| laravel::abort_with(500, NO_UPDATE_URL))
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct PageRender(pub Arc<Runtime>);
 
@@ -333,37 +377,22 @@ impl Middleware for PageRender {
             .extension::<Session>()
             .map_or_else(String::new, Session::token);
         let runtime = &self.0;
-        let mut update_params = Vec::new();
-        let update_path = crate::config::resolve_endpoint(&runtime.config.update_path(), |name| {
-            let value = runtime.update_parameter.as_ref()?(&request, name)?;
-            if runtime.config.bind == crate::BindMode::Strict {
-                update_params.push((name.to_owned(), value.clone()));
-            }
-            Some(value)
-        })
-        .filter(|path| {
-            request
-                .extension::<Arc<crate::routes::Replay>>()
-                .is_some_and(|replay| replay.matches_update(&request.host(), path))
-        });
-        #[cfg(feature = "testing")]
-        if let Some(probe) = request.extension::<crate::test::Probe>() {
-            if request.extension::<crate::test::Mount>().is_some() && update_path.is_none() {
-                return Err(laravel::abort_with(500, NO_UPDATE_URL));
-            }
-            probe.update_path(update_path.clone());
-        }
         let request = request.into_http();
-        let parts = clone_parts(&request);
+        let parts = Arc::new(clone_parts(&request));
         let budget = Arc::new(Budget::new(&runtime.config));
         let mut frame = Frame::new(budget.clone(), facts.origin.clone(), token, true);
-        frame.update_path = update_path;
+        frame.update = Some(Box::new(PageUpdate {
+            runtime: runtime.clone(),
+            request: parts.clone(),
+            resolved: OnceLock::new(),
+        }));
         frame.capture_security = runtime.capture_security;
 
         let (mut response, mut frame) = scoped(frame, next.run(Request::from_http(request))).await;
         if budget.exceeded.load(Ordering::Relaxed) {
             return Err(protocol(Error::Limit));
         }
+        frame.check_update_url()?;
         let document = response.extensions_mut().remove::<Document>();
         if document.is_none() && (frame.captures.is_empty() || !is_html_page(&response)) {
             return Ok(response);
@@ -374,7 +403,7 @@ impl Middleware for PageRender {
 
         let (mut head, body) = response.into_http().into_parts();
         let route = facts.route.ok_or_else(|| laravel::abort(404))?;
-        let mut memo = Memo {
+        let memo = Memo {
             path: facts.path,
             method: facts.method,
             origin: facts.origin,
@@ -382,15 +411,6 @@ impl Middleware for PageRender {
             locale: current_locale(),
             ..Default::default()
         };
-        if runtime.config.bind == crate::BindMode::Strict {
-            let path = frame
-                .update_path
-                .as_ref()
-                .ok_or_else(|| laravel::abort_with(500, NO_UPDATE_URL))?;
-            memo.extra.insert(SIGNED_UPDATE_PATH.into(), json!(path));
-            memo.extra
-                .insert(SIGNED_UPDATE_PARAMS.into(), json!(update_params));
-        }
         let budget = &budget;
         let deferred = document.is_some();
         let process = async {
@@ -453,10 +473,7 @@ impl Middleware for PageRender {
                         &assets::scripts(
                             &runtime.config,
                             &memo.origin,
-                            frame
-                                .update_path
-                                .as_deref()
-                                .ok_or_else(|| laravel::abort_with(500, NO_UPDATE_URL))?,
+                            frame.update_path()?,
                             &frame.token,
                             Scripts::Tag,
                         ),
@@ -708,7 +725,7 @@ struct Frame {
     scripts: bool,
     origin: String,
     token: String,
-    update_path: Option<String>,
+    update: Option<Box<PageUpdate>>,
     page: bool,
     inline: Option<Arc<str>>,
     placeholder: bool,
@@ -731,7 +748,7 @@ impl Frame {
             scripts: false,
             origin,
             token,
-            update_path: None,
+            update: None,
             page,
             inline: None,
             placeholder: false,
@@ -743,6 +760,38 @@ impl Frame {
             captures: Captures::new(),
             dispatch: None,
         }
+    }
+
+    fn update_path(&self) -> Result<&str> {
+        let update = self
+            .update
+            .as_ref()
+            .ok_or_else(|| laravel::abort_with(500, NO_UPDATE_URL))?;
+        Ok(&update.resolve()?.path)
+    }
+
+    fn mount_memo(&self, mut memo: Memo) -> Result<Memo> {
+        if let Some(update) = &self.update {
+            let endpoint = update.resolve()?;
+            if update.runtime.config.bind == crate::BindMode::Strict {
+                memo.extra.insert(SIGNED_UPDATE_PATH.into(), json!(endpoint.path));
+                memo.extra
+                    .insert(SIGNED_UPDATE_PARAMS.into(), json!(endpoint.params));
+            }
+        }
+        Ok(memo)
+    }
+
+    fn check_update_url(&self) -> Result<()> {
+        if self
+            .update
+            .as_ref()
+            .and_then(|update| update.resolved.get())
+            .is_some_and(Option::is_none)
+        {
+            return Err(laravel::abort_with(500, NO_UPDATE_URL));
+        }
+        Ok(())
     }
 }
 
@@ -1174,10 +1223,7 @@ fn script_directive(config: &OxwireConfig, mode: Scripts) -> oxblade::error::Res
         .try_with(|frame| {
             let mut frame = frame.borrow_mut();
             if frame.page && !std::mem::replace(&mut frame.scripts, true) {
-                let path = frame
-                    .update_path
-                    .as_deref()
-                    .ok_or_else(|| blade_error(NO_UPDATE_URL))?;
+                let path = frame.update_path().map_err(|_| blade_error(NO_UPDATE_URL))?;
                 Ok(assets::scripts(config, &frame.origin, path, &frame.token, mode))
             } else {
                 Ok(String::new())
