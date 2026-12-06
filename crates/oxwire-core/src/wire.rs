@@ -58,7 +58,7 @@ impl<'a> Path<'a> {
 /// The generated policy resolves fields before decoding their values. State can also use built-in
 /// primitives, `Option`, `Vec`, and maps with string keys.
 pub trait Wire: Serialize + DeserializeOwned + 'static {
-    /// Static metadata for guard keys and early integer checks. Handwritten implementations defer by default.
+    /// Static metadata for early integer checks. Handwritten implementations defer by default.
     #[doc(hidden)]
     const __STATIC_SHAPE: StaticShape = StaticShape::DEFERRED;
 
@@ -962,24 +962,7 @@ enum StaticKind {
     },
     Forward(fn() -> StaticShape),
     Tagged(fn() -> StaticShape),
-    Model(GuardModel),
 }
-
-/// A model's trusted snapshot tuple layout for guard key extraction.
-#[derive(Clone, Copy)]
-pub enum GuardModel {
-    /// An opaque model key.
-    Key,
-    /// A typed model.
-    Single,
-    /// A typed model collection.
-    Collection,
-    /// A legacy model with rule-filtered attributes.
-    Legacy,
-    /// A legacy collection with rule-filtered attributes.
-    LegacyCollection,
-}
-
 impl StaticShape {
     /// Leave this subtree to the authorized shape walk.
     pub const DEFERRED: Self = Self(StaticKind::Deferred);
@@ -1000,32 +983,8 @@ impl StaticShape {
         Self(StaticKind::Forward(|| T::__STATIC_SHAPE))
     }
 
-    /// Mark a built-in model tuple without resolving its application model type.
-    pub const fn model(model: GuardModel) -> Self {
-        Self(StaticKind::Model(model))
-    }
-
     pub(crate) const fn tagged<T: Wire>() -> Self {
         Self(StaticKind::Tagged(|| T::__STATIC_SHAPE))
-    }
-
-    /// Declared top-level model fields, without calling their Wire methods.
-    pub fn guard_models(self) -> impl Iterator<Item = (&'static str, GuardModel)> {
-        let fields = match self.0 {
-            StaticKind::Fields(fields) => fields,
-            _ => &[],
-        };
-        fields.iter().filter_map(|(name, shape)| {
-            let mut shape = *shape;
-            for _ in 0..MAX_EDIT_DEPTH {
-                match shape.0 {
-                    StaticKind::Forward(resolve) => shape = resolve(),
-                    StaticKind::Model(model) => return Some((*name, model)),
-                    _ => return None,
-                }
-            }
-            None
-        })
     }
 
     /// Walk values within a built-in list, map, or PHP ordered array.
@@ -1046,8 +1005,7 @@ impl StaticShape {
         // Bound transparent metadata chains, including cycles. Descending
         // through a path or JSON container makes progress and resets the count.
         match self.0 {
-            StaticKind::Deferred | StaticKind::Model(GuardModel::Key) => true,
-            StaticKind::Model(_) => integer_tokens_in_range(value),
+            StaticKind::Deferred => true,
             StaticKind::Leaf(check) => check(value),
             StaticKind::Forward(resolve) | StaticKind::Tagged(resolve) if forwards < MAX_EDIT_DEPTH => {
                 resolve().check(path, value, forwards + 1)
@@ -1566,8 +1524,6 @@ pub struct ModelKey<K>(
 );
 
 impl<K: Serialize + DeserializeOwned + 'static> Wire for ModelKey<K> {
-    const __STATIC_SHAPE: StaticShape = StaticShape::model(GuardModel::Key);
-
     fn shape() -> Shape {
         Shape::Model
     }

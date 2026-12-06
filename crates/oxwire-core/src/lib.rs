@@ -36,9 +36,9 @@ pub mod __private {
     pub use crate::synth::ModelCodec;
     pub use crate::value::{OrderedKind, ScalarCodec, decode_argument, scalar_edit};
     pub use crate::wire::{
-        Edit, Field, GuardModel, Leaf, SerdeIntegerShape, SerdeLeaf, SerdeLeafShape, Shape, StaticShape,
-        as_string_shape, check_edit_depth, decode_new, leaf_edit, leaf_get, protected_echo, read_as_string,
-        snapshot_serde, snapshot_synth_at,
+        Edit, Field, Leaf, SerdeIntegerShape, SerdeLeaf, SerdeLeafShape, Shape, StaticShape, as_string_shape,
+        check_edit_depth, decode_new, leaf_edit, leaf_get, protected_echo, read_as_string, snapshot_serde,
+        snapshot_synth_at,
     };
     pub use serde;
     pub use serde_json::{Map, Value};

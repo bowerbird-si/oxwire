@@ -333,6 +333,7 @@ pub(crate) struct Runtime {
     persistent: HashMap<&'static str, MiddlewareGroup>,
     keys: OnceLock<SnapshotKeys>,
     pub default_guard: Option<guard::DefaultGuard>,
+    pub guard_models: OnceLock<guard::GuardModels>,
     pub binding_user: Option<binding::User>,
     pub binding_tenant: Option<binding::Tenant>,
     pub capture_security: bool,
@@ -427,6 +428,7 @@ impl ServiceProvider for OxwireServiceProvider {
             keys: OnceLock::new(),
             scopes: self.scopes.clone(),
             default_guard: self.default_guard.clone(),
+            guard_models: OnceLock::new(),
             binding_user: self.binding_user,
             binding_tenant: self.binding_tenant,
             capture_security,
@@ -526,6 +528,9 @@ impl ServiceProvider for OxwireServiceProvider {
         }
         jiff::tz::TimeZone::get(&runtime.config.timezone).map_err(|error| laravel::Error::new(500, error))?;
         validate_storage_keys(catalogue.registrations())?;
+        runtime.guard_models.get_or_init(|| {
+            guard::GuardModels::build(catalogue.registrations(), runtime.default_guard.is_some())
+        });
         let encrypter =
             Encrypter::from_config(&app.config().app).map_err(|error| laravel::Error::new(500, error))?;
         let mut keys = encrypter.keys();

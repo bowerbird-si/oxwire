@@ -124,6 +124,9 @@ mod guards {
 #[derive(Serialize, Deserialize, Default)]
 struct Public {}
 
+// Do not mix startup shape discovery in parallel apps with a request's event trace.
+static SHAPE_RECORDING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 static SHAPE_EVENTS: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
 
 fn shape_event(event: &'static str) {
@@ -139,6 +142,42 @@ fn take_shape_events() -> Vec<&'static str> {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner),
     )
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(transparent)]
+struct HandwrittenProject(oxwire::ModelKey<u64>);
+
+impl Wire for HandwrittenProject {
+    fn shape() -> oxwire::__private::Shape {
+        shape_event("model_shape");
+        oxwire::ModelKey::<u64>::shape()
+    }
+
+    fn read(&self, path: &[&str]) -> std::result::Result<Value, oxwire::PathError> {
+        self.0.read(path)
+    }
+
+    fn edit(
+        &self,
+        _: &[&str],
+        _: Option<Value>,
+    ) -> std::result::Result<oxwire::__private::Edit<Self>, oxwire::PathError> {
+        Err(oxwire::PathError::Protected)
+    }
+}
+
+#[oxwire::component(guard = handwritten_project_guard, template = "<div>Handwritten project</div>")]
+#[derive(Deserialize, Serialize, Default)]
+struct ProjectProbe {
+    project: Option<HandwrittenProject>,
+}
+
+async fn handwritten_project_guard(cx: &mut GuardCx) -> Result<()> {
+    if cx.key_of("project")? != json!(42) || cx.request().session()?.get::<bool>("revoked") == Some(true) {
+        return Err(laravel::abort(403));
+    }
+    Ok(())
 }
 
 #[derive(Deserialize, Serialize)]
@@ -253,6 +292,7 @@ async fn router(
     driver: &str,
     barrier: Arc<tokio::sync::Barrier>,
 ) -> TestResult<axum::Router> {
+    let _recording = SHAPE_RECORDING.lock().await;
     let provider = OxwireServiceProvider::default()
         .persistent_middleware([
             PersistentMiddleware::native(ResolveTenant),
@@ -299,6 +339,11 @@ async fn router(
                 routes
                     .get("/protected", protected)
                     .middleware(ResolveTenant)
+                    .middleware(CaptureGuardContext);
+                routes
+                    .get("/handwritten-project", || async {
+                        oxwire::view("security::guard-handwritten-model", ())
+                    })
                     .middleware(CaptureGuardContext);
                 routes
                     .get("/public", plain)
@@ -430,6 +475,7 @@ fn handwritten_wire_shape_and_validator_wait_for_binding_route_and_guard() -> Te
             Arc::new(tokio::sync::Barrier::new(2)),
         )
         .await?;
+        let _recording = SHAPE_RECORDING.lock().await;
         let (status, owner, html) = get(&router, "/integer-shape", "").await?;
         assert_eq!(status, 200, "{html}");
         let snapshot = attribute(&html, "wire:snapshot")?;
@@ -463,6 +509,35 @@ fn handwritten_wire_shape_and_validator_wait_for_binding_route_and_guard() -> Te
             404
         );
         assert_eq!(take_shape_events(), ["route"]);
+        Ok(())
+    })
+}
+
+#[test]
+fn handwritten_model_key_is_available_to_mount_and_update_guards() -> TestResult {
+    oxwire::test::run(async {
+        let router = router(
+            BindMode::Session,
+            "memory",
+            Arc::new(tokio::sync::Barrier::new(2)),
+        )
+        .await?;
+        let _recording = SHAPE_RECORDING.lock().await;
+        take_shape_events();
+        let (status, owner, html) = get(&router, "/handwritten-project", "").await?;
+        assert_eq!(status, 200, "{html}");
+        let snapshot = attribute(&html, "wire:snapshot")?;
+        let token = attribute(&html, "data-csrf")?;
+        let signed: Value = serde_json::from_str(&snapshot)?;
+        assert_eq!(signed["data"]["project"][1]["s"], "mdl");
+        assert_eq!(signed["data"]["project"][1]["key"], 42);
+        assert_eq!(commit(&router, &owner, &token, &snapshot).await?, 200);
+        assert!(take_shape_events().contains(&"model_shape"));
+
+        let (_, owner, token) = get(&router, "/revoke", &owner).await?;
+        assert_eq!(get(&router, "/handwritten-project", &owner).await?.0, 403);
+        assert_eq!(commit(&router, &owner, &token, &snapshot).await?, 403);
+        assert!(take_shape_events().is_empty());
         Ok(())
     })
 }

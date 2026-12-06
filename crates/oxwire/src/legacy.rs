@@ -4,7 +4,7 @@ use std::{
 };
 
 use laravel::validation::{IntoRules, Rules};
-use oxwire_core::__private::{Edit, GuardModel, ModelCodec, Shape, StaticShape};
+use oxwire_core::__private::{Edit, ModelCodec, Shape, StaticShape};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 use serde_json::{Map, Value};
 
@@ -192,7 +192,7 @@ impl<'de, T: WireModel + Serialize, P: LegacyPolicy> Deserialize<'de> for Legacy
 }
 
 impl<T: WireModel + Serialize, P: LegacyPolicy> Wire for LegacyModel<T, P> {
-    const __STATIC_SHAPE: StaticShape = StaticShape::model(GuardModel::Legacy);
+    const __STATIC_SHAPE: StaticShape = StaticShape::TOKENS;
 
     fn shape() -> Shape {
         Shape::TypedModel(codec::<T, P>(false))
@@ -440,7 +440,7 @@ impl<'de, T: WireModel + Serialize, P: LegacyPolicy> Deserialize<'de> for Legacy
 }
 
 impl<T: WireModel + Serialize, P: LegacyPolicy> Wire for LegacyModels<T, P> {
-    const __STATIC_SHAPE: StaticShape = StaticShape::model(GuardModel::LegacyCollection);
+    const __STATIC_SHAPE: StaticShape = StaticShape::TOKENS;
 
     fn shape() -> Shape {
         Shape::TypedModel(codec::<T, P>(true))

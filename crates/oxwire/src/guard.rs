@@ -1,4 +1,4 @@
-use std::future::Future;
+use std::{collections::HashMap, future::Future};
 
 use axum::{body::Body, extract::FromRequestParts, http::request::Parts};
 use futures_util::future::BoxFuture;
@@ -6,7 +6,7 @@ use laravel::{
     auth::{Ability, Authenticatable, Authenticated},
     http::Request,
 };
-use oxwire_core::__private::GuardModel;
+use oxwire_core::__private::Shape;
 use serde_json::Value;
 
 use crate::{
@@ -119,19 +119,85 @@ pub(crate) struct GuardInput<'a> {
     pub signed: bool,
 }
 
+pub(crate) struct GuardModels(HashMap<&'static str, Vec<GuardField>>);
+
+struct GuardField {
+    name: &'static str,
+    kind: &'static str,
+    member: &'static str,
+    legacy: bool,
+}
+
+impl GuardModels {
+    pub(crate) fn build(
+        entries: impl Iterator<Item = &'static Registration>,
+        has_default_guard: bool,
+    ) -> Self {
+        // Mount props have no signed synth tuple yet. Resolve the declared model
+        // layouts once at app boot, never by calling Wire::shape during a request.
+        Self(
+            entries
+                .filter(|entry| has_default_guard || entry.guard.is_some())
+                .filter_map(|entry| {
+                    let Shape::Struct { fields, .. } = (entry.shape)() else {
+                        return None;
+                    };
+                    let models: Vec<_> = fields
+                        .iter()
+                        .filter_map(|field| GuardField::from_shape(field.name, (field.shape)()))
+                        .collect();
+                    (!models.is_empty()).then_some((entry.name, models))
+                })
+                .collect(),
+        )
+    }
+
+    fn fields(&self, entry: &Registration) -> &[GuardField] {
+        self.0.get(entry.name).map_or(&[], Vec::as_slice)
+    }
+}
+
+impl GuardField {
+    fn from_shape(name: &'static str, mut shape: Shape) -> Option<Self> {
+        while let Shape::Option(inner) = shape {
+            shape = inner();
+        }
+        let (legacy, collection) = match shape {
+            Shape::Model => (false, false),
+            Shape::Models => (false, true),
+            Shape::LegacyModel => (true, false),
+            Shape::TypedModel(codec) => (codec.legacy, codec.collection.is_some()),
+            _ => return None,
+        };
+        let (kind, member) = match (legacy, collection) {
+            (false, false) => ("mdl", "key"),
+            (false, true) => ("elcln", "keys"),
+            (true, false) => ("elmdl", "key"),
+            (true, true) => ("elcl", "keys"),
+        };
+        Some(Self {
+            name,
+            kind,
+            member,
+            legacy,
+        })
+    }
+}
+
 impl Runtime {
     pub(crate) async fn guard(&self, entry: &Registration, input: GuardInput<'_>) -> Result<()> {
         if entry.guard.is_none() && self.default_guard.is_none() {
             return Ok(());
         }
         let mut keys = Props::new();
-        for (field, model) in entry.static_shape.guard_models() {
-            let (kind, member) = match model {
-                GuardModel::Key | GuardModel::Single => ("mdl", "key"),
-                GuardModel::Collection => ("elcln", "keys"),
-                GuardModel::Legacy => ("elmdl", "key"),
-                GuardModel::LegacyCollection => ("elcl", "keys"),
-            };
+        let models = self.guard_models.get().ok_or_else(|| laravel::abort(500))?;
+        for &GuardField {
+            name: field,
+            kind,
+            member,
+            legacy,
+        } in models.fields(entry)
+        {
             let Some(value) = input.data.get(field) else {
                 continue;
             };
@@ -142,7 +208,7 @@ impl Runtime {
                     .and_then(|pair| pair[1].as_object())
                     .filter(|meta| meta.get("s").and_then(Value::as_str) == Some(kind))
                     .and_then(|meta| meta.get(member))
-            } else if matches!(model, GuardModel::Legacy | GuardModel::LegacyCollection) {
+            } else if legacy {
                 value.get(member)
             } else {
                 Some(value)
