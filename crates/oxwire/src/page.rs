@@ -317,6 +317,7 @@ struct FullPage {
 type LayoutSlots = BTreeMap<String, String>;
 
 pub(crate) const SIGNED_UPDATE_PATH: &str = "oxwireUpdatePath";
+pub(crate) const SIGNED_UPDATE_PARAMS: &str = "oxwireUpdateParams";
 
 #[derive(Clone)]
 pub(crate) struct PageRender(pub Arc<Runtime>);
@@ -331,8 +332,13 @@ impl Middleware for PageRender {
             .extension::<Session>()
             .map_or_else(String::new, Session::token);
         let runtime = &self.0;
+        let mut update_params = Vec::new();
         let update_path = crate::config::resolve_endpoint(&runtime.config.update_path(), |name| {
-            runtime.update_parameter.as_ref()?(&request, name)
+            let value = runtime.update_parameter.as_ref()?(&request, name)?;
+            if runtime.config.bind == crate::BindMode::Strict {
+                update_params.push((name.to_owned(), value.clone()));
+            }
+            Some(value)
         })
         .filter(|path| {
             request
@@ -384,6 +390,8 @@ impl Middleware for PageRender {
                 .as_ref()
                 .ok_or_else(|| laravel::abort_with(500, "Missing, invalid or shadowed Oxwire update URL"))?;
             memo.extra.insert(SIGNED_UPDATE_PATH.into(), json!(path));
+            memo.extra
+                .insert(SIGNED_UPDATE_PARAMS.into(), json!(update_params));
         }
         let budget = &budget;
         let deferred = document.is_some();
@@ -1251,8 +1259,10 @@ impl Render<'_> {
             locale: current_locale(),
             ..Default::default()
         };
-        if let Some(path) = page.extra.get(SIGNED_UPDATE_PATH) {
-            memo.extra.insert(SIGNED_UPDATE_PATH.into(), path.clone());
+        for key in [SIGNED_UPDATE_PATH, SIGNED_UPDATE_PARAMS] {
+            if let Some(value) = page.extra.get(key) {
+                memo.extra.insert(key.into(), value.clone());
+            }
         }
         let mut cx = self.cx(&memo, registration);
         cx.page_mount = item.page.is_some();

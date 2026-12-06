@@ -63,12 +63,15 @@ middleware. It gets the page request, not the later update request. Both
 Rendering either fails if a required value is missing or is not a valid
 single path segment. Laravel selects more specific paths before checking
 their methods, so even a GET-only literal route such as `/reports/actions`
-can hide the update POST. Oxwire rejects detectable overlaps when preparing
-the router and checks the concrete host and POST path before advertising it.
+can hide the update POST. Oxwire refuses to start when an app route could
+hide the update, including when Laravel's route list cannot tell an ordinary
+route from a fallback. It also checks the concrete host and POST path before
+advertising the URL.
 
 Update-route parameters are routing inputs, not proof of access. Strict
-binding signs the resolved update path and rejects the whole bundle with
-419 if a snapshot was mounted for another path. Still validate the tenant
+binding signs the exact update path and its decoded route parameters.
+A mismatch in any snapshot rejects the whole bundle with 419 before
+component guards run. Still validate the tenant
 in middleware and authorize the component and the records it acts on.
 
 `OxwireConfig::update_path()` returns the configured pattern.
@@ -138,7 +141,10 @@ stable tenant identifier read from trusted request state. Return an error if
 a required tenant is missing. For route-level authentication or tenancy,
 register those middleware for replay and capture their extensions on mount
 as described in [security](security.md#persistent-middleware-and-component-guards).
-Changing modes expires snapshots issued in a different mode.
+Also make the same identity available on the actual POST, for example through
+`update_middleware`. A shared update URL still requires the correct trusted
+tenant. Changing modes expires snapshots issued in a different mode.
+Strict snapshots issued before update parameters were signed also expire.
 
 An app-wide component guard is optional and independent of binding.
 Register it on the provider with `default_guard(|cx| Box::pin(check(cx)))`,

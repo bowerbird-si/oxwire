@@ -130,10 +130,12 @@ Invalidating the session drops the secret and expires its snapshots.
 tenant ID returned by the optional provider tenant resolver. Configure the
 provider with the application's authentication user type. A login, user
 switch, or tenant switch expires pages carrying the old identity. The
-snapshot also signs the page's resolved update path. If any snapshot in a
-bundle was mounted for a different update path, the request returns 419
-before component code runs. Have tenant middleware resolve the current
-tenant on mount and update before the check. See [configuration](configuration.md#guards-and-snapshot-binding).
+snapshot also signs the exact update path and its decoded route parameters.
+Oxwire checks the actual POST identity against every snapshot, then replays
+the original page authorization and checks its identity. Any mismatch rejects
+the bundle before component guards, hooks, or actions run. Supply the trusted
+tenant on both the actual POST and the page, including replay. See
+[configuration](configuration.md#guards-and-snapshot-binding).
 
 Binding does not prevent replay of an older snapshot within the same
 session and identity. Authorize actions and make one-shot side effects

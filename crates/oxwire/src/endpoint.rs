@@ -19,7 +19,10 @@ use crate::{
     UpdateRequest, VerifiedSnapshot,
     component::{Denied, Instance, InvalidArguments, protocol},
     guard::{GuardInput, bodyless, scoped},
-    page::{Budget, Render, cache_headers, reactive_values, restore_locale},
+    page::{
+        Budget, Render, SIGNED_UPDATE_PARAMS, SIGNED_UPDATE_PATH, cache_headers, reactive_values,
+        restore_locale,
+    },
     provider::Runtime,
     routes::{Reenter, Replay, ReplayOutcome},
     validate_bundle,
@@ -163,6 +166,15 @@ async fn process_update(
 
     // Authenticate every snapshot before authorizing routes or running any
     // application action. Never inspect a release token from unauthenticated data.
+    let update_params = if runtime.config.bind == BindMode::Strict {
+        let route = request
+            .current_route()
+            .filter(|route| route.is(update))
+            .ok_or_else(|| protocol(Error::Snapshot))?;
+        Some(serde_json::to_value(route.params()).map_err(|_| protocol(Error::Snapshot))?)
+    } else {
+        None
+    };
     let mut verified = Vec::with_capacity(input.components.len());
     for component in &input.components {
         let snapshot = match runtime.keys()?.verify(&component.snapshot) {
@@ -177,12 +189,9 @@ async fn process_update(
         let memo = snapshot.memo();
         // Authenticate the actual action endpoint for the whole bundle before
         // replay, guards or hydration can enter any component code.
-        if runtime.config.bind == BindMode::Strict
-            && memo
-                .extra
-                .get(crate::page::SIGNED_UPDATE_PATH)
-                .and_then(Value::as_str)
-                != Some(request.uri().path())
+        if let Some(params) = &update_params
+            && (memo.extra.get(SIGNED_UPDATE_PATH).and_then(Value::as_str) != Some(request.uri().path())
+                || memo.extra.get(SIGNED_UPDATE_PARAMS) != Some(params))
         {
             return Err(protocol(Error::Snapshot));
         }
@@ -216,15 +225,20 @@ async fn process_update(
     let mut security = Vec::with_capacity(verified.len());
     let mut last_security = None;
     let mut bindings = Vec::with_capacity(verified.len());
-    for ((snapshot, entry), update) in verified.iter().zip(&registry).zip(&input.components) {
-        let memo = snapshot.memo();
-        let mut binding = if runtime.config.bind == BindMode::Session {
-            runtime
-                .check_binding(&bodyless(&parts), memo.bind.as_deref())
-                .await?
-        } else {
+    // Resolve the identity of the actual POST, not only the replay of the
+    // original page. One update URL can serve several trusted tenants.
+    for snapshot in &verified {
+        let binding = if runtime.config.bind == BindMode::Off {
             None
+        } else {
+            runtime
+                .check_binding(&bodyless(&parts), snapshot.memo().bind.as_deref())
+                .await?
         };
+        bindings.push(binding);
+    }
+    for (snapshot, update) in verified.iter().zip(&input.components) {
+        let memo = snapshot.memo();
         let lazy = if memo.extra.get("lazyLoaded") == Some(&Value::Bool(false)) {
             let [call] = update.calls.as_slice() else {
                 return Err(protocol(Error::Snapshot));
@@ -271,19 +285,33 @@ async fn process_update(
         } else {
             last_security.clone()
         };
-        let security_parts = current_security.as_ref().map_or(&parts, |state| &state.parts);
-        scoped(current_security.as_ref().map(|state| &state.context), async {
-            if runtime.config.bind == BindMode::Strict {
-                binding = runtime
-                    .check_binding(&bodyless(security_parts), memo.bind.as_deref())
-                    .await?;
-            }
+        if runtime.config.bind == BindMode::Strict {
+            let state = current_security
+                .as_ref()
+                .ok_or_else(|| protocol(Error::Snapshot))?;
+            scoped(Some(&state.context), async {
+                runtime
+                    .check_binding(&bodyless(&state.parts), memo.bind.as_deref())
+                    .await
+            })
+            .await?;
+        }
+        security.push(current_security);
+        lazy_mounts.push(lazy.map(|(props, _)| (props, original_route)));
+    }
+    validate_bundle(&verified).map_err(protocol)?;
+    let order = render_order(&verified)?;
+    // No earlier entry may run a guard before every entry's actual and replayed
+    // identities, lazy envelope and bundle relationships have been checked.
+    for ((snapshot, entry), security) in verified.iter().zip(&registry).zip(&security) {
+        let security_parts = security.as_ref().map_or(&parts, |state| &state.parts);
+        scoped(security.as_ref().map(|state| &state.context), async {
             runtime
                 .guard(
                     entry,
                     GuardInput {
                         parts: security_parts,
-                        memo,
+                        memo: snapshot.memo(),
                         data: snapshot.encoded_data(),
                         signed: true,
                     },
@@ -291,12 +319,7 @@ async fn process_update(
                 .await
         })
         .await?;
-        security.push(current_security);
-        bindings.push(binding);
-        lazy_mounts.push(lazy.map(|(props, _)| (props, original_route)));
     }
-    validate_bundle(&verified).map_err(protocol)?;
-    let order = render_order(&verified)?;
 
     let render = Render {
         runtime,

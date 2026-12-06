@@ -176,7 +176,7 @@ impl Picker {
 fn action_models_load_only_for_well_formed_calls_and_require_separate_authorization()
 -> std::result::Result<(), serde_json::Error> {
     oxwire::test::run(async {
-        let app = app(None);
+        let app = app(|_| {});
         let mut picker = oxwire::test::<Picker>(&app)
             .with_route_params([("tenant", "fruit & veg")])
             .with_headers([("x-active-tenant", "fruit & veg")])
@@ -271,7 +271,7 @@ fn action_models_load_only_for_well_formed_calls_and_require_separate_authorizat
     })
 }
 
-fn app(shadow: Option<laravel::http::Method>) -> Application {
+fn app(register: impl FnOnce(&mut laravel::routing::Router) + 'static) -> Application {
     Application::configure()
         .replace_env(Env::default())
         .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
@@ -291,11 +291,7 @@ fn app(shadow: Option<laravel::http::Method>) -> Application {
             config.section_mut::<OxwireConfig>().update_uri = Some("/{tenant}/actions".into());
         })
         .with_routing(move |routing, _| {
-            if let Some(method) = shadow {
-                routing.web(move |routes| {
-                    routes.on(&[method], "/reports/actions", || async { "Not Livewire" });
-                });
-            }
+            routing.web(register);
         })
         .create()
 }
@@ -304,16 +300,64 @@ fn app(shadow: Option<laravel::http::Method>) -> Application {
 fn parameterized_update_is_not_advertised_when_shadowed_or_unresolved() {
     oxwire::test::run(async {
         for method in [laravel::http::Method::GET, laravel::http::Method::POST] {
-            let Err(error) = OxwireServiceProvider::router(app(Some(method.clone()))).await else {
+            let registered = method.clone();
+            let Err(error) = OxwireServiceProvider::router(app(move |routes| {
+                routes.on(&[registered], "/reports/actions", || async { "Not Livewire" });
+            }))
+            .await
+            else {
                 panic!("a literal {method} route hides the update POST");
             };
             assert_eq!(error.status().as_u16(), 500);
             assert!(error.to_string().contains("/reports/actions"));
         }
 
-        oxwire::test::<Picker>(&app(None))
+        oxwire::test::<Picker>(&app(|_| {}))
             .mount(())
             .await
             .assert_status(500);
     });
+}
+
+#[test]
+fn update_preflight_treats_ambiguous_routes_as_competitors() -> Result<()> {
+    oxwire::test::run(async {
+        let trailing = app(|routes| {
+            routes.any("/reports/{fallback}", || async { "Ordinary any route" });
+            routes.fallback(|| async { "Real fallback" });
+        });
+        let Err(error) = OxwireServiceProvider::router(trailing).await else {
+            panic!("the trailing ordinary route could take the update POST");
+        };
+        assert_eq!(error.status().as_u16(), 500);
+        assert!(error.to_string().contains("/reports/actions"));
+
+        let optional = app(|routes| {
+            routes.get("/reports/actions/{view?}", || async { "Report" });
+        });
+        let Err(error) = OxwireServiceProvider::router(optional).await else {
+            panic!("the shortened optional route can take the path before Laravel checks the method");
+        };
+        assert!(error.to_string().contains("/reports/actions"));
+
+        let domain = app(|routes| {
+            routes.domain("reports.example.test").group(|routes| {
+                routes.post("/{*path}", || async { "Named domain takes priority" });
+            });
+        });
+        let Err(error) = OxwireServiceProvider::router(domain).await else {
+            panic!("a named domain POST wins even with a less specific path");
+        };
+        assert!(error.to_string().contains("shadowed"));
+
+        // An identical path with only GET and an ordinary less-specific
+        // path do not hide the POST. Nor does an unrelated real fallback.
+        let safe = app(|routes| {
+            routes.get("/{tenant}/actions", || async { "Same path, different method" });
+            routes.any("/{tenant}/{page}", || async { "Less specific route" });
+            routes.fallback(|| async { "Real fallback" });
+        });
+        let _router = OxwireServiceProvider::router(safe).await?;
+        Ok(())
+    })
 }

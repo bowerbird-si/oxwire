@@ -15,6 +15,7 @@ use laravel::{
     config::Env,
     hash::PasswordHash,
     http::{Middleware, Next, Request, Response},
+    routing::CurrentRoute,
     session::Session,
 };
 use oxblade_laravel::{BladeEngine, BladeServiceProvider};
@@ -186,6 +187,11 @@ async fn router(
                 Ok(())
             })
         });
+    let provider = if mode == BindMode::Strict {
+        provider.update_middleware(ResolveTenant)
+    } else {
+        provider
+    };
     let app = Application::configure()
         .replace_env(Env::default())
         .with_env("APP_URL", ORIGIN)
@@ -295,7 +301,10 @@ fn attribute(html: &str, name: &str) -> TestResult<String> {
         .split_once(&format!("{name}=\""))
         .ok_or_else(|| format!("{name} missing from {html}"))?;
     let (value, _) = tail.split_once('"').ok_or("end of attribute")?;
-    Ok(value.replace("&quot;", "\"").replace("&amp;", "&"))
+    Ok(value
+        .replace("&quot;", "\"")
+        .replace("&#039;", "'")
+        .replace("&amp;", "&"))
 }
 
 async fn commit(router: &axum::Router, cookie: &str, token: &str, snapshot: &str) -> TestResult<u16> {
@@ -643,6 +652,241 @@ fn strict_dynamic_route_rejects_cross_tenant_posts_and_mixed_bundles_before_load
         assert!(SCOPED_BOOTS.load(Ordering::SeqCst) > mounted);
         assert_eq!(SCOPED_ACTIONS.load(Ordering::SeqCst), 1);
         assert_eq!(SCOPED_LOADS.load(Ordering::SeqCst), 1);
+        Ok(())
+    })
+}
+
+static SHARED_CALLBACKS: AtomicUsize = AtomicUsize::new(0);
+
+async fn shared_guard(_: &mut GuardCx) -> Result<()> {
+    SHARED_CALLBACKS.fetch_add(1, Ordering::SeqCst);
+    Ok(())
+}
+
+#[oxwire::component(template = "<div><span wire:stream=\"status\"></span></div>", guard = shared_guard)]
+#[derive(Serialize, Deserialize, Default)]
+struct SharedEditor {}
+
+impl Hooks for SharedEditor {
+    fn boot(&mut self, _: &mut Cx) -> Result<()> {
+        SHARED_CALLBACKS.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+#[oxwire::actions]
+impl SharedEditor {
+    pub async fn streamed(&mut self, #[cx] cx: &mut Cx) -> Result<()> {
+        SHARED_CALLBACKS.fetch_add(1, Ordering::SeqCst);
+        cx.stream("status").append("edited").await
+    }
+}
+
+#[oxwire::component(lazy, template = "<div>Resumed</div>", guard = shared_guard)]
+#[derive(Serialize, Deserialize, Default)]
+struct SharedLazy {}
+
+#[oxwire::actions]
+impl SharedLazy {
+    pub fn mount(&mut self) {
+        SHARED_CALLBACKS.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+#[derive(Clone)]
+struct TestResolvedRoute(CurrentRoute);
+
+struct TestRouteMetadata;
+
+impl Middleware for TestRouteMetadata {
+    async fn handle(&self, mut request: Request, next: Next) -> Result<Response> {
+        let real = request
+            .current_route()
+            .cloned()
+            .ok_or_else(|| laravel::abort(500))?;
+        if let Some(resolved) = request.extension::<TestResolvedRoute>().cloned() {
+            request.extensions_mut().insert(resolved.0);
+        }
+        let mut response = next.run(request).await.into_http();
+        response.extensions_mut().insert(TestResolvedRoute(real));
+        Ok(Response::from_http(response))
+    }
+}
+
+struct RecheckSharedPage;
+
+impl Middleware for RecheckSharedPage {
+    async fn handle(&self, request: Request, next: Next) -> Result<Response> {
+        if request.session()?.get::<bool>("shared_revoked") == Some(true) {
+            return Err(laravel::abort(403));
+        }
+        Ok(next.run(request).await)
+    }
+}
+
+#[test]
+fn strict_shared_endpoint_preflights_every_component_before_guards_or_stream_frames() -> TestResult {
+    oxwire::test::run(async {
+        let app = Application::configure()
+            .replace_env(Env::default())
+            .with_env("APP_URL", ORIGIN)
+            .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+            .with_env("SESSION_DRIVER", "memory")
+            .with_env("SESSION_COOKIE", "oxwire_security")
+            .with_providers(|providers| {
+                providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+                providers.add(
+                    OxwireServiceProvider::default()
+                        .binding_user::<Member>()
+                        // Page tenants come from the matched route. The shared
+                        // POST has its own trusted active tenant instead.
+                        .binding_tenant(|request| {
+                            Ok(Some(request.route("tenant").unwrap_or("orchard").into()))
+                        })
+                        .update_route_parameter(|_, _| Some("shared".into()))
+                        .update_middleware(TestRouteMetadata)
+                        .persistent_middleware([PersistentMiddleware::native(RecheckSharedPage)]),
+                );
+            })
+            .with_config(|config, _| {
+                let wire = config.section_mut::<OxwireConfig>();
+                wire.update_uri = Some("/actions/{slot}".into());
+                wire.bind = BindMode::Strict;
+            })
+            .with_views(|views, _| {
+                views.namespace("security", laravel::embed!("tests/views"));
+            })
+            .with_services(|services| {
+                services.instance(Members);
+            })
+            .with_auth(|auth, _| {
+                auth.discover(env!("CARGO_CRATE_NAME")).session::<Members>();
+            })
+            .with_routing(|routing, _| {
+                routing.web(|routes| {
+                    routes.get("/as-one", login_one);
+                    routes.get("/revoke-shared", |session: Session| async move {
+                        session.put("shared_revoked", true);
+                        session.token()
+                    });
+                    routes.get(
+                        "/pages/{tenant}",
+                        oxwire::page::<SharedEditor>()
+                            .layout("security::guard-layout")
+                            .handler(),
+                    );
+                    routes.get(
+                        "/pages/lazy/{tenant}",
+                        oxwire::page::<SharedLazy>()
+                            .defer()
+                            .layout("security::guard-layout")
+                            .handler(),
+                    );
+                    routes
+                        .get(
+                            "/pages/restricted/{tenant}",
+                            oxwire::page::<SharedEditor>()
+                                .layout("security::guard-layout")
+                                .handler(),
+                        )
+                        .middleware(RecheckSharedPage);
+                });
+            })
+            .try_create()?;
+        let router = OxwireServiceProvider::router(app).await?;
+        let (200, cookie, csrf) = get(&router, "/as-one", "").await? else {
+            return Err("login failed".into());
+        };
+        let open = async |path: &str| -> TestResult<String> {
+            let (status, _, html) = get(&router, path, &cookie).await?;
+            assert_eq!(status, 200, "{html}");
+            Ok(html)
+        };
+        let editor = async |path: &str| -> TestResult<Value> {
+            Ok(json!({
+                "snapshot": attribute(&open(path).await?, "wire:snapshot")?, "updates": {},
+                "calls": [{"method": "streamed", "params": []}],
+            }))
+        };
+        let lazy = async |path: &str| -> TestResult<Value> {
+            let html = open(path).await?;
+            let directive = attribute(&html, "x-init")?;
+            let argument = directive
+                .strip_prefix("$wire.__lazyLoad('")
+                .and_then(|value| value.strip_suffix("')"))
+                .ok_or("missing lazy argument")?;
+            Ok(json!({
+                "snapshot": attribute(&html, "wire:snapshot")?, "updates": {},
+                "calls": [{"method": "__lazyLoad", "params": [argument]}],
+            }))
+        };
+        let orchard = editor("/pages/orchard").await?;
+        let grove = editor("/pages/grove").await?;
+        let restricted = editor("/pages/restricted/orchard").await?;
+        let lazy_orchard = lazy("/pages/lazy/orchard").await?;
+        let lazy_grove = lazy("/pages/lazy/grove").await?;
+        assert_eq!(get(&router, "/revoke-shared", &cookie).await?.0, 200);
+        let callbacks = SHARED_CALLBACKS.load(Ordering::SeqCst);
+
+        let post = async |path: &str,
+                          components: Vec<Value>,
+                          route: Option<TestResolvedRoute>|
+               -> TestResult<axum::response::Response> {
+            let mut request = HttpRequest::post(format!("{ORIGIN}{path}"))
+                .header(header::COOKIE, &cookie)
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("x-livewire", "1")
+                .body(Body::from(
+                    json!({"_token": csrf, "components": components}).to_string(),
+                ))?;
+            if let Some(route) = route {
+                request.extensions_mut().insert(route);
+            }
+            Ok(router.clone().oneshot(request).await?)
+        };
+        for (path, components, expected) in [
+            ("/actions/shared", vec![orchard.clone(), grove], 419),
+            ("/actions/shared", vec![orchard.clone(), lazy_grove], 419),
+            ("/actions/shared", vec![orchard.clone(), restricted], 403),
+            ("/actions/Shared", vec![orchard.clone()], 419),
+            ("/actions/%73hared", vec![orchard.clone()], 419),
+            ("/actions/probe", vec![orchard.clone()], 419),
+        ] {
+            let response = post(path, components, None).await?;
+            assert_eq!(response.status().as_u16(), expected, "{path}");
+            assert!(!response.headers().contains_key("x-livewire-stream"));
+            assert_eq!(SHARED_CALLBACKS.load(Ordering::SeqCst), callbacks, "{path}");
+        }
+
+        // Keep the signed URI and endpoint handler unchanged, but give
+        // middleware's request a different resolved route parameter.
+        let probe = post("/actions/probe", vec![orchard.clone()], None).await?;
+        let resolved = probe
+            .extensions()
+            .get::<TestResolvedRoute>()
+            .cloned()
+            .ok_or("route not captured")?;
+        assert_eq!(resolved.0.param("slot"), Some("probe"));
+        let response = post("/actions/shared", vec![orchard.clone()], Some(resolved)).await?;
+        assert_eq!(response.status().as_u16(), 419);
+        assert!(!response.headers().contains_key("x-livewire-stream"));
+        assert_eq!(SHARED_CALLBACKS.load(Ordering::SeqCst), callbacks);
+
+        let response = post("/actions/shared", vec![lazy_orchard], None).await?;
+        assert_eq!(response.status().as_u16(), 200);
+        let body: Value = serde_json::from_slice(&to_bytes(response.into_body(), 2_000_000).await?)?;
+        let snapshot: Value = serde_json::from_str(
+            body["components"][0]["snapshot"]
+                .as_str()
+                .ok_or("missing snapshot")?,
+        )?;
+        assert_eq!(snapshot["memo"]["lazyLoaded"], true);
+        let response = post("/actions/shared", vec![orchard], None).await?;
+        assert_eq!(response.status().as_u16(), 200);
+        assert_eq!(response.headers()["x-livewire-stream"], "1");
+        let body = to_bytes(response.into_body(), 2_000_000).await?;
+        assert!(String::from_utf8_lossy(&body).contains("edited"));
+        assert!(SHARED_CALLBACKS.load(Ordering::SeqCst) > callbacks);
         Ok(())
     })
 }

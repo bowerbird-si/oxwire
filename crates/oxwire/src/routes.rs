@@ -197,9 +197,9 @@ impl Matcher {
     fn new(table: &RouteTable) -> Result<Self> {
         let mut entries = Vec::new();
         let mut groups = HashMap::<_, HashMap<String, Vec<usize>>>::new();
-        // Fallbacks are listed after ordinary routes. A user route may also
-        // use the parameter name "fallback", so only exclude the trailing
-        // fallback-shaped records.
+        // Laravel lists fallbacks after ordinary routes, but RouteInfo does
+        // not expose the boundary. Do not replay ambiguous trailing records
+        // as ordinary page routes. Update preflight considers every record.
         let fallback_like = |route: &RouteInfo| {
             route.uri.ends_with("/{fallback}") && route.methods.iter().any(|m| m == "ANY")
         };
@@ -255,35 +255,6 @@ impl Matcher {
     fn matches_update(&self, update: usize, host: &str, path: &str) -> bool {
         self.resolve(host, path, &Method::POST)
             .is_some_and(|(index, _)| index == update)
-    }
-
-    fn check_update_shadows(&self, update: usize) -> Result<()> {
-        let pattern = &self.entries[update].info.uri;
-        for entry in &self.entries {
-            // Use each competing route's most specific segments as a witness,
-            // including the shortened forms of routes with optional parameters.
-            let host = entry.info.domain.as_deref().map_or_else(
-                || "oxwire.invalid".to_owned(),
-                |domain| {
-                    domain
-                        .split('.')
-                        .map(|label| if label.starts_with('{') { "oxwire" } else { label })
-                        .collect::<Vec<_>>()
-                        .join(".")
-                },
-            );
-            for other in patterns(&entry.info.uri) {
-                if let Some(path) = update_witness(pattern, &other)
-                    && !self.matches_update(update, &host, &path)
-                {
-                    return Err(laravel::abort_with(
-                        500,
-                        format!("Oxwire update route is shadowed at {host}{path}"),
-                    ));
-                }
-            }
-        }
-        Ok(())
     }
 
     fn resolve(&self, host: &str, path: &str, method: &Method) -> Option<(usize, Params)> {
@@ -370,36 +341,81 @@ fn domain_captures(pattern: Option<&str>, host: &str) -> Option<Params> {
     labels.next().is_none().then_some(params)
 }
 
-// The update template has only whole, required named segments. Produce one
-// canonical URL in the intersection with another template, if possible.
-// Every concrete page URL is also checked with the route matcher.
+// Laravel first selects a path within each domain, then looks at methods.
+// A matching ordinary POST in a named domain wins over our generic POST.
+// See laravel-rust-http routing/{table,dispatch}.rs. The public route list
+// cannot distinguish a fallback from a regular ANY /.../{fallback} route
+// (https://github.com/laravel/rust-framework/issues/860). Treat both as
+// ordinary here, even when replay cannot classify them.
+fn check_update_shadows(table: &RouteTable, update: &RouteInfo) -> Result<()> {
+    if update.domain.is_some() {
+        return Err(laravel::abort_with(
+            500,
+            "Oxwire update route must not be restricted to a domain",
+        ));
+    }
+    for route in table.iter().filter(|route| !std::ptr::eq(*route, update)) {
+        let post = route
+            .methods
+            .iter()
+            .any(|method| matches!(method.as_str(), "ANY" | "POST"));
+        for other in patterns(&route.uri) {
+            let Some(path) = update_witness(&update.uri, &other) else {
+                continue;
+            };
+            let shadows = if route.domain.is_some() || other == update.uri {
+                post
+            } else {
+                // In the same domain a more specific compiled path can
+                // hide the update even when it does not support POST.
+                let mut pair = matchit::Router::new();
+                pair.insert(&update.uri, false).is_err()
+                    || pair.insert(other, true).is_err()
+                    || pair.at(&path).map_or(true, |matched| *matched.value)
+            };
+            if shadows {
+                return Err(laravel::abort_with(
+                    500,
+                    format!("Oxwire update route may be shadowed at {path} by {}", route.uri),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+// The update uses ASCII literals and whole required parameters. The other
+// pattern has Laravel's percent-encoded literals, parameter prefixes and
+// optional variants. A raw witness is enough to compare the two patterns'
+// priority with matchit. Do not decode/re-encode it: a percent-encoded
+// literal or prefix is significant to the dispatcher.
 fn update_witness(update: &str, other: &str) -> Option<String> {
-    use crate::config::{resolve_endpoint, route_parameter};
-    let mut candidates = other.trim_start_matches('/').split('/');
+    use crate::config::route_parameter;
+    let mut candidates = other.strip_prefix('/')?.split('/');
     let mut catch_all = false;
-    let mut params = HashMap::new();
-    for segment in update.trim_start_matches('/').split('/') {
+    let mut path = String::new();
+    for segment in update.strip_prefix('/')?.split('/') {
         let other = if catch_all { "{*rest}" } else { candidates.next()? };
         let (prefix, dynamic) = other.split_once('{').unwrap_or((other, ""));
         catch_all = dynamic.starts_with('*');
-        if let Some(name) = route_parameter(segment) {
-            let value = if dynamic.is_empty() {
-                prefix.to_owned()
-            } else {
-                format!("{prefix}oxwire")
-            };
-            let decoded = percent_encoding::percent_decode_str(&value).decode_utf8().ok()?;
-            params.insert(name, decoded.into_owned());
-        } else if (dynamic.is_empty() && segment != prefix)
-            || (!dynamic.is_empty() && (!segment.starts_with(prefix) || segment == prefix))
+        path.push('/');
+        if route_parameter(segment).is_some() {
+            if dynamic.is_empty() && prefix.is_empty() {
+                return None;
+            }
+            path.push_str(prefix);
+            if !dynamic.is_empty() {
+                path.push_str("oxwire");
+            }
+        } else if (dynamic.is_empty() && segment == prefix)
+            || (!dynamic.is_empty() && segment.starts_with(prefix) && segment != prefix)
         {
+            path.push_str(segment);
+        } else {
             return None;
         }
     }
-    if candidates.next().is_some() {
-        return None;
-    }
-    resolve_endpoint(update, |name| params.remove(name))
+    candidates.next().is_none().then_some(path)
 }
 
 fn patterns(template: &str) -> Vec<String> {
@@ -490,8 +506,8 @@ impl Replay {
             .iter()
             .position(|route| std::ptr::eq(route, update_route))
             .ok_or_else(|| laravel::abort(500))?;
+        check_update_shadows(table, update_route)?;
         let mut matcher = Matcher::new(table)?;
-        matcher.check_update_shadows(update)?;
         let scopes = resolve_scopes(&matcher.entries, scopes)?;
         let mut skipped = HashMap::<_, BTreeSet<_>>::new();
         for entry in &mut matcher.entries {
@@ -885,6 +901,44 @@ mod tests {
 
     async fn fallback() -> Response {
         Response::default().with_header("x-fallback", "true")
+    }
+
+    #[test]
+    fn preflight_rejects_an_ordinary_route_in_the_ambiguous_suffix() -> Result<()> {
+        use laravel_http::routing::{assets::Assets, table};
+        use tower::layer::util::Identity;
+
+        // Compile the actual framework table without the workflow route
+        // normally appended by Application. It would disambiguate the suffix.
+        let mut routing = laravel::routing::Routing::default();
+        routing.routes(|routes| {
+            routes.post("/{tenant}/actions", report);
+            routes.any("/reports/{fallback}", report);
+            routes.fallback(fallback);
+        });
+        let (_, table) = table::compile(
+            routing.collect(),
+            None,
+            &laravel::http::MiddlewareConfig::default(),
+            &table::Serving {
+                boundary: Identity::new(),
+                leaf_boundary: Identity::new(),
+                unmatched: |request| Box::pin(async move { Err(request) }),
+            },
+            std::path::Path::new("public"),
+            &Arc::new(Assets::new(Vec::new(), false)),
+        )
+        .map_err(|errors| laravel::abort_with(500, errors.join("\n")))?;
+        assert_eq!(
+            table.iter().map(|route| route.uri.as_str()).collect::<Vec<_>>(),
+            ["/{tenant}/actions", "/reports/{fallback}", "/{fallback}"]
+        );
+        let update = table.iter().next().ok_or_else(|| laravel::abort(500))?;
+        let Err(error) = check_update_shadows(&table, update) else {
+            panic!("an ordinary ambiguous route must block startup");
+        };
+        assert!(error.to_string().contains("/reports/actions"));
+        Ok(())
     }
 
     #[tokio::test]

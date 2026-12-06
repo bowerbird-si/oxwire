@@ -127,6 +127,8 @@ impl OxwireServiceProvider {
     }
 
     /// Read a stable tenant ID from trusted request state in strict mode.
+    /// Resolve the same identity on the actual update POST and on the
+    /// original page, including when its middleware is replayed.
     ///
     /// ```
     /// #[derive(Clone)]
