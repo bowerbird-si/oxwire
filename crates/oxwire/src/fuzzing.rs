@@ -111,3 +111,13 @@ pub fn multipart_head(boundary: &str, name: &str) -> String {
 pub fn preview_allowed(config: &UploadConfig, extension: Option<&str>) -> bool {
     crate::upload::preview_allowed_extension(config, extension)
 }
+
+/// Mint the lazy island grant for a component instance.
+pub fn sign_island_load(keys: &SnapshotKeys, memo: &Memo, name: &str, token: &str) -> Result<String> {
+    crate::islands::sign_load(keys, memo, name, token).map_err(crate::component::protocol)
+}
+
+/// Decode and verify the lazy island grant against a component instance.
+pub fn decode_island_load(keys: &SnapshotKeys, memo: &Memo, argument: &str) -> Result<(String, String)> {
+    crate::islands::decode_load(keys, memo, argument).map_err(crate::component::protocol)
+}

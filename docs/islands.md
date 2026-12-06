@@ -1,0 +1,76 @@
+# Islands
+
+An island is a named part of an Oxwire component view that can be preserved when the component around it re-renders.
+
+```blade
+<div>
+    <p>{{ title }}</p>
+
+    @island(name: 'summary')
+        <p>{{ summary }}</p>
+    @endisland
+</div>
+```
+
+On mount, Oxwire renders the island in place. On ordinary component updates,
+the browser preserves the island's existing contents. Set `always: true` to
+render it again on every component update. An island can contain other islands.
+
+An island body sees the component's state and view data, not locals from the
+surrounding template. Pass additional view data with
+`@island(name: 'summary', with: {heading: 'Latest results'})`. This data
+overrides bindings with the same names in the body. If you omit the name,
+Oxwire uses the declaration's opaque token. Don't build application logic
+around its value.
+
+## Placeholders and selected updates
+
+`skip: true` mounts just the content in a `@placeholder … @endplaceholder`
+block. Without a placeholder block, the island starts empty. Normally the
+placeholder block is not evaluated.
+
+Use `lazy: true` to load on intersection or `defer: true` to load on
+initialization. `skip` takes precedence over both, and `lazy` takes precedence
+over `defer`. The client sends the island's name, and the server checks its
+mount grant before rendering.
+
+## Target an island
+
+Actions and polls originating inside an island update that island. Target
+it from outside with `wire:island="summary"`, or use
+`wire:island.append="summary"` or `wire:island.prepend="summary"` to insert
+the next render without replacing existing content.
+
+From an Oxwire action, request a fragment with `Cx::render_island` or send
+it in a stream with `Cx::stream_island`:
+
+```rust
+use oxwire::{Cx, Island, IslandMode};
+
+fn publish(cx: &mut Cx) {
+    cx.skip_render();
+    cx.stream_island(Island::new("summary").mode(IslandMode::Append));
+}
+```
+
+Server-requested fragments render after the action returns. Pass
+`.with("heading", serde_json::json!("Latest results"))` for runtime data
+or `.content(oxblade::Html::new("…"))` to supply trusted markup and bypass
+the Blade body.
+
+## View registration and worker affinity
+
+Oxwire registers declared component views and its inline-template view for
+selected rendering. If an island is defined in a partial, Blade component
+view, or runtime-selected named view, also register that defining loader key
+with `BladeEngine::extend(|builder| builder.region_view("reports.summary"))`.
+Use the directly registered Blade engine from `BladeServiceProvider`.
+
+Oxblade 0.3.4 binds a selection to its live engine and view finder. Targeted
+updates need the worker that mounted the component. A worker restart,
+request routed to a different process, or eviction from the bounded
+selection cache requires a fresh page mount. Oxwire rejects a missing
+binding with HTTP 419 and does not render the full component as a fallback.
+
+Oxwire emits `@island` inside `@verbatim` literally. Livewire rewrites the
+directive's text before protecting the verbatim block.

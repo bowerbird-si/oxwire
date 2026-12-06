@@ -20,13 +20,13 @@ difference in HTTP status but not in the client's reaction.
 | Events | `dispatch` with `to`, `self`, `ref`, `el`; `#[On]` with dynamic names; `getListeners`; Echo channel names (`echo:`, `echo-private:`, `echo-presence:`); `@event` on child tags | `cx.dispatch()`, `#[on]`, `@event` on component tags | `events` | Partial (dynamic listener lists beyond attribute patterns and lazy hydrate remain pending) |
 | Nesting | Props, keys, stubs, reactive props and `skip`, modelable, slots, attribute forwarding, `wire:ref`, parent access | Inline child mounts, authenticated stubs, parent-first bundle updates, `#[reactive]`, `#[modelable]`, parent-owned slots, forwarded scalar attributes and dynamic tags | `nesting`, `reactivity`, `modelable`, `slots`, `events` | Partial (listed flows have browser cases; smart keys, slot APIs and attribute bags remain incomplete) |
 | Layout stacks | Child `@push` / `@prepend` into layout `@stack`, with shared `@once` keys | Native Blade directives on initial pages, with `oxwire::view()` for ordinary Blade routes | `layout-stacks` | Covered. Updates do not replay outer stacks. |
-| Loading | `lazy`, `lazy="on-load"`, `defer`, `.bundle`, isolation, page-route `lazy()`/`defer()`, placeholders; islands with `lazy`, `defer`, `always`, `skip`, `with`, append/prepend, nested islands, island polling | Authenticated lazy and deferred resumes, PHP-truthy tag flags and page defaults, isolated or bundled loads, placeholders and listener effects | `lazy`, `lazy-bundle`, `action-effects` | Done for ordinary streams, islands pending |
+| Loading | `lazy`, `lazy="on-load"`, `defer`, `.bundle`, isolation, page-route `lazy()`/`defer()`, placeholders; islands with `lazy`, `defer`, `always`, `skip`, `with`, append/prepend, nested islands, island polling | Authenticated lazy and deferred resumes, tag and page defaults, isolated or bundled loads, placeholders and listener effects | `lazy`, `lazy-bundle`, `action-effects`, `islands-inline` | Covered on the mounting worker. See [island differences](#island-differences). |
 | Pages | Full-page components on routes, layouts and titles, layout slots, route model binding into `mount`, `redirect` to a component | `page::<T>()`, `#[layout]`, `#[title]`, layout slots, `#[route_model]`, `cx.redirect_page()` | `page-context` | Partial (page redirects also exercised server-side) |
 | Navigation | `wire:navigate`, `@persist`, `data-navigate-once`/`-track`, `redirectUsingNavigate`, progress bar settings | `cx.redirect().navigate()` | `action-effects` | Partial |
 | Data | Models and model collections as fields (key only, `$wire` sees `null`), `WireModel` for custom stores; legacy model binding (opt-in, as Livewire's `legacy_model_binding`) | `Model<T>`, `Models<T>`, batched identity maps, `WireModel` and opt-in `LegacyModel<T, Policy>` | `model`, `legacy` | Partial (identity and legacy model cases cover a subset of model and collection synthesis) |
 | Pagination | Length-aware, simple and cursor; several paginators; `#[Url]` page; Tailwind and Bootstrap views; `WithoutUrlPagination` equivalent; page hooks | `Paginators`, framework query results with the original path, page hooks, Livewire action links and optional URL history | `pagination`, `pagination-local` | Done (qualified scalar cursor keys tested in both directions) |
 | Files | Uploads (single, multiple, local and S3 direct), previews, removal, cancellation events, rules, cleanup; downloads (including streamed downloads) | `#[upload]`, `TemporaryUpload`, signed previews, and capped `Download` | `uploads`, `uploads-s3`, `action-effects`, `streaming` | Done with documented storage, preview, cleanup and download differences |
-| Streaming | `stream()` to `wire:stream` targets by name, element and ref; `replace`; island streams | `cx.stream`, `StreamTarget`, and ASCII-only JSON frames | `streaming` | Done for ordinary streams, islands pending |
+| Streaming | `stream()` to `wire:stream` targets by name, element and ref; `replace`; island streams | `cx.stream`, `StreamTarget`, and ASCII-only JSON frames | `streaming`, `islands-inline` | Covered. See [island differences](#island-differences). |
 | Blade effects | `@script` and `@assets` on mount and update | `@script` and `@assets` | [`blade-effects`](../conformance/cases/blade-effects.json) | Partial (capture and delivery covered for fixture blocks; replay evaluation and capture edges remain) |
 | Assets | `setScriptRoute`, `@oxwireStyles`, `@oxwireScripts`, `@oxwireScriptConfig`, auto-injection, `@this`, `@entangle`, `@teleport`, CSP build and nonces, `data-no-progress-bar` | Oxwire asset directives, auto-injection and custom bundle route | `request-followups` | Partial |
 | Request context | Persistent middleware and `persistent_middleware([..])`, custom update route, parameters and middleware, locale in the memo, back-button cache headers, release tokens, payload limits with Livewire's defaults (1 MB, 200 components, 50 calls, depth 10) | `PersistentMiddleware`, replaceable allowlist, `update_uri`, `update_route_parameter`, `update_middleware`, signed locale and release, cache headers, `Limits` | `counter`, `page-context`, `lifecycle`, `request-followups` | Partial (see [decision 0012](decisions/0012-http-and-limit-differences.md)) |
@@ -210,3 +210,34 @@ The generic `updated` signature stays path-only. During that callback,
 generic `updating` hook received. It is not a read of the property after
 assignment or of the final state after the batch. The native oracle
 records both hook arguments, including their PHP types.
+
+### Island differences
+
+- **Engine affinity.** Livewire can regenerate extracted island views on
+  another worker. Oxblade 0.3.4 requires a process-local
+  `Region::bound_selection()` from the exact live engine/finder. A miss in
+  the bounded Oxwire registry returns HTTP 419, without an action or full
+  view render on a lazy resume. If an old selection is passed to the
+  rebuilt adapter, it rejects it with a Blade load error, `missing or stale
+  region selection`. A compile-only operation to re-mint from an
+  authenticated source identity, full revision, kind and entry is needed
+  before removing worker affinity.
+- **View scope and sources.** Register named defining keys for partials,
+  Blade component views and runtime-selected named sources. Framework
+  view-shared data does not enter the standalone region scope. Directive
+  tokens and script/asset capture keys are Oxblade site keys, not PHP
+  path hashes. Oxwire protects authored text in `@verbatim`, while
+  Livewire rewrites the text of island directives there.
+- **Server actions.** Rust queues explicit island renders and streams at
+  the end of the current action. Livewire renders or streams at the point
+  of the call. Rust preserves their relative order, but not state changes
+  or timing between enqueueing and action completion, nor their order
+  relative to ordinary stream calls made during that action.
+- **Nested components.** Nested island declarations are supported.
+  Ownership and deletion of independently mounted child components
+  across root skips or selected morphs are not yet tracked per region.
+- **Lazy authorization.** Oxwire requires an independently signed
+  occurrence grant, consumes it in the returned snapshot, and does not
+  turn eager same-name occurrences into mounts. Livewire relies on the
+  authenticated mounted-name list. Both protocols can replay an older
+  valid snapshot under their normal snapshot rules.

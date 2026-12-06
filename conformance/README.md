@@ -125,6 +125,10 @@ snapshots and effects. The only transformations are:
 - Match slot instance references and verify each fragment's pairing CRC
   before replacing its backend-specific token. Compare the remaining slot
   markup, content and mode. Retain the component ID on skipped responses.
+- Match opaque island tokens across opening and closing markers, snapshots,
+  call metadata and fragment effects. Names inferred from tokens are mapped
+  too. Validate the shape and component binding of Oxwire's lazy island
+  grants and the per-occurrence IDs before omitting them from the comparison.
 - Decode lazy mount containers to compare the target component name and mount
   props. PHP and Oxwire sign different container envelopes and encode an
   empty prop bag as `[]` and `{}`, respectively. The comparator
@@ -147,6 +151,11 @@ effects but does not execute these expressions.
 The comparator maps opaque block keys consistently across signed memos
 and effects. It compares effect order and trims leading and trailing
 whitespace from the captured script and asset bodies.
+
+The `islands-inline` case compares mount output, root-update preservation,
+nested targets, lazy and deferred resume, `always`, `skip`, and runtime
+overlays. It also checks append/prepend, stock-client polling, and the
+ordered stream frames and DOM they produce.
 
 The `layout-stacks` case checks two component instances contributing pushes
 and prepends to the same layout stack, with shared `@once` and `@pushOnce`

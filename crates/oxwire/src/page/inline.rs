@@ -79,17 +79,19 @@ fn blade_request() -> Result<RequestContext<'static>> {
 }
 
 pub(super) fn render_blade(view: &View, request: &RequestContext<'_>) -> Result<RenderedView> {
-    render_view_with_request(view, request).map_err(|error| {
-        let limit = error.chain().find_map(|cause| {
-            cause
-                .downcast_ref::<BladeError>()
-                .filter(|error| error.kind == oxblade::error::ErrorKind::Limit)
-        });
-        match limit {
-            Some(limit) => laravel::Error::new(Error::Limit.status(), limit.clone()),
-            None => error,
-        }
-    })
+    render_view_with_request(view, request).map_err(blade_failure)
+}
+
+fn blade_failure(error: laravel::Error) -> laravel::Error {
+    let limit = error.chain().find_map(|cause| {
+        cause
+            .downcast_ref::<BladeError>()
+            .filter(|error| error.kind == oxblade::error::ErrorKind::Limit)
+    });
+    match limit {
+        Some(limit) => laravel::Error::new(Error::Limit.status(), limit.clone()),
+        None => error,
+    }
 }
 
 /// Renders an HTML Blade view from an admitted Oxwire lifecycle hook or action.
@@ -364,6 +366,7 @@ fn mount(
     }
     let render = state.render(budget.clone());
     let (mut mounted, instance) = wait(render.prepare_mount(item, page, parent, parent_state))?;
+    mounted.cx.island_mount = true;
     let (view, children) = if mounted.cx.skip_render {
         let html = if let Some((defer, expression, params)) = &mounted.placeholder {
             let skeleton = render.placeholder(
@@ -402,7 +405,7 @@ fn mount(
             mounted.registration,
             instance,
             &mut mounted.cx,
-            &mounted.memo,
+            &mut mounted.memo,
             Kids::new(),
             depth + 1,
             request,
@@ -419,7 +422,7 @@ fn component_view(
     registration: &Registration,
     instance: Box<dyn Instance>,
     cx: &mut Cx,
-    memo: &Memo,
+    memo: &mut Memo,
     retained: Kids,
     depth: usize,
     request: &RequestContext<'_>,
@@ -431,7 +434,7 @@ fn component_view(
         state: inputs.values.instance.state()?,
     };
     let mut children = Children::default();
-    let rendered = render.view_sync(registration, inputs, cx, memo, |view, mut frame| {
+    let rendered = render.view_sync(registration, inputs, cx, memo, |view, mut frame, memo| {
         frame.dispatch = Some(FrameState::new(state.clone(), memo, depth, Some(parent)));
         let (result, mut frame) = render_view(view, request, frame);
         if let Some(state) = frame.dispatch.take() {
@@ -444,6 +447,147 @@ fn component_view(
 }
 
 impl Render<'_> {
+    fn request_state(&self, runtime: Arc<Runtime>) -> Arc<RequestState> {
+        Arc::new(RequestState {
+            runtime,
+            request: Arc::new(self.request.clone()),
+            security_request: self.security_request.cloned(),
+            security_context: self.security_context.cloned(),
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn render_islands(
+        &self,
+        runtime: Arc<Runtime>,
+        registration: &Registration,
+        instance: Box<dyn Instance>,
+        cx: &mut Cx,
+        memo: &mut Memo,
+        retained: &mut Kids,
+        islands: impl IntoIterator<Item = crate::Island>,
+    ) -> Result<Box<dyn Instance>> {
+        in_place(|| {
+            let state = self.request_state(runtime);
+            let request = blade_request()?;
+            self.islands_sync(
+                &state,
+                registration,
+                instance,
+                cx,
+                memo,
+                retained,
+                islands,
+                &request,
+            )
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn islands_sync(
+        &self,
+        state: &Arc<RequestState>,
+        registration: &Registration,
+        mut instance: Box<dyn Instance>,
+        cx: &mut Cx,
+        memo: &mut Memo,
+        retained: &mut Kids,
+        islands: impl IntoIterator<Item = crate::Island>,
+        request: &RequestContext<'_>,
+    ) -> Result<Box<dyn Instance>> {
+        for island in islands {
+            let occurrences = memo.islands.clone();
+            if island.mount {
+                crate::islands::consume_load(self.runtime.keys()?, memo, &island.name).map_err(protocol)?;
+            }
+            for (index, occurrence) in occurrences.iter().enumerate() {
+                if occurrence["name"].as_str() != Some(&island.name) {
+                    continue;
+                }
+                check()?;
+                let token = occurrence["token"]
+                    .as_str()
+                    .ok_or_else(|| protocol(Error::Snapshot))?;
+                let html = if let Some(content) = &island.content {
+                    content.as_str().to_owned()
+                } else {
+                    let binding = self.runtime.islands.get(memo, index).map_err(protocol)?;
+                    let fields = instance.view_fields()?;
+                    let parent = Parent {
+                        id: memo.id.clone(),
+                        retained: retained.clone(),
+                        state: instance.state()?,
+                    };
+                    let mut frame =
+                        Frame::new(self.budget.clone(), memo.origin.clone(), String::new(), false);
+                    frame.inline = binding.source;
+                    frame.island_markup = component_markup(memo);
+                    frame.computed = Some(Self::render_values(instance, cx, memo, fields)?);
+                    self.park_island_cx(&mut frame, cx, memo, registration);
+                    frame.islands.mounting = island.mount && binding.lazy;
+                    frame.dispatch = Some(FrameState::new(state.clone(), memo, 1, Some(parent)));
+                    let selected =
+                        oxblade::region::RegionState::new(crate::islands::Selected(island.clone()));
+                    let (rendered, mut frame) = sync_scoped(frame, || {
+                        oxblade_laravel::render_region_with_request(&binding.selection, &selected, request)
+                            .map_err(blade_failure)
+                            .and_then(html)
+                    });
+                    frame.restore_island_cx(cx)?;
+                    if let Some(error) = frame.dispatch.as_mut().and_then(|state| state.error.take()) {
+                        return Err(error);
+                    }
+                    let mut values = frame.computed.ok_or_else(|| protocol(Error::Dehydrate))?;
+                    if let Some(error) = values.error.take() {
+                        return Err(error);
+                    }
+                    let mut rendered = rendered?.into_string();
+                    frame
+                        .islands
+                        .finish(memo, self.runtime.keys()?, &self.runtime.islands)
+                        .map_err(protocol)?;
+                    self.budget.effects.component(
+                        &self.budget.nonce,
+                        &mut rendered,
+                        frame.captures,
+                        memo,
+                        &mut cx.effects,
+                    )?;
+                    if let Some(state) = frame.dispatch.take() {
+                        retained.extend(state.children.kids.clone());
+                        memo.kids.extend(state.children.kids);
+                        finish_slots(memo, cx, state.children.fragments);
+                    }
+                    cx.computed_state = values.state;
+                    instance = values.instance;
+                    wait(cx.computed_state.flush())?;
+                    rendered
+                };
+                let mut fragment = crate::islands::wrapped(&island.name, token, island.mode, &html);
+                self.budget.charge(fragment.len())?;
+                if island.stream {
+                    let writer = cx.stream_writer.as_ref().ok_or_else(|| {
+                        laravel::abort_with(500, "Oxwire streaming requires an update request")
+                    })?;
+                    self.budget.keep_stream_assets(&mut fragment)?;
+                    wait(writer.island(&memo.id, &fragment))?;
+                } else {
+                    let fragments = cx
+                        .effects
+                        .extra
+                        .entry("islandFragments")
+                        .or_insert_with(|| json!([]));
+                    if let Some(fragments) = fragments.as_array_mut() {
+                        fragments.push(Value::String(fragment));
+                    }
+                }
+            }
+        }
+        Ok(instance)
+    }
+}
+
+impl Render<'_> {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn update(
         &self,
@@ -452,20 +596,17 @@ impl Render<'_> {
         instance: Box<dyn Instance>,
         cx: &mut Cx,
         memo: &mut Memo,
-        retained: Kids,
+        mut retained: Kids,
         send_listeners: bool,
+        morphs: impl IntoIterator<Item = crate::Island>,
     ) -> Result<(Option<String>, Hints, Box<dyn Instance>)> {
         in_place(|| {
-            let (html, hints, mut instance) = if cx.skip_render {
+            let request = blade_request()?;
+            let state = self.request_state(runtime);
+            cx.island_mount = send_listeners;
+            let (html, mut hints, instance) = if cx.skip_render {
                 self.skipped_update(instance, cx, memo, &retained)?
             } else {
-                let request = blade_request()?;
-                let state = Arc::new(RequestState {
-                    runtime,
-                    request: Arc::new(self.request.clone()),
-                    security_request: self.security_request.cloned(),
-                    security_context: self.security_context.cloned(),
-                });
                 let (view, children) = component_view(
                     &state,
                     self,
@@ -473,13 +614,29 @@ impl Render<'_> {
                     instance,
                     cx,
                     memo,
-                    retained,
+                    retained.clone(),
                     1,
                     &request,
                 )?;
                 self.budget.charge(view.html.len())?;
                 wait(self.finish_updated_view(view, cx, memo, children))?
             };
+            let mut instance = self.islands_sync(
+                &state,
+                registration,
+                instance,
+                cx,
+                memo,
+                &mut retained,
+                morphs,
+                &request,
+            )?;
+            hints.extend(
+                retained
+                    .into_iter()
+                    .filter(|(key, child)| memo.kids.get(key) == Some(child))
+                    .map(|(key, child)| (key, ChildHint(child.tag, child.id))),
+            );
             wait(self.finish_update(registration, instance.as_mut(), cx, memo, send_listeners))?;
             Ok((html, hints, instance))
         })

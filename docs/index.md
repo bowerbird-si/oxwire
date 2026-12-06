@@ -14,6 +14,7 @@ Oxwire is not affiliated with Livewire. Community package, not affiliated with L
 - [Validation and forms](validation.md)
 - [Events](events.md)
 - [Nesting, slots and lazy loading](nesting.md)
+- [Islands](islands.md)
 - [Pages and layouts](pages.md)
 - [Uploads](uploads.md)
 - [Pagination](pagination.md)

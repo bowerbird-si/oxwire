@@ -84,6 +84,20 @@ function normalizeRun(run, { backend, origin, s3Origin, compareLimits }) {
     });
   }
 
+  const islandKeys = new Map();
+  const defaultIslandNames = new Set();
+  function islandKey(token) {
+    assert.match(token, backend === 'php' ? /^[a-f0-9]{8}-[1-9]\d*$/ : /^[a-f0-9]{64}$/);
+    if (!islandKeys.has(token)) islandKeys.set(token, '@island-' + (islandKeys.size + 1));
+    return islandKeys.get(token);
+  }
+
+  function islandName(name, token) {
+    if (name !== token) return name;
+    defaultIslandNames.add(name);
+    return islandKey(token);
+  }
+
   function snapshot(value) {
     const { checksum, data, memo, ...extra } = typeof value === 'string' ? JSON.parse(value) : value;
     assert.ok(typeof checksum === 'string' && checksum.length, 'snapshot must contain a checksum');
@@ -91,6 +105,28 @@ function normalizeRun(run, { backend, origin, s3Origin, compareLimits }) {
     if (backend === 'oxwire') {
       delete rest.bind;
       delete rest.kids;
+      if (rest.oxwireIslandBindingIds !== undefined) {
+        assert.equal(rest.oxwireIslandBindingIds.length, rest.islands.length);
+        const ids = rest.oxwireIslandBindingIds.filter(id => id !== null);
+        for (const id of ids) assert.match(id, /^[0-9A-Za-z]{32}$/);
+        assert.equal(new Set(ids).size, ids.length, 'each mounted occurrence must have its own binding');
+        delete rest.oxwireIslandBindingIds;
+      }
+      if (rest.oxwireIslandLoads !== undefined) {
+        assert.ok(Array.isArray(rest.oxwireIslandLoads));
+        for (const grant of rest.oxwireIslandLoads) {
+          const raw = Buffer.from(grant, 'base64').toString('utf8');
+          const macAt = raw.lastIndexOf('.');
+          assert.match(raw.slice(macAt + 1), /^[0-9a-f]{64}$/);
+          const { id, name, params } = JSON.parse(raw.slice(0, macAt));
+          assert.equal(id, memo.id, 'island grant component instance');
+          assert.equal(name, memo.name, 'island grant component name');
+          assert.equal(params.kind, 'island-load');
+          assert.ok(memo.islands.some(entry => entry.name === params.name && entry.token === params.token),
+            'grant must belong to a mounted island');
+        }
+        delete rest.oxwireIslandLoads;
+      }
     }
     const normalizedMemo = { ...rest, id: id(componentId) };
     if (Array.isArray(normalizedMemo.parent) && normalizedMemo.parent.length === 2) {
@@ -106,6 +142,13 @@ function normalizeRun(run, { backend, origin, s3Origin, compareLimits }) {
     }
     for (const kind of Object.keys(blockKeys)) {
       if (normalizedMemo[kind]?.length) normalizedMemo[kind] = normalizedMemo[kind].map(key => blockKey(kind, key));
+    }
+    if (Array.isArray(normalizedMemo.islands)) {
+      normalizedMemo.islands = normalizedMemo.islands.map(entry => ({
+        ...entry,
+        token: islandKey(entry.token),
+        name: islandName(entry.name, entry.token),
+      }));
     }
     if (origin && normalizedMemo.origin === origin) normalizedMemo.origin = '<fixture-origin>';
     if (children !== undefined) {
@@ -151,6 +194,11 @@ function normalizeRun(run, { backend, origin, s3Origin, compareLimits }) {
         assert.equal(Number(token), crc32(name + child + (parent ?? '')), 'invalid slot pairing token');
         return prefix + child + '|token=<slot-token>' + mode + (parent ? '|parent=' + parent : '') + ']';
       })
+      .replace(/(<!--\[if (?:END)?FRAGMENT:type=island\|name=)([^|]*)\|token=([\w-]+)(\|mode=\w+\]><!\[endif\]-->)/g,
+        (_, prefix, name, token, suffix) => {
+          const key = islandKey(token);
+          return prefix + islandName(name, token) + '|token=' + key + suffix;
+        })
       .replace(/(\$wire\.__lazyLoad\((?:&#039;|'))([A-Za-z0-9+/=]+)((?:&#039;|')\))/g,
         (_, before, base64, after) => before + Buffer.from(JSON.stringify(lazyParams(base64))).toString('base64') + after);
     // Replace remaining references such as ids in morph comments and wire:key,
@@ -172,7 +220,7 @@ function normalizeRun(run, { backend, origin, s3Origin, compareLimits }) {
     return Array.isArray(value) ? value : mapValues(value, (entry, key) => {
       if (key === 'scripts') return blocks('scripts', entry);
       if (key === 'html') return markup(entry);
-      if (key === 'slotFragments') return entry.map(markup);
+      if (key === 'slotFragments' || key === 'islandFragments') return entry.map(markup);
       if (['scriptModule', 'styleModule', 'globalStyleModule'].includes(key)) {
         assert.ok(Number.isInteger(entry) && entry > 0, 'module version must be a positive integer');
         return '<content-version>';
@@ -255,13 +303,20 @@ function normalizeRun(run, { backend, origin, s3Origin, compareLimits }) {
             if (call.method === '_removeUpload') {
               return { ...call, params: [call.params[0], upload(call.params[1], false)] };
             }
+            const island = call.metadata?.island;
+            if (island && defaultIslandNames.has(island.name)) {
+              return { ...call, metadata: { ...call.metadata, island: { ...island, name: islandKeys.get(island.name) } } };
+            }
             return call;
           }),
         })) },
       },
       response: {
         ...response,
-        ...(response.stream ? { stream: response.stream.map(frame => ({ ...frame, id: id(frame.id) })) } : {}),
+        ...(response.stream ? { stream: response.stream.map(frame => ({
+          ...frame, id: id(frame.id),
+          ...(frame.type === 'island' ? { islandFragment: markup(frame.islandFragment) } : {}),
+        })) } : {}),
         body: {
           ...response.body,
           ...(response.body.assets === undefined ? {} : {

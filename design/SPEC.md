@@ -938,10 +938,11 @@ pub fn routes(r: &mut Router) {
   With the current Oxblade tag spelling, pass named slots as `<x-oxwire-slot name="actions">` and
   render them as `{{ slot_actions }}` in the child view. The default slot is `{{ slot }}`.
 - **Islands** (`@island(name: 'revenue', lazy: true) … @endisland`, `wire:island`, `.append` and `.prepend`,
-  `$wire.$island`) need oxblade to compile each island into a separately renderable region that sees component
-  state only.
-- Child mounts are async, inside oxblade's synchronous render. Oxwire renders in two passes
-  ([decision 0008](decisions/0008-two-pass-render.md)); see [oxblade integration](#oxblade-integration).
+  `$wire.$island`) use oxblade regions with an explicit component body scope. Inline regions do not see outer
+  template locals. Targeted updates use bound selections on the worker that mounted the view. See
+  [island differences](parity.md#island-differences) for current adapter limits.
+- Child mounts are async, inside oxblade's synchronous render, in native execution order.
+  See [decision 0011](decisions/0011-laravel-stack-order.md).
 
 ### Component commands
 
@@ -1318,7 +1319,7 @@ What Oxwire needs from oxblade, against what oxblade 0.3.0 has:
 | Morph markers | none | `EnvironmentBuilder::block_markers(open, close)`, inserting static text around conditional, loop, `while` and `switch` nodes, and an end marker before `@break` and `@continue` that is emitted only when that exit runs. Never inside a tag's attributes or a `<script>` or `<style>` body, and only while rendering an Oxwire component (Livewire's rules, `SupportMorphAwareBladeCompilation.php:167-246`). Part of the compile cache key | v0.1 |
 | Child `@push` / `@prepend` into layout stacks and shared `@once` keys | Shared `RenderState` during the final initial page render | See [decision 0011](decisions/0011-laravel-stack-order.md) | v0.1 |
 | `blade:check` knows package registrations | — | [bowerbird-si/oxblade#40](https://github.com/bowerbird-si/oxblade/issues/40) | v0.1 (the `wire:` lint) |
-| Island and slot fragments rendered independently | none | compile `@island` bodies into separately renderable regions that see component state only (not outer template locals), with stable tokens | v0.1 |
+| Island fragments rendered independently | `region_fn`, labeled arguments, lazy blocks and early region completion in oxblade 0.3.2 | render a trusted `RegionSelection` through the registered Laravel engine with an explicit request | v0.1 |
 | Lazy computed values and methods from the view | class components have `#[expose]`; no public way for a package to hand the renderer an object with callable methods | a public object bridge for package values, with method calls | v0.1 |
 
 **Async mounts inside a synchronous render** ([decision 0008](decisions/0008-two-pass-render.md)). oxblade

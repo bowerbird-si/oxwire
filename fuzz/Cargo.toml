@@ -19,7 +19,7 @@ base64 = "0.22"
 hmac = "0.12"
 laravel = { package = "laravel-rust", version = "0.2", default-features = false }
 libfuzzer-sys = "0.4"
-oxblade-laravel = "0.3.3"
+oxblade-laravel = "0.3.4"
 oxwire = { path = "../crates/oxwire" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
@@ -99,6 +99,13 @@ bench = false
 [[bin]]
 name = "update_request"
 path = "fuzz_targets/update_request.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "island"
+path = "fuzz_targets/island.rs"
 test = false
 doc = false
 bench = false

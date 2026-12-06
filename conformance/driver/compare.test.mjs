@@ -173,3 +173,29 @@ test('compare empty lazy mount prop bags without hiding nonempty props', () => {
   call.params[0] = Buffer.from(JSON.stringify(envelope)).toString('base64');
   assert.match(compare(oracle, candidate)[0], /calls.*props.*unexpected/);
 });
+
+test('normalize island tokens consistently in markers, memos, and call targets', () => {
+  function recording(backend, token) {
+    const candidate = structuredClone(fixture);
+    candidate.provenance.backend = backend;
+    for (const run of Object.values(candidate.bundles)) {
+      const metadata = `type=island|name=${token}|token=${token}|mode=morph`;
+      const fragment = `<!--[if FRAGMENT:${metadata}]><![endif]--><p>island</p><!--[if ENDFRAGMENT:${metadata}]><![endif]-->`;
+      run.initial += fragment;
+      const exchange = run.updates[0];
+      const component = exchange.request.body.components[0];
+      const snapshot = JSON.parse(component.snapshot);
+      snapshot.memo.islands = [{ name: token, token }];
+      component.snapshot = JSON.stringify(snapshot);
+      component.calls.push({ method: '$refresh', params: [], metadata: { island: { name: token, mode: 'morph' } } });
+      exchange.response.body.components[0].effects.islandFragments = [fragment];
+    }
+    return candidate;
+  }
+  const oracle = recording('php', '12345678-1');
+  const candidate = recording('oxwire', 'b'.repeat(64));
+  assert.deepEqual(compare(oracle, candidate), []);
+  const response = candidate.bundles.normal.updates[0].response.body.components[0];
+  response.effects.islandFragments[0] = response.effects.islandFragments[0].replace('b'.repeat(64), 'c'.repeat(64));
+  assert.match(compare(oracle, candidate)[0], /islandFragments/);
+});

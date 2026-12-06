@@ -42,6 +42,7 @@ release candidate.
 | Update request (`POST /oxwire/update`) | the envelope: snapshots, updates, calls, the `_token` | the snapshot's MAC, the compile-time registry and action tables, the generated write policies |
 | The `children` splice | the client's live map `{key: [tag, id]}` inside the snapshot | signed `memo.kids` only; the client map selects among known children |
 | Lazy containers (`__lazyLoad`) | a signed container with mount parameters | the lazy key, the named instance and its pending state |
+| Lazy islands (`__lazyLoadIsland`) | a name and a mode | a signed lazy grant and matching mounted entry inside the verified component snapshot |
 | Upload endpoint (`POST /oxwire/upload`) | multipart files, the signed URL, `X-CSRF-TOKEN` | the signed URL's scope, the ingress rules |
 | `_finishUpload`, `_removeUpload` | upload handles | full-length MACs scoped to session, instance, field and expiry |
 | S3 direct upload | bytes PUT straight to the bucket | validation of the stored object at `_finishUpload` |
@@ -239,13 +240,22 @@ missing (404) to avoid disclosing their existence through a later 403.
 Each rule says where the authority comes from. In every case it is the signed snapshot or the server's own
 templates and manifest, never request data.
 
-- **Islands (designed in [`islands.md`](islands.md), not built yet).** In v0.1 `memo.islands` is always empty
-  and `__lazyLoadIsland` is not an action, so it is refused (419). The design: the browser sends only an island
-  **name** and a **mode**. The server finds the matching entries in
-  the component's signed `memo.islands` inventory and takes each compiled token from there. An unknown name is a
-  no-op, as in Livewire. Incoming modes are limited to `morph`, `append` and `prepend`. `__lazyLoadIsland` is an
-  internal render step, accepted only for an island the inventory marks as lazy and not yet loaded. Marker values
-  (`name`, `token`, `id`) are restricted to `[A-Za-z0-9_.-]`, so they can't contain `|`, `=` or `-->`.
+- **Islands.** The ordered `memo.islands` inventory is covered by the
+  component snapshot MAC. Its opaque site tokens pair DOM markers and are
+  never loader keys or client-supplied selectors. Names cannot contain
+  marker delimiters, angle brackets or control characters.
+  An additional lazy grant uses the lazy MAC and carries the island name
+  and token under the `island-load` payload discriminator. The envelope
+  is bound to the component id and type, and checked against the verified
+  inventory. The browser sends only name and mode. Invalid
+  `__lazyLoadIsland` requests fail with 419 before application actions.
+  The authenticated memo also maps the ordered occurrences to opaque
+  worker-local binding IDs. The corresponding engine selection never
+  leaves the server. Missing bindings on a lazy resume fail with 419
+  before any action. Consume each grant in the returned snapshot.
+  As with other actions, a grant does not
+  provide server-side single-use protection against replaying an older
+  valid snapshot for the same instance and session.
 - **Slots.** Slot target ids come from the verified parent-child relationship in `memo.kids`. Lazy slot HTML is
   restored only from the authenticated `memo.slots`. The CRC tokens in slot markers only pair markers in the DOM
   and carry no authority.
@@ -407,6 +417,7 @@ entry points are exposed only to `cargo fuzz` builds, through `oxwire::fuzzing` 
 | `upload` | handles, scopes, times, file names, first bytes, extensions | handles are canonical and verify only as issued, in scope and in time; names stay in their header; previews only for configured types |
 | `stream` | frame fields and returned values | chunks are single-line ASCII JSON; the final payload is ASCII and never carries the stream marker |
 | `lazy` | containers, parameters, target instances, one changed byte | unsigned containers fail; signed ones load only into their own instance with exactly their parameters |
+| `island` | malformed grants, names and tokens, altered envelope, recipient instance | wrong-purpose, altered and cross-instance grants fail |
 | `module_name` | module route names | decoded names are valid component names that re-encode exactly; every valid name decodes |
 | `update_request` | whole update requests against an in-process app (sessions, CSRF, rate limits, replay) | nothing panics; a forged snapshot reaches no application callback; returned snapshots keep locked values and never carry skipped fields |
 

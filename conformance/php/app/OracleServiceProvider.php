@@ -110,6 +110,7 @@ final class OracleServiceProvider extends ServiceProvider
         Livewire::component('events', Events::class);
         Livewire::component('blade-effects', BladeEffects::class);
         Livewire::component('layout-stack', LayoutStack::class);
+        Livewire::component('islands-inline', IslandsInline::class);
         Livewire::component('nesting', Nesting::class);
         Livewire::component('nesting-child', NestingChild::class);
         Livewire::component('lazy-value', LazyValue::class);
