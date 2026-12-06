@@ -1,6 +1,6 @@
 use std::{
     any::type_name,
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     fmt::Write,
     future::Future,
     net::{IpAddr, SocketAddr},
@@ -342,11 +342,13 @@ fn domain_captures(pattern: Option<&str>, host: &str) -> Option<Params> {
 }
 
 // Laravel first selects a path within each domain, then looks at methods.
-// A matching ordinary POST in a named domain wins over our generic POST.
-// See laravel-rust-http routing/{table,dispatch}.rs. The public route list
-// cannot distinguish a fallback from a regular ANY /.../{fallback} route
-// (https://github.com/laravel/rust-framework/issues/860). Treat both as
-// ordinary here, even when replay cannot classify them.
+// A named domain wins over the generic update only if its winning path has
+// POST. A missing method does not retry less specific paths in that domain.
+// See laravel-rust-http routing/{table,dispatch}.rs.
+//
+// RouteInfo cannot distinguish a fallback from a regular ANY /.../{fallback}
+// route (https://github.com/laravel/rust-framework/issues/860). Treat both as
+// ordinary at boot. An ambiguous route cannot be used to prove an update safe.
 fn check_update_shadows(table: &RouteTable, update: &RouteInfo) -> Result<()> {
     if update.domain.is_some() {
         return Err(laravel::abort_with(
@@ -354,68 +356,195 @@ fn check_update_shadows(table: &RouteTable, update: &RouteInfo) -> Result<()> {
             "Oxwire update route must not be restricted to a domain",
         ));
     }
+    let shadowed = |path: &str, route: &RouteInfo| {
+        laravel::abort_with(
+            500,
+            format!("Oxwire update route may be shadowed at {path} by {}", route.uri),
+        )
+    };
+    let mut domains = BTreeMap::<_, BTreeMap<_, Option<&RouteInfo>>>::new();
     for route in table.iter().filter(|route| !std::ptr::eq(*route, update)) {
         let post = route
             .methods
             .iter()
             .any(|method| matches!(method.as_str(), "ANY" | "POST"));
         for other in patterns(&route.uri) {
-            let Some(path) = update_witness(&update.uri, &other) else {
+            if let Some(domain) = route.domain.as_deref() {
+                let entry = domains.entry(domain).or_default().entry(other).or_default();
+                if post {
+                    *entry = Some(route);
+                }
+                continue;
+            }
+
+            let Some(overlap) = update_overlap(&update.uri, &other) else {
                 continue;
             };
-            let shadows = if route.domain.is_some() || other == update.uri {
+            let mut path = String::new();
+            for part in overlap {
+                path.push('/');
+                match part {
+                    Overlap::Literal(text) => path.push_str(text),
+                    Overlap::Parameter { prefix, .. } => {
+                        path.push_str(prefix);
+                        path.push_str("oxwire");
+                    }
+                }
+            }
+
+            let shadows = if other == update.uri {
                 post
             } else {
-                // In the same domain a more specific compiled path can
-                // hide the update even when it does not support POST.
+                // In the generic domain a more specific path hides the
+                // update even if it does not support POST.
                 let mut pair = matchit::Router::new();
                 pair.insert(&update.uri, false).is_err()
                     || pair.insert(other, true).is_err()
                     || pair.at(&path).map_or(true, |matched| *matched.value)
             };
             if shadows {
-                return Err(laravel::abort_with(
-                    500,
-                    format!("Oxwire update route may be shadowed at {path} by {}", route.uri),
-                ));
+                return Err(shadowed(&path, route));
+            }
+        }
+    }
+
+    for paths in domains.values() {
+        let overlaps: Vec<_> = paths
+            .iter()
+            .filter(|(_, post)| post.is_some())
+            .filter_map(|(pattern, _)| update_overlap(&update.uri, pattern))
+            .collect();
+        if overlaps.is_empty() {
+            continue;
+        }
+        let mut router = matchit::Router::new();
+        for (pattern, post) in paths {
+            router
+                .insert(pattern, *post)
+                .map_err(|error| laravel::Error::new(500, error))?;
+        }
+        let boundaries: Vec<Vec<_>> = paths
+            .keys()
+            .map(|pattern| pattern[1..].split('/').map(literal_prefix).collect())
+            .collect();
+        for overlap in overlaps {
+            let samples: Vec<_> = overlap
+                .into_iter()
+                .enumerate()
+                .map(|(index, part)| match part {
+                    Overlap::Literal(text) => vec![text.to_owned()],
+                    Overlap::Parameter { prefix, min_len } => segment_samples(
+                        prefix,
+                        min_len,
+                        boundaries
+                            .iter()
+                            .filter_map(|segments| segments.get(index).copied()),
+                    ),
+                })
+                .collect();
+            let mut path = String::new();
+            if let Some(route) = named_post(&router, &samples, &mut path) {
+                return Err(shadowed(&path, route));
             }
         }
     }
     Ok(())
 }
 
+enum Overlap<'a> {
+    Literal(&'a str),
+    Parameter { prefix: &'a str, min_len: usize },
+}
+
+fn literal_prefix(segment: &str) -> &str {
+    segment.split_once('{').map_or(segment, |(prefix, _)| prefix)
+}
+
 // The update uses ASCII literals and whole required parameters. The other
 // pattern has Laravel's percent-encoded literals, parameter prefixes and
-// optional variants. A raw witness is enough to compare the two patterns'
-// priority with matchit. Do not decode/re-encode it: a percent-encoded
-// literal or prefix is significant to the dispatcher.
-fn update_witness(update: &str, other: &str) -> Option<String> {
+// optional variants. Keep the raw path spelling seen by the dispatcher.
+fn update_overlap<'a>(update: &'a str, other: &'a str) -> Option<Vec<Overlap<'a>>> {
     use crate::config::route_parameter;
     let mut candidates = other.strip_prefix('/')?.split('/');
+    let mut remaining = update.strip_prefix('/')?.split('/').peekable();
     let mut catch_all = false;
-    let mut path = String::new();
-    for segment in update.strip_prefix('/')?.split('/') {
+    let mut overlap = Vec::new();
+    while let Some(segment) = remaining.next() {
         let other = if catch_all { "{*rest}" } else { candidates.next()? };
         let (prefix, dynamic) = other.split_once('{').unwrap_or((other, ""));
         catch_all = dynamic.starts_with('*');
-        path.push('/');
-        if route_parameter(segment).is_some() {
-            if dynamic.is_empty() && prefix.is_empty() {
-                return None;
+        // matchit may split an empty capture at the next slash, but it does
+        // not enter a parameter node once the entire path has been consumed.
+        let empty_capture = !catch_all && remaining.peek().is_some();
+        let parameterized = route_parameter(segment).is_some();
+        match (parameterized, dynamic.is_empty()) {
+            (true, false) => overlap.push(Overlap::Parameter {
+                prefix,
+                min_len: (prefix.len() + usize::from(!empty_capture)).max(1),
+            }),
+            (true, true) if !prefix.is_empty() => overlap.push(Overlap::Literal(prefix)),
+            (false, true) if segment == prefix => overlap.push(Overlap::Literal(segment)),
+            (false, false) if segment.starts_with(prefix) && (empty_capture || segment != prefix) => {
+                overlap.push(Overlap::Literal(segment));
             }
-            path.push_str(prefix);
-            if !dynamic.is_empty() {
-                path.push_str("oxwire");
-            }
-        } else if (dynamic.is_empty() && segment == prefix)
-            || (!dynamic.is_empty() && segment.starts_with(prefix) && segment != prefix)
-        {
-            path.push_str(segment);
-        } else {
-            return None;
+            _ => return None,
         }
     }
-    candidates.next().is_none().then_some(path)
+    candidates.next().is_none().then_some(overlap)
+}
+
+// Between the configured literal/prefix boundaries, all values select the
+// same paths in matchit. Probe each boundary itself (an exact route or an
+// empty capture may distinguish it), plus one extension that crosses no
+// further boundary. A single arbitrary fill can miss an unmasked POST when
+// a more specific GET matches just that fill.
+fn segment_samples<'a>(
+    prefix: &'a str,
+    min_len: usize,
+    boundaries: impl Iterator<Item = &'a str>,
+) -> Vec<String> {
+    let boundaries: BTreeSet<_> = boundaries
+        .filter(|text| text.starts_with(prefix))
+        .chain(std::iter::once(prefix))
+        .collect();
+    let mut samples = BTreeSet::new();
+    for &text in &boundaries {
+        if text.len() >= min_len {
+            samples.insert(text.to_owned());
+        }
+        let suffix = ('a'..='z')
+            .find(|&letter| {
+                !boundaries
+                    .range(text..)
+                    .take_while(|boundary| boundary.starts_with(text))
+                    .any(|boundary| boundary[text.len()..].starts_with(letter))
+            })
+            // Encoded route literals are ASCII. Raw UTF-8 is accepted in
+            // the request path and cannot enter a configured literal branch.
+            .unwrap_or('é');
+        samples.insert(format!("{text}{suffix}"));
+    }
+    samples.into_iter().collect()
+}
+
+fn named_post<'a>(
+    router: &matchit::Router<Option<&'a RouteInfo>>,
+    samples: &[Vec<String>],
+    path: &mut String,
+) -> Option<&'a RouteInfo> {
+    let Some((head, tail)) = samples.split_first() else {
+        return router.at(path).ok().and_then(|matched| *matched.value);
+    };
+    let prefix = path.len();
+    for segment in head {
+        path.push('/');
+        path.push_str(segment);
+        if let Some(route) = named_post(router, tail, path) {
+            return Some(route);
+        }
+        path.truncate(prefix);
+    }
+    None
 }
 
 fn patterns(template: &str) -> Vec<String> {
@@ -938,6 +1067,140 @@ mod tests {
             panic!("an ordinary ambiguous route must block startup");
         };
         assert!(error.to_string().contains("/reports/actions"));
+        Ok(())
+    }
+
+    fn preflight_app(
+        update: &'static str,
+        register: impl FnOnce(&mut Router) + 'static,
+    ) -> Result<Application> {
+        Application::configure()
+            .replace_env(Env::default())
+            .with_middleware(|global, _| {
+                global.remove::<middleware::TrustHosts>();
+            })
+            .with_routing(move |routing, _| {
+                routing.routes(move |routes| {
+                    routes.post(update, report);
+                    register(routes);
+                });
+            })
+            .try_create()
+            .map_err(|error| laravel::Error::new(500, error))
+    }
+
+    fn preflight(app: &Application) -> Result<()> {
+        let table = app.routes();
+        let update = table.iter().next().ok_or_else(|| laravel::abort(500))?;
+        check_update_shadows(table, update)
+    }
+
+    async fn dispatched_post(app: Application, path: &str) -> Result<(Option<RouteIdentity>, Params)> {
+        let request = axum::http::Request::builder()
+            .uri(format!("http://blue.example.test{path}"))
+            .method(Method::POST)
+            .body(Body::empty())
+            .map_err(|error| laravel::Error::new(500, error))?;
+        let response = app
+            .into_router()
+            .oneshot(request)
+            .await
+            .unwrap_or_else(|never| match never {});
+        let matched = response
+            .headers()
+            .get("x-route")
+            .ok_or_else(|| laravel::abort_with(500, format!("no route report for {path}")))?;
+        serde_json::from_slice(matched.as_bytes()).map_err(|error| laravel::Error::new(500, error))
+    }
+
+    #[tokio::test]
+    async fn prefixed_parameter_can_be_empty_before_a_slash_but_not_at_the_end() -> Result<()> {
+        let domain = "blue.example.test";
+        let app = preflight_app("/pre-/actions", move |routes| {
+            routes.domain(domain).group(|routes| {
+                routes.post("/pre-{id}/actions", report);
+            });
+        })?;
+        let Err(error) = preflight(&app) else {
+            panic!("a named-domain POST captures the empty intermediate value");
+        };
+        assert!(error.to_string().contains("/pre-/actions"));
+        assert_eq!(
+            dispatched_post(app, "/pre-/actions").await?,
+            (
+                Some(RouteIdentity::new("/pre-{id}/actions", Some(domain))),
+                vec![("id".into(), String::new())],
+            )
+        );
+
+        let app = preflight_app("/actions/pre-", move |routes| {
+            routes.domain(domain).group(|routes| {
+                routes.post("/actions/pre-{id}", report);
+            });
+        })?;
+        preflight(&app)?;
+        assert_eq!(
+            dispatched_post(app, "/actions/pre-").await?,
+            (Some(RouteIdentity::new("/actions/pre-", None)), vec![])
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn named_post_requires_the_winning_path_in_its_own_domain() -> Result<()> {
+        let domain = "blue.example.test";
+        let fixed = preflight_app("/actions", move |routes| {
+            routes.domain(domain).group(|routes| {
+                routes.post("/{*rest}", report);
+                routes.get("/actions", report);
+            });
+        })?;
+        preflight(&fixed)?;
+        assert_eq!(
+            dispatched_post(fixed, "/actions").await?,
+            (Some(RouteIdentity::new("/actions", None)), vec![])
+        );
+
+        let covered = preflight_app("/updates/{tenant}/actions", move |routes| {
+            routes.domain(domain).group(|routes| {
+                routes.post("/{*rest}", report);
+                routes.get("/updates/{tenant}/actions", report);
+            });
+        })?;
+        preflight(&covered)?;
+        assert_eq!(
+            dispatched_post(covered, "/updates/other/actions").await?.0,
+            Some(RouteIdentity::new("/updates/{tenant}/actions", None))
+        );
+
+        let partially_covered = preflight_app("/{tenant}/actions", move |routes| {
+            routes.domain(domain).group(|routes| {
+                routes.post("/{*rest}", report);
+                routes.get("/oxwire/actions", report);
+            });
+        })?;
+        let Err(error) = preflight(&partially_covered) else {
+            panic!("a GET on one path cannot mask the entire update pattern");
+        };
+        assert!(error.to_string().contains("shadowed"));
+        assert_eq!(
+            dispatched_post(partially_covered, "/other/actions").await?.0,
+            Some(RouteIdentity::new("/{*rest}", Some(domain)))
+        );
+
+        let different_domain = preflight_app("/actions", move |routes| {
+            routes.domain(domain).group(|routes| {
+                routes.get("/actions", report);
+            });
+            routes.domain("{team}.example.test").group(|routes| {
+                routes.post("/{*rest}", report);
+            });
+        })?;
+        assert!(preflight(&different_domain).is_err());
+        assert_eq!(
+            dispatched_post(different_domain, "/actions").await?.0,
+            Some(RouteIdentity::new("/{*rest}", Some("{team}.example.test")))
+        );
         Ok(())
     }
 

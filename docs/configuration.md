@@ -61,12 +61,19 @@ The callback can also read a trusted tenant or locale from earlier web
 middleware. It gets the page request, not the later update request. Both
 `@oxwireScripts` and `@oxwireScriptConfig` advertise the resolved URI.
 Rendering either fails if a required value is missing or is not a valid
-single path segment. Laravel selects more specific paths before checking
-their methods, so even a GET-only literal route such as `/reports/actions`
-can hide the update POST. Oxwire refuses to start when an app route could
-hide the update, including when Laravel's route list cannot tell an ordinary
-route from a fallback. It also checks the concrete host and POST path before
-advertising the URL.
+single path segment.
+
+Laravel selects a path within each domain before checking its methods.
+A GET-only literal route such as `/reports/actions` can hide the update
+POST in the domain-free route group. In a named domain, a more specific
+GET-only route can stop a broader POST from taking over the update. Laravel
+does not retry the broader path in that domain.
+
+Oxwire refuses to start when an app route could hide the update. The
+framework does not yet expose its matcher or distinguish ordinary routes
+from fallbacks in the public route list, so an ambiguous route that
+could hide the update still blocks startup. Oxwire also checks the
+concrete host and POST path before advertising the URL.
 
 Update-route parameters are routing inputs, not proof of access. Strict
 binding signs the exact update path and its decoded route parameters.
