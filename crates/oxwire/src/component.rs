@@ -127,7 +127,9 @@ pub struct Cx {
     #[cfg(feature = "testing")]
     pub(crate) testing: bool,
     errors: crate::ValidationErrors,
-    pub(crate) validator: Option<crate::validation::ConfigureValidator>,
+    // Keep Cx Sync (shared by async authorization) while accepting Send-only
+    // callbacks. Both storing and taking the callback require exclusive access.
+    validator: std::sync::Mutex<Option<crate::validation::ConfigureValidator>>,
     pub(crate) validation_uploads: bool,
     pub(crate) computed_state: crate::computed::ComputedState,
     pub(crate) persisted: Option<crate::PersistedKeys>,
@@ -167,7 +169,7 @@ impl Cx {
             render_on_redirect: false,
             page_mount: false,
             errors: Default::default(),
-            validator: None,
+            validator: Default::default(),
             validation_uploads: false,
             computed_state: Default::default(),
             persisted: None,
@@ -513,8 +515,15 @@ impl Cx {
         &mut self,
         configure: impl FnOnce(&mut crate::Validator) + Send + 'static,
     ) -> &mut Self {
-        self.validator = Some(Box::new(configure));
+        self.validator = std::sync::Mutex::new(Some(Box::new(configure)));
         self
+    }
+
+    pub(crate) fn take_validator(&mut self) -> Option<crate::validation::ConfigureValidator> {
+        self.validator
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
     }
 
     /// Add a message to the component's next snapshot and rendered error bag.

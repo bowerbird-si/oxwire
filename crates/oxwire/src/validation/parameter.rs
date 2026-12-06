@@ -282,7 +282,7 @@ fn format_float(kind: u8, input: &str, precision: Option<usize>, plus: bool) -> 
             number.len()
         }
     };
-    if general && exponent >= -4 && exponent < precision.max(1) as i32 {
+    if general && (-4..precision.max(1) as i32).contains(&exponent) {
         let decimals = (digits as i32 - exponent).max(0) as usize;
         let fixed = format!("{number:.decimals$}");
         return Ok(format!("{sign}{}", &fixed[..trim(&fixed)]));

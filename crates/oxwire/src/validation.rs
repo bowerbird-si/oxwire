@@ -1058,7 +1058,7 @@ impl<'a> IntoFuture for Validate<'a> {
             let mut validator = Validator::default();
             if let Some((_, root)) = plans.iter().find(|(scope, _)| scope.is_empty()) {
                 root.preflight()?;
-                if let Some(configure) = cx.validator.take() {
+                if let Some(configure) = cx.take_validator() {
                     configure(&mut validator);
                 }
             }
@@ -1172,7 +1172,7 @@ impl ValidationPlan {
             .map(|field| preserve_only_errors(cx, prefix, field));
         let mut validator = Validator::default();
         if form.is_none()
-            && let Some(configure) = cx.validator.take()
+            && let Some(configure) = cx.take_validator()
         {
             configure(&mut validator);
         }
@@ -1614,8 +1614,9 @@ mod tests {
             let request =
                 laravel::http::Request::from_http(axum::http::Request::new(axum::body::Body::empty()));
             let mut cx = Cx::new(request, String::new(), false);
-            let hook = after.clone();
-            cx.with_validator(|validator| {
+            let hook = std::cell::Cell::new(after.clone());
+            cx.with_validator(move |validator| {
+                let hook = hook.into_inner();
                 validator.after(move |data, errors| {
                     *hook.lock().unwrap_or_else(|error| error.into_inner()) = json!([data, errors]);
                 });
