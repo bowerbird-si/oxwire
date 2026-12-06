@@ -2065,12 +2065,7 @@ impl Render<'_> {
         {
             probe.view(memo, &data);
         }
-        let attributes = memo
-            .extra
-            .get("attributes")
-            .and_then(Value::as_object)
-            .map(scalar_attributes)
-            .unwrap_or_default();
+        let attributes = component_attributes(memo);
         let markup = component_markup(memo, &attributes)?;
         let view = component_template(name, data, &markup);
         let mut frame = Frame::new(self.budget.clone(), memo.origin.clone(), String::new(), false);
@@ -2138,9 +2133,19 @@ struct ComponentView {
 }
 
 fn component_template(name: String, data: Value, markup: &LayoutSlots) -> View {
-    markup.iter().fold(laravel::view::view(name, data), |view, (key, html)| {
-        view.with_html(key.clone(), Html::raw(html.clone()))
-    })
+    markup
+        .iter()
+        .fold(laravel::view::view(name, data), |view, (key, html)| {
+            view.with_html(key.clone(), Html::raw(html.clone()))
+        })
+}
+
+fn component_attributes(memo: &Memo) -> AttributeBag {
+    memo.extra
+        .get("attributes")
+        .and_then(Value::as_object)
+        .map(scalar_attributes)
+        .unwrap_or_default()
 }
 
 fn component_markup(memo: &Memo, attributes: &AttributeBag) -> Result<LayoutSlots> {

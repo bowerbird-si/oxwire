@@ -361,6 +361,29 @@ foreach ([
     }
 }
 
+// Distinct submitted values share a single restored validation error key.
+foreach ([
+    'bail' => [[], ['bail', 'required', 'required_if:mode,sale%']],
+    'implicit' => [[], ['string', 'required_if:mode,sale', 'required_if:mode,sale%']],
+    'first_rule_runs' => [[], ['max:1', 'bail', 'required_if:mode,sale%']],
+    'format_reached' => [['name' => 'ok'], ['bail', 'required', 'required_if:mode,sale%']],
+] as $case => [$literal, $nestedRules]) {
+    try {
+        $result['round12'][$case] = recordValidation(
+            ['items' => ['a.b' => $literal, 'a' => ['b' => ['name' => 'ok']]], 'mode' => 'sale'],
+            ['items.a\.b.name' => ['required'], 'items.a.*.name' => $nestedRules],
+        );
+    } catch (ValueError $failure) {
+        $result['round12'][$case] = ['format_error' => $failure->getMessage()];
+    }
+}
+$result['round12']['password'] = recordValidation(
+    ['items' => ['strong' => ['password' => 'abc'], 'plain' => ['password' => 'abc']]],
+    ['items.*.password' => \Illuminate\Validation\Rule::forEach(static fn ($value, $path) =>
+        $path === 'items.strong.password' ? ['bail', Password::min(8)->numbers()->symbols()] : ['string']
+    )],
+);
+
 foreach (['wildcard' => 'items.*.b', 'concrete' => 'items.blue.b'] as $case => $parameter) {
     $result['round8']['date_equals'][$case] = recordValidation(
         $dates,

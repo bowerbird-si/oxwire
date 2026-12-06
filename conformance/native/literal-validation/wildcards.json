@@ -548,6 +548,46 @@
             "format_error": "Missing format specifier at end of string"
         }
     },
+    "round12": {
+        "bail": {
+            "errors": {
+                "items.a.b.name": [
+                    "The items.a.b.name field is required."
+                ]
+            },
+            "validated": {}
+        },
+        "implicit": {
+            "errors": {
+                "items.a.b.name": [
+                    "The items.a.b.name field is required."
+                ]
+            },
+            "validated": {}
+        },
+        "first_rule_runs": {
+            "errors": {
+                "items.a.b.name": [
+                    "The items.a.b.name field is required.",
+                    "The items.a.b.name field must not be greater than 1 characters."
+                ]
+            },
+            "validated": {}
+        },
+        "format_reached": {
+            "format_error": "Missing format specifier at end of string"
+        },
+        "password": {
+            "errors": {
+                "items.strong.password": [
+                    "The items.strong.password field must be at least 8 characters.",
+                    "The items.strong.password field must contain at least one symbol.",
+                    "The items.strong.password field must contain at least one number."
+                ]
+            },
+            "validated": {}
+        }
+    },
     "round8": {
         "date_equals": {
             "wildcard": {

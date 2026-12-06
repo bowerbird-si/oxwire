@@ -28,7 +28,6 @@ oxwire-macros.workspace = true
 
 serde.workspace = true
 serde_json.workspace = true
-indexmap = { version = "2", features = ["serde"] }
 laravel = { package = "laravel-rust", version = "0.2", default-features = false }
 laravel-http = { package = "laravel-rust-http", version = "0.2", default-features = false }
 oxblade = "0.3.4"

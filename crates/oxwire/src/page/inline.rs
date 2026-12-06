@@ -675,7 +675,8 @@ impl Render<'_> {
                     let mut frame =
                         Frame::new(self.budget.clone(), memo.origin.clone(), String::new(), false);
                     frame.inline = binding.source.clone();
-                    frame.island_markup = component_markup(memo);
+                    frame.attributes = component_attributes(memo);
+                    frame.island_markup = component_markup(memo, &frame.attributes)?;
                     frame.computed = Some(Self::render_values(instance, cx, memo, fields)?);
                     self.park_island_cx(&mut frame, cx, memo, registration);
                     frame.islands.component_id.clone_from(&memo.id);

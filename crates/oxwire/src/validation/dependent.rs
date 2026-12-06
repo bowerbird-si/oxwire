@@ -2,7 +2,7 @@ use std::{
     borrow::Cow,
     cell::{OnceCell, RefCell},
     fmt::Write,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{Arc, OnceLock},
 };
 
 use laravel::validation::{Field, InputValue, Rule, RuleError, ValidationError, ValidationRule};
@@ -63,6 +63,7 @@ pub(super) struct Pending {
     pub(super) captures: Arc<[String]>,
     pub(super) name: String,
     pub(super) message: Option<String>,
+    pub(super) tagged: bool,
     pub(super) build: PathRule,
 }
 
@@ -76,37 +77,11 @@ impl Pending {
         }
     }
 
-    pub(super) fn install(self, nullable: bool) -> [Rule; 2] {
-        let failure = Arc::new(Mutex::new(None));
-        [
-            Rule::custom(Deferred {
-                pending: self,
-                nullable,
-                failure: failure.clone(),
-            }),
-            // Framework custom rules can be implicit, but never stop the
-            // field on failure. Its native type-rule shell does stop, so use
-            // it to forward an already rendered built-in implicit failure.
-            // Rendering stays outside the shell to retain rule overrides.
-            Rule::custom(Stop(failure)).__implied_by_type(),
-        ]
-    }
-}
-
-struct Deferred {
-    pending: Pending,
-    nullable: bool,
-    failure: Arc<Mutex<Option<RuleError>>>,
-}
-
-impl ValidationRule for Deferred {
-    fn implicit(&self) -> bool {
-        // Laravel expands parameters before checking whether a *reached*
-        // rule applies to a missing, blank or nullable field.
-        true
-    }
-
-    async fn validate(&self, field: &Field<'_>) -> Result<(), RuleError> {
+    pub(super) async fn validate(
+        &self,
+        field: &Field<'_>,
+        nullable: bool,
+    ) -> Result<Outcome, laravel::Error> {
         let Pending {
             context,
             path,
@@ -114,7 +89,8 @@ impl ValidationRule for Deferred {
             name,
             message,
             build,
-        } = &self.pending;
+            tagged,
+        } = self;
         let data = &context.data;
         let captures: Vec<_> = captures.iter().collect();
         let invalid_format = OnceCell::new();
@@ -147,25 +123,21 @@ impl ValidationRule for Deferred {
             concrete
         });
         if let Some(reason) = invalid_format.into_inner() {
-            let path = data.public(field.name);
-            return Err(laravel::Error::msg(format!(
-                "Invalid dependent parameter format for [{path}.{name}]: {reason}"
-            ))
-            .into());
+            // PHP throws here. Reject the field without exposing the format
+            // string or turning a submitted update into a server error.
+            tracing::debug!(rule = %name, reason, "invalid dependent validation parameter format");
+            return Ok(Outcome {
+                messages: vec![if *tagged {
+                    name.clone()
+                } else {
+                    format!("The {} field has an invalid validation parameter.", field.label())
+                }],
+                stop: Stop::Malformed,
+            });
         }
 
-        let implicit = rule.implicit();
-        if !implicit
-            && match field.value {
-                None => true,
-                Some(InputValue::Null) => self.nullable,
-                Some(InputValue::String(value)) => value
-                    .trim_matches([' ', '\t', '\n', '\r', '\0', '\u{b}'])
-                    .is_empty(),
-                _ => false,
-            }
-        {
-            return Ok(());
+        if skips(&rule, field, nullable) {
+            return Ok(Outcome::default());
         }
 
         let parameters = parameters.into_inner();
@@ -195,19 +167,13 @@ impl ValidationRule for Deferred {
         }
 
         let kind = literal::rule_kind(&rule);
-        let native_implicit = implicit && kind != "Custom";
         data.public_rules(path, std::slice::from_mut(&mut rule));
-        let mut failure = match rule.validate(field).await {
-            Ok(()) => return Ok(()),
-            Err(RuleError::Invalid(failure)) => failure,
-            Err(error) => return Err(error),
-        };
 
-        // The shared framework schema can't install labels discovered during
-        // validation. Re-render a failed native rule in a local schema only
-        // when a late dependency label differs from the shared one.
+        // Recreate the native schema only for compound messages or for
+        // replacements that need a dependency label resolved at rule time.
+        // Project just the field and references, never the whole form per row.
+        let mut labels = Vec::new();
         if !matches!(kind.as_str(), "Custom" | "AllowedKeys" | "Database") {
-            let mut labels = Vec::new();
             for parameter in &parameters {
                 let public = data.public(parameter);
                 let label = binary
@@ -219,73 +185,112 @@ impl ValidationRule for Deferred {
                 if let Some(label) = label
                     && field.other_label(parameter) != label
                 {
-                    labels.push((parameter, label));
-                }
-            }
-            if !labels.is_empty() {
-                let mut schema = FrameworkRules::new();
-                if let Some(root) = path.first().filter(|_| path.len() > 1) {
-                    schema = schema.field(root, std::iter::empty::<Rule>());
-                }
-                schema = schema.field(field.name, [rule]).label(field.name, field.label());
-                for (parameter, label) in labels {
-                    schema = schema.label(parameter, label);
-                }
-                // Only this field and its references are needed to render
-                // the failure. Don't clone the rest of the form per row.
-                let fields = std::iter::once(path.clone())
-                    .chain(
-                        parameters
-                            .iter()
-                            .map(|parameter| parameter.split('.').map(str::to_owned).collect()),
-                    )
-                    .map(|path| (path, false))
-                    .collect();
-                let input = validated_input(&data.input, &fields);
-                match schema.validate(&input).await {
-                    Err(ValidationError::Invalid(invalid)) => {
-                        if let Some(rendered) = invalid
-                            .errors()
-                            .get(field.name)
-                            .and_then(|messages| messages.first())
-                        {
-                            failure = rendered.clone();
-                        }
-                    }
-                    Err(ValidationError::Failed(error)) => return Err(error.into()),
-                    Ok(()) => {}
+                    labels.push((parameter.as_str(), label));
                 }
             }
         }
-        if let Some((marker, value)) = value_override {
-            failure = data.public(&failure).replace(&marker, &value);
-        }
-        for (encoded, display) in binary {
-            failure = failure.replace(&encoded, &display);
-        }
-
-        let failure = RuleError::Invalid(failure);
-        if native_implicit {
-            *self.failure.lock().unwrap_or_else(|error| error.into_inner()) = Some(failure);
-            Ok(())
+        let stop = Stop::from_rule(&rule, &kind);
+        let mut messages = if kind == "StrongPassword" {
+            native_messages(rule, field, &data.input, path, &parameters, labels).await?
         } else {
-            Err(failure)
+            let messages = single_message(&rule, field).await?;
+            if !messages.is_empty() && !labels.is_empty() {
+                let rendered = native_messages(rule, field, &data.input, path, &parameters, labels).await?;
+                if !rendered.is_empty() { rendered } else { messages }
+            } else {
+                messages
+            }
+        };
+        for failure in &mut messages {
+            if let Some((marker, value)) = &value_override {
+                *failure = data.public(failure).replace(marker, value);
+            }
+            for (encoded, display) in &binary {
+                *failure = failure.replace(encoded, display);
+            }
+        }
+        Ok(Outcome { messages, stop })
+    }
+
+    pub(super) fn name(&self) -> &str {
+        &self.name
+    }
+}
+
+#[derive(Default, PartialEq, Eq)]
+pub(super) enum Stop {
+    #[default]
+    No,
+    Implicit,
+    Malformed,
+}
+
+impl Stop {
+    pub(super) fn from_rule(rule: &Rule, kind: &str) -> Self {
+        if rule.implicit() && kind != "Custom" {
+            Self::Implicit
+        } else {
+            Self::No
         }
     }
 }
 
-struct Stop(Arc<Mutex<Option<RuleError>>>);
+#[derive(Default)]
+pub(super) struct Outcome {
+    pub(super) messages: Vec<String>,
+    pub(super) stop: Stop,
+}
 
-impl ValidationRule for Stop {
-    fn implicit(&self) -> bool {
-        true
+pub(super) fn skips(rule: &Rule, field: &Field<'_>, nullable: bool) -> bool {
+    !rule.implicit()
+        && match field.value {
+            None => true,
+            Some(InputValue::Null) => nullable,
+            Some(InputValue::String(value)) => value
+                .trim_matches([' ', '\t', '\n', '\r', '\0', '\u{b}'])
+                .is_empty(),
+            _ => false,
+        }
+}
+
+pub(super) async fn single_message(rule: &Rule, field: &Field<'_>) -> Result<Vec<String>, laravel::Error> {
+    match rule.validate(field).await {
+        Ok(()) => Ok(Vec::new()),
+        Err(RuleError::Invalid(message)) => Ok(vec![message]),
+        Err(RuleError::Failed(error)) => Err(error),
     }
+}
 
-    async fn validate(&self, _: &Field<'_>) -> Result<(), RuleError> {
-        self.0
-            .lock()
-            .unwrap_or_else(|error| error.into_inner())
-            .take()
-            .map_or(Ok(()), Err)
+pub(super) async fn native_messages(
+    rule: Rule,
+    field: &Field<'_>,
+    input: &Props,
+    path: &[String],
+    parameters: &[String],
+    labels: Vec<(&str, String)>,
+) -> Result<Vec<String>, laravel::Error> {
+    let mut schema = FrameworkRules::new();
+    if let Some(root) = path.first().filter(|_| path.len() > 1) {
+        schema = schema.field(root, std::iter::empty::<Rule>());
+    }
+    schema = schema.field(field.name, [rule]).label(field.name, field.label());
+    for (parameter, label) in labels {
+        schema = schema.label(parameter, label);
+    }
+    let fields = std::iter::once(path.to_vec())
+        .chain(
+            parameters
+                .iter()
+                .map(|parameter| parameter.split('.').map(str::to_owned).collect()),
+        )
+        .map(|path| (path, false))
+        .collect();
+    let input = validated_input(input, &fields);
+    match schema.validate(&input).await {
+        Err(ValidationError::Invalid(invalid)) => {
+            Ok(invalid.errors().get(field.name).cloned().unwrap_or_default())
+        }
+        Err(ValidationError::Failed(error)) => Err(error),
+        Ok(()) => Ok(Vec::new()),
     }
 }

@@ -2,9 +2,10 @@ use std::{
     collections::BTreeMap,
     future::{Future, IntoFuture},
     pin::Pin,
+    sync::{Arc, Mutex},
 };
 
-use laravel::validation::{Rule, RuleValue, Rules as FrameworkRules, ValidationError};
+use laravel::validation::{Rule, RuleValue, Rules as FrameworkRules, ValidationError, ValidationRule};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -13,6 +14,7 @@ use crate::{__adapter::Props, Cx, Result};
 use self::literal::ParsedData;
 
 mod dependent;
+mod ordered;
 mod parameter;
 
 /// Field errors in the component's default validation bag.
@@ -414,6 +416,7 @@ impl ValidationRules {
                                     captures,
                                     name: name.clone(),
                                     message: message.map(str::to_owned),
+                                    tagged,
                                     build: build.clone(),
                                 })
                             }
@@ -683,6 +686,62 @@ enum ConcreteRule {
     Dependent(dependent::Pending),
 }
 
+impl ConcreteRule {
+    fn native(self, data: Option<&ParsedData<'_>>, path: &[String]) -> Rule {
+        match self {
+            Self::Ready(mut rule) => {
+                if let Some(data) = data {
+                    data.public_rules(path, std::slice::from_mut(&mut rule));
+                }
+                rule
+            }
+            Self::Dependent(rule) => rule.static_rule(),
+        }
+    }
+
+    fn is_bail(&self) -> bool {
+        match self {
+            Self::Ready(rule) => literal::rule_kind(rule) == "Bail",
+            Self::Dependent(rule) => rule.name() == "bail",
+        }
+    }
+
+    fn declares_implicit(&self) -> bool {
+        match self {
+            Self::Ready(rule) => rule.implicit() && literal::rule_kind(rule) != "Custom",
+            // For a deferred declaration, use the rule's Laravel name.
+            // Invoking its factory here would expand an unreached parameter.
+            Self::Dependent(rule) => matches!(
+                rule.name(),
+                "accepted"
+                    | "accepted_if"
+                    | "declined"
+                    | "declined_if"
+                    | "filled"
+                    | "missing"
+                    | "missing_if"
+                    | "missing_unless"
+                    | "missing_with"
+                    | "missing_with_all"
+                    | "present"
+                    | "present_if"
+                    | "present_unless"
+                    | "present_with"
+                    | "present_with_all"
+                    | "required"
+                    | "required_if"
+                    | "required_if_accepted"
+                    | "required_if_declined"
+                    | "required_unless"
+                    | "required_with"
+                    | "required_with_all"
+                    | "required_without"
+                    | "required_without_all"
+            ),
+        }
+    }
+}
+
 #[derive(Default)]
 struct ConcreteRules {
     rules: Vec<ConcreteRule>,
@@ -698,10 +757,14 @@ struct CompiledRules {
 
 impl CompiledRules {
     fn framework(self) -> FrameworkRules {
-        self.install(None)
+        self.install(None, None)
     }
 
-    fn install(self, data: Option<&ParsedData<'_>>) -> FrameworkRules {
+    fn install(
+        self,
+        data: Option<&ParsedData<'_>>,
+        ledger: Option<&Arc<Mutex<ordered::Ledger>>>,
+    ) -> FrameworkRules {
         let mut rules = FrameworkRules::new();
         // Native dotted lookup checks the head in its schema. Register
         // unruled roots once to avoid a full alias scan on each wildcard entry.
@@ -711,30 +774,64 @@ impl CompiledRules {
                 rules = rules.field(&path[0], std::iter::empty::<Rule>());
             }
         }
+        let mut public_counts = std::collections::HashMap::<_, usize>::new();
+        if let Some(data) = data {
+            for path in self.fields.keys() {
+                *public_counts.entry(data.public(&path.join("."))).or_default() += 1;
+            }
+        }
+        let mut compound_input = None;
         for (path, field) in self.fields {
             let key = path.join(".");
-            let mut ordered = Vec::new();
-            for rule in field.rules {
-                match rule {
-                    ConcreteRule::Ready(mut rule) => {
-                        if let Some(data) = data {
-                            data.public_rules(&path, std::slice::from_mut(&mut rule));
-                        }
-                        ordered.push(rule);
-                    }
-                    ConcreteRule::Dependent(rule) => {
-                        if data.is_some() {
-                            ordered.extend(rule.install(field.nullable));
-                        } else {
-                            // Rules::rules() exposes the native static schema
-                            // without a submitted input or wildcard captures.
-                            ordered.push(rule.static_rule());
-                        }
+            let nullable = field.nullable;
+            let native = match (data, ledger) {
+                (Some(data), Some(ledger)) => {
+                    let public = data.public(&key);
+                    if public_counts.get(&public).is_some_and(|&count| count > 1)
+                        || field
+                            .rules
+                            .iter()
+                            .any(|rule| matches!(rule, ConcreteRule::Dependent(_)))
+                    {
+                        let input = field.rules.iter().any(|rule| {
+                            matches!(rule, ConcreteRule::Ready(rule) if literal::rule_kind(rule) == "StrongPassword")
+                        }).then(|| compound_input.get_or_insert_with(|| Arc::new(data.input.as_ref().clone())).clone());
+                        let ordered = field
+                            .rules
+                            .into_iter()
+                            .map(|rule| {
+                                if let ConcreteRule::Ready(mut rule) = rule {
+                                    data.public_rules(&path, std::slice::from_mut(&mut rule));
+                                    ConcreteRule::Ready(rule)
+                                } else {
+                                    rule
+                                }
+                            })
+                            .collect();
+                        vec![Rule::custom(ordered::Ordered {
+                            path,
+                            input,
+                            public,
+                            rules: ordered,
+                            nullable,
+                            ledger: ledger.clone(),
+                        })]
+                    } else {
+                        field
+                            .rules
+                            .into_iter()
+                            .map(|rule| rule.native(Some(data), &path))
+                            .collect()
                     }
                 }
-            }
-            rules = rules.field(&key, ordered);
-            if field.nullable {
+                _ => field
+                    .rules
+                    .into_iter()
+                    .map(|rule| rule.native(None, &path))
+                    .collect(),
+            };
+            rules = rules.field(&key, native);
+            if nullable {
                 rules = rules.nullable(&key);
             }
             if let Some(label) = field.label {
@@ -750,12 +847,19 @@ impl CompiledRules {
     async fn validate(self, data: &ParsedData<'_>) -> Result<ValidationErrors> {
         // Every declaration runs in the same root context, on one encoded
         // input. Restore and coalesce public error paths in validator order.
-        match self.install(Some(data)).validate(&data.input).await {
+        let ledger = Arc::new(Mutex::new(ordered::Ledger::default()));
+        match self
+            .install(Some(data), Some(&ledger))
+            .validate(&data.input)
+            .await
+        {
             Ok(()) => Ok(ValidationErrors::new()),
             Err(ValidationError::Failed(error)) => Err(error),
             Err(ValidationError::Invalid(invalid)) => {
                 let mut errors = ValidationErrors::new();
+                let ledger = ledger.lock().unwrap_or_else(|error| error.into_inner());
                 for (field, messages) in invalid.errors() {
+                    let messages = ledger.compound.get(field).unwrap_or(messages);
                     let errors = errors.entry(data.public(field)).or_default();
                     for message in messages {
                         let message = data.public(message);

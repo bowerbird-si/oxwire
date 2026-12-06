@@ -1656,8 +1656,6 @@ fn event_array_entry<T: Component>(state: &T, path: &[&str], storage: &mut Optio
     ))
 }
 
-type InputValidator = fn(&[&str], Option<&Value>) -> std::result::Result<(), crate::PathError>;
-
 /// An inventory entry with the type-erased state factory.
 pub struct Registration {
     pub(crate) component_type: std::any::TypeId,

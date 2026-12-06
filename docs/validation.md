@@ -82,6 +82,10 @@ an empty list, the whole value is kept. To accept an object with only named
 keys and keep it whole, use `("allowed_keys", Rule::allowed_keys(["a", "b"]))`
 for Laravel's `array:a,b` behavior.
 
+Like Laravel, Oxwire expands dependent rule parameters only when it reaches
+the rule. If a wildcard parameter has an invalid format, Oxwire rejects the
+field instead of raising Laravel's formatting exception.
+
 Use `cx.add_error` to add an error, `cx.get_error_bag()` to inspect the bag,
 `cx.set_error_bag(bag)` to replace it, and `cx.reset_validation()` to clear
 it. Pass specific paths or wildcard patterns to `cx.reset_error_bag` or

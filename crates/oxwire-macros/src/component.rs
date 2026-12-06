@@ -299,12 +299,12 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
             live_fields.push(quote_spanned! {field.span()=>
                 if top == #name {
                     let result = async {
-                        if let Some(plan) = #core::__adapter::RulesTarget(&self.#field_name)
+                        if let ::core::option::Option::Some(plan) = #core::__adapter::RulesTarget(&self.#field_name)
                             .live(relative.as_deref(), #validate_on_update || form_live)?
                         {
-                            plan.apply(cx, Some(#name)).await?;
+                            plan.apply(cx, ::core::option::Option::Some(#name)).await?;
                         }
-                        Ok(())
+                        ::core::result::Result::Ok(())
                     }.await;
                     #core::__adapter::recover_validation(self, cx, result)?;
                 }
@@ -320,17 +320,17 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                 form_plans.push(quote_spanned! {field.span()=>
                     if <#ty as #core::Wire>::shape().is_form() {
                         let form_path = only.and_then(|path| {
-                            if path == #name { Some(path) } else { path.strip_prefix(concat!(#name, ".")) }
+                            if path == #name { ::core::option::Option::Some(path) } else { path.strip_prefix(::core::concat!(#name, ".")) }
                         });
                         if form_path.is_some() {
                             delegated = true;
                         }
                         if only.is_none() || form_path.is_some() {
-                            if let Some(plan) = #core::__adapter::RulesTarget(&self.#field_name).manual(form_path, overrides)? {
+                            if let ::core::option::Option::Some(plan) = #core::__adapter::RulesTarget(&self.#field_name).manual(form_path, overrides)? {
                                 plans.push((#name.to_owned(), plan));
                             }
                             if only.is_some() {
-                                return Ok(plans);
+                                return ::core::result::Result::Ok(plans);
                             }
                         }
                     }
@@ -463,22 +463,22 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
             }
 
             fn __validation_plans(
-                &self, only: Option<&str>, overrides: &#core::__adapter::Props,
-            ) -> #core::Result<Vec<(String, #core::__adapter::ValidationPlan)>> {
+                &self, only: ::core::option::Option<&::core::primitive::str>, overrides: &#core::__adapter::Props,
+            ) -> #core::Result<::std::vec::Vec<(::std::string::String, #core::__adapter::ValidationPlan)>> {
                 #[allow(unused_imports)]
                 use #core::__adapter::NoRules as _;
                 #[allow(unused_mut)]
                 let mut delegated = false;
-                let mut plans = Vec::new();
+                let mut plans = ::std::vec::Vec::new();
                 #(#form_plans)*
                 if !delegated {
                     let root = match #core::__adapter::RulesTarget(self).manual(only, overrides)? {
-                        Some(plan) => plan,
-                        None => #core::__adapter::ValidationPlan::without_rules(self, only, overrides)?,
+                        ::core::option::Option::Some(plan) => plan,
+                        ::core::option::Option::None => #core::__adapter::ValidationPlan::without_rules(self, only, overrides)?,
                     };
-                    plans.push((String::new(), root));
+                    plans.push((::std::string::String::new(), root));
                 }
-                Ok(plans)
+                ::core::result::Result::Ok(plans)
             }
 
             fn __methods() -> &'static [#core::__adapter::MethodSpec] {
@@ -493,7 +493,7 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                 Self::__OXWIRE_LISTENERS
             }
 
-            fn __dynamic_listeners(&self) -> Vec<(String, &'static str)> {
+            fn __dynamic_listeners(&self) -> ::std::vec::Vec<(::std::string::String, &'static ::core::primitive::str)> {
                 #[allow(unused_imports)]
                 use #core::__adapter::Defaults as _;
                 self.__oxwire_dynamic_listeners()
@@ -541,11 +541,11 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                         #(#form_fields)*
                     }
                     let form_update = match phase {
-                        #core::Lifecycle::Updating(path, value) => Some((path, Some(value))),
-                        #core::Lifecycle::Updated(path, _) => Some((path, None)),
-                        _ => None,
+                        #core::Lifecycle::Updating(path, value) => ::core::option::Option::Some((path, ::core::option::Option::Some(value))),
+                        #core::Lifecycle::Updated(path, _) => ::core::option::Option::Some((path, ::core::option::Option::None)),
+                        _ => ::core::option::Option::None,
                     };
-                    if let Some((path, value)) = form_update
+                    if let ::core::option::Option::Some((path, value)) = form_update
                         && let [top, tail @ ..] = path.segments()
                         && !tail.is_empty()
                     {
@@ -563,18 +563,18 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                         let form_live = is_form &&
                             #core::__adapter::RulesTarget(&*self).triggers_live(&field);
                         let relative = match path.segments() {
-                            [_, tail @ ..] if !tail.is_empty() => Some(tail.join(".")),
-                            _ if is_form => Some(field.clone()),
+                            [_, tail @ ..] if !tail.is_empty() => ::core::option::Option::Some(tail.join(".")),
+                            _ if is_form => ::core::option::Option::Some(field.clone()),
                             _ => ::core::option::Option::None,
                         };
                         if !is_form {
                             let result = async {
-                                if let Some(plan) = #core::__adapter::RulesTarget(&*self)
-                                    .live(Some(&field), #validate_on_update)?
+                                if let ::core::option::Option::Some(plan) = #core::__adapter::RulesTarget(&*self)
+                                    .live(::core::option::Option::Some(&field), #validate_on_update)?
                                 {
-                                    plan.apply(cx, None).await?;
+                                    plan.apply(cx, ::core::option::Option::None).await?;
                                 }
-                                Ok(())
+                                ::core::result::Result::Ok(())
                             }.await;
                             #core::__adapter::recover_validation(self, cx, result)?;
                         }
@@ -860,7 +860,7 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
             let cfg = method.attrs.iter().filter(|a| a.path().is_ident("cfg"));
             dynamic_listeners = Some(quote! {
                 #(#cfg)*
-                fn __oxwire_dynamic_listeners(&self) -> Vec<(String, &'static str)> {
+                fn __oxwire_dynamic_listeners(&self) -> ::std::vec::Vec<(::std::string::String, &'static ::core::primitive::str)> {
                     self.get_listeners()
                 }
             });

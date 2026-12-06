@@ -666,21 +666,27 @@ async fn process_update(
             let Some(approved) = approved else {
                 continue;
             };
+            let bound = if let Some((inner, _)) = &model_seed {
+                let current = instance
+                    .get(&checked_path(inner, runtime)?)
+                    .map_err(|error| protocol(error.into()))?;
+                Some((inner, current))
+            } else {
+                None
+            };
             instance
                 .hook(Lifecycle::Updating(&path, &approved.hook_value), &mut cx)
                 .await?;
             let value =
                 oxwire_core::with_date_timezone(zone.clone(), || instance.set_approved(&path, approved))
                     .map_err(|error| protocol(error.into()))?;
-            writes.push((path, value));
+            writes.push((path, value, bound));
         }
-        for (path, value) in writes {
-            if let Some((inner, value)) = &model_seed
-                && path.segments().first() == Some(&inner.as_str())
-            {
-                // BaseModelable::update (MIT). A stale browser write must
-                // not undo an update seeded by the parent in this bundle.
-                set_server(instance.as_mut(), inner, value.clone())?;
+        for (path, value, bound) in writes {
+            if let Some((inner, value)) = bound {
+                // BaseModelable::update (MIT) restores the value captured
+                // before this write, just before that write's updated hook.
+                set_server(instance.as_mut(), inner, value)?;
             }
             crate::component::finish_write(instance.as_mut(), &path, value, &mut cx).await?;
         }

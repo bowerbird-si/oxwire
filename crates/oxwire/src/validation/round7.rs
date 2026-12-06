@@ -470,18 +470,18 @@ async fn literal_wildcard_validation_matches_laravel_for_printf_parameters() {
                 .await;
             if let Some(message) = oracle[$case]["format_error"].as_str() {
                 let error = result
+                    .as_ref()
                     .err()
                     .unwrap_or_else(|| panic!("{} was accepted", $parameter));
-                assert_eq!(error.status().as_u16(), 500);
-                assert!(
-                    error
-                        .to_string()
-                        .to_lowercase()
-                        .contains("missing format specifier"),
-                    "{error}"
-                );
+                assert_eq!(error.status().as_u16(), 422);
                 assert!(message.starts_with("Missing format specifier"));
-                assert!(cx.get_error_bag().is_empty());
+                assert!(
+                    cx.get_error_bag()
+                        .values()
+                        .flatten()
+                        .all(|message| { message.ends_with("field has an invalid validation parameter.") })
+                );
+                assert!(!cx.get_error_bag().is_empty());
             } else {
                 assert!(result.is_err(), "{}", $case);
                 assert_eq!(observed(&cx, result), oracle[$case], "{}", $case);
@@ -625,10 +625,13 @@ async fn literal_wildcard_validation_matches_laravel_for_lazy_parameters() {
                 .await;
             let error = result.as_ref().err().unwrap_or_else(|| panic!("{} was accepted", $case));
             if let Some(message) = oracle[$case]["format_error"].as_str() {
-                assert_eq!(error.status().as_u16(), 500, "{}", $case);
+                assert_eq!(error.status().as_u16(), 422, "{}", $case);
                 assert!(message.starts_with("Missing format specifier"));
-                assert!(error.to_string().contains("missing format specifier"));
-                assert!(cx.get_error_bag().is_empty());
+                let messages = &cx.get_error_bag()["form.items.blue.name"];
+                assert_eq!(messages.last().map(String::as_str), Some(
+                    "The items.blue.name field has an invalid validation parameter."
+                ));
+                assert_eq!(messages.len(), if $case == "ordinary_failure_does_not_stop" { 2 } else { 1 });
             } else {
                 assert_eq!(error.status().as_u16(), 422, "{}", $case);
                 assert_eq!(observed(&cx, result), oracle[$case], "{}", $case);
@@ -671,4 +674,104 @@ async fn literal_wildcard_validation_matches_laravel_for_lazy_parameters() {
         required_if("mode", "sale%")
     );
     compare!("missing_ordinary_rule_still_formats", json!({}), same("sale%"));
+}
+
+#[tokio::test]
+async fn literal_wildcard_validation_matches_laravel_for_shared_error_paths() {
+    let fixture = fixture();
+    let oracle = &fixture["round12"];
+    macro_rules! compare {
+        ($case:literal, $literal:expr, $($rules:tt)*) => {{
+            #[derive(Serialize, crate::Rules)]
+            struct Comparison {
+                #[rules(path(r"items.a\.b.name"), required)]
+                #[rules(path("items.a.*.name"), $($rules)*)]
+                items: Value,
+                mode: &'static str,
+            }
+            let mut cx = context();
+            let result = cx.validate(&Comparison {
+                items: json!({"a.b": $literal, "a": {"b": {"name": "ok"}}}),
+                mode: "sale",
+            }).prefix("form").await;
+            assert_eq!(result.as_ref().err().map(|error| error.status().as_u16()), Some(422));
+            let actual = observed(&cx, result);
+            if let Some(message) = oracle[$case]["format_error"].as_str() {
+                assert!(message.starts_with("Missing format specifier"));
+                assert_eq!(actual["errors"], json!({
+                    "items.a.b.name": ["The items.a.b.name field has an invalid validation parameter."]
+                }));
+            } else {
+                assert_eq!(actual, oracle[$case], "{}", $case);
+            }
+        }};
+    }
+    compare!("bail", json!({}), bail, required, required_if("mode", "sale%"));
+    compare!(
+        "implicit",
+        json!({}),
+        string,
+        required_if("mode", "sale"),
+        required_if("mode", "sale%")
+    );
+    compare!(
+        "first_rule_runs",
+        json!({}),
+        message(
+            max_length(1),
+            "The :attribute field must not be greater than 1 characters."
+        ),
+        bail,
+        required_if("mode", "sale%")
+    );
+    compare!(
+        "format_reached",
+        json!({"name":"ok"}),
+        bail,
+        required,
+        required_if("mode", "sale%")
+    );
+}
+
+#[tokio::test]
+async fn literal_wildcard_validation_matches_laravel_for_factory_passwords() {
+    let fixture = fixture();
+    let oracle = &fixture["round12"];
+    #[derive(Serialize, crate::Rules)]
+    struct Account {
+        items: Value,
+    }
+
+    let make_rules = || {
+        ValidationRules::new()
+            .field("items.*.password", [("bail", Rule::bail())])
+            .field_with_paths("items.*.password", "password", |resolve| {
+                if resolve("*") == "strong" {
+                    PasswordRule::min(8).numbers().symbols().into()
+                } else {
+                    Rule::string()
+                }
+            })
+    };
+    let input = Account {
+        items: json!({"strong": {"password": "abc"}, "plain": {"password": "abc"}}),
+    };
+    let mut cx = context();
+    let result = cx.validate_with(&input, make_rules()).prefix("form").await;
+    assert_eq!(observed(&cx, result), oracle["password"]);
+
+    let mut cx = context();
+    let result = cx
+        .validate_with(
+            &input,
+            make_rules().message("password", "Choose a stronger password."),
+        )
+        .prefix("form")
+        .await;
+    assert_eq!(
+        observed(&cx, result)["errors"],
+        json!({
+            "items.strong.password": ["Choose a stronger password."]
+        })
+    );
 }
