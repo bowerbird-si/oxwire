@@ -159,6 +159,8 @@ async fn process_update(
     quota_key: &str,
     quota: Limit,
 ) -> Result<Response> {
+    // Livewire 4.4.11 HandleRequests::handleUpdate runs the request
+    // transformation before HandleComponents::fromSnapshot verifies it.
     if !runtime.request_hooks.is_empty() {
         for hook in &runtime.request_hooks {
             hook(&raw, &mut input)?;
@@ -216,6 +218,23 @@ async fn process_update(
             return Err(protocol(Error::Snapshot));
         }
         registry.push(entry);
+    }
+
+    // Preflight the entire authenticated bundle before any component guard
+    // or lifecycle hook can observe a request with an out-of-range write.
+    for ((snapshot, entry), component) in verified.iter().zip(&registry).zip(&input.components) {
+        if snapshot.memo().origin != origin {
+            return Err(laravel::abort(404));
+        }
+        let shape = (entry.shape)();
+        for (name, value) in &component.updates {
+            let path = checked_path(name, runtime)?;
+            oxwire_core::__private::check_edit_depth(path.segments().len(), value)
+                .map_err(|error| protocol(error.into()))?;
+            if !shape.browser_integers_in_range(path.segments(), value) {
+                return Err(protocol(Error::Snapshot));
+            }
+        }
     }
 
     let replay = request.extension::<Arc<Replay>>().cloned().ok_or_else(|| {
@@ -331,7 +350,7 @@ async fn process_update(
         security_request: None,
         security_context: None,
     };
-    // Validate all signed identities and browser write paths before application code.
+    // Validate browser write types before hydrating or running lifecycle hooks.
     let zone =
         jiff::tz::TimeZone::get(&runtime.config.timezone).map_err(|error| laravel::Error::new(500, error))?;
     for (entry, component) in registry.iter().zip(&input.components) {
@@ -724,13 +743,6 @@ fn validate_update_inputs(
             .iter()
             .find(|field| path.segments().first() == Some(&field.name))
             .ok_or_else(|| laravel::abort(500))?;
-        oxwire_core::__private::check_edit_depth(path.segments().len(), value)
-            .map_err(|error| protocol(error.into()))?;
-        // A wide Rust integer is only a browser-editable value when it has
-        // explicitly opted into text transport. Reject it before hydration or hooks.
-        if !shape.browser_integers_in_range(path.segments(), value) {
-            return Err(protocol(Error::Snapshot));
-        }
         let field_shape = (field.shape)();
         if path.segments().len() == 1
             && field_shape.is_form()

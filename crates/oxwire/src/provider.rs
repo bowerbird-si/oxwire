@@ -250,8 +250,10 @@ impl OxwireServiceProvider {
     }
 
     /// Inspect or transform the parsed update envelope before verification.
-    /// The hook also receives the untouched request bytes. A transformed
-    /// envelope is revalidated and does not bypass authentication or limits.
+    /// As in Livewire, this hook sees untrusted input before snapshot
+    /// authentication or property range checks. It also receives the untouched
+    /// request bytes. Oxwire revalidates the transformed envelope before
+    /// component guards and lifecycle hooks run.
     ///
     /// ```
     /// let provider = oxwire::OxwireServiceProvider::default()
