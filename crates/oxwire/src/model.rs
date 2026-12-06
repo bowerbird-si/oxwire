@@ -8,7 +8,7 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
-use oxwire_core::__private::{Edit, ModelCodec, Shape, leaf_get};
+use oxwire_core::__private::{Edit, GuardModel, ModelCodec, Shape, StaticShape, leaf_get};
 use serde::{
     Deserialize, Deserializer, Serialize, Serializer,
     de::{DeserializeOwned, Error as _},
@@ -200,6 +200,8 @@ impl<'de, T: WireModel> Deserialize<'de> for Model<T> {
 }
 
 impl<T: WireModel> Wire for Model<T> {
+    const __STATIC_SHAPE: StaticShape = StaticShape::model(GuardModel::Single);
+
     fn shape() -> Shape {
         Shape::TypedModel(ModelCodec::identity(alias::<T>()))
     }
@@ -276,6 +278,8 @@ impl<'de, T: WireModel> Deserialize<'de> for ModelState<T> {
 }
 
 impl<T: WireModel> Wire for ModelState<T> {
+    const __STATIC_SHAPE: StaticShape = StaticShape::model(GuardModel::Single);
+
     fn shape() -> Shape {
         Shape::TypedModel(ModelCodec {
             keyless: true,
@@ -367,6 +371,8 @@ impl<'de, T: WireModel> Deserialize<'de> for Models<T> {
 }
 
 impl<T: WireModel> Wire for Models<T> {
+    const __STATIC_SHAPE: StaticShape = StaticShape::model(GuardModel::Collection);
+
     fn shape() -> Shape {
         Shape::TypedModel(ModelCodec {
             collection: Some(T::PHP_COLLECTION),

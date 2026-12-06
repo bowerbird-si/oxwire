@@ -191,6 +191,9 @@ impl<'de> Deserialize<'de> for Paginators {
 }
 
 impl Wire for Paginators {
+    const __STATIC_SHAPE: oxwire_core::__private::StaticShape =
+        <BTreeMap<String, Position> as Wire>::__STATIC_SHAPE;
+
     fn shape() -> Shape {
         <BTreeMap<String, Position> as Wire>::shape()
     }

@@ -167,6 +167,14 @@ fn serde_leaf_shape(private: &Tokens, ty: Tokens) -> Tokens {
     })
 }
 
+fn serde_integer_shape(private: &Tokens, ty: Tokens) -> Tokens {
+    quote!({
+        #[allow(unused_imports)]
+        use #private::SerdeIntegerShape as _;
+        #private::SerdeLeaf::<#ty>::INTEGER_SHAPE
+    })
+}
+
 fn expand(input: &DeriveInput) -> Result<Tokens> {
     let core = core();
     let p = quote!(#core::__private);
@@ -204,8 +212,10 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
             }
         }
         let serde_shape = serde_leaf_shape(&p, quote!(Self));
+        let integer_shape = serde_integer_shape(&p, quote!(Self));
         return Ok(quote! {
             impl #impl_generics #core::Wire for #name #ty_generics #where_clause {
+                const __STATIC_SHAPE: #p::StaticShape = #integer_shape;
                 fn shape() -> #p::Shape { #serde_shape }
             fn read(&self, path: &[&::core::primitive::str]) -> ::core::result::Result<#p::Value, #core::PathError> {
                     #p::leaf_get(self, path)
@@ -228,6 +238,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
     let serde = serde_names(&input.attrs, false, false)?;
     let mut names = std::collections::BTreeSet::new();
     let mut descriptors = Vec::new();
+    let mut integer_fields = Vec::new();
     let mut validators = Vec::new();
     let mut readers = Vec::new();
     let mut columns = Vec::new();
@@ -287,6 +298,14 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
         descriptors.push(
             quote!(#p::Field { name: #label, shape: #shape, locked: #is_locked, as_string: #as_string }),
         );
+        if !attrs.skip && !as_string {
+            let integer_shape = if attrs.leaf {
+                serde_integer_shape(&p, quote!(#ty))
+            } else {
+                quote!(#p::StaticShape::wire::<#ty>())
+            };
+            integer_fields.push(quote!((#label, #integer_shape)));
+        }
         let validate = if attrs.skip {
             quote!(::core::result::Result::Ok(()))
         } else if attrs.leaf {
@@ -387,6 +406,8 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
 
     Ok(quote! {
         impl #impl_generics #core::Wire for #name #ty_generics #where_clause {
+            const __STATIC_SHAPE: #p::StaticShape = #p::StaticShape::fields(const { &[#(#integer_fields),*] });
+
             fn shape() -> #p::Shape {
                 #shape
             }

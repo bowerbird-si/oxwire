@@ -6,7 +6,7 @@ use laravel::{
     auth::{Ability, Authenticatable, Authenticated},
     http::Request,
 };
-use oxwire_core::__private::Shape;
+use oxwire_core::__private::GuardModel;
 use serde_json::Value;
 
 use crate::{
@@ -125,48 +125,32 @@ impl Runtime {
             return Ok(());
         }
         let mut keys = Props::new();
-        if let Shape::Struct { fields, .. } = (entry.shape)() {
-            for field in fields {
-                let mut shape = (field.shape)();
-                while let Shape::Option(inner) = shape {
-                    shape = inner();
-                }
-                let (kind, member) = match shape {
-                    Shape::Model => ("mdl", "key"),
-                    Shape::Models => ("elcln", "keys"),
-                    Shape::LegacyModel => ("elmdl", "key"),
-                    Shape::TypedModel(codec) => match (codec.legacy, codec.collection.is_some()) {
-                        (false, false) => ("mdl", "key"),
-                        (false, true) => ("elcln", "keys"),
-                        (true, false) => ("elmdl", "key"),
-                        (true, true) => ("elcl", "keys"),
-                    },
-                    _ => continue,
-                };
-                let Some(value) = input.data.get(field.name) else {
-                    continue;
-                };
-                let key = if input.signed {
-                    value
-                        .as_array()
-                        .filter(|pair| pair.len() == 2)
-                        .and_then(|pair| pair[1].as_object())
-                        .filter(|meta| meta.get("s").and_then(Value::as_str) == Some(kind))
-                        .and_then(|meta| meta.get(member))
-                } else if matches!(
-                    shape,
-                    Shape::LegacyModel
-                        | Shape::TypedModel(oxwire_core::__private::ModelCodec { legacy: true, .. })
-                ) {
-                    value.get(member)
-                } else {
-                    Some(value)
-                };
-                if let Some(key) =
-                    key.filter(|value| !value.is_null() && value.get("unsaved") != Some(&Value::Bool(true)))
-                {
-                    keys.insert(field.name.into(), key.clone());
-                }
+        for (field, model) in entry.static_shape.guard_models() {
+            let (kind, member) = match model {
+                GuardModel::Key | GuardModel::Single => ("mdl", "key"),
+                GuardModel::Collection => ("elcln", "keys"),
+                GuardModel::Legacy => ("elmdl", "key"),
+                GuardModel::LegacyCollection => ("elcl", "keys"),
+            };
+            let Some(value) = input.data.get(field) else {
+                continue;
+            };
+            let key = if input.signed {
+                value
+                    .as_array()
+                    .filter(|pair| pair.len() == 2)
+                    .and_then(|pair| pair[1].as_object())
+                    .filter(|meta| meta.get("s").and_then(Value::as_str) == Some(kind))
+                    .and_then(|meta| meta.get(member))
+            } else if matches!(model, GuardModel::Legacy | GuardModel::LegacyCollection) {
+                value.get(member)
+            } else {
+                Some(value)
+            };
+            if let Some(key) =
+                key.filter(|value| !value.is_null() && value.get("unsaved") != Some(&Value::Bool(true)))
+            {
+                keys.insert(field.into(), key.clone());
             }
         }
         let mut cx = GuardCx {

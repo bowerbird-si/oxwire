@@ -124,6 +124,84 @@ mod guards {
 #[derive(Serialize, Deserialize, Default)]
 struct Public {}
 
+static SHAPE_EVENTS: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
+
+fn shape_event(event: &'static str) {
+    SHAPE_EVENTS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push(event);
+}
+
+fn take_shape_events() -> Vec<&'static str> {
+    std::mem::take(
+        &mut *SHAPE_EVENTS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    )
+}
+
+#[derive(Deserialize, Serialize)]
+struct Handwritten(u64);
+
+impl Wire for Handwritten {
+    fn shape() -> oxwire::__private::Shape {
+        use oxwire::__private::{Leaf, Shape};
+
+        shape_event("shape");
+        Shape::Leaf(Leaf::Serde(|value| {
+            shape_event("validator");
+            value.as_str().is_some_and(|text| text.parse::<i64>().is_ok())
+        }))
+    }
+
+    fn read(&self, path: &[&str]) -> std::result::Result<Value, oxwire::PathError> {
+        oxwire::__private::leaf_get(self, path)
+    }
+
+    fn edit(
+        &self,
+        path: &[&str],
+        value: Option<Value>,
+    ) -> std::result::Result<oxwire::__private::Edit<Self>, oxwire::PathError> {
+        oxwire::__private::leaf_edit(path, value, oxwire::__private::Leaf::Opaque)
+    }
+}
+
+#[oxwire::component(guard = integer_guard, template = "<div>Integer shape</div>")]
+#[derive(Deserialize, Serialize, Default)]
+struct IntegerShapeProbe {
+    value: Option<Handwritten>,
+}
+
+impl Hooks for IntegerShapeProbe {
+    fn boot(&mut self, _: &mut Cx) -> Result<()> {
+        shape_event("boot");
+        Ok(())
+    }
+}
+
+async fn integer_guard(cx: &mut GuardCx) -> Result<()> {
+    shape_event("guard");
+    if cx.request().session()?.get::<bool>("revoked") == Some(true) {
+        return Err(laravel::abort(403));
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+struct IntegerRoute;
+
+impl Middleware for IntegerRoute {
+    async fn handle(&self, request: Request, next: Next) -> Result<Response> {
+        shape_event("route");
+        if request.session()?.get::<bool>("blocked") == Some(true) {
+            return Err(laravel::abort(404));
+        }
+        Ok(next.run(request).await)
+    }
+}
+
 #[derive(Clone)]
 struct Tenant(String);
 
@@ -176,7 +254,10 @@ async fn router(
     barrier: Arc<tokio::sync::Barrier>,
 ) -> TestResult<axum::Router> {
     let provider = OxwireServiceProvider::default()
-        .persistent_middleware([PersistentMiddleware::native(ResolveTenant)])
+        .persistent_middleware([
+            PersistentMiddleware::native(ResolveTenant),
+            PersistentMiddleware::native(IntegerRoute),
+        ])
         .binding_user::<Member>()
         .binding_tenant(|request| Ok(request.extension::<Tenant>().map(|t| t.0.clone())))
         .default_guard(|cx| {
@@ -241,6 +322,14 @@ async fn router(
                             .handler(),
                     )
                     .middleware(ResolveTenant);
+                routes
+                    .get(
+                        "/integer-shape",
+                        oxwire::page::<IntegerShapeProbe>()
+                            .layout("security::guard-layout")
+                            .handler(),
+                    )
+                    .middleware(IntegerRoute);
                 routes.get("/login", login_form);
                 routes.get("/as-one", login_one);
                 routes.get("/as-two", login_two);
@@ -308,6 +397,16 @@ fn attribute(html: &str, name: &str) -> TestResult<String> {
 }
 
 async fn commit(router: &axum::Router, cookie: &str, token: &str, snapshot: &str) -> TestResult<u16> {
+    commit_updates(router, cookie, token, snapshot, json!({})).await
+}
+
+async fn commit_updates(
+    router: &axum::Router,
+    cookie: &str,
+    token: &str,
+    snapshot: &str,
+    updates: Value,
+) -> TestResult<u16> {
     let request = HttpRequest::post(format!("{ORIGIN}/oxwire/update"))
         .header(header::COOKIE, cookie)
         .header(header::CONTENT_TYPE, "application/json")
@@ -315,11 +414,57 @@ async fn commit(router: &axum::Router, cookie: &str, token: &str, snapshot: &str
         .body(Body::from(
             json!({
                 "_token": token,
-                "components": [{ "snapshot": snapshot, "updates": {}, "calls": [] }],
+                "components": [{ "snapshot": snapshot, "updates": updates, "calls": [] }],
             })
             .to_string(),
         ))?;
     Ok(router.clone().oneshot(request).await?.status().as_u16())
+}
+
+#[test]
+fn handwritten_wire_shape_and_validator_wait_for_binding_route_and_guard() -> TestResult {
+    oxwire::test::run(async {
+        let router = router(
+            BindMode::Session,
+            "memory",
+            Arc::new(tokio::sync::Barrier::new(2)),
+        )
+        .await?;
+        let (status, owner, html) = get(&router, "/integer-shape", "").await?;
+        assert_eq!(status, 200, "{html}");
+        let snapshot = attribute(&html, "wire:snapshot")?;
+        let (_, owner, token) = get(&router, "/seed", &owner).await?;
+        let (_, other, other_token) = get(&router, "/seed", "").await?;
+        let updates = json!({"value": "9223372036854775808"});
+        take_shape_events();
+
+        assert_eq!(
+            commit_updates(&router, &other, &other_token, &snapshot, updates.clone()).await?,
+            419
+        );
+        assert!(take_shape_events().is_empty());
+
+        assert_eq!(
+            commit_updates(&router, &owner, &token, &snapshot, updates.clone()).await?,
+            419
+        );
+        assert_eq!(take_shape_events(), ["route", "guard", "shape", "validator"]);
+
+        let (_, owner, token) = get(&router, "/revoke", &owner).await?;
+        assert_eq!(
+            commit_updates(&router, &owner, &token, &snapshot, updates.clone()).await?,
+            403
+        );
+        assert_eq!(take_shape_events(), ["route", "guard"]);
+
+        let (_, owner, token) = get(&router, "/block", &owner).await?;
+        assert_eq!(
+            commit_updates(&router, &owner, &token, &snapshot, updates).await?,
+            404
+        );
+        assert_eq!(take_shape_events(), ["route"]);
+        Ok(())
+    })
 }
 
 #[test]

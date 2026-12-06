@@ -1366,6 +1366,7 @@ type InputValidator = fn(&[&str], Option<&Value>) -> std::result::Result<(), cra
 /// An inventory entry with the type-erased state factory.
 pub struct Registration {
     pub(crate) guard: Option<crate::guard::Guard>,
+    pub(crate) static_shape: oxwire_core::__private::StaticShape,
     pub(crate) shape: fn() -> oxwire_core::__private::Shape,
     pub(crate) validate_input: InputValidator,
     pub(crate) name: &'static str,
@@ -1395,6 +1396,7 @@ impl Registration {
     pub const fn new<T: Component>(files: &'static [(&'static str, &'static [u8])]) -> Self {
         Self {
             guard: None,
+            static_shape: T::__STATIC_SHAPE,
             shape: T::shape,
             validate_input: T::validate_input,
             name: T::NAME,

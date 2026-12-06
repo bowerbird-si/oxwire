@@ -86,6 +86,8 @@ impl<'de, T: Synth> Deserialize<'de> for SynthValue<T> {
 }
 
 impl<T: Synth> Wire for SynthValue<T> {
+    const __STATIC_SHAPE: crate::wire::StaticShape = crate::wire::StaticShape::tagged::<T::Repr>();
+
     fn shape() -> Shape {
         Shape::Tagged {
             key: T::KEY,

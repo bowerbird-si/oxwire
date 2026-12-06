@@ -133,6 +133,11 @@ pub(super) fn expand(input: DeriveInput) -> Result<TokenStream> {
             quote!(value.as_str()),
         )
     };
+    let integer_shape = if numeric == Some(true) {
+        quote!(INTEGER)
+    } else {
+        quote!(DEFERRED)
+    };
     let serialize = variants
         .iter()
         .map(|(case, value)| quote!(Self::#case => serializer.#serializer(#value)));
@@ -156,6 +161,7 @@ pub(super) fn expand(input: DeriveInput) -> Result<TokenStream> {
             }
         }
         impl #core::Wire for #name {
+            const __STATIC_SHAPE: #p::StaticShape = #p::StaticShape::#integer_shape;
             fn shape() -> #p::Shape {
                 #p::Shape::Scalar(#p::ScalarCodec::#codec(#class))
             }

@@ -498,6 +498,8 @@ fn ordered_edit<T: Wire>(
 }
 
 impl<T: Wire> Wire for PhpArray<T> {
+    const __STATIC_SHAPE: crate::wire::StaticShape = crate::wire::StaticShape::entries::<T>(true, true);
+
     fn snapshot_value(&self) -> Result<Value, crate::Error> {
         self.0
             .iter()
@@ -613,6 +615,8 @@ impl<T, C> Default for Collection<T, C> {
 }
 
 impl<T: Wire, C: CollectionClass> Wire for Collection<T, C> {
+    const __STATIC_SHAPE: crate::wire::StaticShape = crate::wire::StaticShape::entries::<T>(true, true);
+
     fn snapshot_value(&self) -> Result<Value, crate::Error> {
         self.0.snapshot_value()
     }
@@ -701,6 +705,8 @@ impl<T> StdObject<T> {
 }
 
 impl<T: Wire> Wire for StdObject<T> {
+    const __STATIC_SHAPE: crate::wire::StaticShape = crate::wire::StaticShape::entries::<T>(true, true);
+
     fn snapshot_value(&self) -> Result<Value, crate::Error> {
         self.0.snapshot_value()
     }
@@ -852,6 +858,8 @@ impl PhpValue {
 }
 
 impl Wire for PhpValue {
+    const __STATIC_SHAPE: crate::wire::StaticShape = crate::wire::StaticShape::TOKENS;
+
     fn snapshot_value(&self) -> Result<Value, crate::Error> {
         use serde_json::json;
         let (kind, inner) = match self {

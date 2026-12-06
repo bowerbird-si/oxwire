@@ -58,6 +58,10 @@ impl<'a> Path<'a> {
 /// The generated policy resolves fields before decoding their values. State can also use built-in
 /// primitives, `Option`, `Vec`, and maps with string keys.
 pub trait Wire: Serialize + DeserializeOwned + 'static {
+    /// Static metadata for guard keys and early integer checks. Handwritten implementations defer by default.
+    #[doc(hidden)]
+    const __STATIC_SHAPE: StaticShape = StaticShape::DEFERRED;
+
     /// Read a path as a plain browser value.
     fn get(&self, path: &Path<'_>) -> Result<Value, PathError> {
         self.read(path.segments())
@@ -368,55 +372,45 @@ impl Shape {
         }
     }
 
-    /// Check the PHP integer range of browser writes, except fields explicitly encoded as text.
+    /// Check browser integer bounds using the full shape after authorization and guards.
     pub fn browser_integers_in_range(self, path: &[&str], value: &Value) -> bool {
-        self.check_browser_integers(path, value, false)
-    }
-
-    /// Check integer positions that depend on an opaque application codec after authorization.
-    pub fn authorized_browser_integers_in_range(self, path: &[&str], value: &Value) -> bool {
-        self.check_browser_integers(path, value, true)
-    }
-
-    fn check_browser_integers(self, path: &[&str], value: &Value, authorized: bool) -> bool {
         if let Some((head, tail)) = path.split_first() {
             return match self {
                 Self::Option(inner) | Self::Tagged { inner, .. } => {
-                    inner().check_browser_integers(path, value, authorized)
+                    inner().browser_integers_in_range(path, value)
                 }
                 Self::Struct { fields, .. } => field(fields, head).map_or(true, |f| {
-                    f.as_string || (f.shape)().check_browser_integers(tail, value, authorized)
+                    f.as_string || (f.shape)().browser_integers_in_range(tail, value)
                 }),
                 Self::List(inner) | Self::Map(inner) | Self::OrderedMap(inner) | Self::Ordered(_, inner) => {
-                    inner().check_browser_integers(tail, value, authorized)
+                    inner().browser_integers_in_range(tail, value)
                 }
-                _ => self.check_browser_integers(&[], value, authorized),
+                _ => self.browser_integers_in_range(&[], value),
             };
         }
         match (self, value) {
             (Self::Option(inner) | Self::Tagged { inner, .. }, _) => {
-                inner().check_browser_integers(&[], value, authorized)
+                inner().browser_integers_in_range(&[], value)
             }
             (Self::Struct { fields, .. }, Value::Object(values)) => values.iter().all(|(name, value)| {
                 field(fields, name).map_or(true, |f| {
-                    f.as_string || (f.shape)().check_browser_integers(&[], value, authorized)
+                    f.as_string || (f.shape)().browser_integers_in_range(&[], value)
                 })
             }),
             (Self::List(inner) | Self::Ordered(_, inner), Value::Array(values)) => values
                 .iter()
-                .all(|value| inner().check_browser_integers(&[], value, authorized)),
+                .all(|value| inner().browser_integers_in_range(&[], value)),
             (Self::Map(inner) | Self::OrderedMap(inner) | Self::Ordered(_, inner), Value::Object(values)) => {
                 values
                     .values()
-                    .all(|value| inner().check_browser_integers(&[], value, authorized))
+                    .all(|value| inner().browser_integers_in_range(&[], value))
             }
-            (Self::Leaf(Leaf::DeferredSerde(check)), _) if authorized => check(value),
-            (_, _) if authorized => true,
             (Self::Leaf(Leaf::Signed | Leaf::Unsigned) | Self::Scalar(ScalarCodec::EnumInteger(_)), _) => {
                 integer_input_in_range(value)
             }
-            (Self::Leaf(Leaf::Serde(check)), _) => integer_tokens_in_range(value) && check(value),
-            (Self::Leaf(Leaf::DeferredSerde(_)), _) => integer_tokens_in_range(value),
+            (Self::Leaf(Leaf::Serde(check) | Leaf::DeferredSerde(check)), _) => {
+                integer_tokens_in_range(value) && check(value)
+            }
             (Self::Leaf(Leaf::Opaque) | Self::Dynamic | Self::LegacyModel | Self::TypedModel(_), _) => {
                 integer_tokens_in_range(value)
             }
@@ -952,6 +946,140 @@ fn number_in_integer_range(n: &Number) -> bool {
     }
 }
 
+/// Structural metadata without application callbacks for request admission.
+#[derive(Clone, Copy)]
+pub struct StaticShape(StaticKind);
+
+#[derive(Clone, Copy)]
+enum StaticKind {
+    Deferred,
+    Leaf(fn(&Value) -> bool),
+    Fields(&'static [(&'static str, StaticShape)]),
+    Entries {
+        resolve: fn() -> StaticShape,
+        list: bool,
+        map: bool,
+    },
+    Forward(fn() -> StaticShape),
+    Tagged(fn() -> StaticShape),
+    Model(GuardModel),
+}
+
+/// A model's trusted snapshot tuple layout for guard key extraction.
+#[derive(Clone, Copy)]
+pub enum GuardModel {
+    /// An opaque model key.
+    Key,
+    /// A typed model.
+    Single,
+    /// A typed model collection.
+    Collection,
+    /// A legacy model with rule-filtered attributes.
+    Legacy,
+    /// A legacy collection with rule-filtered attributes.
+    LegacyCollection,
+}
+
+impl StaticShape {
+    /// Leave this subtree to the authorized shape walk.
+    pub const DEFERRED: Self = Self(StaticKind::Deferred);
+    /// Check a PHP integer including input encoded as text.
+    pub const INTEGER: Self = Self(StaticKind::Leaf(integer_input_in_range));
+    /// Check raw JSON numbers, leaving strings uninterpreted.
+    pub const TOKENS: Self = Self(StaticKind::Leaf(integer_tokens_in_range));
+
+    /// Describe the generated fields that are not explicitly encoded as text.
+    pub const fn fields(fields: &'static [(&'static str, Self)]) -> Self {
+        Self(StaticKind::Fields(fields))
+    }
+
+    /// Follow another type's metadata without invoking any Wire method.
+    pub const fn wire<T: Wire>() -> Self {
+        // Use a framework-owned thunk so recursive types do not evaluate
+        // their own associated constant while constructing it.
+        Self(StaticKind::Forward(|| T::__STATIC_SHAPE))
+    }
+
+    /// Mark a built-in model tuple without resolving its application model type.
+    pub const fn model(model: GuardModel) -> Self {
+        Self(StaticKind::Model(model))
+    }
+
+    pub(crate) const fn tagged<T: Wire>() -> Self {
+        Self(StaticKind::Tagged(|| T::__STATIC_SHAPE))
+    }
+
+    /// Declared top-level model fields, without calling their Wire methods.
+    pub fn guard_models(self) -> impl Iterator<Item = (&'static str, GuardModel)> {
+        let fields = match self.0 {
+            StaticKind::Fields(fields) => fields,
+            _ => &[],
+        };
+        fields.iter().filter_map(|(name, shape)| {
+            let mut shape = *shape;
+            for _ in 0..MAX_EDIT_DEPTH {
+                match shape.0 {
+                    StaticKind::Forward(resolve) => shape = resolve(),
+                    StaticKind::Model(model) => return Some((*name, model)),
+                    _ => return None,
+                }
+            }
+            None
+        })
+    }
+
+    /// Walk values within a built-in list, map, or PHP ordered array.
+    pub(crate) const fn entries<T: Wire>(list: bool, map: bool) -> Self {
+        Self(StaticKind::Entries {
+            resolve: || T::__STATIC_SHAPE,
+            list,
+            map,
+        })
+    }
+
+    /// Check only structural facts, without calling any application method.
+    pub fn in_range(self, path: &[&str], value: &Value) -> bool {
+        self.check(path, value, 0)
+    }
+
+    fn check(self, path: &[&str], value: &Value, forwards: usize) -> bool {
+        // Bound transparent metadata chains, including cycles. Descending
+        // through a path or JSON container makes progress and resets the count.
+        match self.0 {
+            StaticKind::Deferred | StaticKind::Model(GuardModel::Key) => true,
+            StaticKind::Model(_) => integer_tokens_in_range(value),
+            StaticKind::Leaf(check) => check(value),
+            StaticKind::Forward(resolve) | StaticKind::Tagged(resolve) if forwards < MAX_EDIT_DEPTH => {
+                resolve().check(path, value, forwards + 1)
+            }
+            StaticKind::Forward(_) | StaticKind::Tagged(_) => true,
+            StaticKind::Fields(fields) => {
+                let lookup = |name: &str| fields.iter().find(|(field, _)| *field == name);
+                if let Some((head, tail)) = path.split_first() {
+                    lookup(head).is_none_or(|(_, field)| field.in_range(tail, value))
+                } else {
+                    value.as_object().is_none_or(|values| {
+                        values.iter().all(|(name, value)| {
+                            lookup(name).is_none_or(|(_, field)| field.in_range(&[], value))
+                        })
+                    })
+                }
+            }
+            StaticKind::Entries { resolve, list, map } => {
+                let inner = resolve();
+                if let Some((_, tail)) = path.split_first() {
+                    return inner.in_range(tail, value);
+                }
+                match value {
+                    Value::Array(values) if list => values.iter().all(|value| inner.in_range(&[], value)),
+                    Value::Object(values) if map => values.values().all(|value| inner.in_range(&[], value)),
+                    _ => true,
+                }
+            }
+        }
+    }
+}
+
 /// Type marker used by the derive to select an opaque range check.
 pub struct SerdeLeaf<T>(pub std::marker::PhantomData<T>);
 
@@ -979,6 +1107,28 @@ impl<T: Serialize + DeserializeOwned + 'static> SerdeLeafShape for &&SerdeLeaf<T
             Shape::Leaf(Leaf::DeferredSerde(serde_integers_in_range::<T>))
         }
     }
+}
+
+/// Fallback metadata for opaque application types.
+pub trait SerdeIntegerShape {
+    /// Inspect raw integer tokens, without interpreting strings via application serde.
+    const INTEGER_SHAPE: StaticShape;
+}
+
+impl<T: 'static> SerdeIntegerShape for SerdeLeaf<T> {
+    const INTEGER_SHAPE: StaticShape = StaticShape(StaticKind::Leaf(|value| {
+        integer_tokens_in_range(value) && (!is_primitive_integer::<T>() || integer_input_in_range(value))
+    }));
+}
+
+// The inherent constant wins only for core's private structural serde types.
+// All function pointers in early metadata are installed by core, never by a derive caller.
+#[allow(private_bounds)]
+impl<T: StructuralSerde> SerdeLeaf<T> {
+    /// Use the built-in representation to distinguish integer text and keys.
+    pub const INTEGER_SHAPE: StaticShape = StaticShape(StaticKind::Leaf(|value| {
+        integer_tokens_in_range(value) && T::integers_in_range(value)
+    }));
 }
 
 // This private trait describes only built-in serde representations. Its
@@ -1341,9 +1491,25 @@ fn normalize_new(shape: Shape, value: Value) -> Result<Value, PathError> {
     })
 }
 
+macro_rules! integer_shape_for_leaf {
+    (Signed) => {
+        StaticShape::INTEGER
+    };
+    (Unsigned) => {
+        StaticShape::INTEGER
+    };
+    (Opaque) => {
+        StaticShape::TOKENS
+    };
+    ($other:ident) => {
+        StaticShape::DEFERRED
+    };
+}
+
 macro_rules! leaves {
     ($leaf:ident; $($ty:ty),+ $(,)?) => {$(
         impl Wire for $ty {
+            const __STATIC_SHAPE: StaticShape = integer_shape_for_leaf!($leaf);
             fn shape() -> Shape { Shape::Leaf(Leaf::$leaf) }
             fn read(&self, path: &[&str]) -> Result<Value, PathError> { leaf_get(self, path) }
             fn edit(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
@@ -1400,6 +1566,8 @@ pub struct ModelKey<K>(
 );
 
 impl<K: Serialize + DeserializeOwned + 'static> Wire for ModelKey<K> {
+    const __STATIC_SHAPE: StaticShape = StaticShape::model(GuardModel::Key);
+
     fn shape() -> Shape {
         Shape::Model
     }
@@ -1432,6 +1600,8 @@ impl Wire for UploadHandle {
 }
 
 impl<T: Wire> Wire for Option<T> {
+    const __STATIC_SHAPE: StaticShape = StaticShape::wire::<T>();
+
     fn snapshot_value(&self) -> Result<Value, crate::Error> {
         self.as_ref().map_or(Ok(Value::Null), Wire::snapshot_value)
     }
@@ -1500,6 +1670,8 @@ fn edit_option<T: Wire>(
 }
 
 impl<T: Wire> Wire for Vec<T> {
+    const __STATIC_SHAPE: StaticShape = StaticShape::entries::<T>(true, false);
+
     fn snapshot_value(&self) -> Result<Value, crate::Error> {
         self.iter()
             .map(Wire::snapshot_value)
@@ -1699,6 +1871,8 @@ macro_rules! map {
     ($map:ident $(, $hasher:ident)?; $remove:ident, $shape:ident) => {
         impl<T: Wire $(, $hasher: BuildHasher + Default + 'static)?> Wire
             for $map<String, T $(, $hasher)?> {
+            const __STATIC_SHAPE: StaticShape = StaticShape::entries::<T>(false, true);
+
             fn snapshot_value(&self) -> Result<Value, crate::Error> {
                 self.iter()
                     .map(|(key, value)| Ok((key.clone(), value.snapshot_value()?)))

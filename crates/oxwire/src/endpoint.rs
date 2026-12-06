@@ -221,17 +221,14 @@ async fn process_update(
     }
 
     // Before any component guard or lifecycle hook, check the entire bundle
-    // for out-of-range writes detectable without running application codecs.
-    for ((snapshot, entry), component) in verified.iter().zip(&registry).zip(&input.components) {
-        if snapshot.memo().origin != origin {
-            return Err(laravel::abort(404));
-        }
-        let shape = (entry.shape)();
+    // for out-of-range writes using only callback-free integer metadata.
+    // The full Wire shape is application code and must wait for authorization.
+    for (entry, component) in registry.iter().zip(&input.components) {
         for (name, value) in &component.updates {
             let path = checked_path(name, runtime)?;
             oxwire_core::__private::check_edit_depth(path.segments().len(), value)
                 .map_err(|error| protocol(error.into()))?;
-            if !shape.browser_integers_in_range(path.segments(), value) {
+            if !entry.static_shape.in_range(path.segments(), value) {
                 return Err(protocol(Error::Snapshot));
             }
         }
@@ -738,9 +735,9 @@ fn validate_update_inputs(
     for (name, value) in updates {
         let path = checked_path(name, runtime)?;
         let shape = (entry.shape)();
-        // An opaque application's serde representation need not match its
-        // Rust fields. Probe it only after bindings, route replay and guards.
-        if !shape.authorized_browser_integers_in_range(path.segments(), value) {
+        // Handwritten Wire shapes and opaque codecs can run application
+        // code. Consult them only after bindings, route replay and guards.
+        if !shape.browser_integers_in_range(path.segments(), value) {
             return Err(protocol(Error::Snapshot));
         }
         let field = shape
