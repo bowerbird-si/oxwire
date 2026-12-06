@@ -125,6 +125,26 @@ pub trait Wire: Serialize + DeserializeOwned + 'static {
     fn shape() -> Shape;
     #[doc(hidden)]
     fn read(&self, path: &[&str]) -> Result<Value, PathError>;
+    /// Read one field per collection entry, indexed by its slot.
+    #[doc(hidden)]
+    fn read_column(&self, path: &[&str], field: &str) -> Result<serde_json::Map<String, Value>, PathError> {
+        let mut column = serde_json::Map::new();
+        let mut insert = |slot: String, mut row: Value| {
+            if let Some(value) = row.as_object_mut().and_then(|row| row.shift_remove(field)) {
+                column.insert(slot, value);
+            }
+        };
+        match self.read(path)? {
+            Value::Array(rows) => rows
+                .into_iter()
+                .enumerate()
+                .for_each(|(i, row)| insert(i.to_string(), row)),
+            Value::Object(rows) => rows.into_iter().for_each(|(slot, row)| insert(slot, row)),
+            _ => return Err(PathError::Value),
+        }
+        Ok(column)
+    }
+
     #[doc(hidden)]
     fn edit(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError>;
 
@@ -346,30 +366,36 @@ impl Shape {
 
     /// Strip protected echoes to determine whether there is a writable change.
     pub fn without_echoes(self, value: Value) -> Option<Value> {
-        self.project_write(value, false, false, &|_| false, &mut Vec::new())
+        self.project_write(value, false, &Projection::Echo, &mut Vec::new())
     }
 
     /// Keep writable data and verified selectors for post-hook assignment.
     pub fn writable_value(self, value: Value, keep_id: bool) -> Option<Value> {
-        self.project_write(value, true, keep_id, &|_| true, &mut Vec::new())
+        self.project_write(value, keep_id, &Projection::Assignment, &mut Vec::new())
     }
 
     /// Deliver selectors for collection entries and newly created named rows.
-    pub fn hook_value(self, value: Value, is_new: impl Fn(&[String]) -> bool) -> Option<Value> {
-        self.project_write(value, true, is_new(&[]), &is_new, &mut Vec::new())
+    pub fn hook_value<T: Wire>(self, value: Value, state: &T, path: &[&str]) -> Option<Value> {
+        let read = |path: &[&str]| state.read(path).is_ok();
+        let column = |path: &[&str], key: &str| state.read_column(path, key);
+        let mode = Projection::Hook {
+            read: &read,
+            column: &column,
+        };
+        let mut path = path.iter().map(|name| Some((*name).to_owned())).collect();
+        self.project_write(value, false, &mode, &mut path)
     }
 
     fn project_write(
         self,
         value: Value,
-        collection_ids: bool,
         keep_id: bool,
-        named_id: &impl Fn(&[String]) -> bool,
-        path: &mut Vec<String>,
+        mode: &Projection<'_>,
+        path: &mut Vec<Option<String>>,
     ) -> Option<Value> {
         match (self, value) {
             (Self::Option(inner) | Self::Tagged { inner, .. }, value) => {
-                inner().project_write(value, collection_ids, keep_id, named_id, path)
+                inner().project_write(value, keep_id, mode, path)
             }
             (Self::Struct { fields, key, .. }, Value::Object(mut object)) => {
                 let was_empty = object.is_empty();
@@ -378,15 +404,14 @@ impl Shape {
                         return true;
                     };
                     let shape = (field.shape)();
-                    if key == Some(name.as_str()) {
-                        return keep_id || (!path.is_empty() && named_id(path));
+                    if let Some(key) = key.filter(|key| *key == name.as_str()) {
+                        return keep_id || mode.is_new(path, key);
                     }
                     if field.locked || protected_echo(shape) {
                         return false;
                     }
-                    path.push(name.clone());
-                    let child =
-                        shape.project_write(std::mem::take(value), collection_ids, false, named_id, path);
+                    path.push(Some(name.clone()));
+                    let child = shape.project_write(std::mem::take(value), false, mode, path);
                     path.pop();
                     if let Some(child) = child {
                         *value = child;
@@ -399,13 +424,14 @@ impl Shape {
             }
             (Self::List(inner) | Self::Ordered(_, inner), Value::Array(values)) => {
                 let mut visible = values.is_empty();
+                let element = inner();
+                let matched = mode.keyed_slots(path, element);
                 let values = values
                     .into_iter()
                     .enumerate()
                     .map(|(index, value)| {
-                        path.push(index.to_string());
-                        let child =
-                            inner().project_write(value, collection_ids, collection_ids, named_id, path);
+                        path.push(matched_slot(matched.as_ref(), &value, || index.to_string()));
+                        let child = element.project_write(value, mode.collection_ids(), mode, path);
                         path.pop();
                         visible |= child.is_some();
                         child.unwrap_or_default()
@@ -419,15 +445,14 @@ impl Shape {
             ) => {
                 let ordered = matches!(self, Self::Ordered(_, _) | Self::OrderedMap(_));
                 let mut visible = values.is_empty();
+                let element = inner();
+                let matched = matches!(self, Self::Ordered(_, _))
+                    .then(|| mode.keyed_slots(path, element))
+                    .flatten();
                 values.retain(|key, value| {
-                    path.push(key.clone());
-                    let child = inner().project_write(
-                        std::mem::take(value),
-                        collection_ids,
-                        collection_ids,
-                        named_id,
-                        path,
-                    );
+                    path.push(matched_slot(matched.as_ref(), value, || key.clone()));
+                    let child =
+                        element.project_write(std::mem::take(value), mode.collection_ids(), mode, path);
                     path.pop();
                     match child {
                         Some(child) => {
@@ -561,6 +586,82 @@ impl Shape {
 
 pub fn field<'a>(fields: &'a [Field], name: &str) -> Result<&'a Field, PathError> {
     fields.iter().find(|f| f.name == name).ok_or(PathError::Unknown)
+}
+
+type ReadColumn<'a> = dyn Fn(&[&str], &str) -> Result<serde_json::Map<String, Value>, PathError> + 'a;
+
+enum Projection<'a> {
+    Echo,
+    Assignment,
+    Hook {
+        read: &'a dyn Fn(&[&str]) -> bool,
+        column: &'a ReadColumn<'a>,
+    },
+}
+
+impl Projection<'_> {
+    fn collection_ids(&self) -> bool {
+        !matches!(self, Self::Echo)
+    }
+
+    fn is_new(&self, path: &[Option<String>], key: &str) -> bool {
+        match self {
+            Self::Echo => false,
+            Self::Assignment => !path.is_empty(),
+            Self::Hook { read, .. } => {
+                let Some(mut path) = live_path(path) else {
+                    return true;
+                };
+                path.push(key);
+                !read(&path)
+            }
+        }
+    }
+
+    // Keyed collection setters merge by row identity, not submitted slot.
+    fn keyed_slots(&self, path: &[Option<String>], element: Shape) -> Option<KeyedSlots> {
+        let Self::Hook { column, .. } = self else {
+            return None;
+        };
+        let Shape::Struct { key: Some(key), .. } = element else {
+            return None;
+        };
+        let slots = live_path(path)
+            .and_then(|path| column(&path, key).ok())
+            .into_iter()
+            .flatten()
+            .filter_map(|(slot, value)| Some((identity(&value).ok()?, slot)))
+            .collect();
+        Some((key, slots))
+    }
+}
+
+type KeyedSlots = (&'static str, HashMap<String, String>);
+
+fn matched_slot(
+    matched: Option<&KeyedSlots>,
+    row: &Value,
+    position: impl FnOnce() -> String,
+) -> Option<String> {
+    match matched {
+        Some((key, slots)) => slots.get(&identity(row.get(*key)?).ok()?).cloned(),
+        None => Some(position()),
+    }
+}
+
+fn live_path(path: &[Option<String>]) -> Option<Vec<&str>> {
+    path.iter().map(Option::as_deref).collect()
+}
+
+// Null optional rows have no field, and therefore no matching identity.
+pub(crate) fn read_row_field(row: &impl Wire, field: &str) -> Result<Value, PathError> {
+    row.read(&[field]).or_else(|error| {
+        if error == PathError::Unknown {
+            Ok(Value::Null)
+        } else {
+            Err(error)
+        }
+    })
 }
 
 fn index(part: &str) -> Result<usize, PathError> {
@@ -941,6 +1042,9 @@ impl<T: Wire> Wire for Option<T> {
             None => leaf_get(&(), path),
         }
     }
+    fn read_column(&self, path: &[&str], field: &str) -> Result<serde_json::Map<String, Value>, PathError> {
+        self.as_ref().ok_or(PathError::Unknown)?.read_column(path, field)
+    }
     fn edit(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
         edit_option(self, path, value, false)
     }
@@ -1022,6 +1126,19 @@ impl<T: Wire> Wire for Vec<T> {
                 .collect::<Result<_, _>>()
                 .map(Value::Array)
         }
+    }
+    fn read_column(&self, path: &[&str], field: &str) -> Result<serde_json::Map<String, Value>, PathError> {
+        if let Some((head, tail)) = path.split_first() {
+            return self
+                .as_slice()
+                .get(index(head)?)
+                .ok_or(PathError::Index)?
+                .read_column(tail, field);
+        }
+        self.iter()
+            .enumerate()
+            .map(|(i, row)| Ok((i.to_string(), read_row_field(row, field)?)))
+            .collect()
     }
     fn edit(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
         edit_vec(self, path, value, false)
@@ -1196,6 +1313,12 @@ macro_rules! map {
                 } else {
                     self.iter().map(|(k, v)| Ok((k.clone(), v.read(&[])?))).collect::<Result<_, _>>().map(Value::Object)
                 }
+            }
+            fn read_column(&self, path: &[&str], field: &str) -> Result<serde_json::Map<String, Value>, PathError> {
+                if let Some((head, tail)) = path.split_first() {
+                    return self.get(*head).ok_or(PathError::Unknown)?.read_column(tail, field);
+                }
+                self.iter().map(|(slot, row)| Ok((slot.clone(), read_row_field(row, field)?))).collect()
             }
             fn edit_after_hook(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
                 if let Some((head, tail)) = path.split_first()

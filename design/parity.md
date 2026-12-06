@@ -150,5 +150,16 @@ writes succeed, as in Livewire 4.4.11. A write denied by its lock check
 never reaches its updating hook or state. Earlier allowed hooks can run
 before a later denial. A setter can also fail after its own hook changes
 the target. For example, a protected collection approval cannot follow a
-position to a different keyed owner. Either failure returns no snapshot
-and skips the deferred updated hooks.
+position to a different keyed owner. This binding covers owner rows
+only. A hook may move children into the approved collection without
+changing its owner, and the replacement drops omitted children as it
+does in Livewire. If a container on the path has no uniquely keyed owner,
+Oxwire enforces membership again after the hook. An append by the hook
+then fails the replacement if the write omits the appended row, whereas
+Livewire would drop that row. Either failure returns no snapshot and
+skips the deferred updated hooks.
+
+For numeric updates, Oxwire matches Livewire's hook argument hydration
+for typed component and form properties. Plain nested structs project as
+PHP arrays, so their hooks receive raw values. Rust's typed assignment
+still converts numeric text that PHP would leave as a string in an array.

@@ -158,6 +158,60 @@
                 ]
             ]
         },
+        "arrayField": {
+            "value": "42",
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "wrapper.count",
+                    "string",
+                    "42"
+                ],
+                [
+                    "updated",
+                    "wrapper.count"
+                ]
+            ]
+        },
+        "arrayRowField": {
+            "value": "42",
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "rows.0.count",
+                    "string",
+                    "42"
+                ],
+                [
+                    "updated",
+                    "rows.0.count"
+                ]
+            ]
+        },
+        "formField": {
+            "value": 42,
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "form.count",
+                    "int",
+                    42
+                ],
+                [
+                    "updated",
+                    "form.count"
+                ]
+            ]
+        },
         "nestedOptionalCreation": {
             "value": {
                 "nested": {
