@@ -178,6 +178,10 @@ impl ValidationRules {
     }
 
     /// Register named rules for a path. A `*` segment selects every existing array or map key.
+    ///
+    /// The Laravel rule names `array` and `list` select only validated descendants when
+    /// descendant rules expand under that path. Use `allowed_keys` for a keyed array rule
+    /// (`array:a,b` in PHP), which validates the key allowlist and keeps the whole value.
     #[must_use]
     pub fn field<N: Into<String>>(
         mut self,
@@ -260,9 +264,9 @@ impl ValidationRules {
         &mut self.fields[index].1
     }
 
-    fn compile(&self, input: &Props, only: Option<&str>, tagged: bool) -> (FrameworkRules, Vec<String>) {
+    fn compile(&self, input: &Props, only: Option<&str>, tagged: bool) -> (FrameworkRules, ProjectedFields) {
         let mut rules = FrameworkRules::new();
-        let mut fields = Vec::new();
+        let mut fields = ProjectedFields::new();
         for (pattern, field) in &self.fields {
             if field.rules.is_empty() || only.is_some_and(|path| !matches_path(pattern, path)) {
                 continue;
@@ -292,7 +296,11 @@ impl ValidationRules {
                 if field.nullable {
                     rules = rules.nullable(&path);
                 }
-                fields.push(path);
+                let prune = field
+                    .rules
+                    .iter()
+                    .any(|(name, _)| matches!(name.as_str(), "array" | "list"));
+                *fields.entry(path).or_default() |= prune;
             }
         }
         (rules, fields)
@@ -477,21 +485,22 @@ fn scoped_input(input: Props, pattern: &str, only: &str) -> Props {
     }
 }
 
-fn validated_input(input: &Props, fields: &[String], rules: &ValidationRules, only: Option<&str>) -> Props {
+// Effective, concrete rules in validator order. The flag is true for plain
+// Laravel `array` or `list` rules, not parameterized array rules.
+type ProjectedFields = indexmap::IndexMap<String, bool>;
+
+fn validated_input(input: &Props, fields: &ProjectedFields) -> Props {
     #[derive(Default)]
     struct Projection<'a> {
         selected: bool,
-        has_descendants: bool,
         children: indexmap::IndexMap<&'a str, Projection<'a>>,
     }
 
     impl Projection<'_> {
         fn read(&self, value: &Value) -> Option<Value> {
-            if (!self.has_descendants && self.children.is_empty()) || value.is_null() {
-                return self.selected.then(|| value.clone());
+            if self.selected {
+                return Some(value.clone());
             }
-            // When a container has its own rule and descendant rules, the
-            // descendants alone choose which of the container's keys survive.
             let projected: Props = self
                 .children
                 .iter()
@@ -508,23 +517,30 @@ fn validated_input(input: &Props, fields: &[String], rules: &ValidationRules, on
         }
     }
 
+    // Illuminate Validator::validated skips a non-null plain array/list
+    // parent only when the expanded rules contain at least one descendant.
+    let parents: std::collections::HashSet<_> = fields
+        .keys()
+        .flat_map(|path| path.match_indices('.').map(|(index, _)| &path[..index]))
+        .collect();
     let mut root = Projection::default();
-    for field in fields {
-        let mut node = &mut root;
-        for key in field.split('.') {
+    for (field, prune) in fields {
+        let mut keys = field.split('.');
+        let first = keys.next().unwrap_or_default();
+        let Some(value) = input
+            .get(first)
+            .and_then(|value| keys.clone().try_fold(value, at))
+        else {
+            continue;
+        };
+        if *prune && !value.is_null() && parents.contains(field.as_str()) {
+            continue;
+        }
+        let mut node = root.children.entry(first).or_default();
+        for key in keys {
             node = node.children.entry(key).or_default();
         }
         node.selected = true;
-        node.has_descendants = rules.fields.iter().any(|(pattern, rules)| {
-            if rules.rules.is_empty() || only.is_some_and(|path| !matches_path(pattern, path)) {
-                return false;
-            }
-            let mut segments = pattern.split('.');
-            field
-                .split('.')
-                .all(|key| segments.next().is_some_and(|part| part == "*" || part == key))
-                && segments.next().is_some()
-        });
     }
     root.children
         .into_iter()
@@ -656,6 +672,20 @@ impl<'a> IntoFuture for Validate<'a> {
             if !has_upload_rules && !plans.iter().any(|(_, plan)| plan.rules.has_rules()) {
                 return Err(laravel::abort_with(500, "No rules found for Oxwire validation"));
             }
+            // The component configures its validator before running delegated forms.
+            // A display prefix is unrelated to ownership of the root validator.
+            let mut validator = Validator::default();
+            if let Some((_, root)) = plans.iter().find(|(scope, _)| scope.is_empty()) {
+                root.preflight()?;
+                if let Some(configure) = cx.validator.take() {
+                    configure(&mut validator);
+                }
+            }
+            for (scope, plan) in &plans {
+                if !scope.is_empty() {
+                    plan.preflight()?;
+                }
+            }
             let previous = if only.is_none() && !base_prefix.is_empty() {
                 #[cfg(feature = "testing")]
                 let rules = std::mem::take(&mut cx.failed_rules);
@@ -677,24 +707,15 @@ impl<'a> IntoFuture for Validate<'a> {
             });
             let mut validated = Props::new();
             let mut valid = true;
-            let main = plans.len().saturating_sub(1);
-            let customize = if base_prefix.is_empty() && plans.iter().any(|(scope, _)| scope.is_empty()) {
-                cx.validator.take()
-            } else {
-                None
-            };
-            let mut validator = Validator::default();
-            if let Some(customize) = customize {
-                customize(&mut validator);
-            }
             for (i, (scope, plan)) in plans.into_iter().enumerate() {
                 let prefix = qualified(&base_prefix, &scope);
-                let mut after = if i == main {
+                let is_root = scope.is_empty();
+                let mut after = if is_root {
                     std::mem::take(&mut validator)
                 } else {
                     Validator::default()
                 };
-                let form_errors = (i == main && i > 0).then(|| cx.take_errors());
+                let form_errors = (is_root && i > 0).then(|| cx.take_errors());
                 let (passed, data) = plan.run(cx, &prefix, &mut after).await?;
                 if let Some(errors) = form_errors {
                     append_errors(cx, errors);
@@ -762,13 +783,15 @@ impl ValidationPlan {
         })
     }
 
-    pub async fn apply(self, cx: &mut Cx, prefix: &str) -> Result<()> {
+    pub async fn apply(self, cx: &mut Cx, form: Option<&str>) -> Result<()> {
+        self.preflight()?;
+        let prefix = form.unwrap_or_default();
         let preserved = self.only.as_ref().map(|field| {
             cx.reset_error_bag(&[&qualified(prefix, field)]);
             cx.take_errors()
         });
         let mut validator = Validator::default();
-        if prefix.is_empty()
+        if form.is_none()
             && let Some(configure) = cx.validator.take()
         {
             configure(&mut validator);
@@ -784,7 +807,7 @@ impl ValidationPlan {
         }
     }
 
-    async fn run(mut self, cx: &mut Cx, prefix: &str, validator: &mut Validator) -> Result<(bool, Props)> {
+    fn preflight(&self) -> Result<()> {
         if let Some(field) = self.rules.fields.iter().find(|(path, rules)| {
             !rules.rules.is_empty()
                 && !self
@@ -796,6 +819,10 @@ impl ValidationPlan {
                 format!("No property found for validation: [{}]", field.0),
             ));
         }
+        Ok(())
+    }
+
+    async fn run(mut self, cx: &mut Cx, prefix: &str, validator: &mut Validator) -> Result<(bool, Props)> {
         if let Some(only) = self.only.as_deref()
             && let Some((pattern, _)) = self
                 .rules
@@ -835,10 +862,7 @@ impl ValidationPlan {
         }
         let upload_valid =
             crate::upload::validate_metadata(cx, &self.input, self.only.as_deref(), prefix).await?;
-        Ok((
-            valid && upload_valid,
-            validated_input(&self.input, &fields, &self.rules, self.only.as_deref()),
-        ))
+        Ok((valid && upload_valid, validated_input(&self.input, &fields)))
     }
 }
 
@@ -950,7 +974,7 @@ mod tests {
         ] {
             let (_, fields) = rules.compile(&input, None, false);
             assert_eq!(
-                json!(validated_input(&input, &fields, &rules, None)),
+                json!(validated_input(&input, &fields)),
                 json!({
                     "items": [{"name": "First"}, {"name": "Second"}],
                 })
@@ -961,13 +985,13 @@ mod tests {
             .field("items", [("list", Rule::list())])
             .field("items.*.name", [("required", Rule::required())]);
         let (_, fields) = rules.compile(&input, Some("items"), false);
-        assert_eq!(validated_input(&input, &fields, &rules, Some("items")), input);
+        assert_eq!(validated_input(&input, &fields), input);
 
         let rules = ValidationRules::new()
             .field("items", [("list", Rule::list())])
             .field("items.*.details.*.name", [("required", Rule::required())]);
         let (_, fields) = rules.compile(&input, None, false);
-        assert!(validated_input(&input, &fields, &rules, None).is_empty());
+        assert_eq!(validated_input(&input, &fields), input);
     }
 
     #[test]

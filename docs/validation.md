@@ -70,10 +70,17 @@ temporary inputs before preparation without changing component state.
 
 `with_validator` attaches a one-shot callback to the next root validator.
 A delegated form check, including live validation, does not consume it.
+`prefix` only changes message keys. It neither changes validator ownership
+nor prevents the callback from running. A setup error such as a rule for a
+missing property leaves the callback available for the next check.
+
 A concrete wildcard check narrows that collection to the requested key and
 keeps other input available for cross-field rules. To save validated rows,
-declare rules for each key you want back. A list rule on the parent does not
-copy unvalidated siblings when there are descendant rules.
+declare rules for each key you want back. A plain array or list rule uses
+only its concrete descendant rules to choose keys. If none expand, as with
+an empty list, the whole value is kept. To accept an object with only named
+keys and keep it whole, use `("allowed_keys", Rule::allowed_keys(["a", "b"]))`
+for Laravel's `array:a,b` behavior.
 
 Use `cx.add_error` to add an error, `cx.get_error_bag()` to inspect the bag,
 `cx.set_error_bag(bag)` to replace it, and `cx.reset_validation()` to clear

@@ -216,22 +216,18 @@ impl<T> NoHooks for HookTarget<'_, T> {
 pub fn recover<T: crate::Component, R>(state: &mut T, cx: &mut Cx, result: Result<R>) -> Result<Option<R>> {
     match result {
         Ok(value) => Ok(Some(value)),
-        Err(error) if error.downcast_ref::<crate::validation::Rejected>().is_some() => {
-            recover_validation(state, cx, Err(error))?;
-            Ok(None)
+        Err(error) => {
+            let handled = state.__exception(&error, cx);
+            if handled == Handled::Yes || error.downcast_ref::<crate::validation::Rejected>().is_some() {
+                Ok(None)
+            } else {
+                Err(error)
+            }
         }
-        Err(error) if state.__exception(&error, cx) == Handled::Yes => Ok(None),
-        Err(error) => Err(error),
     }
 }
 
 #[doc(hidden)]
 pub fn recover_validation<T: crate::Component>(state: &mut T, cx: &mut Cx, result: Result<()>) -> Result<()> {
-    match result {
-        Err(error) if error.downcast_ref::<crate::validation::Rejected>().is_some() => {
-            state.__exception(&error, cx);
-            Ok(())
-        }
-        result => result,
-    }
+    recover(state, cx, result).map(|_| ())
 }

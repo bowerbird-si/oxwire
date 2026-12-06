@@ -66,6 +66,10 @@ final class Checkout extends Component
 
     protected function rules(): array
     {
+        if ($this->title === 'Invalid declaration') {
+            return ['title' => 'required', 'undeclared' => 'required'];
+        }
+
         return ['title' => $this->saved ? 'required|min:5' : 'required'];
     }
 
@@ -110,6 +114,51 @@ final class Checkout extends Component
         )->validated();
     }
 
+    public function projection_shapes(): array
+    {
+        $items = ['a' => 'Alpha', 'b' => 'Beta'];
+        $cases = [
+            [[], ['items' => 'list', 'items.*.name' => 'required']],
+            [[['details' => []]], ['items' => 'list', 'items.*.details.*.name' => 'required']],
+            [$items, ['items' => 'array:a,b', 'items.a' => 'required']],
+            [$items, ['items' => 'required', 'items.a' => 'required']],
+            [$items, ['items' => 'array', 'items.a' => 'required']],
+        ];
+
+        return array_map(fn ($case) => \Illuminate\Support\Facades\Validator::make(
+            ['items' => $case[0]],
+            $case[1],
+        )->validated(), $cases);
+    }
+
+    public function callback_timing(): array
+    {
+        $this->addError('title', 'Keep this error on setup failure.');
+        $calls = 0;
+        $this->withValidator(function ($validator) use (&$calls) {
+            $calls++;
+            $validator->after(function () use (&$calls) {
+                $calls += 10;
+            });
+        });
+
+        try {
+            $this->validateOnly('title', ['undeclared' => 'required']);
+        } catch (\Exception $e) {
+            if ($e->getMessage() !== 'No property found for validation: [undeclared]') {
+                throw $e;
+            }
+        }
+
+        $afterSetup = $calls;
+        $preserved = $this->getErrorBag()->has('title');
+        $this->validate();
+        $afterCheck = $calls;
+        $this->validate();
+
+        return [$afterSetup, $preserved, $afterCheck, $calls];
+    }
+
     public function missing(): void
     {
         $this->validateOnly('form.items.3.name', ['items.*.name' => 'required']);
@@ -120,8 +169,13 @@ final class Checkout extends Component
         $this->validationTrace = '';
     }
 
-    public function exception($e): void
+    public function exception($e, $stopPropagation): void
     {
+        if ($e->getMessage() === 'No property found for validation: [undeclared]') {
+            $this->validationTrace .= 'setup exception;';
+            $stopPropagation();
+        }
+
         if ($e instanceof \Illuminate\Validation\ValidationException && $e->validator->errors()->has('title')) {
             $this->validationTrace .= 'exception;';
         }

@@ -1965,21 +1965,16 @@ fn strip_slot_content(memo: &mut Memo) {
     }
 }
 
-// A defaults map can come from hydrated state. Only passive name families
-// are accepted here. Mount attributes come from a trusted view and use the
-// ordinary Blade attribute bag.
+// A defaults map can come from hydrated state. There is no provenance for
+// its keys, so keep a closed set of names. In both pinned Livewire bundles,
+// data-* includes request configuration and navigation/Alpine markers.
+// Template-owned attributes still go through the ordinary Blade bag.
 fn attribute_defaults(defaults: &Props) -> std::result::Result<AttributeBag, BladeError> {
     if defaults.keys().any(|name| {
-        let name = name.to_ascii_lowercase();
-        let passive_prefix = ["data-", "aria-"].iter().any(|prefix| {
-            name.strip_prefix(prefix).is_some_and(|suffix| {
-                !suffix.is_empty()
-                    && suffix
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
-            })
-        });
-        !passive_prefix && !matches!(name.as_str(), "class" | "id" | "role" | "title" | "tabindex")
+        !matches!(
+            name.to_ascii_lowercase().as_str(),
+            "class" | "id" | "role" | "title" | "tabindex"
+        )
     }) {
         return Err(blade_error("unsupported oxwireAttributes default name"));
     }
@@ -2125,14 +2120,36 @@ mod tests {
             "href",
             "srcdoc",
             "data-invalid name",
+            "data-label",
+            "aria-hidden",
+            // data-* strings in Livewire 4.4.11 dist/livewire.js and
+            // dist/livewire.csp.js, including client-written markers.
+            "data-csrf",
+            "DATA-UPDATE-URI",
+            "data-module-url",
+            "data-livewire-style",
+            "data-no-progress-bar",
+            "data-navigate-once",
+            "data-navigate-track",
+            "data-navigate-popover-open",
+            "data-livewire-navigate-transition",
+            "data-scroll-id",
+            "data-scroll-x",
+            "data-scroll-y",
+            "data-teleport-template",
+            "data-teleport-target",
+            "data-has-alpine-state",
+            "data-id",
+            "data-loading",
+            "data-current",
         ] {
             let defaults = Props::from_iter([(name.into(), json!("value"))]);
             assert!(attribute_defaults(&defaults).is_err(), "{name}");
         }
-        let defaults = Props::from_iter([("data-label".into(), json!("quote \" and <tag>"))]);
+        let defaults = Props::from_iter([("title".into(), json!("quote \" and <tag>"))]);
         let defaults = attribute_defaults(&defaults)?;
         let html = AttributeBag::default().invoke(defaults.all())?;
-        assert_eq!(html.as_str(), "data-label=\"quote &quot; and &lt;tag&gt;\"");
+        assert_eq!(html.as_str(), "title=\"quote &quot; and &lt;tag&gt;\"");
         Ok(())
     }
 

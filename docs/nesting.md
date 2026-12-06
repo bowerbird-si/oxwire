@@ -23,11 +23,13 @@ in the parent's scope. Only unclaimed scalar attributes go in the signed
 attribute bag. Known fields and mount parameters are consumed as props.
 Use `<section {{ attributes }}>` to print the bag, or use
 `{{ oxwireAttributes({ class: 'card' }) }}` to merge defaults. The defaults
-map accepts `class`, `id`, `role`, `title`, `tabindex`, and `data-*` or
-`aria-*` names. Unsupported names fail rendering. Put event attributes,
-URL attributes, and `wire:` or `x-` directives directly in trusted templates
-or on trusted component tags. The helper escapes attribute values.
-A supplied value wins over an ordinary default. Default and supplied
+map accepts only `class`, `id`, `role`, `title` and `tabindex`. Unsupported
+names fail rendering. In particular, Livewire reads some `data-*` attributes
+as request or navigation settings. Put `data-*`, `aria-*`, and other attribute
+names directly in a trusted template or on the component tag, where you
+can still bind values to a fixed name. Keep the keys in any
+`@oxwire(name, props)` map under server control too. The helper escapes
+attribute values. A supplied value wins over an ordinary default. Default and supplied
 classes are combined. False and null attributes do not render.
 
 Use `lazy` on the tag or `#[oxwire::component(lazy)]` to mount the
