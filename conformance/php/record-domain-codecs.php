@@ -251,6 +251,14 @@ enum ProbeHookPriority: int
     case High = 2;
 }
 
+enum ProbeHookLabel: string
+{
+    case Zero = '0';
+    case One = '1';
+    case Fraction = '1.5';
+    case Large = '1.2345678901235E+20';
+}
+
 class ProbeUpdateArguments extends Component
 {
     public static array $trace = [];
@@ -269,6 +277,7 @@ class ProbeUpdateArguments extends Component
     public ProbeNumericWireable $typed;
     public array $priorities = [ProbeHookPriority::Low, null];
     public ?ProbeHookPriority $priority = null;
+    public array $labels = [ProbeHookLabel::Zero];
     public bool $clearPriority = false;
     public array $entries = ['target' => ['title' => 'before']];
     public ProbeRequiredPair $pair;
@@ -302,6 +311,7 @@ foreach ([
     'exponentInteger' => [['count' => " \t+.5e1\r"], 'count'],
     'underflowInteger' => [['count' => '-1e-9999'], 'count'],
     'overflowIntegerText' => [['count' => '9223372036854775808'], 'count'],
+    'wideUnsignedIntegerText' => [['count' => '18446744073709551615'], 'count'],
     'numericPrefixInteger' => [['count' => '42x'], 'count'],
     'clearInteger' => [['optionalCount' => ''], 'optionalCount'],
     'floatProperty' => [['weight' => 42], 'weight'],
@@ -323,6 +333,10 @@ foreach ([
     'clearEnumSlot' => [['priorities.0' => ''], 'priorities'],
     'nullEnumSlot' => [['priorities.1' => '2'], 'priorities'],
     'enumArray' => [['priorities' => ['2', '1']], 'priorities'],
+    'stringEnumFloat' => [['labels.0' => 1.5], 'labels'],
+    'stringEnumFalse' => [['labels.0' => false], 'labels'],
+    'stringEnumText' => [['labels.0' => '1.5'], 'labels'],
+    'stringEnumLargeFloat' => [['labels.0' => 1.234567890123456e20], 'labels'],
     'declaredEnum' => [['priority' => '2'], 'priority'],
     'nestedOptionalCreation' => [['wrapper' => ['nested' => ['id' => 7, 'title' => 'new']]], 'wrapper'],
     'mixedReorder' => [['rows' => [['id' => 2, 'title' => 'written'], ['id' => 1]]], 'rows'],
@@ -336,7 +350,12 @@ foreach ([
     ProbeUpdateArguments::$trace = [];
     try {
         $observed->update([], $updates);
-        $result = ['value' => data_get($observed->instance(), $field)];
+        if ($case === 'wideUnsignedIntegerText') {
+            $status = \Livewire\invade($observed)->lastState->getResponse()->getStatusCode();
+            $result = ['status' => $status];
+        } else {
+            $result = ['value' => data_get($observed->instance(), $field)];
+        }
     } catch (Throwable $e) {
         $result = ['error' => $e::class];
     }

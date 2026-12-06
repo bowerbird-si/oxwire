@@ -70,3 +70,31 @@ fn wire_derive_does_not_capture_the_callers_string_alias() {
         ::core::result::Result::Ok(7.into())
     );
 }
+
+impl Component {
+    fn read(&self) -> &'static str {
+        "read"
+    }
+    fn edit(&self) -> &'static str {
+        "edit"
+    }
+    fn shape() -> &'static str {
+        "shape"
+    }
+}
+
+#[test]
+fn generated_wire_dispatch_ignores_inherent_methods() -> ::core::result::Result<(), oxwire::PathError> {
+    let mut component = <Component as ::core::default::Default>::default();
+    assert_eq!(component.read(), "read");
+    assert_eq!(component.edit(), "edit");
+    assert_eq!(Component::shape(), "shape");
+
+    let value = serde_json::json!({"count": 7, "saved": 1});
+    <Component as Wire>::validate_input(&[], ::core::option::Option::Some(&value))?;
+    let edit =
+        <Component as Wire>::edit_after_hook(&component, &[], ::core::option::Option::Some(value.clone()))?;
+    edit(&mut component);
+    assert_eq!(<Component as Wire>::read(&component, &[])?, value);
+    ::core::result::Result::Ok(())
+}

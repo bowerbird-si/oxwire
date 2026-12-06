@@ -1065,6 +1065,18 @@ mod adapter {
         High,
     }
 
+    #[derive(oxwire::BackedEnum)]
+    enum ProbeHookLabel {
+        #[wire(value = "0")]
+        Zero,
+        #[wire(value = "1")]
+        One,
+        #[wire(value = "1.5")]
+        Fraction,
+        #[wire(value = "1.2345678901235E+20")]
+        Large,
+    }
+
     #[oxwire::component(template = "<div>numeric parents</div>")]
     #[derive(Serialize, Deserialize)]
     struct NumericParents {
@@ -1073,6 +1085,9 @@ mod adapter {
         form: Option<NumericForm>,
         typed: SynthValue<NumericWireable>,
         priorities: Vec<Option<ProbeHookPriority>>,
+        labels: Vec<ProbeHookLabel>,
+        #[wire(as_string)]
+        wide: u64,
         priority: Option<ProbeHookPriority>,
         clear_priority: bool,
         argument: Value,
@@ -1091,6 +1106,8 @@ mod adapter {
                     numbers: vec![0],
                 })),
                 priorities: vec![Some(ProbeHookPriority::Low), None],
+                labels: vec![ProbeHookLabel::Zero],
+                wide: 0,
                 priority: None,
                 clear_priority: false,
                 argument: Value::Null,
@@ -1159,6 +1176,15 @@ mod adapter {
                 ("nullEnumSlot", "priorities.1", json!("2"), json!(2)),
                 ("enumArray", "priorities", json!(["2", "1"]), json!([2, 1])),
                 ("declaredEnum", "priority", json!("2"), json!(2)),
+                ("stringEnumFloat", "labels.0", json!(1.5), json!("1")),
+                ("stringEnumFalse", "labels.0", json!(false), json!("0")),
+                ("stringEnumText", "labels.0", json!("1.5"), json!("1.5")),
+                (
+                    "stringEnumLargeFloat",
+                    "labels.0",
+                    json!(1.234567890123456e20),
+                    json!("1.2345678901235E+20"),
+                ),
             ] {
                 let native = &oracle["updateArguments"][case];
                 let mut mounted = oxwire::test::<NumericParents>(&app).mount(()).await;
@@ -1191,6 +1217,26 @@ mod adapter {
                     ["priorities.0", native[4][3]]
                 ]))
             );
+        })
+    }
+
+    #[test]
+    fn string_encoded_wide_integers_keep_their_full_rust_range() {
+        oxwire::test::run(async {
+            let native = fixture();
+            let native = &native["updateArguments"]["wideUnsignedIntegerText"];
+            let wide = u64::MAX.to_string();
+            assert_eq!(native["status"], 419);
+            assert_eq!(
+                native["trace"],
+                json!([["boot"], ["updating", "count", "string", wide]])
+            );
+
+            let app = application();
+            let mut mounted = oxwire::test::<NumericParents>(&app).mount(()).await;
+            mounted.set("wide", &wide).await.assert_status(200);
+            assert_eq!(mounted.instance().wide, u64::MAX);
+            mounted.assert_snapshot_set_strict("wide", wide);
         })
     }
 
