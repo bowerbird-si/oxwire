@@ -10,8 +10,34 @@ final class CheckoutForm extends Form
 {
     public string $email = 'shop@example.test';
 
-    #[Validate('required|same:email', message: ['required' => 'Confirm your email.', 'same' => 'The emails must match.'])]
+    #[Validate('required|same:email', message: ['repeat.required' => 'Confirm your email.', 'repeat.same' => 'The emails must match.'])]
     public string $repeat = '';
+
+    #[Validate(['items.*.name' => 'required'], as: ['items.*.name' => 'item name'])]
+    public array $items = [['name' => 'Alpha'], ['name' => 'Beta']];
+
+    public int $boots = 0;
+    public string $changed = '';
+
+    protected function prepareForValidation($attributes)
+    {
+        foreach ($attributes['items'] as &$item) {
+            $item['name'] = trim($item['name']);
+        }
+
+        return $attributes;
+    }
+
+    public function boot(): void
+    {
+        $this->boots++;
+    }
+
+    public function updated(string $path): void
+    {
+        $this->changed = $path;
+    }
+
 }
 
 final class Checkout extends Component
@@ -19,16 +45,59 @@ final class Checkout extends Component
     public CheckoutForm $form;
 
     public int $saved = 0;
+    #[Validate]
+    public string $title = 'Starter';
+
+    protected function rules(): array
+    {
+        return ['title' => $this->saved ? 'required|min:5' : 'required'];
+    }
+
+    protected function messages(): array
+    {
+        return ['title.required' => 'Enter the :attribute.', 'title.min' => 'Lengthen the :attribute.'];
+    }
+
+    protected function validationAttributes(): array
+    {
+        return ['title' => 'order title'];
+    }
+
 
     public function save(): void
     {
-        $this->form->validate();
+        $this->validate();
         $this->saved++;
     }
 
     public function clear(): void
     {
         $this->resetValidation();
+    }
+
+    public function pick(): array
+    {
+        return $this->validateOnly('form.items.1.name', dataOverrides: [
+            'items' => [['name' => ''], ['name' => '  Override  ']],
+        ]);
+    }
+
+    public function custom(): void
+    {
+        $this->withValidator(function ($validator) {
+            $validator->after(function ($validator) {
+                $validator->errors()->add('title', 'Order held for review.');
+                $validator->errors()->add('temporary', 'Not a public property.');
+            });
+        })->validate();
+    }
+
+    public function set_bag(): string
+    {
+        $this->setErrorBag(['title' => ['Title kept.'], 'form.items.0.name' => ['First.'], 'form.items.1.name' => ['Second.']]);
+        $this->addError('title', 'Title kept.');
+        $this->resetErrorBag('form.items.*.name');
+        return implode('|', $this->getErrorBag()->all());
     }
 
     public function render()

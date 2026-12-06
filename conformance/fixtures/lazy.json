@@ -11,7 +11,7 @@
     "framework": "v13.39.0",
     "livewire": "v4.4.11",
     "livewireCommit": "53f6c77b796cd7eb310300875afa877cfdf86bf5",
-    "composerLockSha256": "dbc0b427444f261c1d4ad61030ecef88c44ebe2cbe87614ad39de353378238bc",
+    "composerLockSha256": "16699587bb8b318bd7d38c7f56a0e4d18786ab5695f8b71eb4b2100468209de7",
     "clock": "2026-12-04T10:00:00+00:00",
     "debug": false
   },
@@ -58,8 +58,55 @@
                     ],
                     "html": "<section wire:id=\"273fdd106845612e7594\" wire:name=\"lazy-value\"><output id=\"lazy-value\">Deferred</output><!--[if FRAGMENT:name=default|type=slot|id=273fdd106845612e7594|token=2514536575|mode=morph]><![endif]--><em id=\"lazy-slot\">From the parent</em><!--[if ENDFRAGMENT:name=default|type=slot|id=273fdd106845612e7594|token=2514536575|mode=morph]><![endif]--></section>\n",
                     "listeners": [
-                      "loaded-notice"
+                      "loaded.Deferred"
                     ]
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"value\":\"Deferred\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"lazy-value\",\"path\":\"lazy\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"lazy\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"lazyLoaded\":true,\"errors\":[],\"locale\":\"en\",\"islands\":[],\"slots\":[{\"name\":\"default\",\"componentId\":\"273fdd106845612e7594\",\"parentId\":null}]},\"checksum\":\"be99f523d6403478ee31b28726bd11648ae57dd50bc7434a2dbaec8743352227\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "__dispatch",
+                      "params": [
+                        "loaded.Deferred",
+                        {
+                          "text": "Received after mount"
+                        }
+                      ],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"value\":\"Received after mount\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"lazy-value\",\"path\":\"lazy\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"lazy\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"lazyLoaded\":true,\"errors\":[],\"locale\":\"en\",\"islands\":[],\"slots\":[{\"name\":\"default\",\"componentId\":\"273fdd106845612e7594\",\"parentId\":null}]},\"checksum\":\"6cd2c75e1e9c7fe2f7a8ea350ebf856a7bb7829ccc3d8bc1022cd250a8c3baf2\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<section wire:id=\"273fdd106845612e7594\" wire:name=\"lazy-value\"><output id=\"lazy-value\">Received after mount</output><!--[if FRAGMENT:name=default|type=slot|id=273fdd106845612e7594|token=2514536575|mode=skip]><![endif]--><!--[if ENDFRAGMENT:name=default|type=slot|id=273fdd106845612e7594|token=2514536575|mode=skip]><![endif]--></section>\n"
                   }
                 }
               ],
@@ -114,8 +161,55 @@
                     ],
                     "html": "<section wire:id=\"273fdd106845612e7594\" wire:name=\"lazy-value\"><output id=\"lazy-value\">Deferred</output><!--[if FRAGMENT:name=default|type=slot|id=273fdd106845612e7594|token=2514536575|mode=morph]><![endif]--><em id=\"lazy-slot\">From the parent</em><!--[if ENDFRAGMENT:name=default|type=slot|id=273fdd106845612e7594|token=2514536575|mode=morph]><![endif]--></section>\n",
                     "listeners": [
-                      "loaded-notice"
+                      "loaded.Deferred"
                     ]
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"value\":\"Deferred\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"lazy-value\",\"path\":\"lazy\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"lazy\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"lazyLoaded\":true,\"errors\":[],\"locale\":\"en\",\"islands\":[],\"slots\":[{\"name\":\"default\",\"componentId\":\"273fdd106845612e7594\",\"parentId\":null}]},\"checksum\":\"be99f523d6403478ee31b28726bd11648ae57dd50bc7434a2dbaec8743352227\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "__dispatch",
+                      "params": [
+                        "loaded.Deferred",
+                        {
+                          "text": "Received after mount"
+                        }
+                      ],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"value\":\"Received after mount\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"lazy-value\",\"path\":\"lazy\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"lazy\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"lazyLoaded\":true,\"errors\":[],\"locale\":\"en\",\"islands\":[],\"slots\":[{\"name\":\"default\",\"componentId\":\"273fdd106845612e7594\",\"parentId\":null}]},\"checksum\":\"6cd2c75e1e9c7fe2f7a8ea350ebf856a7bb7829ccc3d8bc1022cd250a8c3baf2\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<section wire:id=\"273fdd106845612e7594\" wire:name=\"lazy-value\"><output id=\"lazy-value\">Received after mount</output><!--[if FRAGMENT:name=default|type=slot|id=273fdd106845612e7594|token=2514536575|mode=skip]><![endif]--><!--[if ENDFRAGMENT:name=default|type=slot|id=273fdd106845612e7594|token=2514536575|mode=skip]><![endif]--></section>\n"
                   }
                 }
               ],

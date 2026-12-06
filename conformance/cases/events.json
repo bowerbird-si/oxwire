@@ -23,7 +23,10 @@
     { "idle": true, "updates": 12 },
     { "broadcast": "presence:presence:Notice", "payload": { "amount": 3 } },
     { "idle": true, "updates": 13 },
-    { "text": "#count", "equals": "10" }
+    { "text": "#count", "equals": "10" },
+    { "component": "events", "dispatchEvent": "runtime.7" },
+    { "idle": true, "updates": 14 },
+    { "text": "#count", "equals": "11" }
   ],
   "negative": {
     "trigger": "#ping",

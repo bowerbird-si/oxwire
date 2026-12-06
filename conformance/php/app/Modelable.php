@@ -4,11 +4,11 @@ namespace OxwireOracle;
 
 final class Modelable extends \Livewire\Component
 {
-    public string $draft = 'start';
+    public array $draft = ['text' => 'start'];
 
     public function reset_draft(): void
     {
-        $this->draft = 'reset';
+        $this->draft['text'] = 'reset';
     }
 
     public function render()
