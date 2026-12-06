@@ -364,6 +364,53 @@ impl Shape {
         }
     }
 
+    /// Check the PHP integer range of browser writes, except fields explicitly encoded as text.
+    pub fn browser_integers_in_range(self, path: &[&str], value: &Value) -> bool {
+        if let Some((head, tail)) = path.split_first() {
+            return match self {
+                Self::Option(inner) | Self::Tagged { inner, .. } => {
+                    inner().browser_integers_in_range(path, value)
+                }
+                Self::Struct { fields, .. } => field(fields, head).map_or(true, |f| {
+                    f.as_string || (f.shape)().browser_integers_in_range(tail, value)
+                }),
+                Self::List(inner) | Self::Map(inner) | Self::OrderedMap(inner) | Self::Ordered(_, inner) => {
+                    inner().browser_integers_in_range(tail, value)
+                }
+                _ => true,
+            };
+        }
+        match (self, value) {
+            (Self::Option(inner) | Self::Tagged { inner, .. }, _) => {
+                inner().browser_integers_in_range(&[], value)
+            }
+            (Self::Struct { fields, .. }, Value::Object(values)) => values.iter().all(|(name, value)| {
+                field(fields, name).map_or(true, |f| {
+                    f.as_string || (f.shape)().browser_integers_in_range(&[], value)
+                })
+            }),
+            (Self::List(inner) | Self::Ordered(_, inner), Value::Array(values)) => values
+                .iter()
+                .all(|value| inner().browser_integers_in_range(&[], value)),
+            (Self::Map(inner) | Self::OrderedMap(inner) | Self::Ordered(_, inner), Value::Object(values)) => {
+                values
+                    .values()
+                    .all(|value| inner().browser_integers_in_range(&[], value))
+            }
+            (Self::Leaf(leaf @ (Leaf::Signed | Leaf::Unsigned)), _) => match coerce(leaf, value.clone()) {
+                Value::Number(n) => n.as_i64().is_some(),
+                Value::String(s) => {
+                    // Coercion leaves text untouched if it overflowed even the wide parser.
+                    s.trim_matches(php_space)
+                        .parse::<f64>()
+                        .map_or(true, |n| weak_integer(n).is_some())
+                }
+                _ => true,
+            },
+            _ => true,
+        }
+    }
+
     /// Strip protected echoes to determine whether there is a writable change.
     pub fn without_echoes(self, value: Value) -> Option<Value> {
         self.project_write(value, false, &Projection::Echo, &mut Vec::new())

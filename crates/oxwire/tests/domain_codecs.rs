@@ -1220,6 +1220,84 @@ mod adapter {
         })
     }
 
+    #[derive(Default, Serialize, Deserialize, Wire)]
+    struct IntegerRow {
+        plain: u64,
+        #[wire(as_string)]
+        text: u64,
+    }
+
+    #[oxwire::component(template = "<div>integer fields</div>")]
+    #[derive(Default, Serialize, Deserialize)]
+    struct IntegerFields {
+        count: u64,
+        row: IntegerRow,
+    }
+
+    static INTEGER_HOOKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    impl oxwire::Hooks for IntegerFields {
+        fn boot(&mut self, _: &mut Cx) -> oxwire::Result<()> {
+            INTEGER_HOOKS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+
+        fn updating(&mut self, _: &Path<'_>, _: &Value, _: &mut Cx) -> oxwire::Result<()> {
+            INTEGER_HOOKS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+
+        fn updated(&mut self, _: &Path<'_>, _: &mut Cx) -> oxwire::Result<()> {
+            INTEGER_HOOKS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn plain_integer_range_is_checked_before_component_hooks() {
+        use std::sync::atomic::Ordering::SeqCst;
+
+        oxwire::test::run(async {
+            let app = application();
+            let oracle = fixture();
+            let wide = u64::MAX.to_string();
+            for (case, input) in [
+                ("wideUnsignedIntegerText", json!(wide)),
+                ("wideUnsignedIntegerExponent", json!("18446744073709551615e0")),
+            ] {
+                let native = &oracle["updateArguments"][case];
+                assert_eq!(native["status"], 419);
+                assert_eq!(native["trace"][1][3], input);
+                assert_eq!(native["trace"].as_array().unwrap().len(), 2);
+
+                let mut mounted = oxwire::test::<IntegerFields>(&app).mount(()).await;
+                let hooks = INTEGER_HOOKS.load(SeqCst);
+                mounted.set("count", input).await.assert_status(419);
+                assert_eq!(INTEGER_HOOKS.load(SeqCst), hooks);
+            }
+
+            let mut mounted = oxwire::test::<IntegerFields>(&app).mount(()).await;
+            let hooks = INTEGER_HOOKS.load(SeqCst);
+            mounted
+                .set("count", json!(9223372036854775808.0))
+                .await
+                .assert_status(419);
+            mounted.set("row.plain", &wide).await.assert_status(419);
+            mounted
+                .set("row", json!({"plain": wide, "text": "0"}))
+                .await
+                .assert_status(419);
+            assert_eq!(INTEGER_HOOKS.load(SeqCst), hooks);
+            mounted
+                .set("row", json!({"plain": "42", "text": wide}))
+                .await
+                .assert_status(200);
+            assert_eq!(mounted.instance().row.plain, 42);
+            assert_eq!(mounted.instance().row.text, u64::MAX);
+            mounted.assert_snapshot_set_strict("row.text", wide);
+        })
+    }
+
     #[test]
     fn string_encoded_wide_integers_keep_their_full_rust_range() {
         oxwire::test::run(async {

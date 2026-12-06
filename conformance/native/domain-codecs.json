@@ -202,6 +202,20 @@
                 ]
             ]
         },
+        "wideUnsignedIntegerExponent": {
+            "status": 419,
+            "trace": [
+                [
+                    "boot"
+                ],
+                [
+                    "updating",
+                    "count",
+                    "string",
+                    "18446744073709551615e0"
+                ]
+            ]
+        },
         "wideUnsignedIntegerText": {
             "status": 419,
             "trace": [

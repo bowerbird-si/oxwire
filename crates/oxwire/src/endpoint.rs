@@ -679,6 +679,11 @@ fn validate_update_inputs(
             .ok_or_else(|| laravel::abort(500))?;
         oxwire_core::__private::check_edit_depth(path.segments().len(), value)
             .map_err(|error| protocol(error.into()))?;
+        // A wide Rust integer is only a browser-editable value when it has
+        // explicitly opted into text transport. Reject it before hydration or hooks.
+        if !shape.browser_integers_in_range(path.segments(), value) {
+            return Err(protocol(Error::Snapshot));
+        }
         let field_shape = (field.shape)();
         if path.segments().len() == 1
             && field_shape.is_form()
