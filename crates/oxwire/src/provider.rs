@@ -376,7 +376,7 @@ impl Runtime {
     pub(crate) fn release(&self, name: &str, component: &Registration) -> String {
         // Reject snapshots signed before mount attribute provenance was enforced.
         let release = format!(
-            "o4-{}-{}-p{}",
+            "o5-{}-{}-p{}",
             self.config.release,
             component.release,
             crate::PERSISTED_FORMAT

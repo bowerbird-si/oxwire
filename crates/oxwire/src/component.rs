@@ -1546,6 +1546,7 @@ fn resolved_listeners<T: Component>(state: &T) -> Result<Vec<(String, Listener<T
         declarations.insert(pattern.into(), Listener::Attributed(action));
     }
     let mut listeners = indexmap::IndexMap::new();
+    let mut storage = None;
     for (pattern, listener) in declarations {
         let mut name = String::new();
         let mut rest = pattern.as_str();
@@ -1562,7 +1563,7 @@ fn resolved_listeners<T: Component>(state: &T) -> Result<Vec<(String, Listener<T
                 Value::Number(value) => name.push_str(&value.to_string()),
                 Value::Bool(true) => name.push('1'),
                 Value::Bool(false) => {}
-                Value::Null if event_array_entry::<T>(&path) => {}
+                Value::Null if event_array_entry(state, &path, &mut storage)? => {}
                 _ => return Err(protocol(Error::Dehydrate)),
             }
             rest = tail;
@@ -1575,22 +1576,75 @@ fn resolved_listeners<T: Component>(state: &T) -> Result<Vec<(String, Listener<T
 
 // Illuminate data_get uses isset on object properties and array_key_exists
 // on arrays. A successful Wire read has already established that the key exists.
-fn event_array_entry<T: Component>(path: &[&str]) -> bool {
+fn event_array_entry<T: Component>(state: &T, path: &[&str], storage: &mut Option<Value>) -> Result<bool> {
     use oxwire_core::__private::{OrderedKind, Shape};
 
-    let Some((_, parent)) = path.split_last().filter(|(_, parent)| !parent.is_empty()) else {
-        return false;
-    };
-    let Some(mut shape) = T::shape().shape_at(parent) else {
-        return false;
-    };
-    while let Shape::Option(inner) = shape {
-        shape = inner();
+    fn unwrap(mut shape: Shape) -> Shape {
+        while let Shape::Option(inner) | Shape::Tagged { inner, .. } = shape {
+            shape = inner();
+        }
+        shape
     }
-    matches!(
-        shape,
-        Shape::List(_) | Shape::Map(_) | Shape::OrderedMap(_) | Shape::Ordered(OrderedKind::Array, _)
-    )
+
+    fn entry<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
+        match value {
+            Value::Array(values) => values.as_slice().get(key.parse::<usize>().ok()?),
+            Value::Object(object) => object.get(key),
+            _ => None,
+        }
+    }
+
+    let Some((_, parent)) = path.split_last().filter(|(_, parent)| !parent.is_empty()) else {
+        return Ok(false);
+    };
+    let shape = T::shape();
+    if let Some(parent) = shape.shape_at(parent)
+        && !matches!(unwrap(parent), Shape::Dynamic)
+    {
+        return Ok(matches!(
+            unwrap(parent),
+            Shape::List(_)
+                | Shape::Map(_)
+                | Shape::OrderedMap(_)
+                | Shape::Ordered(OrderedKind::Array | OrderedKind::Collection(_), _)
+        ));
+    }
+    // A plain Wire read erases the PHP container kind. Consult the typed
+    // storage representation only for dynamic entries, at most once per pass.
+    let mut shape = unwrap(shape);
+    let mut rest = parent;
+    while !matches!(shape, Shape::Dynamic) {
+        let Some((key, tail)) = rest.split_first() else {
+            return Ok(false);
+        };
+        let Some(next) = shape.shape_at(&[key]) else {
+            return Ok(false);
+        };
+        shape = unwrap(next);
+        rest = tail;
+    }
+    if storage.is_none() {
+        *storage = Some(state.snapshot_value().map_err(|_| protocol(Error::Dehydrate))?);
+    }
+    let Some(dynamic) = parent[..parent.len() - rest.len()].iter().try_fold(
+        storage.as_ref().ok_or_else(|| protocol(Error::Dehydrate))?,
+        |value, key| entry(value, key),
+    ) else {
+        return Ok(false);
+    };
+    let Some(container) = rest
+        .iter()
+        .try_fold(dynamic, |value, key| match value.get("kind")?.as_str()? {
+            "Array" | "Collection" | "Object" => entry(value.get("value")?, key),
+            _ => None,
+        })
+    else {
+        return Ok(false);
+    };
+    Ok(matches!(
+        container.get("kind").and_then(Value::as_str),
+        Some("Array" | "Collection")
+    ))
 }
 
 type InputValidator = fn(&[&str], Option<&Value>) -> std::result::Result<(), crate::PathError>;

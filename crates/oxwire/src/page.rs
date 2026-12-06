@@ -1,6 +1,6 @@
 use std::{
     cell::RefCell,
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     future::Future,
     sync::{
         Arc, OnceLock,
@@ -732,6 +732,7 @@ struct Mount {
     key: Option<String>,
     props: Props,
     template_attributes: bool,
+    forwarded: BTreeSet<String>,
     slots: LayoutSlots,
     page: Option<PageLoad>,
 }
@@ -987,16 +988,26 @@ fn render_tag(
     mut props: Props,
     slot: String,
     template_attributes: bool,
+    forwarded: BTreeSet<String>,
     request: &RequestContext<'_>,
 ) -> oxblade::error::Result<String> {
+    let valid = |prop: &String| {
+        valid_mount_prop_name(prop) && (name != "dynamic-component" || !prop.eq_ignore_ascii_case("is"))
+    };
+    if !forwarded.iter().all(valid) || (!template_attributes && !props.keys().all(valid)) {
+        return Err(blade_error(
+            "evaluated Oxwire mount maps accept only declared props",
+        ));
+    }
     let name = tag_name(name, &mut props)?;
-    inline::tag(name, props, slot, template_attributes, request)
+    inline::tag(name, props, slot, template_attributes, forwarded, request)
 }
 
-// Oxblade's prefix callback gets a merged bag, without the origin of each
-// key. Admit attribute forwarding only for openers built entirely from
-// named attributes. The request-local marker cannot come from component data.
+// Oxblade merges named and forwarded attributes before calling us. Carry an
+// authenticated list of forwarded names through that merge, leaving all the
+// actual values and their merge precedence to Oxblade.
 const TEMPLATE_ATTRIBUTE_MARKER: &str = "oxwire-static-attributes";
+const FORWARDED_ATTRIBUTE_PREFIX: &str = "oxwire-forwarded-attributes-";
 
 fn mark_template_attributes(source: &str, table: &oxblade::lexer::DirectiveTable) -> String {
     use oxblade::{
@@ -1019,22 +1030,114 @@ fn mark_template_attributes(source: &str, table: &oxblade::lexer::DirectiveTable
         // Parse just this opener with the same attribute grammar as Oxblade.
         tag.self_closing = true;
         let parsed = oxblade::parser::parse_tokens(file, source, &[token], Vec::new());
-        if parsed.errors.is_empty()
-            && let [node] = &parsed.template.nodes[..]
-            && let NodeKind::Component(component) = &node.kind
-            && component.attributes.iter().all(|attr| match &attr.kind {
-                ComponentAttrKind::Bound { name, .. } => name != "attributes",
-                ComponentAttrKind::Spread(_) => false,
-                _ => true,
-            })
-        {
-            marked.insert_str(
-                offset,
-                r#" :oxwire-static-attributes="oxwireTemplateAttributeProof()" "#,
-            );
+        if !parsed.errors.is_empty() {
+            continue;
         }
+        let [node] = &parsed.template.nodes[..] else {
+            continue;
+        };
+        let NodeKind::Component(component) = &node.kind else {
+            continue;
+        };
+        let spreads = component
+            .attributes
+            .iter()
+            .rev()
+            .filter_map(|attr| match &attr.kind {
+                ComponentAttrKind::Bound { name, value } if name == "attributes" => Some((attr, value)),
+                ComponentAttrKind::Spread(expr) => Some((attr, expr)),
+                _ => None,
+            })
+            .map(|(attr, expr)| Some((attr, expr.span.slice(source)?)))
+            .collect::<Option<Vec<_>>>();
+        let Some(spreads) = spreads else { continue };
+        for (index, (attr, expr)) in spreads.iter().enumerate() {
+            let wrapped = format!("{{{{ oxwireForwardedAttributes(({expr}), {index}) }}}}");
+            marked.replace_range(attr.span.start as usize..attr.span.end as usize, &wrapped);
+        }
+        let count = spreads.len();
+        marked.insert_str(
+            offset,
+            &format!(r#" :{TEMPLATE_ATTRIBUTE_MARKER}="oxwireTemplateAttributeProof({count})" "#),
+        );
     }
     marked
+}
+
+fn forwarded_attributes<'a>(args: &[BladeValue<'a>]) -> oxblade::error::Result<BladeValue<'a>> {
+    use oxblade::{
+        encode::{ArrayKey, JsonKind},
+        value::Arg,
+    };
+
+    let [BladeValue::Object(bag), BladeValue::Int(index)] = args else {
+        return Err(blade_error("Oxwire spread requires an attribute bag"));
+    };
+    let JsonKind::Array(entries) = bag.json_kind() else {
+        return Err(blade_error("Oxwire spread requires an attribute bag"));
+    };
+    let mut names = Vec::new();
+    for (name, _) in entries {
+        let ArrayKey::String(name) = name else {
+            return Err(blade_error(
+                "evaluated Oxwire mount maps accept only declared props",
+            ));
+        };
+        let name = std::str::from_utf8(name)
+            .ok()
+            .filter(|name| valid_mount_prop_name(name))
+            .ok_or_else(|| blade_error("evaluated Oxwire mount maps accept only declared props"))?;
+        names.push(name);
+    }
+    let proof = FRAME
+        .try_with(|frame| format!("{}:{}", frame.borrow().budget.nonce, names.join(",")))
+        .map_err(|_| blade_error("Oxwire tags require its web middleware"))?;
+    bag.method(
+        "offset_set",
+        vec![
+            Arg::Value(BladeValue::string(format!("{FORWARDED_ATTRIBUTE_PREFIX}{index}"))),
+            Arg::Value(BladeValue::string(proof)),
+        ],
+    )
+    .ok_or_else(|| blade_error("Oxwire spread requires an attribute bag"))?
+}
+
+fn template_attribute_proof(props: &mut Props) -> oxblade::error::Result<(bool, BTreeSet<String>)> {
+    let Some(proof) = props.shift_remove(TEMPLATE_ATTRIBUTE_MARKER) else {
+        return Ok((false, BTreeSet::new()));
+    };
+    FRAME
+        .try_with(|frame| {
+            let frame = frame.borrow();
+            let nonce = frame.budget.nonce.as_str();
+            let invalid = || blade_error("invalid Oxwire mount attribute provenance");
+            let count = proof
+                .as_str()
+                .and_then(|proof| proof.split_once(':'))
+                .filter(|(token, _)| *token == nonce)
+                .and_then(|(_, count)| count.parse::<usize>().ok())
+                .filter(|count| *count <= props.len())
+                .ok_or_else(invalid)?;
+            let mut forwarded = BTreeSet::new();
+            for index in 0..count {
+                let proof = props.shift_remove(&format!("{FORWARDED_ATTRIBUTE_PREFIX}{index}"));
+                let names = proof
+                    .as_ref()
+                    .and_then(Value::as_str)
+                    .and_then(|proof| proof.split_once(':'))
+                    .filter(|(token, _)| *token == nonce)
+                    .map(|(_, names)| names)
+                    .ok_or_else(invalid)?;
+                forwarded.extend(
+                    names
+                        .split(',')
+                        .filter(|name| !name.is_empty())
+                        .map(str::to_owned),
+                );
+            }
+            Ok((true, forwarded))
+        })
+        .map_err(|_| blade_error("Oxwire tags require its web middleware"))?
 }
 
 fn blade_value(value: &BladeValue<'_>) -> oxblade::error::Result<Value> {
@@ -1286,12 +1389,16 @@ fn try_extensions(
         )
         .helper(
             "oxwireTemplateAttributeProof",
-            Arc::new(|_| {
+            Arc::new(|args| {
+                let [BladeValue::Int(count)] = args else {
+                    return Err(blade_error("invalid Oxwire mount attribute provenance"));
+                };
                 FRAME
-                    .try_with(|frame| BladeValue::string(frame.borrow().budget.nonce.clone()))
+                    .try_with(|frame| BladeValue::string(format!("{}:{count}", frame.borrow().budget.nonce)))
                     .map_err(|_| blade_error("Oxwire tags require its web middleware"))
             }),
         )
+        .helper("oxwireForwardedAttributes", Arc::new(forwarded_attributes))
         .tag_namespace("oxwire", "oxwire")?
         .component_prefix("oxwire", |_, name, context, output| {
             if name == "layout-slot" {
@@ -1344,17 +1451,13 @@ fn try_extensions(
             if context.plain_text() {
                 return Err(blade_error("Oxwire mounts require HTML views"));
             }
-            let proof = props.shift_remove(TEMPLATE_ATTRIBUTE_MARKER);
-            let template_attributes = FRAME
-                .try_with(|frame| {
-                    proof.as_ref().and_then(Value::as_str) == Some(frame.borrow().budget.nonce.as_str())
-                })
-                .unwrap_or(false);
+            let (template_attributes, forwarded) = template_attribute_proof(&mut props)?;
             let html = render_tag(
                 name,
                 props,
                 context.slots().text("slot"),
                 template_attributes,
+                forwarded,
                 context.request(),
             )?;
             oxblade_laravel::RenderedView::Html(Html::raw(html)).write_to(output)?;
@@ -1369,7 +1472,14 @@ fn try_extensions(
                     _ => return Err(blade_error("Oxwire directive props must be an object")),
                 },
             };
-            output.raw(&render_tag(name, props, String::new(), false, context.request())?)
+            output.raw(&render_tag(
+                name,
+                props,
+                String::new(),
+                false,
+                BTreeSet::new(),
+                context.request(),
+            )?)
         })?
         .directive_fn("oxwireStyles", move |_, output, _| {
             FRAME
@@ -1631,6 +1741,11 @@ impl Render<'_> {
             cx.reactive_values = reactive_values(instance.as_ref(), &memo.props)?;
         }
         if item.template_attributes {
+            item.props.retain(|name, _| !item.forwarded.contains(name));
+            if placeholder.is_some() && !item.forwarded.is_empty() {
+                memo.extra
+                    .insert("forwardedMountProps".into(), json!(item.forwarded));
+            }
             keep_scalar_attributes(&mut memo, &mut cx, item.props);
         } else if placeholder.is_some() {
             // The lazy container keeps mount values, not permission to turn
@@ -2326,17 +2441,20 @@ fn strip_slot_content(memo: &mut Memo) {
 
 // Evaluated maps can supply values for declared fields and mount parameters,
 // but cannot supply mount controls or anything that might be emitted as markup.
+fn valid_mount_prop_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+        && !["key", "lazy", "defer", TEMPLATE_ATTRIBUTE_MARKER]
+            .iter()
+            .any(|reserved| name.eq_ignore_ascii_case(reserved))
+        && !name.to_ascii_lowercase().starts_with(FORWARDED_ATTRIBUTE_PREFIX)
+}
+
 fn declared_mount_prop(registration: &Registration, name: &str) -> bool {
     use oxwire_core::__private::Shape;
 
-    if name.is_empty()
-        || !name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
-        || matches!(name, "key" | "lazy" | "defer")
-    {
-        return false;
-    }
     (registration.mount_args)().contains(&name)
         || matches!((registration.shape)(), Shape::Struct { fields, .. }
             if fields.iter().any(|field| !matches!((field.shape)(), Shape::Skip)
