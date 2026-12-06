@@ -10,6 +10,8 @@ mod cart;
 mod checkout;
 #[path = "counter-fixtures/events.rs"]
 mod events;
+#[path = "counter-fixtures/islands.rs"]
+mod islands;
 #[path = "counter-fixtures/layout-stack.rs"]
 mod layout_stack;
 #[path = "counter-fixtures/lazy-fixture.rs"]
@@ -98,7 +100,14 @@ async fn serve() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let app = Application::configure()
         .replace_env(Env::default())
         .with_env("APP_ENV", "production")
-        .with_env("APP_DEBUG", "false")
+        .with_env(
+            "APP_DEBUG",
+            if std::env::var_os("OXWIRE_FIXTURE_DEBUG").is_some() {
+                "true"
+            } else {
+                "false"
+            },
+        )
         .with_env("SESSION_DRIVER", "memory")
         .with_env("APP_URL", &origin)
         // Public key for this loopback-only browser fixture. Never use it in an app.
@@ -232,6 +241,7 @@ async fn serve() -> std::result::Result<(), Box<dyn std::error::Error>> {
                     ("/events", "counter-fixture::events-page"),
                     ("/blade-effects", "counter-fixture::blade-effects-page"),
                     ("/layout-stacks", "counter-fixture::layout-stacks-page"),
+                    ("/islands-inline", "counter-fixture::islands-inline-page"),
                     ("/nesting", "counter-fixture::nesting-page"),
                     ("/lazy", "counter-fixture::lazy-page"),
                     ("/model", "counter-fixture::model-page"),

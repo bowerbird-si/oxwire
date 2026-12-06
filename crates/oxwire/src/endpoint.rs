@@ -275,6 +275,21 @@ async fn process_update(
         lazy_mounts.push(lazy.map(|(props, _)| (props, original_route)));
     }
     validate_bundle(&verified).map_err(protocol)?;
+    // Reserve the protocol method now. Never call application actions or fall back
+    // to a full component render for an authenticated selected-region request.
+    for (snapshot, update) in verified.iter().zip(&input.components) {
+        for call in &update.calls {
+            if call.method == "__lazyLoadIsland" {
+                let memo = snapshot.memo();
+                let target = crate::islands::validate_load(runtime.keys()?, memo, call).map_err(protocol)?;
+                for (index, occurrence) in memo.islands.iter().enumerate() {
+                    if occurrence["name"].as_str() == Some(target) {
+                        runtime.islands.get(memo, index).map_err(protocol)?;
+                    }
+                }
+            }
+        }
+    }
     let order = render_order(&verified)?;
 
     let render = Render {
@@ -459,6 +474,11 @@ async fn process_update(
             }
             instance.hook(Lifecycle::Updated(path), &mut cx).await?;
         }
+        let mut retained: BTreeMap<_, _> = snapshot
+            .retained_children()
+            .map(|(key, child)| (key.to_owned(), child.clone()))
+            .collect();
+        let mut morphs = indexmap::IndexMap::<String, crate::Island>::new();
         let calls = component.calls;
         let mut returns = Vec::with_capacity(calls.len());
         let mut all_renderless = !calls.is_empty();
@@ -468,9 +488,11 @@ async fn process_update(
                 .get("renderless")
                 .and_then(serde_json::Value::as_bool)
                 == Some(true);
-            let is_json = (entry.methods)()
-                .iter()
-                .any(|spec| spec.json && spec.name == call.method);
+            let target = crate::islands::target(&call, &memo);
+            let is_json = call.method != "__lazyLoadIsland"
+                && (entry.methods)()
+                    .iter()
+                    .any(|spec| spec.json && spec.name == call.method);
             let result = if is_json {
                 // Both the static table and authenticated snapshot must declare JSON.
                 if !["json", "async"].iter().all(|key| {
@@ -522,7 +544,7 @@ async fn process_update(
                 }
             } else {
                 match call.method.as_str() {
-                    "$refresh" | "$commit" | "$sync" | "$set" => serde_json::Value::Null,
+                    "$refresh" | "$commit" | "$sync" | "$set" | "__lazyLoadIsland" => serde_json::Value::Null,
                     "__lazyLoad" if memo.extra.get("lazyLoaded") == Some(&Value::Bool(true)) => {
                         serde_json::Value::Null
                     }
@@ -537,11 +559,45 @@ async fn process_update(
             };
             all_renderless &= cx.call_renderless;
             returns.push(result);
+            let mut islands = std::mem::take(&mut cx.island_calls);
+            if let Some(target) = target.filter(|_| !cx.call_renderless && !is_json) {
+                cx.skip_render();
+                if target.mode == crate::IslandMode::Morph {
+                    morphs
+                        .entry(target.name.clone())
+                        .and_modify(|saved| saved.mount |= target.mount)
+                        .or_insert(target);
+                } else {
+                    islands.push(target);
+                }
+            }
+            if !islands.is_empty() && !removed_by_parent {
+                instance = render.render_islands(
+                    runtime.clone(),
+                    entry,
+                    instance,
+                    &mut cx,
+                    &mut memo,
+                    &mut retained,
+                    islands,
+                )?;
+            }
         }
-        let retained: BTreeMap<_, _> = snapshot
-            .retained_children()
-            .map(|(key, child)| (key.to_owned(), child.clone()))
-            .collect();
+        let islands = std::mem::take(&mut cx.island_calls);
+        if !islands.is_empty() && !removed_by_parent {
+            instance = render.render_islands(
+                runtime.clone(),
+                entry,
+                instance,
+                &mut cx,
+                &mut memo,
+                &mut retained,
+                islands,
+            )?;
+        }
+        if removed_by_parent {
+            morphs.clear();
+        }
         if all_renderless || removed_by_parent {
             cx.skip_render();
         }
@@ -553,6 +609,7 @@ async fn process_update(
             &mut memo,
             retained,
             lazy_mounted,
+            morphs.into_values(),
         )?;
         if html.is_some() {
             for (key, old) in &snapshot.memo().kids {
@@ -590,12 +647,23 @@ async fn process_update(
         .into_iter()
         .collect::<Option<Vec<_>>>()
         .ok_or_else(|| protocol(Error::Child))?;
-    let mut assets = serde_json::Map::new();
+    let mut assets = render.budget.take_stream_assets()?;
     for component in &mut components {
-        if let ComponentResponse::Updated { effects, .. } = component
-            && let Some(html) = &mut effects.html
-        {
-            render.budget.drain_assets(html, &mut assets)?;
+        if let ComponentResponse::Updated { effects, .. } = component {
+            if let Some(html) = &mut effects.html {
+                render.budget.drain_assets(html, &mut assets)?;
+            }
+            if let Some(fragments) = effects
+                .extra
+                .get_mut("islandFragments")
+                .and_then(Value::as_array_mut)
+            {
+                for fragment in fragments {
+                    if let Value::String(html) = fragment {
+                        render.budget.drain_assets(html, &mut assets)?;
+                    }
+                }
+            }
         }
     }
     // serde_json's ordered map preserves the order in which the assets were

@@ -378,6 +378,8 @@ async function record(bundle) {
         await page.evaluate(({ name, filename }) => new Promise(resolve => {
           window.Livewire.first().$removeUpload(name, filename, resolve);
         }), { name: step.removeUpload, filename: dispatched.params.tmpFilenames[0] });
+      } else if ('scroll' in step) {
+        await page.locator(step.scroll).scrollIntoViewIfNeeded();
       } else if ('click' in step) {
         await page.locator(step.click).click();
       } else if ('invoke' in step) {

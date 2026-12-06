@@ -1,5 +1,12 @@
 # Islands in Oxwire
 
+## Status
+
+Oxwire renders inline and selected islands through the Laravel adapter in
+oxblade 0.3.4. The selected path uses the same admitted request and shared
+Blade budget as root view renders. Cross-worker selection is pending an
+adapter capability (see [parity notes](parity.md#island-differences)).
+
 ## Context
 
 An island is a view the same Livewire component can render inline or update on its own. This is a
@@ -12,23 +19,16 @@ mounted-entry lookup and request lifecycle.
 
 ### Source and wire identity
 
-Use the path seen by Livewire's Blade compiler, not the oxblade logical name. Map renamed and
-generated sources to their equivalent paths, including generated component views and strings that
-Laravel materializes as files. If the oracle has no path, use the decimal `crc32` of the input bytes
-at the island pass. The token is the first eight lowercase hex characters of
-`md5(Str::after(signature, base_path()))`, a hyphen, and the one-based island opener ordinal. Count
-nested island openers in source order. Other region kinds do not count.
-[Precompiler][prepass], [path hash][hash], [string views][strings].
+Livewire uses a short source-path hash and a one-based island ordinal. Oxwire
+uses the opaque `DirectiveContext::site().key()` of a compiler-inserted
+directive at the island opener. The key is stable per defining source revision
+and position. The unchanged client uses tokens to pair and find DOM markers,
+not to interpret their spelling. Conformance normalizes them consistently.
+The wire token is never the engine selection.
 
-The island-only statement pass runs before Blade masks `@verbatim`. It sets aside Blade comments
-and consumes foreign directive statements, then restores them. It extracts nested islands
-inside out. For example, put one balanced island pair in a Blade comment, a second in a
-`@verbatim` block, and a third in normal markup. The comment contributes no ordinal, the
-verbatim pair consumes ordinal 1, and the island in normal markup gets `-2`. A lazy body callback
-can't see either masked pair or reproduce the rewrite inside verbatim. Keep this pass in Oxwire
-using the existing pre-mask `prepare_source` stage, not the masked `precompiler` or the normal
-lexer. Keep source origin mappings for rewrites. The wire token is never the engine selection.
-[Island statement pass][scan], [foreign directive handling][statements].
+Oxwire's compatibility pass runs after protecting verbatim and comments.
+It does not reproduce Livewire's pre-mask rewrite of islands inside verbatim.
+Those bytes remain literal in Oxwire.
 
 ### Entry and scope
 
@@ -59,16 +59,12 @@ non-null content bypasses the view and its hooks altogether. [Generated prologue
 Register `@placeholder … @endplaceholder` as a lazy block directive. It uses the effective
 placeholder mode in `RegionState`, derived from `isset(__placeholder)` after the prologue overlays.
 In normal mode, skip the body and continue. In placeholder mode, keep prefix bytes, locals and
-effects, render and emit the first reached placeholder capture, then return
-`Exit::CompleteRegion`. If markers exist but none is reached, ordinary control flow continues.
+effects, render and emit the first reached placeholder capture, then call
+`DirectiveContext::complete_region()`. If markers exist but none is reached, ordinary control flow continues.
 If there is no placeholder, check at the start of the region body, after the prologue, and emit the
 effective placeholder value and complete without running authored body code. The usual mount
 sentinel is the empty string. Oxwire can insert that check as a package-owned block in prepared
-source. Keep absence detection in the compatibility pass, after nested island extraction.
-Livewire's check and replacements operate on literal bytes. For example,
-`@placeholderSuffix … @endplaceholderSuffix` is rewritten into a placeholder with leftover
-`Suffix` bytes, not two unrelated directives. Cover literal matches at the source stage rather
-than teaching the block hook to rewrite text.
+source. The compatibility pass tracks exact placeholder directives in each owning island, excluding nested island bodies.
 [Placeholder extraction][placeholder].
 
 At mount, `skip` wins and emits the placeholder without a trigger. Otherwise `lazy` wins over
@@ -93,14 +89,18 @@ target adds no island render and does not suppress the ordinary update. An unmou
 is not a target. [Snapshot verification][verify], [target check][calls], [memo][memo].
 
 Bind each authenticated mounted occurrence to a private selection of trusted loader key, full
-source revision hash, region kind and entry. Store the binding server-side or resolve it through a
-trusted manifest for that component. A generated or string source must reopen on a cold worker
-through an Oxwire loader that wraps the app loader and serves the source under a reserved key.
-Do not take a key, path, ordinal or source revision from the request or select a view globally by
-wire name or short hash. An ambiguous, missing or stale binding fails closed unless a trusted
-mapping proves the same entry in the current revision. Never silently retarget by ordinal after
-an edit. This is an Oxwire trust rule, not a copy of the oracle's token-based file lookup.
-[Oracle lookup and regeneration][lookup].
+source revision hash, region kind and entry. Oxwire records a separate binding ID in the signed memo
+for each occurrence and stores only `Region::bound_selection()` in the worker's bounded registry.
+For inline strings, the registry holds the trusted source under the Oxwire reserved view key.
+Never take a loader key, path, ordinal or source revision from the browser, and never resolve a
+view globally from a name or short hash. An ambiguous, missing or stale binding fails closed.
+The adapter currently requires worker affinity and pre-registered defining loader keys. It has no
+trusted compile-only API to re-mint a selection on a cold worker.
+
+Before running a lazy call, validate its MAC, snapshot membership and the mounted bindings for
+the requested group. Consume matching grants in the next snapshot. An older valid snapshot is
+still replayable under the normal snapshot rules. Only a granted occurrence enters the mount
+path when its group resumes. Other occurrences in the group render normally.
 
 The defining view selects the source, not the owning component. For an island in a slot, use the
 slot's defining caller source. A Blade component view can define islands of its own. In each
@@ -135,13 +135,20 @@ case, the active Livewire component still supplies the mount state, scope and ef
 
 ## Test plan
 
+The `islands-inline` browser case runs both pinned bundles and covers root
+preservation, nesting, `with`, `always`, `skip`, lazy/defer resume, append and
+prepend, polling, unknown targets, runtime overlays and streamed fragments.
+Rust tests independently exercise grant validation and reject unbound and
+cross-engine selections. The list below also records edge coverage still
+needed beyond that browser case.
+
 Use pinned Livewire 4.4.11 on pinned Laravel 13 as the oracle. Compare exact HTML, ordered
 response and stream fixtures, action and hook traces, errors, effects and DOM updates.
 Inline/targeted equality alone is not a parity test.
 
 - Pin wire tokens for nested and same-name islands, unrelated directives, Blade comments,
   escaped directives, verbatim, source transforms, true pathless strings and materialized
-  views. Compare equivalent paths across releases and body edits.
+  views. Assert that a site token is stable within a source revision, and that edited revisions are not silently reused.
 - Count opener evaluations with a loop-local fallback and a shadowed component property.
   Cover outside-component and skipped inline paths, named options, second-pass errors and
   missing-safe reads, hook data versus outer-only data and both overlay orders.

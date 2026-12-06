@@ -30,6 +30,15 @@ impl Writer {
             .take()
     }
 
+    pub(crate) async fn island(&self, id: &str, html: &str) -> Result<()> {
+        let frame = json!({
+            "stream": true,
+            "body": {"id": id, "type": "island", "islandFragment": html},
+            "endStream": true
+        });
+        self.chunk(ascii(&frame.to_string()) + "\n").await
+    }
+
     async fn chunk(&self, chunk: String) -> Result<()> {
         self.remaining
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |remaining| {
