@@ -11,14 +11,14 @@
     "framework": "v13.39.0",
     "livewire": "v4.4.11",
     "livewireCommit": "53f6c77b796cd7eb310300875afa877cfdf86bf5",
-    "composerLockSha256": "dbc0b427444f261c1d4ad61030ecef88c44ebe2cbe87614ad39de353378238bc",
+    "composerLockSha256": "16699587bb8b318bd7d38c7f56a0e4d18786ab5695f8b71eb4b2100468209de7",
     "clock": "2026-12-04T10:00:00+00:00",
     "debug": false
   },
   "bundles": {
     "normal": {
       "assetSha384": "58df645dcf594e87a5c41c4e9351c87a6b29be42d09f9cd3aa24af008b03d7b3aa53da252c614e1f92edd48a8aaafda1",
-      "initial": "<div wire:key=\"checkout-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;form&quot;:[{&quot;email&quot;:&quot;shop@example.test&quot;,&quot;repeat&quot;:&quot;&quot;},{&quot;class&quot;:&quot;OxwireOracle\\\\CheckoutForm&quot;,&quot;s&quot;:&quot;form&quot;}],&quot;saved&quot;:0},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;checkout&quot;,&quot;path&quot;:&quot;checkout&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;checkout&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;6ef3df5dfd5acb5214c93fd30b646a4f3397b429d8d89a2453cdaa2743ff4df2&quot;}\" wire:effects=\"[]\" wire:id=\"273fdd106845612e7594\" wire:name=\"checkout\">\n    <input id=\"repeat\" wire:model.live=\"form.repeat\">\n    <button id=\"save\" type=\"button\" wire:click=\"save\">Save</button>\n    <button id=\"clear\" type=\"button\" wire:click=\"clear\">Clear errors</button>\n    <output id=\"saved\">0</output>\n    <output id=\"error\"><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></output>\n</div>\n",
+      "initial": "<div wire:key=\"checkout-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;form&quot;:[{&quot;email&quot;:&quot;shop@example.test&quot;,&quot;repeat&quot;:&quot;&quot;,&quot;items&quot;:[[[{&quot;name&quot;:&quot;Alpha&quot;},{&quot;s&quot;:&quot;arr&quot;}],[{&quot;name&quot;:&quot;Beta&quot;},{&quot;s&quot;:&quot;arr&quot;}]],{&quot;s&quot;:&quot;arr&quot;}],&quot;boots&quot;:1,&quot;changed&quot;:&quot;&quot;},{&quot;class&quot;:&quot;OxwireOracle\\\\CheckoutForm&quot;,&quot;s&quot;:&quot;form&quot;}],&quot;saved&quot;:0,&quot;title&quot;:&quot;Starter&quot;},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;checkout&quot;,&quot;path&quot;:&quot;checkout&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;checkout&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;87d8322c70a35970233791723ee510982f924cc02e6be2f4fa3ed35e2b2d6af6&quot;}\" wire:effects=\"[]\" wire:id=\"273fdd106845612e7594\" wire:name=\"checkout\">\n    <input id=\"repeat\" wire:model.live=\"form.repeat\">\n    <button id=\"save\" type=\"button\" wire:click=\"save\">Save</button>\n    <button id=\"clear\" type=\"button\" wire:click=\"clear\">Clear errors</button>\n    <output id=\"saved\">0</output>\n    <output id=\"error\"><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></output>\n</div>\n",
       "updates": [
         {
           "request": {
@@ -31,7 +31,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"6ef3df5dfd5acb5214c93fd30b646a4f3397b429d8d89a2453cdaa2743ff4df2\"}",
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"\",\"items\":[[[{\"name\":\"Alpha\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":1,\"changed\":\"\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"87d8322c70a35970233791723ee510982f924cc02e6be2f4fa3ed35e2b2d6af6\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -49,7 +49,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"form.repeat\":[\"Confirm your email.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"3f24bd1622eff30a12af7bd55ce58fd978142823ab0e1434209a96a88b3dc6fc\"}",
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"\",\"items\":[[[{\"name\":\"Alpha\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":2,\"changed\":\"\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"form.repeat\":[\"Confirm your email.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"548d26ca82925c17d5775203c82711fe2953e6bb28d4399546006f13e6155846\"}",
                   "effects": {
                     "returns": [
                       null
@@ -73,7 +73,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"form.repeat\":[\"Confirm your email.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"3f24bd1622eff30a12af7bd55ce58fd978142823ab0e1434209a96a88b3dc6fc\"}",
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"\",\"items\":[[[{\"name\":\"Alpha\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":2,\"changed\":\"\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"form.repeat\":[\"Confirm your email.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"548d26ca82925c17d5775203c82711fe2953e6bb28d4399546006f13e6155846\"}",
                   "updates": {
                     "form.repeat": "wrong"
                   },
@@ -95,7 +95,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"wrong\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"form.repeat\":[\"The emails must match.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"4c318693252382ec7701c7c169681871af16e8102d6cfd07343d1701f99013ea\"}",
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"wrong\",\"items\":[[[{\"name\":\"Alpha\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":3,\"changed\":\"repeat\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"form.repeat\":[\"The emails must match.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"af79ac7afb454e6e277a57115074456b2d30df8423955447565a595d1b0c9b47\"}",
                   "effects": {
                     "returns": [
                       null
@@ -119,7 +119,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"wrong\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"form.repeat\":[\"The emails must match.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"4c318693252382ec7701c7c169681871af16e8102d6cfd07343d1701f99013ea\"}",
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"wrong\",\"items\":[[[{\"name\":\"Alpha\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":3,\"changed\":\"repeat\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"form.repeat\":[\"The emails must match.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"af79ac7afb454e6e277a57115074456b2d30df8423955447565a595d1b0c9b47\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -137,7 +137,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"wrong\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"c63ac78250a965c9b48fa66a62bda2827bdb8c94e1a7eb1e41a32e11997fd96c\"}",
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"wrong\",\"items\":[[[{\"name\":\"Alpha\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":4,\"changed\":\"repeat\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"8dae25bf3f9b93354899294f80a26b5f36844568501656c8039f8629821c2a29\"}",
                   "effects": {
                     "returns": [
                       null
@@ -161,7 +161,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"wrong\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"c63ac78250a965c9b48fa66a62bda2827bdb8c94e1a7eb1e41a32e11997fd96c\"}",
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"wrong\",\"items\":[[[{\"name\":\"Alpha\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":4,\"changed\":\"repeat\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"8dae25bf3f9b93354899294f80a26b5f36844568501656c8039f8629821c2a29\"}",
                   "updates": {
                     "form.repeat": "shop@example.test"
                   },
@@ -183,7 +183,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"06c51a8b640dbe2f41c0325098511dc9f706803a573a5e30af3a9dc70bbc6c0e\"}",
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\",\"items\":[[[{\"name\":\"Alpha\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":5,\"changed\":\"repeat\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"f4f53f4932cc118ef1aff516df5df6cd980b57f47f6298572c63bc2d092d0c6f\"}",
                   "effects": {
                     "returns": [
                       null
@@ -207,7 +207,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"06c51a8b640dbe2f41c0325098511dc9f706803a573a5e30af3a9dc70bbc6c0e\"}",
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\",\"items\":[[[{\"name\":\"Alpha\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":5,\"changed\":\"repeat\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"f4f53f4932cc118ef1aff516df5df6cd980b57f47f6298572c63bc2d092d0c6f\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -225,7 +225,315 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":1},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"ca89bb7a525a01fdaf7deaec77987d9336a4c48b570de3013a9ab926102f3f48\"}",
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\",\"items\":[[[{\"name\":\"Alpha\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":6,\"changed\":\"repeat\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":1,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"2f44929e35ec517d16ac70cc22ad7680ab8bb7a56065a07b99386795e25134ff\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"checkout\">\n    <input id=\"repeat\" wire:model.live=\"form.repeat\">\n    <button id=\"save\" type=\"button\" wire:click=\"save\">Save</button>\n    <button id=\"clear\" type=\"button\" wire:click=\"clear\">Clear errors</button>\n    <output id=\"saved\">1</output>\n    <output id=\"error\"><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></output>\n</div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\",\"items\":[[[{\"name\":\"Alpha\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":6,\"changed\":\"repeat\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":1,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"2f44929e35ec517d16ac70cc22ad7680ab8bb7a56065a07b99386795e25134ff\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "pick",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\",\"items\":[[[{\"name\":\"Alpha\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":7,\"changed\":\"repeat\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":1,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"fc8b9f077498d71ec1e56b57adba16b75f20e738a9a027b54f6155098ba63bee\"}",
+                  "effects": {
+                    "returns": [
+                      {
+                        "items": {
+                          "1": {
+                            "name": "Override"
+                          }
+                        }
+                      }
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"checkout\">\n    <input id=\"repeat\" wire:model.live=\"form.repeat\">\n    <button id=\"save\" type=\"button\" wire:click=\"save\">Save</button>\n    <button id=\"clear\" type=\"button\" wire:click=\"clear\">Clear errors</button>\n    <output id=\"saved\">1</output>\n    <output id=\"error\"><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></output>\n</div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\",\"items\":[[[{\"name\":\"Alpha\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":7,\"changed\":\"repeat\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":1,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"fc8b9f077498d71ec1e56b57adba16b75f20e738a9a027b54f6155098ba63bee\"}",
+                  "updates": {
+                    "form.items.0.name": ""
+                  },
+                  "calls": [
+                    {
+                      "method": "$set",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\",\"items\":[[[{\"name\":\"\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":8,\"changed\":\"items.0.name\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":1,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"form.items.0.name\":[\"The item name field is required.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"4a26ac5b9a0364be3d627a3d49070ca0e6e84f8fb441c7acfeb984f9f89ece05\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"checkout\">\n    <input id=\"repeat\" wire:model.live=\"form.repeat\">\n    <button id=\"save\" type=\"button\" wire:click=\"save\">Save</button>\n    <button id=\"clear\" type=\"button\" wire:click=\"clear\">Clear errors</button>\n    <output id=\"saved\">1</output>\n    <output id=\"error\"><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></output>\n</div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\",\"items\":[[[{\"name\":\"\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":8,\"changed\":\"items.0.name\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":1,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"form.items.0.name\":[\"The item name field is required.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"4a26ac5b9a0364be3d627a3d49070ca0e6e84f8fb441c7acfeb984f9f89ece05\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "set_bag",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\",\"items\":[[[{\"name\":\"\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":9,\"changed\":\"items.0.name\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":1,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"title\":[\"Title kept.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"1bb33ac4e39da01f76c6ff755c5abd6b979a24161df55ad2651e5698f17bd730\"}",
+                  "effects": {
+                    "returns": [
+                      "Title kept."
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"checkout\">\n    <input id=\"repeat\" wire:model.live=\"form.repeat\">\n    <button id=\"save\" type=\"button\" wire:click=\"save\">Save</button>\n    <button id=\"clear\" type=\"button\" wire:click=\"clear\">Clear errors</button>\n    <output id=\"saved\">1</output>\n    <output id=\"error\"><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></output>\n</div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\",\"items\":[[[{\"name\":\"\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":9,\"changed\":\"items.0.name\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":1,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"title\":[\"Title kept.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"1bb33ac4e39da01f76c6ff755c5abd6b979a24161df55ad2651e5698f17bd730\"}",
+                  "updates": {
+                    "title": "A"
+                  },
+                  "calls": [
+                    {
+                      "method": "$set",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\",\"items\":[[[{\"name\":\"\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":10,\"changed\":\"items.0.name\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":1,\"title\":\"A\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"title\":[\"Lengthen the order title.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"26a07e323638da5d936f9391c6046409ce5c8c4d42528025602930c6d0b02301\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"checkout\">\n    <input id=\"repeat\" wire:model.live=\"form.repeat\">\n    <button id=\"save\" type=\"button\" wire:click=\"save\">Save</button>\n    <button id=\"clear\" type=\"button\" wire:click=\"clear\">Clear errors</button>\n    <output id=\"saved\">1</output>\n    <output id=\"error\"><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></output>\n</div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\",\"items\":[[[{\"name\":\"\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":10,\"changed\":\"items.0.name\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":1,\"title\":\"A\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"title\":[\"Lengthen the order title.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"26a07e323638da5d936f9391c6046409ce5c8c4d42528025602930c6d0b02301\"}",
+                  "updates": {
+                    "title": "Starter"
+                  },
+                  "calls": [
+                    {
+                      "method": "$set",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\",\"items\":[[[{\"name\":\"\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":11,\"changed\":\"items.0.name\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":1,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"7c9865c10e1e03f7b9fe6fda3882cc5360bceb044f5eda91d6e6e3cdea41cd77\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"checkout\">\n    <input id=\"repeat\" wire:model.live=\"form.repeat\">\n    <button id=\"save\" type=\"button\" wire:click=\"save\">Save</button>\n    <button id=\"clear\" type=\"button\" wire:click=\"clear\">Clear errors</button>\n    <output id=\"saved\">1</output>\n    <output id=\"error\"><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></output>\n</div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\",\"items\":[[[{\"name\":\"\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":11,\"changed\":\"items.0.name\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":1,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"7c9865c10e1e03f7b9fe6fda3882cc5360bceb044f5eda91d6e6e3cdea41cd77\"}",
+                  "updates": {
+                    "form.items.0.name": "Alpha"
+                  },
+                  "calls": [
+                    {
+                      "method": "$set",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\",\"items\":[[[{\"name\":\"Alpha\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":12,\"changed\":\"items.0.name\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":1,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"df2056c3e6352a6ee120bf57afb85238949e8357842229d43c7fb90d935e3928\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"checkout\">\n    <input id=\"repeat\" wire:model.live=\"form.repeat\">\n    <button id=\"save\" type=\"button\" wire:click=\"save\">Save</button>\n    <button id=\"clear\" type=\"button\" wire:click=\"clear\">Clear errors</button>\n    <output id=\"saved\">1</output>\n    <output id=\"error\"><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></output>\n</div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\",\"items\":[[[{\"name\":\"Alpha\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":12,\"changed\":\"items.0.name\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":1,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"df2056c3e6352a6ee120bf57afb85238949e8357842229d43c7fb90d935e3928\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "custom",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\",\"items\":[[[{\"name\":\"Alpha\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":13,\"changed\":\"items.0.name\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":1,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"title\":[\"Order held for review.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d9cb2a2a07a5d9da2f246e69afdf724704cdb61c420f6d704a417c738ed0b008\"}",
                   "effects": {
                     "returns": [
                       null
@@ -243,7 +551,7 @@
     },
     "csp": {
       "assetSha384": "0e1f20b7010c0e642526db47fb6c56c1e59acc8c337580596423d283f30468414fd168820a47ee0fb2eedeff4793965e",
-      "initial": "<div wire:key=\"checkout-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;form&quot;:[{&quot;email&quot;:&quot;shop@example.test&quot;,&quot;repeat&quot;:&quot;&quot;},{&quot;class&quot;:&quot;OxwireOracle\\\\CheckoutForm&quot;,&quot;s&quot;:&quot;form&quot;}],&quot;saved&quot;:0},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;checkout&quot;,&quot;path&quot;:&quot;checkout&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;checkout&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;6ef3df5dfd5acb5214c93fd30b646a4f3397b429d8d89a2453cdaa2743ff4df2&quot;}\" wire:effects=\"[]\" wire:id=\"273fdd106845612e7594\" wire:name=\"checkout\">\n    <input id=\"repeat\" wire:model.live=\"form.repeat\">\n    <button id=\"save\" type=\"button\" wire:click=\"save\">Save</button>\n    <button id=\"clear\" type=\"button\" wire:click=\"clear\">Clear errors</button>\n    <output id=\"saved\">0</output>\n    <output id=\"error\"><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></output>\n</div>\n",
+      "initial": "<div wire:key=\"checkout-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;form&quot;:[{&quot;email&quot;:&quot;shop@example.test&quot;,&quot;repeat&quot;:&quot;&quot;,&quot;items&quot;:[[[{&quot;name&quot;:&quot;Alpha&quot;},{&quot;s&quot;:&quot;arr&quot;}],[{&quot;name&quot;:&quot;Beta&quot;},{&quot;s&quot;:&quot;arr&quot;}]],{&quot;s&quot;:&quot;arr&quot;}],&quot;boots&quot;:1,&quot;changed&quot;:&quot;&quot;},{&quot;class&quot;:&quot;OxwireOracle\\\\CheckoutForm&quot;,&quot;s&quot;:&quot;form&quot;}],&quot;saved&quot;:0,&quot;title&quot;:&quot;Starter&quot;},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;checkout&quot;,&quot;path&quot;:&quot;checkout&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;checkout&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;87d8322c70a35970233791723ee510982f924cc02e6be2f4fa3ed35e2b2d6af6&quot;}\" wire:effects=\"[]\" wire:id=\"273fdd106845612e7594\" wire:name=\"checkout\">\n    <input id=\"repeat\" wire:model.live=\"form.repeat\">\n    <button id=\"save\" type=\"button\" wire:click=\"save\">Save</button>\n    <button id=\"clear\" type=\"button\" wire:click=\"clear\">Clear errors</button>\n    <output id=\"saved\">0</output>\n    <output id=\"error\"><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></output>\n</div>\n",
       "updates": [
         {
           "request": {
@@ -256,7 +564,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"6ef3df5dfd5acb5214c93fd30b646a4f3397b429d8d89a2453cdaa2743ff4df2\"}",
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"\",\"items\":[[[{\"name\":\"Alpha\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":1,\"changed\":\"\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"87d8322c70a35970233791723ee510982f924cc02e6be2f4fa3ed35e2b2d6af6\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -274,7 +582,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"form.repeat\":[\"Confirm your email.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"3f24bd1622eff30a12af7bd55ce58fd978142823ab0e1434209a96a88b3dc6fc\"}",
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"\",\"items\":[[[{\"name\":\"Alpha\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":2,\"changed\":\"\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"form.repeat\":[\"Confirm your email.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"548d26ca82925c17d5775203c82711fe2953e6bb28d4399546006f13e6155846\"}",
                   "effects": {
                     "returns": [
                       null
@@ -298,7 +606,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"form.repeat\":[\"Confirm your email.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"3f24bd1622eff30a12af7bd55ce58fd978142823ab0e1434209a96a88b3dc6fc\"}",
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"\",\"items\":[[[{\"name\":\"Alpha\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":2,\"changed\":\"\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"form.repeat\":[\"Confirm your email.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"548d26ca82925c17d5775203c82711fe2953e6bb28d4399546006f13e6155846\"}",
                   "updates": {
                     "form.repeat": "wrong"
                   },
@@ -320,7 +628,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"wrong\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"form.repeat\":[\"The emails must match.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"4c318693252382ec7701c7c169681871af16e8102d6cfd07343d1701f99013ea\"}",
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"wrong\",\"items\":[[[{\"name\":\"Alpha\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":3,\"changed\":\"repeat\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"form.repeat\":[\"The emails must match.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"af79ac7afb454e6e277a57115074456b2d30df8423955447565a595d1b0c9b47\"}",
                   "effects": {
                     "returns": [
                       null
@@ -344,7 +652,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"wrong\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"form.repeat\":[\"The emails must match.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"4c318693252382ec7701c7c169681871af16e8102d6cfd07343d1701f99013ea\"}",
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"wrong\",\"items\":[[[{\"name\":\"Alpha\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":3,\"changed\":\"repeat\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"form.repeat\":[\"The emails must match.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"af79ac7afb454e6e277a57115074456b2d30df8423955447565a595d1b0c9b47\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -362,7 +670,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"wrong\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"c63ac78250a965c9b48fa66a62bda2827bdb8c94e1a7eb1e41a32e11997fd96c\"}",
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"wrong\",\"items\":[[[{\"name\":\"Alpha\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":4,\"changed\":\"repeat\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"8dae25bf3f9b93354899294f80a26b5f36844568501656c8039f8629821c2a29\"}",
                   "effects": {
                     "returns": [
                       null
@@ -386,7 +694,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"wrong\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"c63ac78250a965c9b48fa66a62bda2827bdb8c94e1a7eb1e41a32e11997fd96c\"}",
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"wrong\",\"items\":[[[{\"name\":\"Alpha\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":4,\"changed\":\"repeat\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"8dae25bf3f9b93354899294f80a26b5f36844568501656c8039f8629821c2a29\"}",
                   "updates": {
                     "form.repeat": "shop@example.test"
                   },
@@ -408,7 +716,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"06c51a8b640dbe2f41c0325098511dc9f706803a573a5e30af3a9dc70bbc6c0e\"}",
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\",\"items\":[[[{\"name\":\"Alpha\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":5,\"changed\":\"repeat\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"f4f53f4932cc118ef1aff516df5df6cd980b57f47f6298572c63bc2d092d0c6f\"}",
                   "effects": {
                     "returns": [
                       null
@@ -432,7 +740,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"06c51a8b640dbe2f41c0325098511dc9f706803a573a5e30af3a9dc70bbc6c0e\"}",
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\",\"items\":[[[{\"name\":\"Alpha\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":5,\"changed\":\"repeat\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":0,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"f4f53f4932cc118ef1aff516df5df6cd980b57f47f6298572c63bc2d092d0c6f\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -450,7 +758,315 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":1},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"ca89bb7a525a01fdaf7deaec77987d9336a4c48b570de3013a9ab926102f3f48\"}",
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\",\"items\":[[[{\"name\":\"Alpha\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":6,\"changed\":\"repeat\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":1,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"2f44929e35ec517d16ac70cc22ad7680ab8bb7a56065a07b99386795e25134ff\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"checkout\">\n    <input id=\"repeat\" wire:model.live=\"form.repeat\">\n    <button id=\"save\" type=\"button\" wire:click=\"save\">Save</button>\n    <button id=\"clear\" type=\"button\" wire:click=\"clear\">Clear errors</button>\n    <output id=\"saved\">1</output>\n    <output id=\"error\"><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></output>\n</div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\",\"items\":[[[{\"name\":\"Alpha\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":6,\"changed\":\"repeat\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":1,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"2f44929e35ec517d16ac70cc22ad7680ab8bb7a56065a07b99386795e25134ff\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "pick",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\",\"items\":[[[{\"name\":\"Alpha\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":7,\"changed\":\"repeat\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":1,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"fc8b9f077498d71ec1e56b57adba16b75f20e738a9a027b54f6155098ba63bee\"}",
+                  "effects": {
+                    "returns": [
+                      {
+                        "items": {
+                          "1": {
+                            "name": "Override"
+                          }
+                        }
+                      }
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"checkout\">\n    <input id=\"repeat\" wire:model.live=\"form.repeat\">\n    <button id=\"save\" type=\"button\" wire:click=\"save\">Save</button>\n    <button id=\"clear\" type=\"button\" wire:click=\"clear\">Clear errors</button>\n    <output id=\"saved\">1</output>\n    <output id=\"error\"><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></output>\n</div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\",\"items\":[[[{\"name\":\"Alpha\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":7,\"changed\":\"repeat\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":1,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"fc8b9f077498d71ec1e56b57adba16b75f20e738a9a027b54f6155098ba63bee\"}",
+                  "updates": {
+                    "form.items.0.name": ""
+                  },
+                  "calls": [
+                    {
+                      "method": "$set",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\",\"items\":[[[{\"name\":\"\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":8,\"changed\":\"items.0.name\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":1,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"form.items.0.name\":[\"The item name field is required.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"4a26ac5b9a0364be3d627a3d49070ca0e6e84f8fb441c7acfeb984f9f89ece05\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"checkout\">\n    <input id=\"repeat\" wire:model.live=\"form.repeat\">\n    <button id=\"save\" type=\"button\" wire:click=\"save\">Save</button>\n    <button id=\"clear\" type=\"button\" wire:click=\"clear\">Clear errors</button>\n    <output id=\"saved\">1</output>\n    <output id=\"error\"><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></output>\n</div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\",\"items\":[[[{\"name\":\"\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":8,\"changed\":\"items.0.name\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":1,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"form.items.0.name\":[\"The item name field is required.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"4a26ac5b9a0364be3d627a3d49070ca0e6e84f8fb441c7acfeb984f9f89ece05\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "set_bag",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\",\"items\":[[[{\"name\":\"\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":9,\"changed\":\"items.0.name\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":1,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"title\":[\"Title kept.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"1bb33ac4e39da01f76c6ff755c5abd6b979a24161df55ad2651e5698f17bd730\"}",
+                  "effects": {
+                    "returns": [
+                      "Title kept."
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"checkout\">\n    <input id=\"repeat\" wire:model.live=\"form.repeat\">\n    <button id=\"save\" type=\"button\" wire:click=\"save\">Save</button>\n    <button id=\"clear\" type=\"button\" wire:click=\"clear\">Clear errors</button>\n    <output id=\"saved\">1</output>\n    <output id=\"error\"><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></output>\n</div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\",\"items\":[[[{\"name\":\"\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":9,\"changed\":\"items.0.name\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":1,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"title\":[\"Title kept.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"1bb33ac4e39da01f76c6ff755c5abd6b979a24161df55ad2651e5698f17bd730\"}",
+                  "updates": {
+                    "title": "A"
+                  },
+                  "calls": [
+                    {
+                      "method": "$set",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\",\"items\":[[[{\"name\":\"\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":10,\"changed\":\"items.0.name\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":1,\"title\":\"A\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"title\":[\"Lengthen the order title.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"26a07e323638da5d936f9391c6046409ce5c8c4d42528025602930c6d0b02301\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"checkout\">\n    <input id=\"repeat\" wire:model.live=\"form.repeat\">\n    <button id=\"save\" type=\"button\" wire:click=\"save\">Save</button>\n    <button id=\"clear\" type=\"button\" wire:click=\"clear\">Clear errors</button>\n    <output id=\"saved\">1</output>\n    <output id=\"error\"><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></output>\n</div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\",\"items\":[[[{\"name\":\"\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":10,\"changed\":\"items.0.name\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":1,\"title\":\"A\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"title\":[\"Lengthen the order title.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"26a07e323638da5d936f9391c6046409ce5c8c4d42528025602930c6d0b02301\"}",
+                  "updates": {
+                    "title": "Starter"
+                  },
+                  "calls": [
+                    {
+                      "method": "$set",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\",\"items\":[[[{\"name\":\"\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":11,\"changed\":\"items.0.name\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":1,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"7c9865c10e1e03f7b9fe6fda3882cc5360bceb044f5eda91d6e6e3cdea41cd77\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"checkout\">\n    <input id=\"repeat\" wire:model.live=\"form.repeat\">\n    <button id=\"save\" type=\"button\" wire:click=\"save\">Save</button>\n    <button id=\"clear\" type=\"button\" wire:click=\"clear\">Clear errors</button>\n    <output id=\"saved\">1</output>\n    <output id=\"error\"><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></output>\n</div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\",\"items\":[[[{\"name\":\"\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":11,\"changed\":\"items.0.name\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":1,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"7c9865c10e1e03f7b9fe6fda3882cc5360bceb044f5eda91d6e6e3cdea41cd77\"}",
+                  "updates": {
+                    "form.items.0.name": "Alpha"
+                  },
+                  "calls": [
+                    {
+                      "method": "$set",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\",\"items\":[[[{\"name\":\"Alpha\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":12,\"changed\":\"items.0.name\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":1,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"df2056c3e6352a6ee120bf57afb85238949e8357842229d43c7fb90d935e3928\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"checkout\">\n    <input id=\"repeat\" wire:model.live=\"form.repeat\">\n    <button id=\"save\" type=\"button\" wire:click=\"save\">Save</button>\n    <button id=\"clear\" type=\"button\" wire:click=\"clear\">Clear errors</button>\n    <output id=\"saved\">1</output>\n    <output id=\"error\"><!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></output>\n</div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\",\"items\":[[[{\"name\":\"Alpha\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":12,\"changed\":\"items.0.name\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":1,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"df2056c3e6352a6ee120bf57afb85238949e8357842229d43c7fb90d935e3928\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "custom",
+                      "params": [],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"form\":[{\"email\":\"shop@example.test\",\"repeat\":\"shop@example.test\",\"items\":[[[{\"name\":\"Alpha\"},{\"s\":\"arr\"}],[{\"name\":\"Beta\"},{\"s\":\"arr\"}]],{\"s\":\"arr\"}],\"boots\":13,\"changed\":\"items.0.name\"},{\"class\":\"OxwireOracle\\\\CheckoutForm\",\"s\":\"form\"}],\"saved\":1,\"title\":\"Starter\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"checkout\",\"path\":\"checkout\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"checkout\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":{\"title\":[\"Order held for review.\"]},\"locale\":\"en\",\"islands\":[]},\"checksum\":\"d9cb2a2a07a5d9da2f246e69afdf724704cdb61c420f6d704a417c738ed0b008\"}",
                   "effects": {
                     "returns": [
                       null

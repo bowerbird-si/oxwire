@@ -19,6 +19,24 @@
     { "text": "#error", "equals": "" },
     { "click": "#save" },
     { "idle": true, "updates": 5 },
-    { "text": "#saved", "equals": "1" }
+    { "text": "#saved", "equals": "1" },
+    { "invoke": "pick", "equals": { "items": { "1": { "name": "Override" } } } },
+    { "idle": true, "updates": 6 },
+    { "invoke": "$set", "args": ["form.items.0.name", ""] },
+    { "idle": true, "updates": 7 },
+    { "error": "form.items.0.name", "equals": "The item name field is required." },
+    { "invoke": "set_bag", "equals": "Title kept." },
+    { "idle": true, "updates": 8 },
+    { "error": "title", "equals": "Title kept." },
+    { "invoke": "$set", "args": ["title", "A"] },
+    { "idle": true, "updates": 9 },
+    { "error": "title", "equals": "Lengthen the order title." },
+    { "invoke": "$set", "args": ["title", "Starter"] },
+    { "idle": true, "updates": 10 },
+    { "invoke": "$set", "args": ["form.items.0.name", "Alpha"] },
+    { "idle": true, "updates": 11 },
+    { "invoke": "custom" },
+    { "idle": true, "updates": 12 },
+    { "error": "title", "equals": "Order held for review." }
   ]
 }

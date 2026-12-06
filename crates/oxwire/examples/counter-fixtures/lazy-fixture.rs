@@ -17,8 +17,11 @@ impl LazyValue {
         self.value = seed;
     }
 
-    #[on("loaded-notice")]
-    fn change(&mut self, text: String) {
+    fn get_listeners(&self) -> Vec<(String, &'static str)> {
+        vec![(format!("loaded.{}", self.value), "change")]
+    }
+
+    pub fn change(&mut self, text: String) {
         self.value = text;
     }
 }

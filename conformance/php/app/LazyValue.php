@@ -17,7 +17,11 @@ final class LazyValue extends \Livewire\Component
         $this->value = $seed;
     }
 
-    #[\Livewire\Attributes\On('loaded-notice')]
+    protected function getListeners(): array
+    {
+        return ["loaded.{$this->value}" => 'change'];
+    }
+
     public function change(string $text): void
     {
         $this->value = $text;

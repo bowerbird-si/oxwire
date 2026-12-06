@@ -10,6 +10,11 @@ final class Events extends Component
     public int $count = 0;
     public int $topic = 7;
 
+    protected function getListeners(): array
+    {
+        return ["runtime.{$this->topic}" => 'ping', 'notice.{topic}' => 'ping'];
+    }
+
     public function publish(): void
     {
         $this->dispatch("notice.{$this->topic}", amount: 2)->self();

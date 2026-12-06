@@ -1,6 +1,9 @@
-use oxwire::prelude::*;
+use std::collections::BTreeMap;
 
-#[derive(Serialize, Deserialize, Wire, oxwire::Rules)]
+use oxwire::{FormHooks, Rule, ValidationHooks, ValidationRules, prelude::*};
+
+#[oxwire::form(php_class = "OxwireOracle\\CheckoutForm")]
+#[derive(Serialize, Deserialize, oxwire::Rules)]
 struct CheckoutForm {
     email: String,
     #[rules(
@@ -9,6 +12,15 @@ struct CheckoutForm {
         message(same("email"), "The emails must match.")
     )]
     repeat: String,
+    #[validate(path("items.*.name"), required, label("item name"))]
+    items: Vec<CheckoutItem>,
+    boots: u32,
+    changed: String,
+}
+
+#[derive(Serialize, Deserialize, Wire)]
+struct CheckoutItem {
+    name: String,
 }
 
 impl Default for CheckoutForm {
@@ -16,15 +28,81 @@ impl Default for CheckoutForm {
         Self {
             email: "shop@example.test".into(),
             repeat: String::new(),
+            boots: 0,
+            changed: String::new(),
+            items: vec![
+                CheckoutItem { name: "Alpha".into() },
+                CheckoutItem { name: "Beta".into() },
+            ],
         }
     }
 }
 
+impl ValidationHooks for CheckoutForm {
+    fn prepare_for_validation(&self, input: &mut serde_json::Map<String, serde_json::Value>) {
+        if let Some(items) = input.get_mut("items").and_then(serde_json::Value::as_array_mut) {
+            for item in items {
+                if let Some(name) = item.get_mut("name")
+                    && let Some(text) = name.as_str()
+                {
+                    *name = json!(text.trim());
+                }
+            }
+        }
+    }
+}
+
+impl FormHooks for CheckoutForm {
+    fn boot(&mut self, _: &mut Cx) -> Result<()> {
+        self.boots += 1;
+        Ok(())
+    }
+
+    fn updated(&mut self, path: &str, _: &mut Cx) -> Result<()> {
+        self.changed = path.into();
+        Ok(())
+    }
+}
+
 #[oxwire::component(view = "counter-fixture::checkout")]
-#[derive(Serialize, Deserialize, Default)]
+#[derive(Serialize, Deserialize, oxwire::Rules)]
 struct Checkout {
     form: CheckoutForm,
     saved: u32,
+    #[validate]
+    title: String,
+}
+
+impl Default for Checkout {
+    fn default() -> Self {
+        Self {
+            form: CheckoutForm::default(),
+            saved: 0,
+            title: "Starter".into(),
+        }
+    }
+}
+
+impl ValidationHooks for Checkout {
+    fn rules(&self) -> ValidationRules {
+        let mut rules = ValidationRules::new().field("title", [("required", Rule::required())]);
+        if self.saved > 0 {
+            rules = rules.field("title", [("min", Rule::min_length(5))]);
+        }
+        rules
+    }
+
+    fn messages(&self) -> BTreeMap<String, String> {
+        [
+            ("title.required".into(), "Enter the :attribute.".into()),
+            ("title.min".into(), "Lengthen the :attribute.".into()),
+        ]
+        .into()
+    }
+
+    fn validation_attributes(&self) -> BTreeMap<String, String> {
+        [("title".into(), "order title".into())].into()
+    }
 }
 
 #[oxwire::actions]
@@ -34,8 +112,54 @@ impl Checkout {
     }
 
     pub async fn save(&mut self, #[cx] cx: &mut Cx) -> Result<()> {
-        cx.validate(&self.form).prefix("form").await?;
+        cx.validate_component(self).await?;
         self.saved += 1;
         Ok(())
+    }
+
+    pub async fn pick(&mut self, #[cx] cx: &mut Cx) -> Result<serde_json::Value> {
+        let overrides = [("items".into(), json!([{"name": ""}, {"name": "  Override  "}]))].into();
+        let data = cx
+            .validate_component_only("form.items.1.name", self)
+            .data_overrides(overrides)
+            .await?;
+        Ok(json!(data))
+    }
+
+    pub async fn custom(&mut self, #[cx] cx: &mut Cx) -> Result<()> {
+        cx.with_validator(|validator| {
+            validator.after(|_, errors| {
+                errors
+                    .entry("title".into())
+                    .or_default()
+                    .push("Order held for review.".into());
+                errors
+                    .entry("temporary".into())
+                    .or_default()
+                    .push("Not a public property.".into());
+            })
+        })
+        .validate_component(self)
+        .await
+        .map(|_| ())
+    }
+
+    pub fn set_bag(&mut self, #[cx] cx: &mut Cx) -> String {
+        cx.set_error_bag(
+            [
+                ("title".into(), vec!["Title kept.".into()]),
+                ("form.items.0.name".into(), vec!["First.".into()]),
+                ("form.items.1.name".into(), vec!["Second.".into()]),
+            ]
+            .into(),
+        );
+        cx.add_error("title", "Title kept.");
+        cx.reset_error_bag(&["form.items.*.name"]);
+        cx.get_error_bag()
+            .values()
+            .flatten()
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("|")
     }
 }

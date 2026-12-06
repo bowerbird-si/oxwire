@@ -388,11 +388,14 @@ async function record(bundle) {
         const exchanges = await idle();
         assert.ok(!exchanges.at(-1).cacheControl?.includes('no-store'));
       } else if ('callTogether' in step) {
-        await page.evaluate(calls => Promise.all(calls.map(({ component, method }) =>
-          window.Livewire.getByName(component)[0][method]()
+        await page.evaluate(calls => Promise.all(calls.map(({ component, method, args = [] }) =>
+          window.Livewire.getByName(component)[0][method](...args)
         )), step.callTogether);
       } else if (step.idle === true) {
         await idle(step.updates);
+      } else if ('dispatchEvent' in step) {
+        await page.evaluate(({ component, dispatchEvent, payload = {} }) =>
+          window.Livewire.getByName(component)[0].$dispatchSelf(dispatchEvent, payload), step);
       } else if ('broadcast' in step) {
         await page.evaluate(({ broadcast, payload }) => window.fixtureBroadcast(broadcast, payload), step);
       } else if ('rejectedAction' in step) {
@@ -422,8 +425,13 @@ async function record(bundle) {
       } else if ('title' in step) {
         assert.equal(await page.title(), step.title);
       } else if ('error' in step) {
-        await page.waitForFunction(({ field, value }) =>
-          window.Livewire.first().$errors.first(field) === value, { field: step.error, value: step.equals });
+        try {
+          await page.waitForFunction(({ field, value }) =>
+            window.Livewire.first().$errors.first(field) === value, { field: step.error, value: step.equals });
+        } catch (error) {
+          const actual = await page.evaluate(field => window.Livewire.first().$errors.first(field), step.error);
+          throw new Error(`${scenario.id} (${bundle}): expected error on ${step.error} to be ${JSON.stringify(step.equals)}, saw ${JSON.stringify(actual)}`, { cause: error });
+        }
       } else if ('query' in step) {
         await page.waitForFunction(({ key, value }) =>
           new URL(location.href).searchParams.get(key) === value, { key: step.query, value: step.equals });
