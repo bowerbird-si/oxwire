@@ -800,6 +800,18 @@ impl IslandPreflight {
         "no selection needed"
     }
 
+    #[renderless]
+    pub async fn evict_and_select(&mut self, #[cx] cx: &mut Cx, stream: bool) -> Result<()> {
+        self.write();
+        self.evict().await?;
+        if stream {
+            cx.stream_island(crate::Island::new("eager"));
+        } else {
+            cx.render_island(crate::Island::new("eager"));
+        }
+        Ok(())
+    }
+
     pub async fn evict(&mut self) -> Result<()> {
         laravel::resolve::<Arc<crate::provider::Runtime>>()
             .await?
@@ -836,8 +848,26 @@ fn island_preflight_pins_bindings_and_claims_loads_before_actions() -> Result<()
             .await
             .islands
             .clear_for_test();
-        // Both actual writes must be prevented, including the untargeted one.
-        panel.commit_batch((), [write, eager]).await.assert_status(419);
+        // A missing binding in a later component rejects the bundle before
+        // either the targeted call or the first component's untargeted write.
+        let mut earlier = test::<IslandPreflight>(&app).mount(()).await;
+        let payload = json!({
+            "_token": earlier.csrf,
+            "components": [
+                {"snapshot": earlier.raw_snapshot, "updates": {}, "calls": [write]},
+                {"snapshot": panel.raw_snapshot, "updates": {}, "calls": [eager]},
+            ],
+        });
+        let (response, _) = earlier
+            .request(
+                Method::POST,
+                &earlier.update.clone(),
+                Some(payload),
+                Extensions::new(),
+                false,
+            )
+            .await;
+        assert_eq!(response.status.as_u16(), 419);
         assert_eq!(ISLAND_WRITES.load(Relaxed), 0);
 
         panel
@@ -861,6 +891,131 @@ fn island_preflight_pins_bindings_and_claims_loads_before_actions() -> Result<()
                 .unwrap_or_else(|| panic!("missing selected fragment"))
                 .contains("Selected lazy")
         );
+        for stream in [false, true] {
+            let mut panel = test::<IslandPreflight>(&app).mount(()).await;
+            let select = json!({"method": "evict_and_select", "params": [stream]});
+            // This action has no client target and evicts its own binding
+            // after writing but before its queued output is rendered.
+            panel.commit_batch((), [select.clone()]).await.assert_status(200);
+            assert!(panel.response().body.contains("Selected eager"));
+            assert_eq!(panel.response().headers.contains_key("x-livewire-stream"), stream);
+
+            let writes = ISLAND_WRITES.load(Relaxed);
+            panel.commit_batch((), [select]).await.assert_status(419);
+            assert_eq!(
+                ISLAND_WRITES.load(Relaxed),
+                writes,
+                "cold selection ran an action"
+            );
+        }
+        Ok(())
+    })
+}
+
+#[crate::component(guard = ordered_guard, template = "<div></div>")]
+#[derive(Default, Serialize, Deserialize)]
+struct OrderedUpdate {
+    #[locked]
+    label: String,
+    first: u32,
+    second: u32,
+}
+
+static UPDATE_ORDER: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+fn ordered_event(event: String) {
+    UPDATE_ORDER
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(event);
+}
+
+async fn ordered_guard(_: &mut crate::GuardCx) -> Result<()> {
+    ordered_event("guard".into());
+    Ok(())
+}
+
+#[crate::actions]
+impl OrderedUpdate {
+    fn mount(&mut self, label: String) {
+        self.label = label;
+    }
+
+    #[renderless]
+    pub fn write(&mut self, amount: u32) {
+        ordered_event(format!("{}:write:{amount}", self.label));
+    }
+}
+
+impl crate::Hooks for OrderedUpdate {
+    fn hydrate(&mut self, _: &mut Cx) -> Result<()> {
+        ordered_event(format!("{}:hydrate", self.label));
+        Ok(())
+    }
+
+    fn updating(&mut self, path: &crate::Path<'_>, _: &Value, _: &mut Cx) -> Result<()> {
+        ordered_event(format!("{}:updating:{}", self.label, path.segments().join(".")));
+        Ok(())
+    }
+
+    fn updated(&mut self, path: &crate::Path<'_>, _: &mut Cx) -> Result<()> {
+        ordered_event(format!("{}:updated:{}", self.label, path.segments().join(".")));
+        Ok(())
+    }
+}
+
+#[test]
+fn typed_writes_and_action_binding_follow_livewire_component_order() -> Result<()> {
+    run(async {
+        let app = app();
+        let mut first = test::<OrderedUpdate>(&app).mount(json!({"label": "first"})).await;
+        let second = test::<OrderedUpdate>(&app)
+            .mount(json!({"label": "second"}))
+            .await;
+        let good_call = json!({"method": "write", "params": [3]});
+        let bad_call = json!({"method": "write", "params": [{}]});
+        let unknown_call = json!({"method": "unknown", "params": []});
+        let update = first.update.clone();
+        let take_trace = || std::mem::take(&mut *UPDATE_ORDER.lock().unwrap_or_else(PoisonError::into_inner));
+        take_trace();
+        for (updates, calls, expected) in [
+            (
+                json!({"first": 1, "second": {"not": "an integer"}}),
+                json!([good_call]),
+                vec!["second:updating:first", "second:updating:second"],
+            ),
+            (
+                json!({"first": 1}),
+                json!([good_call, bad_call]),
+                vec!["second:updating:first", "second:updated:first", "second:write:3"],
+            ),
+            (
+                json!({"first": 1}),
+                json!([good_call, unknown_call]),
+                vec!["second:updating:first", "second:updated:first", "second:write:3"],
+            ),
+        ] {
+            let payload = json!({
+                "_token": first.csrf,
+                "components": [
+                    {"snapshot": first.raw_snapshot, "updates": {}, "calls": [good_call]},
+                    {"snapshot": second.raw_snapshot, "updates": updates, "calls": calls},
+                ],
+            });
+            let (response, _) = first
+                .request(Method::POST, &update, Some(payload), Extensions::new(), false)
+                .await;
+            assert_eq!(response.status.as_u16(), 419, "{}", response.body);
+            let mut trace = vec![
+                "guard",
+                "first:hydrate",
+                "first:write:3",
+                "guard",
+                "second:hydrate",
+            ];
+            trace.extend(expected);
+            assert_eq!(take_trace(), trace);
+        }
         Ok(())
     })
 }

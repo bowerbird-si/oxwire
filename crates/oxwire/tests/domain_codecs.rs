@@ -477,13 +477,15 @@ mod adapter {
             assert_eq!(mounted.instance().form.as_ref().unwrap().nested.weight, 1e18);
             let hooks = FORM_HOOKS.load(std::sync::atomic::Ordering::SeqCst);
             mounted
-                .set_batch(json!({"form.title":"never runs","form.nested.title":false}))
+                .set_batch(json!({"form.title":"earlier write","form.nested.title":false}))
                 .await
                 .assert_status(419);
             assert_eq!(
                 TITLE_UPDATING.load(std::sync::atomic::Ordering::SeqCst),
-                title_hooks + 1
+                title_hooks + 2
             );
+            assert_eq!(mounted.get("form.title"), Some(json!("__rm__")));
+            assert_eq!(FORM_HOOKS.load(std::sync::atomic::Ordering::SeqCst), hooks + 1);
             let mut deep = Value::Null;
             for _ in 0..47 {
                 deep = json!({"child":deep});
@@ -493,7 +495,7 @@ mod adapter {
                 .set("form", json!({"dynamic":deep}))
                 .await
                 .assert_status(500);
-            assert_eq!(FORM_HOOKS.load(std::sync::atomic::Ordering::SeqCst), hooks);
+            assert_eq!(FORM_HOOKS.load(std::sync::atomic::Ordering::SeqCst), hooks + 1);
             mounted
                 .set("form", json!({"factor":"1"}))
                 .await

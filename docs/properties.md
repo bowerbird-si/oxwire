@@ -32,7 +32,8 @@ converts it to the declared Rust type.
 
 ## Update order
 
-Oxwire checks the batch's structure, types and size before lifecycle hooks.
+Oxwire checks the batch's structure and size before lifecycle hooks. Typed
+values are handled one write at a time, after hydration.
 It checks locks against the current state before each individual
 `updating` hook, then assigns that write. A later write can be denied
 after an earlier hook has run. The setter can also fail after its own

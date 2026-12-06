@@ -141,15 +141,36 @@ not dotted removal operations.
 Locked float echoes use browser numeric equality and are discarded
 without writing. A numeric string is not a numeric echo.
 
-### Sequential property updates
+### Bundle admission and component order
 
-Oxwire validates request grammar, types and bounds before lifecycle hooks.
-Each write checks locks against the current live path before its own
-updating hook, then writes by path. Updated hooks run in order after all
-writes succeed, as in Livewire 4.4.11. A write denied by its lock check
-never reaches its updating hook or state. Earlier allowed hooks can run
-before a later denial. A setter can also fail after its own hook changes
-the target. For example, a protected collection approval cannot follow a
+Oxwire checks the envelope, payload bounds and bundle topology and
+authenticates every snapshot before running component code. The same
+bundle-wide admission checks release and binding mode, original route and
+session, lazy component containers, and signed JSON action declarations.
+For islands it checks occurrence bindings, defining view revisions and
+lazy grants before request hooks, component guards, decoding, hydration or
+dispatch. If that hook
+rewrites the envelope, Oxwire checks the final island intent again, reusing
+route replay when its signed origin, method, path and route identity are
+unchanged. As in Livewire, consecutive snapshots on the same authorized
+route share its persistent middleware replay.
+
+Livewire 4.4.11's `HandleRequests::handleUpdate` completes each component
+before the next one. Oxwire likewise runs each component's guard, state
+decoding, hydration, property updates and calls in sequence (with parents
+before dependent children). Property types are not collected in a separate
+bundle check. Typed values decode at their individual write after hydration.
+A plain scalar assignment can fail after its updating hook, while a value
+that fails a custom decoder never reaches that hook. Oxwire also checks
+locks against current live state before each updating hook. Updated hooks
+are deferred until every write for that component succeeds. Ordinary method
+lookup and argument binding happen at each call, after the property hooks.
+A later property or action failure can leave earlier callbacks or actions
+executed, in the same component or a preceding one. A 419 is not a rollback.
+
+### Hook arguments and collection ownership
+
+A setter can also fail after its own hook changes the target. For example, a protected collection approval cannot follow a
 position to a different keyed owner. This binding covers owner rows
 only. A hook may move children into the approved collection without
 changing its owner, and the replacement drops omitted children as it
@@ -216,13 +237,13 @@ records both hook arguments, including their PHP types.
 - **Engine affinity.** Livewire can regenerate extracted island views on
   another worker. Oxblade 0.3.4 requires a process-local
   `Region::bound_selection()` from the exact live engine/finder. A miss in
-  the bounded Oxwire registry returns HTTP 419 for incoming targets,
+  the bounded Oxwire registry returns HTTP 419 for admitted targets,
   before component actions and without a full view fallback. If an old selection is passed to the
   rebuilt adapter, it rejects it with a Blade load error, `missing or stale
   region selection`. A compile-only operation to re-mint from an
   authenticated source identity, full revision, kind and entry is needed
   before removing worker affinity.
-- **Edited views.** Before running incoming targeted actions, Oxwire checks
+- **Edited views.** Before running component code, Oxwire checks
   the signed occurrence's revision-bearing token against its pinned
   selection. It then opens the defining source through the adapter's
   finder and verifies the full source and compiled revision without
@@ -239,7 +260,11 @@ records both hook arguments, including their PHP types.
   Oxblade's dedicated `check_selection` preflight
   ([oxblade #108](https://github.com/bowerbird-si/oxblade/issues/108),
   planned for 0.3.5) will replace the temporary no-output region entry.
-  Explicit renders chosen inside an action remain outside this check.
+  For an action that can choose a target at runtime through its `#[cx]`
+  parameter, or for event dispatch, Oxwire checks and pins every mounted
+  candidate. The selected render or stream uses those pins even if the
+  registry evicts the entries while the action runs. A statically renderless
+  action without a context parameter needs no selection.
 - **View scope and sources.** Register named defining keys for partials,
   Blade component views and runtime-selected named sources. Framework
   view-shared data does not enter the standalone region scope. Directive

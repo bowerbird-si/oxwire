@@ -103,10 +103,10 @@ Do not emit a mounted entry, placeholder trigger or grant without a bound select
 An island in an unregistered defining view fails at mount with a registration error.
 
 Pin all incoming implicit targets before component hydration, hooks or calls, across the
-whole bundle. The admitted bundle keeps the trusted selections even if the cache evicts them.
-An action can choose an explicit target only once its code runs. On a cold worker such a
-render can fail after that action's writes. Applications that require atomicity for explicit
-targets must manage their transaction accordingly.
+whole bundle. For an action that receives `#[cx]` or an event dispatch, also pin every mounted
+occurrence on that component. A server-selected target may depend on live state, so the set
+of possible targets is checked before invoking the action. The pins outlive cache eviction
+during a render or stream.
 
 Before a lazy call, verify the grant MAC, exact occurrence ID, defining site
 revision, signed snapshot membership and parent chain. When a parent can
@@ -117,7 +117,7 @@ bundle before application request hooks, component guards, property decoding
 or hydration. The original route's security checks still apply.
 
 Reserve the authorized occurrences atomically before those callbacks.
-A rejected preflight, guard or input validation does not spend the grant.
+A rejected preflight, guard or property update does not spend that component’s grant.
 Once admitted, remove the grants from the returned snapshot. Consumption is
 single-use on the mounting worker, even with an older valid snapshot.
 A failure after consumption requires a new page mount. Only claimed

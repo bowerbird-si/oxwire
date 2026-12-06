@@ -24,7 +24,7 @@ use crate::{
         restore_locale,
     },
     provider::Runtime,
-    routes::{Reenter, Replay, ReplayOutcome},
+    routes::{Authorized, Reenter, Replay, ReplayOutcome},
     validate_bundle,
 };
 
@@ -155,7 +155,7 @@ struct Preflight {
     memos: Vec<Memo>,
     registry: Vec<&'static crate::component::Registration>,
     lazy_mounts: Vec<LazyMount>,
-    security: Vec<Option<Arc<crate::routes::SecurityRequest>>>,
+    routes: Vec<Option<Authorized>>,
     bindings: Vec<Option<String>>,
     loads: Vec<IslandLoads>,
     order: Vec<usize>,
@@ -176,6 +176,7 @@ async fn preflight(
     resolved: &mut crate::islands::Resolved,
     render: &Render<'_>,
     update_params: Option<&Value>,
+    previous: Option<&Preflight>,
 ) -> Result<std::ops::ControlFlow<Response, Preflight>> {
     // Authenticate every snapshot before authorizing routes or running any
     // application action. Never inspect a release token from unauthenticated data.
@@ -219,10 +220,16 @@ async fn preflight(
         registry.push(entry);
     }
 
+    let previous_indices: BTreeMap<_, _> = previous
+        .into_iter()
+        .flat_map(|previous| &previous.verified)
+        .enumerate()
+        .map(|(index, snapshot)| (snapshot.memo().id.as_str(), index))
+        .collect();
     let mut last_route = None;
     let mut lazy_mounts = Vec::with_capacity(verified.len());
-    let mut security = Vec::with_capacity(verified.len());
-    let mut last_security = None;
+    let mut routes = Vec::with_capacity(verified.len());
+    let mut last_authorized: Option<Authorized> = None;
     let mut bindings = Vec::with_capacity(verified.len());
     // Resolve the identity of the actual POST, not only the replay of the
     // original page. One update URL can serve several trusted tenants.
@@ -236,7 +243,7 @@ async fn preflight(
         };
         bindings.push(binding);
     }
-    for (snapshot, update) in verified.iter().zip(&input.components) {
+    for (index, (snapshot, update)) in verified.iter().zip(&input.components).enumerate() {
         let memo = snapshot.memo();
         let lazy = if memo.extra.get("lazyLoaded") == Some(&Value::Bool(false)) {
             let [call] = update.calls.as_slice() else {
@@ -256,9 +263,22 @@ async fn preflight(
             None
         };
         let capture_route = lazy.as_ref().is_some_and(|(_, page)| *page);
-        let mut original_route = None;
-        let route = (&memo.method, &memo.path, &memo.route);
-        let current_security = if capture_route || last_route != Some(route) {
+        let route = replay_key(memo);
+        // The hook can rewrite update data, calls or even the signed snapshot.
+        // The HTTP request is unchanged. Match components even if the hook
+        // reordered them, and reuse only if the signed replay inputs match.
+        let prior = previous.and_then(|previous| {
+            let index = previous_indices.get(memo.id.as_str()).copied().unwrap_or(index);
+            let old = previous.verified.get(index)?.memo();
+            (replay_key(old) == route)
+                .then(|| previous.routes[index].clone())
+                .filter(|authorized| !capture_route || authorized.is_some())
+        });
+        let authorized = if last_route == Some(route) {
+            last_authorized.clone()
+        } else if let Some(prior) = prior {
+            prior
+        } else {
             match replay
                 .authorize(
                     parts,
@@ -271,22 +291,17 @@ async fn preflight(
                 .await?
             {
                 ReplayOutcome::Skipped => None,
-                ReplayOutcome::Allowed(authorized) => {
-                    last_route = Some(route);
-                    if capture_route {
-                        original_route = Some(authorized.route);
-                    }
-                    last_security = authorized.security;
-                    last_security.clone()
-                }
+                ReplayOutcome::Allowed(authorized) => Some(authorized),
                 ReplayOutcome::Denied(response) => return Ok(std::ops::ControlFlow::Break(response)),
             }
-        } else {
-            last_security.clone()
         };
+        if let Some(authorized) = &authorized {
+            last_route = Some(route);
+            last_authorized = Some(authorized.clone());
+        }
+        let current_security = authorized.as_ref().and_then(|state| state.security.as_ref());
         if runtime.config.bind == BindMode::Strict {
             let state = current_security
-                .as_ref()
                 .ok_or_else(|| protocol(Error::Snapshot))?;
             scoped(Some(&state.context), async {
                 runtime
@@ -295,8 +310,14 @@ async fn preflight(
             })
             .await?;
         }
-        security.push(current_security);
-        lazy_mounts.push(lazy.map(|(props, _)| (props, original_route)));
+        lazy_mounts.push(lazy.map(|(props, _)| {
+            let route = authorized
+                .as_ref()
+                .filter(|_| capture_route)
+                .map(|state| state.route.clone());
+            (props, route)
+        }));
+        routes.push(authorized);
     }
     validate_bundle(&verified).map_err(protocol)?;
     // Resolve every incoming implicit target before bundle lifecycle or
@@ -330,18 +351,30 @@ async fn preflight(
             }
             runtime
                 .islands
-                .preflight(resolved, keys, memo, &update.calls, |method| {
-                    methods
-                        .iter()
-                        .any(|spec| (spec.json || spec.renderless) && spec.name == method)
-                })
+                .preflight(
+                    resolved,
+                    keys,
+                    memo,
+                    &update.calls,
+                    |method| {
+                        methods
+                            .iter()
+                            .any(|spec| (spec.json || spec.renderless) && spec.name == method)
+                    },
+                    update.calls.iter().any(|call| {
+                        call.method == "__dispatch"
+                            || methods
+                                .iter()
+                                .any(|spec| spec.has_context && spec.name == call.method)
+                    }),
+                )
                 .map_err(protocol)
         })
         .collect::<Result<Vec<_>>>()?;
     let order = render_order(&verified)?;
     render.check_island_revisions(resolved)?;
     for (entry, component) in registry.iter().zip(&input.components) {
-        validate_update_inputs(entry, &component.updates, runtime, false)?;
+        validate_update_limits(entry, &component.updates, runtime)?;
     }
     let memos = verified
         .iter()
@@ -360,11 +393,15 @@ async fn preflight(
         memos,
         registry,
         lazy_mounts,
-        security,
+        routes,
         bindings,
         loads,
         order,
     }))
+}
+
+fn replay_key(memo: &Memo) -> (&str, &str, &str, Option<&Value>) {
+    (&memo.origin, &memo.method, &memo.path, memo.route.as_ref())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -402,13 +439,13 @@ async fn process_update(
         security_context: None,
     };
     let mut resolved = crate::islands::Resolved::default();
-    let mut rewritten = false;
+    let mut previous = None;
     let Preflight {
         verified,
         memos,
         registry,
         mut lazy_mounts,
-        security,
+        routes,
         mut bindings,
         loads,
         order,
@@ -425,10 +462,11 @@ async fn process_update(
             &mut resolved,
             &render,
             update_params.as_ref(),
+            previous.as_ref(),
         )
         .await
         .map_err(|error| {
-            if rewritten && error.status().as_u16() == 419 {
+            if previous.is_some() && error.status().as_u16() == 419 {
                 laravel::abort_with(500, "Oxwire request hook produced an invalid update")
             } else {
                 error
@@ -438,7 +476,7 @@ async fn process_update(
             Continue(admitted) => admitted,
             Break(response) => return Ok(response),
         };
-        if !rewritten && !runtime.request_hooks.is_empty() {
+        if previous.is_none() && !runtime.request_hooks.is_empty() {
             let before = serde_json::to_vec(&input).map_err(|_| protocol(Error::Dehydrate))?;
             for hook in &runtime.request_hooks {
                 hook(&raw, &mut input)?;
@@ -446,19 +484,42 @@ async fn process_update(
             let after = serde_json::to_vec(&input).map_err(|_| protocol(Error::Dehydrate))?;
             if after != before {
                 input = parse_update(&after, &runtime.config)?;
-                rewritten = true;
+                previous = Some(admitted);
                 continue;
             }
         }
         break admitted;
     };
 
-    // Route authorization and all bundle expiry checks precede these
-    // callbacks. Guards still run before loading models or decoding values.
-    for ((snapshot, entry), security) in verified.iter().zip(&registry).zip(&security) {
-        let security_parts = security.as_ref().map_or(&parts, |state| &state.parts);
+    // Check built-in integer ranges for the final authenticated bundle
+    // without calling any Wire shape, validator or codec.
+    for (entry, component) in registry.iter().zip(&input.components) {
+        for (name, value) in &component.updates {
+            let path = checked_path(name, runtime)?;
+            if !entry.static_shape.in_range(path.segments(), value) {
+                return Err(protocol(Error::Snapshot));
+            }
+        }
+    }
+
+    let zone =
+        jiff::tz::TimeZone::get(&runtime.config.timezone).map_err(|error| laravel::Error::new(500, error))?;
+    let mut updates: Vec<_> = input.components.into_iter().map(Some).collect();
+    let mut memos: Vec<_> = memos.into_iter().map(Some).collect();
+    let mut responses: Vec<_> = (0..verified.len()).map(|_| None).collect();
+    let mut removed = BTreeSet::new();
+    let mut redirected = false;
+    for index in order {
+        let island_loads = &loads[index];
+        let snapshot = &verified[index];
+        let entry = registry[index];
+        let mut component = updates[index].take().ok_or_else(|| protocol(Error::Child))?;
+        let security = routes[index].as_ref().and_then(|state| state.security.as_deref());
+        let security_parts = security.map_or(&parts, |state| &state.parts);
+        // Livewire updates each component to completion before hydrating the
+        // next one. Oxwire guards precede that component's application decoders.
         scoped(
-            security.as_ref().map(|state| &state.context),
+            security.map(|state| &state.context),
             runtime.guard(
                 entry,
                 GuardInput {
@@ -470,37 +531,12 @@ async fn process_update(
             ),
         )
         .await?;
-    }
-    let zone =
-        jiff::tz::TimeZone::get(&runtime.config.timezone).map_err(|error| laravel::Error::new(500, error))?;
-    for (entry, component) in registry.iter().zip(&input.components) {
         oxwire_core::with_date_timezone(zone.clone(), || {
-            validate_update_inputs(entry, &component.updates, runtime, true)
+            validate_update_limits(entry, &component.updates, runtime)
         })?;
-    }
-    resolved.commit_claims();
-    let mut prepared = crate::model::hydrate(|| {
-        verified
-            .iter()
-            .zip(&registry)
-            .zip(input.components)
-            .map(|((snapshot, entry), component)| Ok(Some(((entry.hydrate)(snapshot)?, component))))
-            .collect::<Result<Vec<_>>>()
-    })
-    .await?;
-
-    let mut memos: Vec<_> = memos.into_iter().map(Some).collect();
-    let mut responses: Vec<_> = (0..verified.len()).map(|_| None).collect();
-    let mut removed = BTreeSet::new();
-    let mut redirected = false;
-    for index in order {
-        let island_loads = &loads[index];
-        let snapshot = &verified[index];
-        let entry = registry[index];
-        let (mut instance, mut component) = prepared[index].take().ok_or_else(|| protocol(Error::Child))?;
+        let mut instance = crate::model::hydrate(|| (entry.hydrate)(snapshot)).await?;
         let mut memo = memos[index].take().ok_or_else(|| protocol(Error::Dehydrate))?;
         memo.bind = bindings[index].take();
-        let security = security[index].as_ref();
         let render = Render {
             runtime: render.runtime,
             budget: render.budget.clone(),
@@ -624,6 +660,13 @@ async fn process_update(
                     "Cannot mutate a reactive Oxwire property",
                 ));
             }
+            if !instance
+                .wire_properties()
+                .iter()
+                .any(|field| path.segments().first() == Some(&field.name))
+            {
+                return Err(laravel::abort(500));
+            }
             let literal = literals.contains(name);
             let approved = oxwire_core::with_date_timezone(zone.clone(), || {
                 instance.approve_write(&path, value.clone(), literal, snapshot.encoded_data())
@@ -649,6 +692,7 @@ async fn process_update(
             }
             crate::component::finish_write(instance.as_mut(), &path, value, &mut cx).await?;
         }
+        resolved.commit_claims(island_loads);
         let mut retained: BTreeMap<_, _> = snapshot
             .retained_children()
             .map(|(key, child)| (key.to_owned(), child.clone()))
@@ -898,45 +942,25 @@ pub(crate) fn lazy_container(
     Ok((props, page))
 }
 
-fn validate_update_inputs(
+fn validate_update_limits(
     entry: &crate::component::Registration,
     updates: &serde_json::Map<String, Value>,
     runtime: &Runtime,
-    decode: bool,
 ) -> Result<()> {
     use oxwire_core::__private::Shape;
-
-    let validate = |path: &Path<'_>, value: Option<&Value>| {
-        if decode {
-            (entry.validate_input)(path.segments(), value)
-        } else {
-            match (entry.shape)().check_path(path.segments()) {
-                // A protected path can be an unchanged echo. Its live
-                // owner and value are checked at the point of the write.
-                Err(crate::PathError::Protected) => Ok(()),
-                checked => checked,
-            }
-        }
-        .map_err(crate::component::property_error)
-    };
 
     let mut names = BTreeSet::new();
     let mut forms = Vec::new();
     for (name, value) in updates {
         let path = checked_path(name, runtime)?;
         let shape = (entry.shape)();
-        // Handwritten Wire shapes and opaque codecs can run application
-        // code. Consult them only after bindings, route replay and guards.
+        // Full Wire shapes and opaque range validators can run application
+        // code, so these checks follow the component guard.
         if !shape.browser_integers_in_range(path.segments(), value) {
             return Err(protocol(Error::Snapshot));
         }
-        let field = shape
-            .fields()
-            .iter()
-            .find(|field| path.segments().first() == Some(&field.name))
-            .ok_or_else(|| laravel::abort(500))?;
-        let field_shape = (field.shape)();
         if path.segments().len() == 1
+            && let Some(field_shape) = shape.shape_at(path.segments())
             && field_shape.is_form()
             && let Value::Object(children) = value
         {
@@ -950,12 +974,9 @@ fn validate_update_inputs(
                 let child_path = checked_path(&name, runtime)?;
                 oxwire_core::__private::check_edit_depth(child_path.segments().len(), child)
                     .map_err(|error| protocol(error.into()))?;
-                validate(&child_path, Some(child))?;
             }
             forms.push((name, children, matches!(field_shape, Shape::Option(_))));
         } else {
-            let removal = path.segments().len() > 1 && value.as_str() == Some("__rm__");
-            validate(&path, (!removal).then_some(value))?;
             names.insert(name.as_str());
         }
     }

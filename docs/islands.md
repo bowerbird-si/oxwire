@@ -56,7 +56,8 @@ fn publish(cx: &mut Cx) {
 Server-requested fragments render after the action returns. Pass
 `.with("heading", serde_json::json!("Latest results"))` for runtime data
 or `.content(oxblade::Html::new("…"))` to supply trusted markup and bypass
-the Blade body.
+the Blade body. Supplied markup does not change preflight, which runs before
+the action chooses how to render its fragment.
 
 ## View registration and worker affinity
 
@@ -71,10 +72,11 @@ can reach the browser.
 Oxblade 0.3.4 binds a selection to its live engine and view finder. Targeted
 updates need the worker that mounted the component. A worker restart,
 request routed to a different process, or eviction from the bounded
-selection cache requires a fresh page mount. Oxwire rejects a missing
-binding for an incoming target with HTTP 419 before running component actions.
-It does not render the full component as a fallback. A target chosen within an
-action cannot be checked before the action runs.
+selection cache can require a fresh page mount. Before running any actions in
+a bundle, Oxwire checks incoming targets and pins their bindings through
+the response. An action receiving `#[cx]` or invoked through an event can
+choose its target at runtime, so Oxwire pins every mounted island on that
+component. A missing binding returns HTTP 419 without a full-view fallback.
 
 Oxwire emits `@island` inside `@verbatim` literally. Livewire rewrites the
 directive's text before protecting the verbatim block.

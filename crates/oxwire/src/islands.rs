@@ -112,9 +112,9 @@ impl Resolved {
         self.targets.clear();
     }
 
-    pub(super) fn commit_claims(&mut self) {
-        // Only the final admitted envelope consumes its reservations.
-        for id in &self.claims {
+    pub(super) fn commit_claims(&mut self, loads: &HashMap<String, BTreeSet<String>>) {
+        // Later components keep their reservations until they reach dispatch.
+        for id in loads.values().flatten().filter(|id| self.claims.contains(*id)) {
             self.claimed.remove(id);
         }
     }
@@ -214,17 +214,34 @@ impl Bindings {
         memo: &Memo,
         calls: &[Call],
         no_implicit_render: impl Fn(&str) -> bool,
+        can_select_explicitly: bool,
     ) -> Result<HashMap<String, BTreeSet<String>>, Error> {
-        // Pin every available binding too, so server-chosen renders on a warm
-        // worker need not consult the cache again after the action starts.
-        {
-            let cache = self.0.lock().map_err(|_| Error::Dehydrate)?;
+        // An action with access to Cx can choose any mounted name using live
+        // state. Admit the entire signed candidate set when such an action
+        // is present. A renderless action without Cx has no such dependency.
+        let pin = |resolved: &mut Resolved, index: usize| {
+            let id = binding_id(memo, index)?;
+            if !resolved.bindings.contains_key(id) {
+                let binding = self
+                    .0
+                    .lock()
+                    .map_err(|_| Error::Dehydrate)?
+                    .entries
+                    .get(id)
+                    .cloned()
+                    .ok_or(Error::Snapshot)?;
+                resolved.bindings.insert(id.to_owned(), binding);
+            }
+            let binding = &resolved.bindings[id];
+            if binding.child_scope.rsplit('.').next() != memo.islands[index]["token"].as_str() {
+                return Err(Error::Snapshot);
+            }
+            resolved.targets.insert(id.to_owned());
+            Ok(())
+        };
+        if can_select_explicitly {
             for index in 0..memo.islands.len() {
-                if let Ok(id) = binding_id(memo, index)
-                    && let Some(binding) = cache.entries.get(id)
-                {
-                    resolved.bindings.insert(id.to_owned(), binding.clone());
-                }
+                pin(resolved, index)?;
             }
         }
         let mut loads = HashMap::<_, BTreeSet<_>>::new();
@@ -244,14 +261,9 @@ impl Bindings {
             };
             for (index, occurrence) in memo.islands.iter().enumerate() {
                 if occurrence["name"].as_str() == Some(name) {
-                    let id = binding_id(memo, index)?;
-                    let binding = resolved.get(id)?;
-                    if binding.child_scope.rsplit('.').next() != occurrence["token"].as_str() {
-                        return Err(Error::Snapshot);
-                    }
                     // Even a renderless lazy call must prove its grant is
                     // still valid for this revision.
-                    resolved.targets.insert(id.to_owned());
+                    pin(resolved, index)?;
                 }
             }
             if lazy && !loads.contains_key(name) {
@@ -282,6 +294,7 @@ impl Bindings {
                     .iter()
                     .any(|id| id.as_str().is_some_and(|id| claims.contains(id)))
                 {
+                    pin(resolved, index)?;
                     let id = binding_id(memo, index)?;
                     let binding = resolved.get(id)?;
                     if chain.len() != binding.parents.len()
@@ -292,7 +305,6 @@ impl Bindings {
                     {
                         return Err(Error::Snapshot);
                     }
-                    resolved.targets.insert(id.to_owned());
                 }
             }
         }

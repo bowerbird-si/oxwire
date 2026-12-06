@@ -1220,3 +1220,83 @@ fn strict_shared_endpoint_preflights_every_component_before_guards_or_stream_fra
         Ok(())
     })
 }
+
+#[oxwire::component(template = "<div>{{ count }}</div>")]
+#[derive(Serialize, Deserialize, Default)]
+struct RewrittenUpdate {
+    count: u32,
+}
+
+#[derive(Clone)]
+struct CountReplay(Arc<AtomicUsize>);
+
+impl Middleware for CountReplay {
+    async fn handle(&self, request: Request, next: Next) -> Result<Response> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Ok(next.run(request).await)
+    }
+}
+
+#[test]
+fn rewriting_update_data_does_not_repeat_route_middleware() -> TestResult {
+    oxwire::test::run(async {
+        let count = Arc::new(AtomicUsize::new(0));
+        let middleware = CountReplay(count.clone());
+        let provider = OxwireServiceProvider::default()
+            .persistent_middleware([PersistentMiddleware::native(middleware.clone())])
+            .on_request(|_, input| {
+                input.components[0].updates.insert("count".into(), json!(42));
+                Ok(())
+            });
+        let app = Application::configure()
+            .replace_env(Env::default())
+            .with_env("APP_URL", ORIGIN)
+            .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+            .with_env("SESSION_DRIVER", "memory")
+            .with_env("SESSION_COOKIE", "oxwire_security")
+            .with_providers(|providers| {
+                providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+                providers.add(provider);
+            })
+            .with_routing(move |routing, _| {
+                routing.web(move |routes| {
+                    routes
+                        .get("/rewritten", oxwire::page::<RewrittenUpdate>().handler())
+                        .middleware(middleware);
+                    routes.get("/seed", |session: Session| async move { session.token() });
+                });
+            })
+            .try_create()?;
+        let router = OxwireServiceProvider::router(app)
+            .await
+            .map_err(|error| error.to_string())?;
+        let (_, cookie, _) = get(&router, "/seed", "").await?;
+        let (status, cookie, html) = get(&router, "/rewritten", &cookie).await?;
+        assert_eq!(status, 200);
+        let (_, cookie, csrf) = get(&router, "/seed", &cookie).await?;
+        let snapshot = attribute(&html, "wire:snapshot")?;
+        let before = count.load(Ordering::SeqCst);
+        let request = HttpRequest::post(format!("{ORIGIN}/oxwire/update"))
+            .header(header::COOKIE, cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("x-livewire", "1")
+            .body(Body::from(
+                json!({
+                    "_token": csrf,
+                    "components": [{ "snapshot": snapshot, "updates": {"count": 1}, "calls": [] }]
+                })
+                .to_string(),
+            ))?;
+        let response = router.oneshot(request).await?;
+        assert_eq!(response.status().as_u16(), 200);
+        let body: Value = serde_json::from_slice(&to_bytes(response.into_body(), 2_000_000).await?)?;
+        let snapshot: Value = serde_json::from_str(
+            body["components"][0]["snapshot"]
+                .as_str()
+                .ok_or("missing snapshot")?,
+        )?;
+        assert_eq!(snapshot["data"]["count"], 42);
+        assert_eq!(count.load(Ordering::SeqCst) - before, 1);
+        Ok(())
+    })
+}

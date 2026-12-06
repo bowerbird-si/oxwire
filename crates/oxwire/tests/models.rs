@@ -182,7 +182,7 @@ fn model_fields_share_one_batch_and_missing_rows_are_404()
         assert_eq!(BATCHES.load(Ordering::Relaxed), 3);
 
         component.set("count", "not a number").await.assert_status(419);
-        assert_eq!(BATCHES.load(Ordering::Relaxed), 3);
+        assert_eq!(BATCHES.load(Ordering::Relaxed), 4);
 
         let native: Value =
             serde_json::from_str(include_str!("../../../conformance/native/domain-codecs.json"))?;
@@ -192,23 +192,25 @@ fn model_fields_share_one_batch_and_missing_rows_are_404()
             incomplete["trace"],
             json!([["boot"], ["updating", "count", "int", 5]])
         );
-        // Oxwire deliberately validates complete replacements before side effects.
+        // Like the native trace, the earlier update reaches updating before
+        // the failing replacement is decoded. Nothing is snapshotted.
         let boots = PANEL_BOOTS.load(Ordering::Relaxed);
         let hooks = PANEL_UPDATES.load(Ordering::Relaxed);
         component
             .set_batch(json!({"count":"5","pair":{"first":"written"}}))
             .await
             .assert_status(419);
-        assert_eq!(BATCHES.load(Ordering::Relaxed), 3);
-        assert_eq!(PANEL_BOOTS.load(Ordering::Relaxed), boots);
-        assert_eq!(PANEL_UPDATES.load(Ordering::Relaxed), hooks);
+        assert_eq!(BATCHES.load(Ordering::Relaxed), 5);
+        assert_eq!(PANEL_BOOTS.load(Ordering::Relaxed), boots + 1);
+        assert_eq!(PANEL_UPDATES.load(Ordering::Relaxed), hooks + 1);
         assert_eq!(component.get("count"), Some(json!(0)));
 
         let mut missing = oxwire::test::<ModelPanel>(&application)
             .mount(json!({"missing":true}))
             .await;
         missing.refresh().await.assert_status(404);
-        assert_eq!(BATCHES.load(Ordering::Relaxed), 4);
+        assert_eq!(BATCHES.load(Ordering::Relaxed), 6);
+        let hooks = PANEL_UPDATES.load(Ordering::Relaxed);
         // Two raw updates and two raw children fit the per-container limit,
         // but expansion of the present form plus the absent root yields three.
         let boots = PANEL_BOOTS.load(Ordering::Relaxed);
@@ -216,7 +218,7 @@ fn model_fields_share_one_batch_and_missing_rows_are_404()
             .set_batch(json!({"present_form":{"first":"new","second":"new"},"absent_form":{}}))
             .await
             .assert_status(413);
-        assert_eq!(BATCHES.load(Ordering::Relaxed), 4);
+        assert_eq!(BATCHES.load(Ordering::Relaxed), 6);
         assert_eq!(PANEL_BOOTS.load(Ordering::Relaxed), boots);
         assert_eq!(PANEL_UPDATES.load(Ordering::Relaxed), hooks);
         // A required empty form always disappears from the expanded list.
@@ -224,7 +226,7 @@ fn model_fields_share_one_batch_and_missing_rows_are_404()
             .set_batch(json!({"present_form":{"first":"new","second":"new"},"other_present_form":{}}))
             .await
             .assert_status(200);
-        assert_eq!(BATCHES.load(Ordering::Relaxed), 5);
+        assert_eq!(BATCHES.load(Ordering::Relaxed), 7);
         assert_eq!(PANEL_UPDATES.load(Ordering::Relaxed), hooks + 2);
         Ok(())
     })

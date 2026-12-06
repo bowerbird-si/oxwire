@@ -860,6 +860,9 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
                 }
             }
         }
+        let has_context = method.sig.inputs.iter().any(
+            |arg| matches!(arg, FnArg::Typed(arg) if arg.attrs.iter().any(|attr| attr.path().is_ident("cx"))),
+        );
         let call = shim(method, &core, is_mount, &options)?;
         if is_mount {
             if mount.is_some() {
@@ -891,7 +894,7 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
             let asynchronous = options.asynchronous || json;
             methods.push(quote! {
                 #(#cfg)*
-                #core::__adapter::MethodSpec { name: #name, asynchronous: #asynchronous, json: #json, renderless: #renderless },
+                #core::__adapter::MethodSpec { name: #name, asynchronous: #asynchronous, json: #json, renderless: #renderless, has_context: #has_context },
             });
             arms.push(quote! {
                 #(#cfg)*

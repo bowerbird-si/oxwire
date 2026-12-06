@@ -727,6 +727,7 @@ pub struct MethodSpec {
     pub asynchronous: bool,
     pub json: bool,
     pub renderless: bool,
+    pub has_context: bool,
 }
 
 #[derive(Debug)]
@@ -1185,7 +1186,7 @@ impl<T: Component> Instance for T {
         literal: bool,
         snapshot: &Props,
     ) -> Result<Option<ApprovedWrite>> {
-        use oxwire_core::__private::{Shape, snapshot_synth_at, wire_echo_eq};
+        use oxwire_core::__private::{Leaf, Shape, snapshot_synth_at, wire_echo_eq};
         let shape = T::shape();
         let target = shape.shape_at(path.segments());
         let remove = !literal && path.segments().len() > 1 && value.as_str() == Some("__rm__");
@@ -1204,9 +1205,18 @@ impl<T: Component> Instance for T {
         }
         // Check the live merge, but do not retain its edit closure across a hook.
         // Setters re-resolve the same declared path after the hook.
-        let _ = self
-            .edit(path.segments(), (!remove).then(|| value.clone()))
-            .map_err(|error| protocol(error.into()))?;
+        match self.edit(path.segments(), (!remove).then(|| value.clone())) {
+            Ok(_) => {}
+            Err(crate::PathError::Value)
+                if !remove
+                    && target.is_some_and(|shape| matches!(shape.unwrapped(), Shape::Leaf(leaf) if !matches!(leaf, Leaf::Opaque | Leaf::Serde(_) | Leaf::DeferredSerde(_)))) =>
+            {
+                // A plain scalar type mismatch is an assignment failure.
+                // Livewire passes the scalar through updating before PHP
+                // rejects the write. Custom synths still decode before it.
+            }
+            Err(error) => return Err(protocol(error.into())),
+        }
         let Some(target) = target.filter(|_| !remove) else {
             return Ok(Some(ApprovedWrite {
                 hook_value: value.clone(),
@@ -1366,15 +1376,12 @@ fn resolved_listeners<T: Component>(state: &T) -> Result<Vec<(String, Action<T>)
     Ok(listeners)
 }
 
-type InputValidator = fn(&[&str], Option<&Value>) -> std::result::Result<(), crate::PathError>;
-
 /// An inventory entry with the type-erased state factory.
 pub struct Registration {
     pub(crate) component_type: std::any::TypeId,
     pub(crate) guard: Option<crate::guard::Guard>,
     pub(crate) static_shape: oxwire_core::__private::StaticShape,
     pub(crate) shape: fn() -> oxwire_core::__private::Shape,
-    pub(crate) validate_input: InputValidator,
     pub(crate) name: &'static str,
     pub(crate) view: Option<&'static str>,
     pub(crate) files: &'static [(&'static str, &'static [u8])],
@@ -1405,7 +1412,6 @@ impl Registration {
             guard: None,
             static_shape: T::__STATIC_SHAPE,
             shape: T::shape,
-            validate_input: T::validate_input,
             name: T::NAME,
             view: T::VIEW,
             files,
