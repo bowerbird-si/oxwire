@@ -1232,6 +1232,11 @@ mod adapter {
     struct IntegerFields {
         count: u64,
         row: IntegerRow,
+        rows: Vec<IntegerRow>,
+        #[wire(leaf)]
+        opaque: u64,
+        #[wire(leaf)]
+        opaque_rows: Vec<std::collections::BTreeMap<String, u64>>,
     }
 
     static INTEGER_HOOKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -1254,11 +1259,37 @@ mod adapter {
     }
 
     #[test]
-    fn plain_integer_range_is_checked_before_component_hooks() {
-        use std::sync::atomic::Ordering::SeqCst;
+    fn plain_integer_range_is_checked_before_guards_and_component_hooks() {
+        use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
         oxwire::test::run(async {
-            let app = application();
+            let guards = std::sync::Arc::new(AtomicUsize::new(0));
+            let requests = std::sync::Arc::new(AtomicUsize::new(0));
+            let app = application_with(
+                OxwireServiceProvider::default()
+                    .default_guard({
+                        let guards = guards.clone();
+                        move |_| {
+                            guards.fetch_add(1, SeqCst);
+                            Box::pin(async { Ok(()) })
+                        }
+                    })
+                    .on_request({
+                        let requests = requests.clone();
+                        move |_, input| {
+                            requests.fetch_add(1, SeqCst);
+                            for component in &mut input.components {
+                                if let Some(value) = component.updates.get_mut("count")
+                                    && value.as_str() == Some("rewrite")
+                                {
+                                    *value = json!("-9223372036854775809");
+                                }
+                            }
+                            Ok(())
+                        }
+                    }),
+                "true",
+            );
             let oracle = fixture();
             let wide = u64::MAX.to_string();
             for (case, input) in [
@@ -1278,15 +1309,23 @@ mod adapter {
 
             let mut mounted = oxwire::test::<IntegerFields>(&app).mount(()).await;
             let hooks = INTEGER_HOOKS.load(SeqCst);
-            mounted
-                .set("count", json!(9223372036854775808.0))
-                .await
-                .assert_status(419);
-            mounted.set("row.plain", &wide).await.assert_status(419);
-            mounted
-                .set("row", json!({"plain": wide, "text": "0"}))
-                .await
-                .assert_status(419);
+            let guards_before = guards.load(SeqCst);
+            let requests_before = requests.load(SeqCst);
+            for (path, value) in [
+                ("count", json!(" -9223372036854775809 ")),
+                ("count", json!("9223372036854775808")),
+                ("count", json!(9223372036854775808.0)),
+                ("count", json!("rewrite")),
+                ("opaque", json!(u64::MAX)),
+                ("opaque_rows", json!([{"value": u64::MAX}])),
+                ("row.plain", json!(wide)),
+                ("row", json!({"plain": wide, "text": "0"})),
+                ("rows", json!([{"plain": wide, "text": "0"}])),
+            ] {
+                mounted.set(path, value).await.assert_status(419);
+            }
+            assert_eq!(requests.load(SeqCst) - requests_before, 9);
+            assert_eq!(guards.load(SeqCst), guards_before);
             assert_eq!(INTEGER_HOOKS.load(SeqCst), hooks);
             mounted
                 .set("row", json!({"plain": "42", "text": wide}))
@@ -1295,6 +1334,8 @@ mod adapter {
             assert_eq!(mounted.instance().row.plain, 42);
             assert_eq!(mounted.instance().row.text, u64::MAX);
             mounted.assert_snapshot_set_strict("row.text", wide);
+            assert!(guards.load(SeqCst) > guards_before);
+            assert!(INTEGER_HOOKS.load(SeqCst) > hooks);
         })
     }
 
@@ -1668,13 +1709,18 @@ mod adapter {
     }
 
     fn application() -> Application {
+        application_with(OxwireServiceProvider::default(), "false")
+    }
+
+    fn application_with(provider: OxwireServiceProvider, debug: &str) -> Application {
         Application::configure()
             .replace_env(Env::default())
+            .with_env("APP_DEBUG", debug)
             .with_env("APP_URL", "http://app.test")
             .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
             .with_providers(|providers| {
                 providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
-                providers.add(OxwireServiceProvider::default());
+                providers.add(provider);
             })
             .try_create()
             .unwrap()

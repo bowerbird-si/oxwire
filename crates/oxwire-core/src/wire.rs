@@ -377,7 +377,7 @@ impl Shape {
                 Self::List(inner) | Self::Map(inner) | Self::OrderedMap(inner) | Self::Ordered(_, inner) => {
                     inner().browser_integers_in_range(tail, value)
                 }
-                _ => true,
+                _ => self.browser_integers_in_range(&[], value),
             };
         }
         match (self, value) {
@@ -397,16 +397,20 @@ impl Shape {
                     .values()
                     .all(|value| inner().browser_integers_in_range(&[], value))
             }
-            (Self::Leaf(leaf @ (Leaf::Signed | Leaf::Unsigned)), _) => match coerce(leaf, value.clone()) {
-                Value::Number(n) => n.as_i64().is_some(),
-                Value::String(s) => {
-                    // Coercion leaves text untouched if it overflowed even the wide parser.
-                    s.trim_matches(php_space)
-                        .parse::<f64>()
-                        .map_or(true, |n| weak_integer(n).is_some())
+            (Self::Leaf(Leaf::Signed | Leaf::Unsigned) | Self::Scalar(ScalarCodec::EnumInteger(_)), _) => {
+                match value {
+                    Value::String(s) => integer_text(s)
+                        .map_or_else(|| integer_cast_in_range(s), |text| text.parse::<i64>().is_ok()),
+                    Value::Number(n) if n.as_str().contains(['.', 'e', 'E']) => {
+                        integer_cast_in_range(n.as_str())
+                    }
+                    Value::Number(n) => n.as_i64().is_some(),
+                    _ => true,
                 }
-                _ => true,
-            },
+            }
+            (Self::Leaf(Leaf::Opaque) | Self::Dynamic | Self::LegacyModel | Self::TypedModel(_), _) => {
+                integer_tokens_in_range(value)
+            }
             _ => true,
         }
     }
@@ -919,8 +923,55 @@ fn clears_scalar(shape: Shape, value: &Value) -> bool {
     }
 }
 
-// Use decimal digits, not a floating-point cast, so text updates never round a wide integer.
-fn integer_text(input: &str) -> Option<String> {
+// An opaque value can hide typed integers anywhere in its serde representation.
+fn integer_tokens_in_range(value: &Value) -> bool {
+    match value {
+        Value::Number(n) => n.as_str().contains(['.', 'e', 'E']) || n.as_i64().is_some(),
+        Value::Array(values) => values.iter().all(integer_tokens_in_range),
+        Value::Object(values) => values.values().all(integer_tokens_in_range),
+        _ => true,
+    }
+}
+
+fn integer_cast_in_range(input: &str) -> bool {
+    let Some((negative, whole, fractional, exponent)) = decimal_parts(input) else {
+        // Leave nonnumeric input to the declared type's validator.
+        return true;
+    };
+    let mut significant = whole.bytes().chain(fractional.bytes()).peekable();
+    let mut integral_len = (whole.len() as i64).saturating_add(exponent);
+    while significant.next_if_eq(&b'0').is_some() {
+        integral_len = integral_len.saturating_sub(1);
+    }
+    let bound = if negative {
+        "9223372036854775808"
+    } else {
+        "9223372036854775807"
+    };
+    // Compare the truncated decimal magnitude before any weak PHP float
+    // conversion can round an out-of-range value back into range.
+    if significant.peek().is_some()
+        && (integral_len > 19
+            || integral_len == 19
+                && significant
+                    .chain(std::iter::repeat(b'0'))
+                    .take(19)
+                    .cmp(bound.bytes())
+                    .is_gt())
+    {
+        return false;
+    }
+    // A non-integral numeric string or a JSON float takes PHP's double
+    // path. It must also survive the same weak cast used at assignment.
+    input
+        .trim_matches(php_space)
+        .parse::<f64>()
+        .ok()
+        .and_then(weak_integer)
+        .is_some()
+}
+
+fn decimal_parts(input: &str) -> Option<(bool, &str, &str, i64)> {
     let input = input.trim_matches(php_space);
     let (negative, input) = if let Some(rest) = input.strip_prefix('-') {
         (true, rest)
@@ -928,7 +979,20 @@ fn integer_text(input: &str) -> Option<String> {
         (false, input.strip_prefix('+').unwrap_or(input))
     };
     let (mantissa, exponent) = if let Some((mantissa, power)) = input.split_once(['e', 'E']) {
-        (mantissa, power.parse::<i64>().ok()?)
+        // Overflowing exponents are still numeric. Clamp the exponent,
+        // not the value, so the range check can classify huge and tiny inputs.
+        let magnitude = power.strip_prefix(['+', '-']).unwrap_or(power);
+        if magnitude.is_empty() || !magnitude.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let exponent = power.parse::<i64>().unwrap_or_else(|_| {
+            if power.starts_with('-') {
+                i64::MIN
+            } else {
+                i64::MAX
+            }
+        });
+        (mantissa, exponent)
     } else {
         (input, 0)
     };
@@ -942,6 +1006,12 @@ fn integer_text(input: &str) -> Option<String> {
         return None;
     }
 
+    Some((negative, whole, fractional, exponent))
+}
+
+// Use decimal digits, not a floating-point cast, so text updates never round a wide integer.
+fn integer_text(input: &str) -> Option<String> {
+    let (negative, whole, fractional, exponent) = decimal_parts(input)?;
     let digits = format!("{whole}{fractional}");
     let digits = digits.trim_start_matches('0');
     if digits.is_empty() {
@@ -1574,6 +1644,36 @@ mod tests {
             restored.keys().map(String::as_str).collect::<Vec<_>>(),
             ["last", "second"]
         );
+    }
+
+    #[test]
+    fn php_integer_bounds_are_checked_before_destination_coercion() {
+        for leaf in [Leaf::Signed, Leaf::Unsigned] {
+            for text in [
+                " 9223372036854775807 ",
+                "-9223372036854775808",
+                "-1e-9999",
+                "1.25",
+            ] {
+                assert!(
+                    Shape::Leaf(leaf).browser_integers_in_range(&[], &json!(text)),
+                    "{text}"
+                );
+            }
+            for text in [
+                " 9223372036854775808 ",
+                "-9223372036854775809",
+                "-92233720368547758090e-1",
+                "-9223372036854775809.1",
+                "9.22337203685477581e18",
+                "1e999999999999999999999999999",
+            ] {
+                assert!(
+                    !Shape::Leaf(leaf).browser_integers_in_range(&[], &json!(text)),
+                    "{text}"
+                );
+            }
+        }
     }
 
     #[test]
