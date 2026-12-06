@@ -77,3 +77,46 @@ foreach ([true, false] as $earlyStream) {
         throw new LogicException('explicit island request suppressed the root render');
     }
 }
+
+#[\Livewire\Attributes\Lazy]
+final class LazyIslandRenderHook extends Component
+{
+    public function render(): string
+    {
+        return <<<'BLADE'
+        <main>
+            <h1>Loaded root</h1>
+            @island(name: 'summary', with: ['label' => 'initial'])
+                <b>{{ $label }}</b>
+            @endisland
+        </main>
+        BLADE;
+    }
+
+    public function rendered($view, $html): void
+    {
+        $this->renderIsland('summary', with: ['label' => 'from rendered']);
+    }
+}
+
+Livewire::component('lazy-island-render-hook', LazyIslandRenderHook::class);
+Livewire::flushState();
+$placeholder = app('livewire')->mount('lazy-island-render-hook');
+if (! preg_match('/wire:snapshot="([^"]+)"/', $placeholder, $matches)
+    || ! preg_match('/x-intersect="([^"]+)"/', $placeholder, $intersect)
+    || ! preg_match('/^\$wire\.__lazyLoad\(\x27([^\x27]+)\x27\)$/',
+        html_entity_decode($intersect[1], ENT_QUOTES | ENT_HTML5), $argument)) {
+    throw new LogicException('missing signed lazy placeholder');
+}
+$snapshot = json_decode(html_entity_decode($matches[1], ENT_QUOTES | ENT_HTML5), true, flags: JSON_THROW_ON_ERROR);
+if ($snapshot['memo']['lazyLoaded'] !== false || ! empty($snapshot['memo']['islands'])) {
+    throw new LogicException('the placeholder already mounted the island');
+}
+Livewire::flushState();
+[, $effects] = app('livewire')->update($snapshot, [], [['method' => '__lazyLoad', 'params' => [$argument[1]]]]);
+if (! str_contains($effects['html'] ?? '', '<h1>Loaded root</h1>')
+    || ! str_contains($effects['html'] ?? '', '<b>initial</b>')
+    || count($effects['islandFragments'] ?? []) !== 1
+    || ! str_contains($effects['islandFragments'][0], '<b>from rendered</b>')) {
+    throw new LogicException('lazy resume did not deliver both the root and its newly mounted island fragment');
+}

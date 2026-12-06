@@ -458,6 +458,7 @@ fn mount(
             Kids::new(),
             depth + 1,
             request,
+            None,
         )?
     };
     budget.charge(view.html.len())?;
@@ -475,6 +476,7 @@ fn component_view(
     retained: Kids,
     depth: usize,
     request: &RequestContext<'_>,
+    resolved: Option<&mut Resolved>,
 ) -> Result<(ComponentView, Children)> {
     let PreparedView {
         selection,
@@ -496,32 +498,39 @@ fn component_view(
         state: inputs.values.instance.state()?,
     };
     let mut children = Children::default();
-    let rendered = render.view_sync(registration, inputs, cx, memo, |view, mut frame, memo| {
-        frame.dispatch = Some(FrameState::new(state.clone(), memo, depth, Some(parent)));
-        let (result, mut frame) = render_view(view, request, frame);
-        if let Some(mut state) = frame.dispatch.take() {
-            if let Some(parent) = state.parent {
-                for (key, child) in &parent.retained {
-                    if let Some((scope, _)) = key
-                        .strip_prefix("oxwire-island:")
-                        .and_then(|key| key.split_once(':'))
-                        && (frame.islands.skipped.contains(scope)
-                            || scope
-                                .match_indices('.')
-                                .any(|(at, _)| frame.islands.skipped.contains(&scope[..at])))
-                    {
-                        state
-                            .children
-                            .kids
-                            .entry(key.clone())
-                            .or_insert_with(|| child.clone());
+    let rendered = render.view_sync(
+        registration,
+        inputs,
+        cx,
+        memo,
+        resolved,
+        |view, mut frame, memo| {
+            frame.dispatch = Some(FrameState::new(state.clone(), memo, depth, Some(parent)));
+            let (result, mut frame) = render_view(view, request, frame);
+            if let Some(mut state) = frame.dispatch.take() {
+                if let Some(parent) = state.parent {
+                    for (key, child) in &parent.retained {
+                        if let Some((scope, _)) = key
+                            .strip_prefix("oxwire-island:")
+                            .and_then(|key| key.split_once(':'))
+                            && (frame.islands.skipped.contains(scope)
+                                || scope
+                                    .match_indices('.')
+                                    .any(|(at, _)| frame.islands.skipped.contains(&scope[..at])))
+                        {
+                            state
+                                .children
+                                .kids
+                                .entry(key.clone())
+                                .or_insert_with(|| child.clone());
+                        }
                     }
                 }
+                children = state.children;
             }
-            children = state.children;
-        }
-        (result, frame)
-    })?;
+            (result, frame)
+        },
+    )?;
     wait(cx.computed_state.flush())?;
     Ok((rendered, children))
 }
@@ -759,6 +768,7 @@ impl Render<'_> {
                     retained.clone(),
                     1,
                     &request,
+                    Some(resolved),
                 )?;
                 self.budget.charge(view.html.len())?;
                 let result = wait(self.finish_updated_view(view, cx, memo, children))?;

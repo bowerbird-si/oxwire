@@ -165,6 +165,8 @@ at 8 stalled on 50 concurrent pages, even with timer-only mounts. The admission 
   request future yields and the server drops it. No mount future is abandoned half-polled, and the response is
   discarded. The permit is an RAII guard owned by the request future, so it's released on drop. A dependency
   that never resolves can't hold the permit past the deadline.
+  For updates holding island pins, a disconnect also ends a pending inline async stage so the pins
+  can drop before the deadline. Synchronous Blade code still runs to the next stage or completion.
 - **Disconnect before admission.** A request dropped while waiting for a permit never acquires one.
 - **Panics.** A panic in a mount, hook or template unwinds through `block_in_place`. The permit guard drops
   during the unwind. The server's existing panic handling turns it into a 500, and the next request is served.

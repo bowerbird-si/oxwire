@@ -105,6 +105,13 @@ pub(crate) struct Resolved {
 }
 
 impl Resolved {
+    fn pin(&mut self, id: String, binding: Arc<Binding>) -> &Binding {
+        if self.bindings.is_empty() {
+            crate::stream::cancel_with_island_pins();
+        }
+        self.bindings.entry(id).or_insert(binding)
+    }
+
     // A trusted request hook may rewrite the envelope. Keep our own claims
     // and pins, but recompute the candidates and claims for the new envelope.
     pub(super) fn reset_intent(&mut self) {
@@ -225,7 +232,7 @@ impl Bindings {
                     binding
                 } else {
                     let binding = cache.entries.get(id).cloned().ok_or(Error::Snapshot)?;
-                    resolved.bindings.entry(id.to_owned()).or_insert(binding)
+                    resolved.pin(id.to_owned(), binding)
                 };
                 if binding.child_scope.rsplit('.').next() != occurrence["token"].as_str() {
                     return Err(Error::Snapshot);
@@ -371,7 +378,7 @@ impl Inline {
             parents.push(json!(binding.parents));
             bindings.insert(id.clone(), binding.clone())?;
             if let Some(resolved) = resolved.as_deref_mut() {
-                resolved.bindings.insert(id.clone(), binding);
+                resolved.pin(id.clone(), binding);
             }
             ids.push(Value::String(id));
         }

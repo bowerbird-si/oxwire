@@ -357,7 +357,7 @@ pub(crate) fn sync_lifecycle<T>(run: impl FnOnce() -> T) -> T {
 
 pub(crate) fn wait<T>(future: impl Future<Output = Result<T>>) -> Result<T> {
     check()?;
-    Handle::current().block_on(LIFECYCLE.scope((), stage(future)))
+    Handle::current().block_on(LIFECYCLE.scope((), crate::stream::connected_stage(stage(future))))
 }
 
 pub(crate) fn in_place<T>(run: impl FnOnce() -> Result<T>) -> Result<T> {

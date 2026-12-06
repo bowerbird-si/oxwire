@@ -10,7 +10,7 @@ use axum::body::{Body, to_bytes};
 use futures_util::{StreamExt, stream};
 use laravel::http::{HeaderValue, Response, Sender, Streamed};
 use serde_json::json;
-use tokio::sync::{Notify, oneshot};
+use tokio::sync::{oneshot, watch};
 
 use crate::{Cx, Error, Result, component::protocol};
 
@@ -21,14 +21,9 @@ pub(crate) struct Writer {
     sender: Sender,
     choice: Arc<Mutex<Option<Choice>>>,
     remaining: Arc<AtomicUsize>,
-    pinned: Arc<Notify>,
 }
 
 impl Writer {
-    pub(crate) fn cancel_with_island_pins(&self) {
-        self.pinned.notify_one();
-    }
-
     fn choice(&self) -> Option<Choice> {
         self.choice
             .lock()
@@ -60,6 +55,47 @@ impl Writer {
     }
 }
 
+#[derive(Default)]
+struct BodyState {
+    pinned: bool,
+    disconnected: bool,
+}
+
+tokio::task_local! {
+    static UPDATE_BODY: watch::Sender<BodyState>;
+}
+
+struct BodyAlive(watch::Sender<BodyState>);
+
+impl Drop for BodyAlive {
+    fn drop(&mut self) {
+        self.0.send_modify(|state| state.disconnected = true);
+    }
+}
+
+pub(crate) fn cancel_with_island_pins() {
+    let _ = UPDATE_BODY.try_with(|body| body.send_modify(|state| state.pinned = true));
+}
+
+async fn pinned_disconnect() {
+    if let Ok(mut body) = UPDATE_BODY.try_with(watch::Sender::subscribe) {
+        let _ = body.wait_for(|state| state.pinned && state.disconnected).await;
+    } else {
+        std::future::pending::<()>().await;
+    }
+}
+
+// The outer producer cannot be polled while an inline stage uses block_on.
+// Watch the same signal there, so pending lifecycle work unwinds to the pin
+// guard. Synchronous Blade itself is never raced against a disconnect.
+pub(crate) async fn connected_stage<T>(future: impl Future<Output = Result<T>>) -> Result<T> {
+    tokio::select! {
+        biased;
+        () = pinned_disconnect() => Err(laravel::Error::new(499, laravel::http::ClientGone)),
+        result = future => result,
+    }
+}
+
 // Before the first frame, the update can still return an HTTP error. After
 // commitment, close cleanly without a final envelope on application errors.
 // Resetting the body can discard frames that Hyper hasn't flushed yet, and
@@ -69,24 +105,21 @@ where
     F: Future<Output = Result<Response>> + Send + 'static,
 {
     let (choice, chosen) = oneshot::channel();
-    let (body_alive, disconnected) = oneshot::channel::<()>();
+    let (body, _) = watch::channel(BodyState::default());
+    let body_alive = BodyAlive(body.clone());
     let streamed = Streamed::channel(move |sender| {
         let writer = Writer {
             sender,
             choice: Arc::new(Mutex::new(Some(choice))),
             remaining: Arc::new(AtomicUsize::new(limit)),
-            pinned: Arc::new(Notify::new()),
         };
         let result = produce(writer.clone());
-        async move {
+        UPDATE_BODY.scope(body, async move {
             // A committed response with island pins owns the update's lifetime.
             // Dropping the future here happens between polls, never inside Blade.
             let response = tokio::select! {
                 biased;
-                () = async {
-                    writer.pinned.notified().await;
-                    let _ = disconnected.await;
-                } => return Ok(()),
+                () = pinned_disconnect() => return Ok(()),
                 response = result => response,
             };
             if let Some(choice) = writer.choice() {
@@ -100,7 +133,7 @@ where
                     Ok(())
                 }
             }
-        }
+        })
     })
     .content_type("text/event-stream");
 

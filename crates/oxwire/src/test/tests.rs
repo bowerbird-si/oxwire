@@ -1134,9 +1134,12 @@ fn typed_writes_and_action_binding_follow_livewire_component_order() -> Result<(
 
 #[crate::component(template = r#"<div>@island(name: 'summary')<b>First frame</b>@endisland</div>"#)]
 #[derive(Default, Serialize, Deserialize)]
-struct IslandDisconnect {}
+struct IslandDisconnect {
+    pause_view: bool,
+}
 
 static ISLAND_ACTION_SUSPENDED: tokio::sync::Notify = tokio::sync::Notify::const_new();
+static ISLAND_VIEW_SUSPENDED: tokio::sync::Notify = tokio::sync::Notify::const_new();
 
 #[crate::actions]
 impl IslandDisconnect {
@@ -1153,11 +1156,47 @@ impl IslandDisconnect {
         ISLAND_ACTION_SUSPENDED.notify_one();
         std::future::pending::<()>().await;
     }
+
+    pub async fn stream_before_view(&mut self, #[cx] cx: &mut Cx) -> Result<()> {
+        laravel::resolve::<Arc<crate::provider::Runtime>>()
+            .await?
+            .islands
+            .clear_for_test();
+        cx.stream("status").append("First frame").await?;
+        self.pause_view = true;
+        Ok(())
+    }
+
+    async fn with(&self) -> Value {
+        if self.pause_view {
+            ISLAND_VIEW_SUSPENDED.notify_one();
+            std::future::pending::<()>().await;
+        }
+        json!({})
+    }
 }
 
 #[test]
 fn island_disconnect_releases_evicted_pins_before_the_deadline() -> Result<()> {
-    run(async {
+    assert_island_disconnect(
+        json!([
+            {"method": "evict_and_stream", "params": []},
+            {"method": "suspend", "params": []},
+        ]),
+        &ISLAND_ACTION_SUSPENDED,
+    )
+}
+
+#[test]
+fn island_disconnect_releases_evicted_pins_during_async_view_preparation() -> Result<()> {
+    assert_island_disconnect(
+        json!([{"method": "stream_before_view", "params": []}]),
+        &ISLAND_VIEW_SUSPENDED,
+    )
+}
+
+fn assert_island_disconnect(calls: Value, suspended: &'static tokio::sync::Notify) -> Result<()> {
+    run(async move {
         use std::time::Duration;
 
         use futures_util::StreamExt as _;
@@ -1173,10 +1212,7 @@ fn island_disconnect_releases_evicted_pins_before_the_deadline() -> Result<()> {
             "components": [{
                 "snapshot": panel.raw_snapshot,
                 "updates": {},
-                "calls": [
-                    {"method": "evict_and_stream", "params": []},
-                    {"method": "suspend", "params": []},
-                ],
+                "calls": calls,
             }],
         });
         let request = Request::post(&panel.update)
@@ -1196,9 +1232,9 @@ fn island_disconnect_releases_evicted_pins_before_the_deadline() -> Result<()> {
             .expect("first frame timed out")
             .expect("stream ended before first frame")?;
         assert!(std::str::from_utf8(&first)?.contains("First frame"));
-        tokio::time::timeout(short, ISLAND_ACTION_SUSPENDED.notified())
+        tokio::time::timeout(short, suspended.notified())
             .await
-            .expect("the next action did not suspend");
+            .expect("the update did not reach the pending stage");
         assert!(
             runtime.islands.pins_for_test().is_empty(),
             "the cache still owns the binding"
@@ -1292,6 +1328,61 @@ fn island_render_hooks_deliver_fragments_and_streams_without_skipping_the_root()
                     .is_some_and(|html| html.contains(fragment))
             );
         }
+        Ok(())
+    })
+}
+
+#[crate::component(
+    lazy,
+    template = r#"<main><h1>Loaded root</h1>@island(name: 'summary', with: {label: 'initial'})<b>{{ label }}</b>@endisland</main>"#
+)]
+#[derive(Default, Serialize, Deserialize)]
+struct LazyIslandRenderHook {}
+
+impl crate::Hooks for LazyIslandRenderHook {
+    fn rendered(&mut self, _: &str, cx: &mut Cx) {
+        if cx.is_update() {
+            cx.render_island(crate::Island::new("summary").with("label", json!("from rendered")));
+        }
+    }
+}
+
+#[test]
+fn island_rendered_hook_can_target_an_island_first_declared_on_lazy_resume() -> Result<()> {
+    run(async {
+        let app = app();
+        let mut panel = test::<LazyIslandRenderHook>(&app).mount(()).await;
+        panel.assert_status(200);
+        let memo = &decode(&panel.raw_snapshot)["memo"];
+        assert_eq!(memo["lazyLoaded"], false);
+        assert!(memo["islands"].as_array().is_none_or(Vec::is_empty));
+        let argument = {
+            let placeholder = scraper::Html::parse_fragment(panel.html());
+            placeholder
+                .tree
+                .nodes()
+                .filter_map(scraper::ElementRef::wrap)
+                .find_map(|element| element.attr("x-intersect"))
+                .and_then(|value| value.strip_prefix("$wire.__lazyLoad('"))
+                .and_then(|value| value.strip_suffix("')"))
+                .expect("missing lazy load argument")
+                .to_owned()
+        };
+
+        panel
+            .commit_batch(json!({}), json!([{"method": "__lazyLoad", "params": [argument]}]))
+            .await
+            .assert_status(200);
+        let payload = decode(&panel.response().body);
+        let effects = &payload["components"][0]["effects"];
+        assert!(effects["html"].as_str().is_some_and(|html| {
+            html.contains("<h1>Loaded root</h1>") && html.contains("<b>initial</b>")
+        }));
+        assert!(
+            effects["islandFragments"][0]
+                .as_str()
+                .is_some_and(|html| html.contains("<b>from rendered</b>"))
+        );
         Ok(())
     })
 }

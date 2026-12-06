@@ -66,7 +66,7 @@ See [runtime and render capacity](docs/configuration.md#tokio-runtime-and-render
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-231 tests · 11 fuzz targets (counted by `kit readme`)
+233 tests · 11 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 ## Contributing

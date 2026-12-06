@@ -357,11 +357,6 @@ async fn preflight(
         .collect::<Result<Vec<_>>>()?;
     let order = render_order(&verified)?;
 
-    if resolved.targets().next().is_some()
-        && let Some(writer) = parts.extensions.get::<crate::stream::Writer>()
-    {
-        writer.cancel_with_island_pins();
-    }
     render.check_island_revisions(resolved)?;
     for (entry, component) in registry.iter().zip(&input.components) {
         validate_update_limits(entry, &component.updates, runtime)?;

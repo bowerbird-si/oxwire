@@ -1794,6 +1794,7 @@ impl Render<'_> {
         inputs: ViewInputs,
         cx: &mut Cx,
         memo: &mut Memo,
+        resolved: Option<&mut crate::islands::Resolved>,
         render: impl FnOnce(&View, Frame, &Memo) -> (Result<Html>, Frame),
     ) -> Result<ComponentView> {
         let ViewInputs {
@@ -1868,7 +1869,7 @@ impl Render<'_> {
         let html = rendered?.into_string();
         frame
             .islands
-            .finish(memo, self.runtime.keys()?, &self.runtime.islands, None)
+            .finish(memo, self.runtime.keys()?, &self.runtime.islands, resolved)
             .map_err(protocol)?;
         cx.computed_state = values.state;
         Ok(ComponentView {

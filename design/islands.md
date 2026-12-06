@@ -107,7 +107,11 @@ hydration, hooks or calls. Hooks, features and actions can choose a target
 using live state, including in an update that contains no calls.
 The pins are shared references and outlive cache eviction during a render
 or stream. A missing occurrence expires the bundle even if the request
-names no island.
+names no island. Bindings minted by the update itself are pinned when the
+render registers them, so a rendered hook can target a newly declared island
+without a second cache lookup. A disconnected update releases its pins at
+the next async stage, including waits inside inline rendering. Synchronous
+Blade evaluation still runs without interruption.
 
 Before a lazy call, verify the grant MAC, exact occurrence ID, defining site
 revision, signed snapshot membership and parent chain. When a parent can
