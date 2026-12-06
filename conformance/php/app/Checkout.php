@@ -13,7 +13,7 @@ final class CheckoutForm extends Form
     #[Validate('required|same:email', message: ['repeat.required' => 'Confirm your email.', 'repeat.same' => 'The emails must match.'])]
     public string $repeat = '';
 
-    #[Validate(as: ['items.*.name' => 'item name'])]
+    #[Validate]
     public array $items = [['name' => 'Alpha'], ['name' => 'Beta']];
 
     public int $boots = 0;
@@ -27,6 +27,11 @@ final class CheckoutForm extends Form
     protected function messages(): array
     {
         return ['items.*.name.required' => 'Supply an :attribute.'];
+    }
+
+    protected function validationAttributes(): array
+    {
+        return ['items.*.name' => 'item name'];
     }
 
     protected function prepareForValidation($attributes)
@@ -91,6 +96,18 @@ final class Checkout extends Component
         return $this->validateOnly('form.items.1.name', ['items.*.name' => 'required'], dataOverrides: [
             'items' => [['name' => ''], ['name' => '  Override  ']],
         ]);
+    }
+
+    public function project(bool $child_first): array
+    {
+        $items = [['name' => 'Alpha', 'extra' => true], ['name' => 'Beta', 'extra' => true]];
+        $parent = ['items' => 'list'];
+        $child = ['items.*.name' => 'required'];
+
+        return \Illuminate\Support\Facades\Validator::make(
+            ['items' => $items],
+            $child_first ? $child + $parent : $parent + $child,
+        )->validated();
     }
 
     public function missing(): void

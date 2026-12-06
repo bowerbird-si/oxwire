@@ -477,7 +477,7 @@ fn scoped_input(input: Props, pattern: &str, only: &str) -> Props {
     }
 }
 
-fn validated_input(input: &Props, fields: &[String], rules: &ValidationRules) -> Props {
+fn validated_input(input: &Props, fields: &[String], rules: &ValidationRules, only: Option<&str>) -> Props {
     #[derive(Default)]
     struct Projection<'a> {
         selected: bool,
@@ -516,7 +516,7 @@ fn validated_input(input: &Props, fields: &[String], rules: &ValidationRules) ->
         }
         node.selected = true;
         node.has_descendants = rules.fields.iter().any(|(pattern, rules)| {
-            if rules.rules.is_empty() {
+            if rules.rules.is_empty() || only.is_some_and(|path| !matches_path(pattern, path)) {
                 return false;
             }
             let mut segments = pattern.split('.');
@@ -837,7 +837,7 @@ impl ValidationPlan {
             crate::upload::validate_metadata(cx, &self.input, self.only.as_deref(), prefix).await?;
         Ok((
             valid && upload_valid,
-            validated_input(&self.input, &fields, &self.rules),
+            validated_input(&self.input, &fields, &self.rules, self.only.as_deref()),
         ))
     }
 }
@@ -950,17 +950,24 @@ mod tests {
         ] {
             let (_, fields) = rules.compile(&input, None, false);
             assert_eq!(
-                json!(validated_input(&input, &fields, &rules)),
+                json!(validated_input(&input, &fields, &rules, None)),
                 json!({
                     "items": [{"name": "First"}, {"name": "Second"}],
                 })
             );
         }
+        // A parent-only check doesn't select the descendant rule.
+        let rules = ValidationRules::new()
+            .field("items", [("list", Rule::list())])
+            .field("items.*.name", [("required", Rule::required())]);
+        let (_, fields) = rules.compile(&input, Some("items"), false);
+        assert_eq!(validated_input(&input, &fields, &rules, Some("items")), input);
+
         let rules = ValidationRules::new()
             .field("items", [("list", Rule::list())])
             .field("items.*.details.*.name", [("required", Rule::required())]);
         let (_, fields) = rules.compile(&input, None, false);
-        assert!(validated_input(&input, &fields, &rules).is_empty());
+        assert!(validated_input(&input, &fields, &rules, None).is_empty());
     }
 
     #[test]

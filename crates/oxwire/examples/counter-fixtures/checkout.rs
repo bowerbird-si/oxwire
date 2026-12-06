@@ -41,8 +41,14 @@ impl Default for CheckoutForm {
 impl ValidationHooks for CheckoutForm {
     fn rules(&self) -> ValidationRules {
         item_rules()
-            .attribute("items.*.name", "item name")
-            .message("items.*.name.required", "Supply an :attribute.")
+    }
+
+    fn messages(&self) -> BTreeMap<String, String> {
+        [("items.*.name.required".into(), "Supply an :attribute.".into())].into()
+    }
+
+    fn validation_attributes(&self) -> BTreeMap<String, String> {
+        [("items.*.name".into(), "item name".into())].into()
     }
 
     fn prepare_for_validation(&self, input: &mut serde_json::Map<String, serde_json::Value>) {
@@ -68,6 +74,11 @@ impl FormHooks for CheckoutForm {
         self.changed = path.into();
         Ok(())
     }
+}
+
+#[derive(Serialize, oxwire::Rules)]
+struct ProjectionInput {
+    items: serde_json::Value,
 }
 
 fn item_rules() -> ValidationRules {
@@ -137,6 +148,21 @@ impl Checkout {
     #[updated(title)]
     fn record_updated(&mut self) {
         self.validation_trace.push_str("updated");
+    }
+
+    pub async fn project(&mut self, child_first: bool, #[cx] cx: &mut Cx) -> Result<serde_json::Value> {
+        let input = ProjectionInput {
+            items: json!([{"name": "Alpha", "extra": true}, {"name": "Beta", "extra": true}]),
+        };
+        let list = [("list", Rule::list())];
+        let rules = if child_first {
+            item_rules().field("items", list)
+        } else {
+            ValidationRules::new()
+                .field("items", list)
+                .field("items.*.name", [("required", Rule::required())])
+        };
+        Ok(json!(cx.validate_with(&input, rules).await?))
     }
 
     pub async fn missing(&mut self, #[cx] cx: &mut Cx) -> Result<()> {

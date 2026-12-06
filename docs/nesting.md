@@ -27,8 +27,8 @@ map accepts `class`, `id`, `role`, `title`, `tabindex`, and `data-*` or
 `aria-*` names. Unsupported names fail rendering. Put event attributes,
 URL attributes, and `wire:` or `x-` directives directly in trusted templates
 or on trusted component tags. The helper escapes attribute values.
-A supplied value wins over an ordinary default. Classes and styles
-are appended. False and null attributes do not render.
+A supplied value wins over an ordinary default. Default and supplied
+classes are combined. False and null attributes do not render.
 
 Use `lazy` on the tag or `#[oxwire::component(lazy)]` to mount the
 component when it enters the viewport. `lazy="on-load"` and `defer`

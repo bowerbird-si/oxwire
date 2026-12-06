@@ -73,7 +73,7 @@ impl ReactivityChild {
             path.segments().join("."),
             self.number,
             self.items.first().map_or("", |row| row.name.as_str()),
-            self.items.get(1).map_or("", |row| row.name.as_str())
+            self.items.as_slice().get(1).map_or("", |row| row.name.as_str())
         ));
     }
 }

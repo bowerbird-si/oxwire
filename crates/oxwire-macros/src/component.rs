@@ -318,6 +318,9 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                         let form_path = only.and_then(|path| {
                             if path == #name { Some(path) } else { path.strip_prefix(concat!(#name, ".")) }
                         });
+                        if form_path.is_some() {
+                            delegated = true;
+                        }
                         if only.is_none() || form_path.is_some() {
                             if let Some(plan) = #core::__adapter::RulesTarget(&self.#field_name).manual(form_path, overrides)? {
                                 plans.push((#name.to_owned(), plan));
@@ -457,13 +460,17 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
             ) -> #core::Result<Vec<(String, #core::__adapter::ValidationPlan)>> {
                 #[allow(unused_imports)]
                 use #core::__adapter::NoRules as _;
+                #[allow(unused_mut)]
+                let mut delegated = false;
                 let mut plans = Vec::new();
                 #(#form_plans)*
-                let root = match #core::__adapter::RulesTarget(self).manual(only, overrides)? {
-                    Some(plan) => plan,
-                    None => #core::__adapter::ValidationPlan::without_rules(self, only, overrides)?,
-                };
-                plans.push((String::new(), root));
+                if !delegated {
+                    let root = match #core::__adapter::RulesTarget(self).manual(only, overrides)? {
+                        Some(plan) => plan,
+                        None => #core::__adapter::ValidationPlan::without_rules(self, only, overrides)?,
+                    };
+                    plans.push((String::new(), root));
+                }
                 Ok(plans)
             }
 
