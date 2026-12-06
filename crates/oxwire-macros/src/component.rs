@@ -172,8 +172,8 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
     }
     let modules = assets.tokens();
     let option = |value: Option<LitStr>| match value {
-        Some(value) => quote!(Some(#value)),
-        None => quote!(None),
+        Some(value) => quote!(::core::option::Option::Some(#value)),
+        None => quote!(::core::option::Option::None),
     };
     let view = option(view);
     let release = release.unwrap_or_else(|| LitStr::new("1", Span::call_site()));
@@ -185,7 +185,7 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
     };
     let template = option(template);
     let core = core();
-    let guard = guard.map(|path| quote!(.with_guard(|cx| Box::pin(#path(cx)))));
+    let guard = guard.map(|path| quote!(.with_guard(|cx| ::std::boxed::Box::pin(#path(cx)))));
     let mut mount_fields = Vec::new();
     let mut live_fields = Vec::new();
     let mut form_fields = Vec::new();
@@ -243,7 +243,7 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
             let kebab = name.to_kebab_case();
             if name == "paginators" {
                 paginators = Some(quote! {
-                    fn paginators(&self) -> Option<&#core::Paginators> {
+                    fn paginators(&self) -> ::core::option::Option<&#core::Paginators> {
                         #[allow(unused_imports)]
                         use #core::__adapter::NoPagination as _;
                         #core::__adapter::PaginationTarget(&self.#field_name).values()
@@ -262,7 +262,7 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                 seeds.push(quote_spanned! {field.span()=>
                     #name => {
                         self.#field_name = #core::__adapter::prop(#name, value)?;
-                        Ok(())
+                        ::core::result::Result::Ok(())
                     }
                 });
                 remove_props.push(quote! {
@@ -290,13 +290,13 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                 seeds.push(quote_spanned! {field.span()=>
                     #name => {
                         self.#field_name = #core::__adapter::prop(#name, value)?;
-                        Ok(())
+                        ::core::result::Result::Ok(())
                     }
                 });
             }
             live_fields.push(quote_spanned! {field.span()=>
                 if top == #name &&
-                    let Some(plan) = #core::__adapter::RulesTarget(&self.#field_name)
+                    let ::core::option::Option::Some(plan) = #core::__adapter::RulesTarget(&self.#field_name)
                         .live(path.segments().get(1).copied(), #validate_on_update)?
                 {
                     plan.apply(cx, #name).await?;
@@ -311,9 +311,9 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                 });
             }
             mount_fields.push(quote_spanned! {field.span()=>
-                if let Some(value) = props.get(#name).or_else(|| props.get(#kebab)) {
+                if let ::core::option::Option::Some(value) = props.get(#name).or_else(|| props.get(#kebab)) {
                     self.#field_name = #core::__adapter::prop(#name, value.clone())?;
-                } else if let Some(value) = cx.page_parameter(#name)? {
+                } else if let ::core::option::Option::Some(value) = cx.page_parameter(#name)? {
                     self.#field_name = value;
                 }
             });
@@ -329,7 +329,7 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                 {
                     return Err(syn::Error::new(literal.span(), "colliding Oxwire session key"));
                 }
-                let owner = quote!(&format!("{}.{}", Self::NAME, #name));
+                let owner = quote!(&::std::format!("{}.{}", Self::NAME, #name));
                 let shape = if opts.leaf {
                     quote!(#core::__private::Shape::Leaf(#core::__private::Leaf::Opaque))
                 } else {
@@ -337,17 +337,20 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                     quote!(<#ty as #core::Wire>::shape())
                 };
 
-                let key = custom.map_or_else(|| quote!(None), |key| quote!(Some(#key)));
+                let key = custom.map_or_else(
+                    || quote!(::core::option::Option::None),
+                    |key| quote!(::core::option::Option::Some(#key)),
+                );
                 session_declarations.push(quote!((#name, #key)));
                 let key = quote!(#core::__adapter::session_key(self, Self::NAME, #name, #key)?);
                 mount_attributes.push(quote_spanned! {field.span()=>
-                    if let Some(session) = cx.session() {
+                    if let ::core::option::Option::Some(session) = cx.session() {
                         let key = #key;
                         #core::__adapter::restore_session(cx, &session, &key, #owner, #shape, &mut self.#field_name).await?;
                     }
                 });
                 dehydrate_attributes.push(quote_spanned! {field.span()=>
-                    if let Some(session) = cx.session() {
+                    if let ::core::option::Option::Some(session) = cx.session() {
                         let key = #key;
                         #core::__adapter::store_session(cx, &session, &key, #owner, &self.#field_name)?;
                     }
@@ -381,28 +384,28 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
         #input
 
         impl #core::Component for #ident {
-            const NAME: &'static str = #name;
-            const VIEW: Option<&'static str> = #view;
-            const TEMPLATE: Option<&'static str> = #template;
-            const RELEASE: &'static str = #release;
-            const ISOLATE: bool = #isolate;
-            const LAZY: bool = #lazy;
-            const WITHOUT_URL_PAGINATION: bool = #without_url_pagination;
+            const NAME: &'static ::core::primitive::str = #name;
+            const VIEW: ::core::option::Option<&'static ::core::primitive::str> = #view;
+            const TEMPLATE: ::core::option::Option<&'static ::core::primitive::str> = #template;
+            const RELEASE: &'static ::core::primitive::str = #release;
+            const ISOLATE: ::core::primitive::bool = #isolate;
+            const LAZY: ::core::primitive::bool = #lazy;
+            const WITHOUT_URL_PAGINATION: ::core::primitive::bool = #without_url_pagination;
             #paginators
 
-            fn mount_args() -> &'static [&'static str] {
+            fn mount_args() -> &'static [&'static ::core::primitive::str] {
                 #[allow(unused_imports)]
                 use #core::__adapter::Defaults as _;
                 Self::__OXWIRE_MOUNT_ARGS
             }
 
-            fn placeholder() -> &'static str {
+            fn placeholder() -> &'static ::core::primitive::str {
                 #[allow(unused_imports)]
                 use #core::__adapter::Defaults as _;
                 Self::__oxwire_placeholder()
             }
 
-            fn __has_placeholder() -> bool {
+            fn __has_placeholder() -> ::core::primitive::bool {
                 #[allow(unused_imports)]
                 use #core::__adapter::Defaults as _;
                 Self::__OXWIRE_HAS_PLACEHOLDER
@@ -411,19 +414,19 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
             fn apply_mount_props(&mut self, cx: &#core::Cx, props: &#core::__adapter::Props) -> #core::Result<()> {
                 let _ = (cx, props);
                 #(#mount_fields)*
-                Ok(())
+                ::core::result::Result::Ok(())
             }
-            const LAYOUT: Option<&'static str> = #layout;
-            const TITLE: Option<&'static str> = #title;
-            const REACTIVE: &'static [&'static str] = &[#(#reactive),*];
-            const MODELABLE: Option<&'static str> = #modelable;
+            const LAYOUT: ::core::option::Option<&'static ::core::primitive::str> = #layout;
+            const TITLE: ::core::option::Option<&'static ::core::primitive::str> = #title;
+            const REACTIVE: &'static [&'static ::core::primitive::str] = &[#(#reactive),*];
+            const MODELABLE: ::core::option::Option<&'static ::core::primitive::str> = #modelable;
 
-            fn set_composition_prop(&mut self, name: &str, value: #core::__adapter::Value) -> #core::Result<()> {
+            fn set_composition_prop(&mut self, name: &::core::primitive::str, value: #core::__adapter::Value) -> #core::Result<()> {
                 match name {
                     #(#seeds,)*
                     _ => {
                         let _ = value;
-                        Err(#core::__adapter::protocol(#core::Error::Child))
+                        ::core::result::Result::Err(#core::__adapter::protocol(#core::Error::Child))
                     }
                 }
             }
@@ -434,7 +437,7 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                 Self::__OXWIRE_METHODS
             }
 
-            fn __listeners() -> &'static [(&'static str, #core::__adapter::Action<Self>)] {
+            fn __listeners() -> &'static [(&'static ::core::primitive::str, #core::__adapter::Action<Self>)] {
                 #[allow(unused_imports)]
                 use #core::__adapter::Defaults as _;
                 Self::__OXWIRE_LISTENERS
@@ -453,7 +456,7 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
             ) -> #core::__adapter::ActionFuture<'a> {
                 #[allow(unused_imports)]
                 use #core::__adapter::Defaults as _;
-                Box::pin(async move {
+                ::std::boxed::Box::pin(async move {
                     <Self as #core::Component>::apply_mount_props(self, cx, props)?;
                     #(#mount_attributes)*
                     #[allow(unused_imports)]
@@ -466,7 +469,7 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                     #(#remove_props)*
                     <Self as #core::Component>::__hook(self, #core::Lifecycle::Mount, cx).await?;
                     <Self as #core::Component>::__hook(self, #core::Lifecycle::Booted, cx).await?;
-                    Ok(result)
+                    ::core::result::Result::Ok(result)
                 })
             }
 
@@ -477,21 +480,21 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
             ) -> #core::__adapter::HookFuture<'a> {
                 #[allow(unused_imports)]
                 use #core::__adapter::{Defaults as _, NoFormHooks as _, NoHooks as _, NoRules as _};
-                Box::pin(async move {
-                    if matches!(phase, #core::Lifecycle::Boot) {
+                ::std::boxed::Box::pin(async move {
+                    if ::core::matches!(phase, #core::Lifecycle::Boot) {
                         #(#form_fields)*
                     }
                     if let #core::Lifecycle::Updated(path) = phase
-                        && let Some(&top) = path.segments().first()
+                        && let ::core::option::Option::Some(&top) = path.segments().first()
                     {
-                        if let Some(plan) = #core::__adapter::RulesTarget(&*self)
-                            .live(Some(top), #validate_on_update)?
+                        if let ::core::option::Option::Some(plan) = #core::__adapter::RulesTarget(&*self)
+                            .live(::core::option::Option::Some(top), #validate_on_update)?
                         {
                             plan.apply(cx, "").await?;
                         }
                         #(#live_fields)*
                     }
-                    if matches!(phase, #core::Lifecycle::Dehydrate) {
+                    if ::core::matches!(phase, #core::Lifecycle::Dehydrate) {
                         #(#dehydrate_attributes)*
                     }
                     let result = #core::__adapter::HookTarget(&mut *self).invoke(phase, cx);
@@ -520,17 +523,17 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
 
             fn __before_action(
                 &mut self,
-                method: &str,
+                method: &::core::primitive::str,
                 cx: &mut #core::Cx,
-            ) -> #core::Result<Option<#core::__adapter::Value>> {
+            ) -> #core::Result<::core::option::Option<#core::__adapter::Value>> {
                 #(
                     let result = #core::Feature::call(&(#features), self, method, cx);
-                    if let Some(value) = #core::__adapter::recover(self, cx, result)?.flatten() {
-                        return Ok(Some(value));
+                    if let ::core::option::Option::Some(value) = #core::__adapter::recover(self, cx, result)?.flatten() {
+                        return ::core::result::Result::Ok(::core::option::Option::Some(value));
                     }
                 )*
                 let _ = (method, cx);
-                Ok(None)
+                ::core::result::Result::Ok(::core::option::Option::None)
             }
 
             fn __with<'a>(
@@ -542,7 +545,7 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                 self.__oxwire_with(cx)
             }
 
-            fn __session_declarations() -> &'static [(&'static str, Option<&'static str>)] {
+            fn __session_declarations() -> &'static [(&'static ::core::primitive::str, ::core::option::Option<&'static ::core::primitive::str>)] {
                 &[#(#session_declarations),*]
             }
 
@@ -767,9 +770,9 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
                 ));
             }
             placeholder = Some(quote! {
-                const __OXWIRE_HAS_PLACEHOLDER: bool = true;
+                const __OXWIRE_HAS_PLACEHOLDER: ::core::primitive::bool = true;
 
-                fn __oxwire_placeholder() -> &'static str {
+                fn __oxwire_placeholder() -> &'static ::core::primitive::str {
                     Self::placeholder()
                 }
             });
@@ -786,7 +789,7 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
             with = Some(quote! {
                 #(#cfg)*
                 fn __oxwire_with<'a>(&'a mut self, cx: &'a mut #core::Cx) -> #core::__adapter::ActionFuture<'a> {
-                    Box::pin(async move { #call })
+                    ::std::boxed::Box::pin(async move { #call })
                 }
             });
             continue;
@@ -815,7 +818,7 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
             js_callbacks.push(quote! {
                 #(#cfg)*
                 {
-                    let expression: String = self.#ident().into();
+                    let expression: ::std::string::String = self.#ident().into();
                     methods.insert(#name.into(), #core::__adapter::Value::String(expression));
                 }
             });
@@ -872,14 +875,14 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
                     cx: &'a mut #core::Cx,
                     props: &'a mut #core::__adapter::Props,
                 ) -> #core::__adapter::ActionFuture<'a> {
-                    Box::pin(async move { #call })
+                    ::std::boxed::Box::pin(async move { #call })
                 }
             });
         } else if listens {
             for event in &options.listeners {
                 listeners.push(quote! {
                     #(#cfg)*
-                    (#event, |state, cx, params| Box::pin(async move { #call })),
+                    (#event, |state, cx, params| ::std::boxed::Box::pin(async move { #call })),
                 });
             }
         } else {
@@ -891,7 +894,7 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
             });
             arms.push(quote! {
                 #(#cfg)*
-                (#name, |state, cx, params| Box::pin(async move { #call })),
+                (#name, |state, cx, params| ::std::boxed::Box::pin(async move { #call })),
             });
         }
     }
@@ -905,7 +908,7 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
 
         #(#cfg)*
         impl #ty {
-            const __OXWIRE_MOUNT_ARGS: &'static [&'static str] = &[#(#mount_args),*];
+            const __OXWIRE_MOUNT_ARGS: &'static [&'static ::core::primitive::str] = &[#(#mount_args),*];
             #mount
             #placeholder
             #with
@@ -915,9 +918,9 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
                 phase: #core::Lifecycle<'a>,
                 cx: &'a mut #core::Cx,
             ) -> #core::__adapter::HookFuture<'a> {
-                Box::pin(async move {
+                ::std::boxed::Box::pin(async move {
                     #(#hooks)*
-                    Ok(())
+                    ::core::result::Result::Ok(())
                 })
             }
 
@@ -926,7 +929,7 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
             ];
 
             const __OXWIRE_METHODS: &'static [#core::__adapter::MethodSpec] = &[#(#methods)*];
-            const __OXWIRE_LISTENERS: &'static [(&'static str, #core::__adapter::Action<Self>)] = &[#(#listeners)*];
+            const __OXWIRE_LISTENERS: &'static [(&'static ::core::primitive::str, #core::__adapter::Action<Self>)] = &[#(#listeners)*];
 
             fn __oxwire_client_js(&mut self) -> #core::__adapter::Props {
                 #[allow(unused_mut)]
@@ -935,7 +938,7 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
                 methods
             }
 
-            const __OXWIRE_ACTIONS: &'static [(&'static str, #core::__adapter::Action<Self>)] = &[
+            const __OXWIRE_ACTIONS: &'static [(&'static ::core::primitive::str, #core::__adapter::Action<Self>)] = &[
                 #(#arms)*
             ];
 
@@ -944,12 +947,12 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
                 cx: &'a mut #core::Cx,
                 call: #core::Call,
             ) -> #core::__adapter::ActionFuture<'a> {
-                if let Some((_, action)) = Self::__OXWIRE_ACTIONS.iter()
+                if let ::core::option::Option::Some((_, action)) = Self::__OXWIRE_ACTIONS.iter()
                     .find(|(name, _)| *name == call.method.as_str())
                 {
                     action(self, cx, call.params)
                 } else {
-                    Box::pin(async { Err(#core::__adapter::unknown_action()) })
+                    ::std::boxed::Box::pin(async { ::core::result::Result::Err(#core::__adapter::unknown_action()) })
                 }
             }
         }
@@ -1053,8 +1056,8 @@ fn shim(method: &mut ImplItemFn, core: &Tokens, mount: bool, options: &MethodOpt
                 None if mount => {
                     let kebab = name.to_kebab_case();
                     quote!(match cx.page_parameter(#name)? {
-                        Some(value) => value,
-                        None => #core::__adapter::mount_arg(props, #name, #kebab, #optional)?,
+                        ::core::option::Option::Some(value) => value,
+                        ::core::option::Option::None => #core::__adapter::mount_arg(props, #name, #kebab, #optional)?,
                     })
                 }
                 None => quote!(args.take(#name, #optional)?),
@@ -1092,8 +1095,8 @@ fn shim(method: &mut ImplItemFn, core: &Tokens, mount: bool, options: &MethodOpt
     }
     let before_action = (!mount).then(|| {
         quote!(
-            if let Some(value) = <Self as #core::Component>::__before_action(state, stringify!(#ident), cx)? {
-                return Ok(value);
+            if let ::core::option::Option::Some(value) = <Self as #core::Component>::__before_action(state, ::core::stringify!(#ident), cx)? {
+                return ::core::result::Result::Ok(value);
             }
         )
     });
@@ -1116,14 +1119,14 @@ fn shim(method: &mut ImplItemFn, core: &Tokens, mount: bool, options: &MethodOpt
                 #[allow(unused_imports)]
                 use #core::__adapter::SerializeReturn as _;
                 let result = { match #expression {
-                    Ok(value) => Ok(#prepare),
-                    Err(error) => Err(error),
+                    ::core::result::Result::Ok(value) => ::core::result::Result::Ok(#prepare),
+                    ::core::result::Result::Err(error) => ::core::result::Result::Err(error),
                 }};
                 match result {
-                    Ok(value) => value?.effect(cx).await,
-                    Err(error) => {
-                        #core::__adapter::recover(state, cx, Err::<(), _>(error))?;
-                        Ok(#core::__adapter::Value::Null)
+                    ::core::result::Result::Ok(value) => value?.effect(cx).await,
+                    ::core::result::Result::Err(error) => {
+                        #core::__adapter::recover(state, cx, ::core::result::Result::Err::<(), _>(error))?;
+                        ::core::result::Result::Ok(#core::__adapter::Value::Null)
                     }
                 }
             }
@@ -1227,13 +1230,13 @@ fn property_hook(method: &mut ImplItemFn, core: &Tokens) -> Result<Option<(usize
     }
     let property = &segments[0];
     let predicate = match kind {
-        "hydrate" => quote!(matches!(phase, #core::Lifecycle::HydrateProperty(#property))),
-        "dehydrate" => quote!(matches!(phase, #core::Lifecycle::DehydrateProperty(#property))),
+        "hydrate" => quote!(::core::matches!(phase, #core::Lifecycle::HydrateProperty(#property))),
+        "dehydrate" => quote!(::core::matches!(phase, #core::Lifecycle::DehydrateProperty(#property))),
         "updating" => quote!(
-            matches!(phase, #core::Lifecycle::Updating(path, _) if path.segments().starts_with(&[#(#segments),*]))
+            ::core::matches!(phase, #core::Lifecycle::Updating(path, _) if path.segments().starts_with(&[#(#segments),*]))
         ),
         _ => quote!(
-            matches!(phase, #core::Lifecycle::Updated(path) if path.segments().starts_with(&[#(#segments),*]))
+            ::core::matches!(phase, #core::Lifecycle::Updated(path) if path.segments().starts_with(&[#(#segments),*]))
         ),
     };
     let cfg: Vec<_> = method
@@ -1315,7 +1318,7 @@ fn callback(method: &mut ImplItemFn, core: &Tokens, property: bool) -> Result<To
         if fallible {
             Ok(quote! {
                 let result = #expression;
-                let _: Option<()> = #core::__adapter::recover(self, cx, result)?;
+                let _: ::core::option::Option<()> = #core::__adapter::recover(self, cx, result)?;
             })
         } else {
             Ok(quote!(let (): () = #expression;))
@@ -1333,11 +1336,11 @@ fn serialize_callback(core: &Tokens, state: Tokens, expression: Tokens) -> Token
     quote! {
         let error = {
             match #expression {
-                Ok(value) => return #core::__adapter::action_value(value),
-                Err(error) => error,
+                ::core::result::Result::Ok(value) => return #core::__adapter::action_value(value),
+                ::core::result::Result::Err(error) => error,
             }
         };
-        #core::__adapter::recover(#state, cx, Err::<(), _>(error))?;
-        Ok(#core::__adapter::Value::Null)
+        #core::__adapter::recover(#state, cx, ::core::result::Result::Err::<(), _>(error))?;
+        ::core::result::Result::Ok(#core::__adapter::Value::Null)
     }
 }

@@ -537,29 +537,66 @@ impl Shape {
         }
     }
 
-    /// Hydrate a typed numeric hook argument before PHP's weak assignment.
+    /// Hydrate a declared update-hook property before PHP's weak assignment.
     pub fn hook_argument(self, value: Value) -> Value {
-        match self {
-            Self::Option(inner) => inner().hook_argument(value),
+        let shape = self.unwrapped();
+        match shape {
             Self::Leaf(Leaf::Signed | Leaf::Unsigned | Leaf::Float | Leaf::Float32)
-                if clears_scalar(self, &value) =>
+                if clears_scalar(shape, &value) =>
             {
                 Value::Null
             }
-            Self::Leaf(leaf @ (Leaf::Signed | Leaf::Unsigned)) => match &value {
-                Value::String(s) if integer_text(s).is_some() => coerce(leaf, value),
-                Value::Number(n) if integer_text(n.as_str()).is_some() => coerce(leaf, value),
-                Value::Bool(_) => coerce(leaf, value),
-                _ => value,
-            },
-            Self::Leaf(leaf @ (Leaf::Float | Leaf::Float32)) => {
-                let value = coerce(leaf, value);
-                value
-                    .as_f64()
-                    .and_then(Number::from_f64)
-                    .map_or(value, Value::Number)
+            Self::Leaf(Leaf::Signed | Leaf::Unsigned) => php_hook_int(&value).map_or(value, Value::from),
+            Self::Leaf(Leaf::Float | Leaf::Float32) => php_hook_float(&value)
+                .and_then(Number::from_f64)
+                .map_or(value, Value::Number),
+            Self::Scalar(ScalarCodec::EnumInteger(_) | ScalarCodec::EnumString(_)) => {
+                shape.enum_hook_argument(value)
             }
             _ => value,
+        }
+    }
+
+    /// Apply authenticated enum metadata to a hook projection, including aggregate edits.
+    pub fn snapshot_enum_hook_argument(self, mut value: Value, snapshot: &Value) -> Value {
+        let Some((payload, meta)) = snapshot_tuple(snapshot) else {
+            return value;
+        };
+        let shape = self.unwrapped();
+        if let Shape::Scalar(codec @ (ScalarCodec::EnumInteger(_) | ScalarCodec::EnumString(_))) = shape
+            && codec.meta().as_ref() == Some(meta)
+        {
+            return shape.enum_hook_argument(value);
+        }
+
+        // Snapshot metadata follows the wire slot, not the identity used to
+        // approve protected Rust fields. The projection preserves wire slots.
+        let visit = |key: &str, child: &mut Value| {
+            if let Some(known) = snapshot_child(payload, key)
+                && let Some(shape) = shape.shape_at(&[key])
+            {
+                *child = shape.snapshot_enum_hook_argument(std::mem::take(child), known);
+            }
+        };
+        match &mut value {
+            Value::Object(object) => object.iter_mut().for_each(|(key, child)| visit(key, child)),
+            Value::Array(array) => array
+                .iter_mut()
+                .enumerate()
+                .for_each(|(i, child)| visit(&i.to_string(), child)),
+            _ => {}
+        }
+        value
+    }
+
+    fn enum_hook_argument(self, value: Value) -> Value {
+        let Self::Scalar(codec) = self.unwrapped() else {
+            return value;
+        };
+        if codec.clears(&value) {
+            Value::Null
+        } else {
+            codec.edit(value.clone()).unwrap_or(value)
         }
     }
 
@@ -738,6 +775,78 @@ pub(crate) fn coerce(leaf: Leaf, value: Value) -> Value {
             .and_then(Number::from_f64),
     };
     number.map_or(value, Value::Number)
+}
+
+// Livewire v4.4.11, IntSynth.php and FloatSynth.php (MIT) only replace
+// the input when the cast compares equal. PHP first classifies full numeric
+// strings as signed integers or doubles, then compares in that numeric domain.
+fn php_hook_int(value: &Value) -> Option<i64> {
+    match value {
+        Value::Bool(value) => Some(i64::from(*value)),
+        Value::String(value) => {
+            let text = value.trim_matches(php_space);
+            if let Ok(int) = text.parse::<i64>() {
+                return Some(int);
+            }
+            let float = numeric_float(text)?;
+            // PHP's string-to-int cast clamps a finite double at the bounds.
+            let int = float as i64;
+            (int as f64 == float).then_some(int)
+        }
+        Value::Number(value) => value.as_i64().or_else(|| {
+            let float = value.as_f64()?;
+            // A PHP float-to-int cast does not use string-cast saturation.
+            weak_integer(float).filter(|_| float.fract() == 0.0)?.as_i64()
+        }),
+        _ => None,
+    }
+}
+
+fn php_hook_float(value: &Value) -> Option<f64> {
+    match value {
+        Value::Bool(value) => Some(f64::from(u8::from(*value))),
+        Value::Number(value) => value.as_f64(),
+        Value::String(value) => numeric_float(value.trim_matches(php_space)),
+        _ => None,
+    }
+}
+
+fn numeric_float(text: &str) -> Option<f64> {
+    // Rust accepts named non-finite floats too. Only PHP's decimal numeric
+    // strings are eligible, and Oxwire's values must be representable in JSON.
+    if !text
+        .bytes()
+        .all(|b| matches!(b, b'0'..=b'9' | b'.' | b'+' | b'-' | b'e' | b'E'))
+    {
+        return None;
+    }
+    text.parse::<f64>().ok().filter(|f| f.is_finite())
+}
+
+fn snapshot_tuple(value: &Value) -> Option<(&Value, &serde_json::Map<String, Value>)> {
+    let [payload, meta] = value.as_array()?.as_slice() else {
+        return None;
+    };
+    let meta = meta.as_object()?;
+    meta.get("s")?.as_str()?;
+    Some((payload, meta))
+}
+
+fn snapshot_child<'a>(payload: &'a Value, key: &str) -> Option<&'a Value> {
+    match payload {
+        Value::Array(children) => children.get(index(key).ok()?),
+        _ => payload.get(key),
+    }
+}
+
+/// Find the authenticated synth tuple at a property path.
+pub fn snapshot_synth_at<'a>(data: &'a serde_json::Map<String, Value>, path: &[&str]) -> Option<&'a Value> {
+    let (root, path) = path.split_first()?;
+    let value = path.iter().try_fold(data.get(*root)?, |value, key| {
+        snapshot_child(snapshot_tuple(value)?.0, key)
+    })?;
+    snapshot_tuple(value)?;
+    Some(value)
 }
 
 fn php_space(c: char) -> bool {

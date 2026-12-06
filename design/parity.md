@@ -154,7 +154,35 @@ then fails the replacement if the write omits the appended row, whereas
 Livewire would drop that row. Either failure returns no snapshot and
 skips the deferred updated hooks.
 
-For numeric updates, Oxwire matches Livewire's hook argument hydration
-for typed component and form properties. Plain nested structs project as
-PHP arrays, so their hooks receive raw values. Rust's typed assignment
-still converts numeric text that PHP would leave as a string in an array.
+Livewire 4.4.11 hydrates an incoming hook argument from authenticated
+snapshot metadata first. Without metadata, it looks for a declared type
+on an existing PHP object property. Plain PHP array slots (including
+plain nested Wire structs) therefore receive submitted numeric text.
+Direct numeric properties of the component, a form or a struct-backed
+Wireable receive the typed hook value. For a struct-backed custom synth,
+Oxwire assumes its typed representation fields correspond to declared
+PHP properties. Use an opaque field such as `serde_json::Value` for an
+untyped PHP projection. Children of array fields inside a Wireable still
+have array semantics.
+
+A declared backed enum, or an array slot with enum metadata in the signed
+snapshot, is exposed to hooks as its JSON backing value rather than as
+a PHP enum object. Clearing a nullable enum in either case passes null.
+A plain array slot with a previous null and no enum metadata still
+receives the submitted value. A whole array replacement uses the prior
+metadata by wire slot, not by keyed Rust row identity.
+
+For admitted typed numeric updates, hook hydration follows Livewire's
+numeric string comparison, including the double rounding of decimal and
+exponent text. Admission and storage still use Rust's declared types
+and snapshot limits. Oxwire can reject malformed, out-of-range or
+non-finite values before hooks that PHP would reach. Integer assignment
+keeps Rust's exact decimal decoding for wide values, and finite `f32`
+assignments round to single precision. Typed Rust array elements can
+also coerce a submitted string at assignment where PHP keeps it as text.
+
+The generic `updated` signature stays path-only. During that callback,
+`Cx::updated_value()` exposes the same incoming JSON value that the
+generic `updating` hook received. It is not a read of the property after
+assignment or of the final state after the batch. The native oracle
+records both hook arguments, including their PHP types.

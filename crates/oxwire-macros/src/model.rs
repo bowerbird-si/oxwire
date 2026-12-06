@@ -75,13 +75,19 @@ pub(super) fn expand(input: DeriveInput) -> Result<TokenStream> {
                 "WireModel needs an id field or #[wire_model(key = field)]",
             )
         })?;
-    let class = class.map_or_else(|| quote!(None), |label| quote!(Some(#label)));
-    let morph = morph.map_or_else(|| quote!(None), |label| quote!(Some(#label)));
+    let class = class.map_or_else(
+        || quote!(::core::option::Option::None),
+        |label| quote!(::core::option::Option::Some(#label)),
+    );
+    let morph = morph.map_or_else(
+        || quote!(::core::option::Option::None),
+        |label| quote!(::core::option::Option::Some(#label)),
+    );
     Ok(quote! {
         impl #core::WireModel for #name {
             type Key = <Self as ::laravel::model::Model>::Key;
-            const PHP_CLASS: Option<&'static str> = #class;
-            const MORPH_ALIAS: Option<&'static str> = #morph;
+            const PHP_CLASS: ::core::option::Option<&'static ::core::primitive::str> = #class;
+            const MORPH_ALIAS: ::core::option::Option<&'static ::core::primitive::str> = #morph;
 
             fn wire_key(&self) -> Self::Key {
                 self.#field.clone()

@@ -24,9 +24,11 @@ See [security](security.md) for whole-value updates.
 fractional inputs toward zero as Livewire's typed assignment does. Rust
 bounds still apply. Integers outside JavaScript's safe range require
 `#[wire(as_string)]`. Wrap a number or backed enum in `Option<T>` to let
-a user clear it. Clearing a required numeric field is an error. For a numeric field in a
-plain nested struct, the updating hook receives the submitted string,
-while assignment still converts it to the declared Rust type.
+a user clear it. Clearing a required numeric field is an error. Numeric
+properties on components, forms and struct-backed Wireables hydrate the
+incoming hook value. For a numeric field in a plain nested struct or
+array slot, the hook receives the submitted string while assignment still
+converts it to the declared Rust type.
 
 ## Update order
 
@@ -42,7 +44,9 @@ owner, replacement drops any of those children omitted from the update,
 as in Livewire. If Oxwire cannot establish a unique keyed owner along a
 container path, it rechecks membership strictly. A hook that appends a row
 there causes the replacement to fail if the write omits that row.
-The `updated` hooks run only after all assignments succeed.
+The `updated` hooks run only after all assignments succeed. Use
+`cx.updated_value()` during an updated callback to read the same incoming
+value that `updating` received, even when assignment converted it.
 
 ## PHP-compatible value types
 

@@ -745,6 +745,8 @@ mod adapter {
         wrapper: RowWrapper,
         count: i32,
         weight: f64,
+        optional_count: Option<i32>,
+        optional_weight: Option<f64>,
         numbers: Vec<i32>,
         optional_wrapper: OptionalRowWrapper,
         rows: Vec<ReplacementRow>,
@@ -761,6 +763,8 @@ mod adapter {
                 "wrapper":{"nested":{"id":12,"title":"before"}},
                 "count":0,
                 "weight":0.0,
+                "optional_count":0,
+                "optional_weight":0.0,
                 "numbers":[0],
                 "optional_wrapper":{"nested":null},
                 "rows":[{"id":1,"title":"one","owner":"first"},{"id":2,"title":"two"}],
@@ -833,15 +837,47 @@ mod adapter {
         oxwire::test::run(async {
             let app = application();
             let oracle = fixture();
-            for (case, input, kind) in [("integer", "42", "int"), ("fraction", "4.5", "string")] {
+            for (case, path, input, kind) in [
+                ("integer", "count", "42", "int"),
+                ("fraction", "count", "4.5", "string"),
+                ("roundedInteger", "count", "1.00000000000000001", "int"),
+                ("exponentInteger", "count", " \t+.5e1\r", "int"),
+                ("underflowInteger", "count", "-1e-9999", "int"),
+                ("clearInteger", "optional_count", "", "null"),
+                ("floatText", "weight", " \t-1.25e1\r", "float"),
+                ("negativeZeroFloat", "weight", "-0", "float"),
+                ("underflowFloat", "weight", "-1e-9999", "float"),
+                ("clearFloat", "optional_weight", "", "null"),
+            ] {
                 let native = &oracle["updateArguments"][case];
                 assert_eq!(native["trace"][1][2], kind);
                 let mut mounted = oxwire::test::<RoundSix>(&app).mount(()).await;
-                mounted.set("count", input).await.assert_status(200);
-                assert_eq!(mounted.get("argument").as_ref(), Some(&native["trace"][1][3]));
-                assert_eq!(mounted.get("count").as_ref(), Some(&native["value"]));
+                mounted.set(path, input).await.assert_status(200);
+                assert_eq!(
+                    mounted.get("argument").as_ref(),
+                    Some(&native["trace"][1][3]),
+                    "{case}"
+                );
+                assert_eq!(mounted.get(path).as_ref(), Some(&native["value"]), "{case}");
             }
         })
+    }
+
+    #[test]
+    fn native_numeric_cast_edges_outside_rust_admission() {
+        use oxwire_core::__private::{Leaf, Shape};
+
+        let native = fixture();
+        for (case, leaf, input, kind) in [
+            ("overflowIntegerText", Leaf::Signed, "9223372036854775808", "int"),
+            ("numericPrefixInteger", Leaf::Signed, "42x", "string"),
+            ("numericPrefixFloat", Leaf::Float, "42x", "string"),
+            ("namedFloat", Leaf::Float, "INF", "string"),
+        ] {
+            let trace = &native["updateArguments"][case]["trace"][1];
+            assert_eq!(trace[2], kind);
+            assert_eq!(Shape::Leaf(leaf).hook_argument(json!(input)), trace[3], "{case}");
+        }
     }
 
     #[test]
@@ -999,13 +1035,48 @@ mod adapter {
         count: i32,
     }
 
+    #[derive(Serialize, Deserialize, Wire, Clone)]
+    struct NumericWireableData {
+        count: i32,
+        untyped: Value,
+        numbers: Vec<i32>,
+    }
+
+    struct NumericWireable(NumericWireableData);
+
+    impl Synth for NumericWireable {
+        type Repr = NumericWireableData;
+        const PHP_CLASS: Option<&'static str> = Some("ProbeNumericWireable");
+
+        fn to_wire(&self) -> std::result::Result<Self::Repr, PathError> {
+            Ok(self.0.clone())
+        }
+
+        fn from_wire(value: Self::Repr) -> std::result::Result<Self, PathError> {
+            Ok(Self(value))
+        }
+    }
+
+    #[derive(oxwire::BackedEnum)]
+    enum ProbeHookPriority {
+        #[wire(value = 1)]
+        Low,
+        #[wire(value = 2)]
+        High,
+    }
+
     #[oxwire::component(template = "<div>numeric parents</div>")]
     #[derive(Serialize, Deserialize)]
     struct NumericParents {
         wrapper: NumericRow,
         rows: Vec<NumericRow>,
         form: Option<NumericForm>,
+        typed: SynthValue<NumericWireable>,
+        priorities: Vec<Option<ProbeHookPriority>>,
+        priority: Option<ProbeHookPriority>,
+        clear_priority: bool,
         argument: Value,
+        finished: Vec<Value>,
     }
 
     impl Default for NumericParents {
@@ -1014,27 +1085,53 @@ mod adapter {
                 wrapper: NumericRow::default(),
                 rows: vec![NumericRow::default()],
                 form: Some(NumericForm::default()),
+                typed: SynthValue::new(NumericWireable(NumericWireableData {
+                    count: 0,
+                    untyped: json!(0),
+                    numbers: vec![0],
+                })),
+                priorities: vec![Some(ProbeHookPriority::Low), None],
+                priority: None,
+                clear_priority: false,
                 argument: Value::Null,
+                finished: vec![],
             }
         }
     }
 
     impl oxwire::Hooks for NumericParents {
-        fn updating(&mut self, _: &Path<'_>, value: &Value, _: &mut Cx) -> oxwire::Result<()> {
+        fn updating(&mut self, path: &Path<'_>, value: &Value, cx: &mut Cx) -> oxwire::Result<()> {
+            assert!(cx.updated_value().is_none());
+            if path.segments() == ["clear_priority"] {
+                self.priorities[0] = None;
+            }
             self.argument = value.clone();
             Ok(())
+        }
+
+        fn updated(&mut self, path: &Path<'_>, cx: &mut Cx) -> oxwire::Result<()> {
+            self.finished
+                .push(json!([path.segments().join("."), cx.updated_value().unwrap()]));
+            Ok(())
+        }
+
+        fn rendering(&mut self, cx: &mut Cx) {
+            assert!(cx.updated_value().is_none());
         }
     }
 
     #[test]
-    fn plain_nested_fields_and_form_fields_follow_native_hook_value_types() {
+    fn nested_fields_use_the_native_parent_type_and_keep_the_deferred_argument() {
         oxwire::test::run(async {
             let app = application();
             let oracle = fixture();
-            for (case, path, kind) in [
-                ("arrayField", "wrapper.count", "string"),
-                ("arrayRowField", "rows.0.count", "string"),
-                ("formField", "form.count", "int"),
+            for (case, path, kind, assigned) in [
+                ("arrayField", "wrapper.count", "string", json!(42)),
+                ("arrayRowField", "rows.0.count", "string", json!(42)),
+                ("formField", "form.count", "int", json!(42)),
+                ("wireableField", "typed.count", "int", json!(42)),
+                ("wireableUntypedField", "typed.untyped", "string", json!("42")),
+                ("wireableArraySlot", "typed.numbers.0", "string", json!(42)),
             ] {
                 let native = &oracle["updateArguments"][case];
                 assert_eq!(native["trace"][1][1], path);
@@ -1042,8 +1139,58 @@ mod adapter {
                 let mut mounted = oxwire::test::<NumericParents>(&app).mount(()).await;
                 mounted.set(path, "42").await.assert_status(200);
                 assert_eq!(mounted.get("argument").as_ref(), Some(&native["trace"][1][3]));
-                assert_eq!(mounted.get(path), Some(json!(42)));
+                assert_eq!(
+                    mounted.get("finished"),
+                    Some(json!([[path, native["trace"][2][3]]]))
+                );
+                assert_eq!(mounted.get(path), Some(assigned));
             }
+        })
+    }
+
+    #[test]
+    fn enum_hook_arguments_use_authenticated_metadata_before_the_live_parent() {
+        oxwire::test::run(async {
+            let app = application();
+            let oracle = fixture();
+            for (case, path, value, assigned) in [
+                ("existingEnumSlot", "priorities.0", json!("2"), json!(2)),
+                ("clearEnumSlot", "priorities.0", json!(""), Value::Null),
+                ("nullEnumSlot", "priorities.1", json!("2"), json!(2)),
+                ("enumArray", "priorities", json!(["2", "1"]), json!([2, 1])),
+                ("declaredEnum", "priority", json!("2"), json!(2)),
+            ] {
+                let native = &oracle["updateArguments"][case];
+                let mut mounted = oxwire::test::<NumericParents>(&app).mount(()).await;
+                mounted.set(path, value).await.assert_status(200);
+                assert_eq!(
+                    mounted.get("argument").as_ref(),
+                    Some(&native["trace"][1][3]),
+                    "{case}"
+                );
+                assert_eq!(
+                    mounted.get("finished"),
+                    Some(json!([[path, native["trace"][2][3]]])),
+                    "{case}",
+                );
+                assert_eq!(mounted.get(path), Some(assigned), "{case}");
+            }
+
+            // The first hook removes the live enum, but not its signed metadata.
+            let native = &oracle["updateArguments"]["enumFromSnapshot"]["trace"];
+            let mut mounted = oxwire::test::<NumericParents>(&app).mount(()).await;
+            mounted
+                .set_batch(json!({"clear_priority": true, "priorities.0": "2"}))
+                .await
+                .assert_status(200);
+            assert_eq!(mounted.get("argument").as_ref(), Some(&native[2][3]));
+            assert_eq!(
+                mounted.get("finished"),
+                Some(json!([
+                    ["clear_priority", native[3][3]],
+                    ["priorities.0", native[4][3]]
+                ]))
+            );
         })
     }
 
@@ -1160,7 +1307,7 @@ mod adapter {
                 native["value"][0]["children"],
                 json!([{"id":1,"title":"written"}])
             );
-            assert_eq!(native["trace"][2], json!(["updated", "parents.0.children"]));
+            assert_eq!(native["trace"][2][1], "parents.0.children");
             let mut mounted = oxwire::test::<OwnerSwap>(&app).mount(()).await;
             mounted
                 .set("parents.0.children", json!([{"id":1,"title":"written"}]))

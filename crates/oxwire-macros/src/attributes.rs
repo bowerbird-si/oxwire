@@ -97,8 +97,12 @@ pub(super) fn take(attrs: &mut Vec<Attribute>) -> Result<PropertyAttrs> {
 
 impl Url {
     pub(super) fn tokens(&self, core: &TokenStream) -> TokenStream {
-        let optional =
-            |value: Option<TokenStream>| value.map_or_else(|| quote!(None), |value| quote!(Some(#value)));
+        let optional = |value: Option<TokenStream>| {
+            value.map_or_else(
+                || quote!(::core::option::Option::None),
+                |value| quote!(::core::option::Option::Some(#value)),
+            )
+        };
         let alias = optional(self.alias.as_ref().map(|lit| quote!(#lit)));
         let nullable = optional(self.nullable.map(|value| quote!(#value)));
         let history = self.history.unwrap_or_default();
