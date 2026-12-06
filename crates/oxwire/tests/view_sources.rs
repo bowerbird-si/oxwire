@@ -38,6 +38,12 @@ impl Custom {
     }
 }
 
+#[oxwire::component(name = "view-only", template = "<div>Class with a model</div>")]
+#[derive(Serialize, Deserialize, Default)]
+struct NamedViewOnly {
+    project: Option<oxwire::ModelKey<u64>>,
+}
+
 struct Tree(PathBuf);
 
 impl Tree {
@@ -171,6 +177,64 @@ body { color: black; }
 "#,
     )?;
     Ok(tree)
+}
+
+#[test]
+fn default_guard_distinguishes_the_view_only_registration_from_a_same_named_class() -> TestResult {
+    oxwire::test::run(async {
+        let tree = Tree::new()?;
+        tree.put(
+            "unbound-project.blade.html",
+            "<div {{ attributes }}>Unbound view</div>",
+        )?;
+        let root = tree.0.clone();
+        let app = Application::configure()
+            .replace_env(Env::default())
+            .with_env("APP_URL", ORIGIN)
+            .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+            .with_providers(|providers| {
+                providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+                providers.add(OxwireServiceProvider::default().default_guard(|cx| {
+                    Box::pin(async move {
+                        let key = cx.key_of("project");
+                        let allowed = if cx.page_url().ends_with("/unbound") {
+                            key.is_err()
+                        } else {
+                            key? == json!(42)
+                        };
+                        if allowed { Ok(()) } else { Err(laravel::abort(403)) }
+                    })
+                }));
+            })
+            .with_views(|views, _| {
+                views.namespace("oxwire-test", laravel::embed!("tests/views"));
+            })
+            .with_config(move |config, _| {
+                config.section_mut::<OxwireConfig>().component_locations = vec![root];
+            })
+            .with_routing(|routes, _| {
+                routes.web(|routes| {
+                    routes.get("/class", || async {
+                        oxwire::view("oxwire-test::guard-view-only-class", ())
+                    });
+                    routes.get("/unbound", || async {
+                        oxwire::view("oxwire-test::guard-view-only-unbound", ())
+                    });
+                });
+            })
+            .try_create()?;
+        let router = OxwireServiceProvider::router(app)
+            .await
+            .map_err(|error| error.to_string())?;
+        let (status, html) = get(&router, "/class").await?;
+        assert_eq!(status, 200, "{html}");
+        assert!(html.contains("Class with a model"), "{html}");
+        let (status, html) = get(&router, "/unbound").await?;
+        assert_eq!(status, 200, "{html}");
+        assert!(html.contains("Unbound view"), "{html}");
+        assert_eq!(attribute(&html, "project")?, "42");
+        Ok(())
+    })
 }
 
 #[test]

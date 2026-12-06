@@ -1,4 +1,4 @@
-use std::{collections::HashMap, future::Future};
+use std::{any::TypeId, collections::HashMap, future::Future};
 
 use axum::{body::Body, extract::FromRequestParts, http::request::Parts};
 use futures_util::future::BoxFuture;
@@ -119,7 +119,9 @@ pub(crate) struct GuardInput<'a> {
     pub signed: bool,
 }
 
-pub(crate) struct GuardModels(HashMap<&'static str, Vec<GuardField>>);
+// The private built-in behavior has its own type even when a user component
+// chooses the same name. Aliases and bound views reuse the registered type.
+pub(crate) struct GuardModels(HashMap<TypeId, Vec<GuardField>>);
 
 struct GuardField {
     name: &'static str,
@@ -146,14 +148,14 @@ impl GuardModels {
                         .iter()
                         .filter_map(|field| GuardField::from_shape(field.name, (field.shape)()))
                         .collect();
-                    (!models.is_empty()).then_some((entry.name, models))
+                    (!models.is_empty()).then_some((entry.component_type, models))
                 })
                 .collect(),
         )
     }
 
     fn fields(&self, entry: &Registration) -> &[GuardField] {
-        self.0.get(entry.name).map_or(&[], Vec::as_slice)
+        self.0.get(&entry.component_type).map_or(&[], Vec::as_slice)
     }
 }
 
