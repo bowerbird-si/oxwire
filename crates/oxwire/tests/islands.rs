@@ -1,0 +1,666 @@
+//! Inline island rendering through the Laravel adapter.
+
+#![cfg(feature = "testing")]
+
+use laravel::{Application, config::Env};
+use oxblade_laravel::{BladeEngine, BladeServiceProvider};
+use oxwire::{OxwireServiceProvider, prelude::*};
+
+#[oxwire::component(template = r#"<div>
+@let(outer = 'caller')
+@island(name: 'eager', with: {label: 'overlay'})
+<p>{{ label }}:{{ count }}:{{ this.count }}:{{ outer ?? 'isolated' }}</p>
+@island(name: 'nested')<em>{{ count }}</em>@endisland
+@endisland
+@island(name: 'always', always: true)<b>{{ count }}</b>@endisland
+@island(name: 'lazy', lazy: true, defer: true)
+plain
+@placeholder<b>loading</b>@endplaceholder
+<p>loaded</p>
+@endisland
+@island(name: 'defer', defer: true)<p>deferred body</p>@endisland
+@island(name: 'skip', skip: true, lazy: true)
+@placeholder<i>skipped</i>@endplaceholder
+<p>skipped body</p>
+@endisland
+@island
+<b>unnamed</b>
+@endisland
+@island(name: 'escape', skip: true, with: {__placeholder: text})
+<p>not visible</p>
+@endisland
+@verbatim
+@island()literal@endisland
+@endverbatim
+</div>"#)]
+#[derive(Serialize, Deserialize, Default)]
+struct IslandPanel {
+    count: u32,
+    text: String,
+}
+
+fn app() -> oxwire::Result<Application> {
+    Application::configure()
+        .replace_env(Env::default())
+        .with_env("APP_DEBUG", "true")
+        .with_env("APP_URL", "http://app.test")
+        .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+        .with_views(|views, _| {
+            views.namespace("region-test", laravel::embed!("tests/island-views"));
+            views.share("auth_user", json!({"id": 7}));
+            views.share("abilities", json!({"edit": {"": true}}));
+        })
+        .with_providers(|providers| {
+            providers.add(BladeServiceProvider::new(|_| {
+                BladeEngine::new().extend(|builder| builder.region_view("region-test::repeat"))
+            }));
+            providers.add(OxwireServiceProvider::default());
+        })
+        .try_create()
+        .map_err(|error| laravel::Error::new(500, error))
+}
+
+#[test]
+fn mount_renders_inline_and_root_updates_skip_existing_islands() -> oxwire::Result<()> {
+    oxwire::test::run(async {
+        let app = app()?;
+        let mut panel = oxwire::test::<IslandPanel>(&app)
+            .mount(json!({"count": 1, "text": "<script>unsafe</script>"}))
+            .await;
+        assert_eq!(
+            panel.response().status().as_u16(),
+            200,
+            "{}",
+            panel
+                .response()
+                .body()
+                .split("<title>")
+                .nth(1)
+                .and_then(|title| title.split("</title>").next())
+                .unwrap_or("no error title")
+        );
+        let html = panel.html();
+        let markers = html.matches("<!--[if FRAGMENT:type=island|").count();
+        assert_eq!(markers, 8, "{html}");
+        for expected in [
+            "<p>overlay:1:1:isolated</p>",
+            "<em>1</em>",
+            "<b>1</b>",
+            "<b wire:intersect.once=\"__lazyLoadIsland\">loading</b>",
+            "<span wire:init=\"__lazyLoadIsland\"></span>",
+            "<i>skipped</i>",
+            "&lt;script&gt;unsafe&lt;/script&gt;",
+            "@island()literal@endisland",
+        ] {
+            assert!(html.contains(expected), "missing {expected:?} in {html}");
+        }
+        for absent in [
+            "<p>loaded</p>",
+            "deferred body",
+            "skipped body",
+            "<script>unsafe</script>",
+        ] {
+            assert!(!html.contains(absent), "{html}");
+        }
+        panel.set("count", 2).await.assert_status(200);
+        let html = panel.html();
+        assert!(html.contains("<b>2</b>"), "{html}");
+        assert!(
+            html.contains("|mode=skip]><![endif]--><!--[if ENDFRAGMENT"),
+            "{html}"
+        );
+        assert!(!html.contains("overlay:"), "{html}");
+        assert!(!html.contains("__lazyLoadIsland"), "{html}");
+        panel.call("__lazyLoadIsland", ()).await.assert_status(419);
+        Ok(())
+    })
+}
+
+#[test]
+fn explicit_laravel_region_render_rejects_an_unbound_selection() -> oxwire::Result<()> {
+    use oxblade::{
+        engine::RequestContext,
+        region::{RegionSelection, RegionState, Registration},
+    };
+    use oxblade_laravel::{render_region_with_request, render_view_with_request};
+    use std::sync::{Arc, Mutex};
+
+    oxwire::test::run(async {
+        let captured = Arc::new(Mutex::new(None::<(RegionSelection, RegionSelection)>));
+        let new_app = || {
+            Application::configure()
+                .replace_env(Env::default())
+                .with_views(move |views, _| {
+                    views.namespace("region-test", laravel::embed!("tests/island-views"));
+                })
+                .with_providers({
+                    let captured = captured.clone();
+                    move |providers| {
+                        providers.add(BladeServiceProvider::new(move |_| {
+                            let captured = captured.clone();
+                            BladeEngine::new()
+                                .extend(|builder| builder.region_view("region-test::entry"))
+                                .region_fn(
+                                    "piece",
+                                    "endpiece",
+                                    Registration::new("test.island", "1"),
+                                    move |region| {
+                                        // Only this test asks for the compatibility selection.
+                                        if region.mode() == oxblade::region::RegionMode::Inline
+                                            && let Some(bound) = region.bound_selection()
+                                            && let Some(unbound) = region.selection()
+                                        {
+                                            *captured
+                                                .lock()
+                                                .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                                                Some((bound.clone(), unbound.clone()));
+                                        }
+                                        let body = region.render_body_plain(Default::default())?;
+                                        region.out().write_body(body)
+                                    },
+                                )
+                        }));
+                    }
+                })
+                .try_create()
+        };
+        let app = new_app().map_err(|error| laravel::Error::new(500, error))?;
+        fn assert_stale(result: oxwire::Result<oxblade_laravel::RenderedView>) -> oxwire::Result<()> {
+            let error = result
+                .err()
+                .ok_or_else(|| laravel::abort_with(500, "expected a stale selection"))?;
+            assert!(error.chain().any(|cause| {
+                cause
+                    .downcast_ref::<oxblade::error::Error>()
+                    .is_some_and(|error| {
+                        error.kind == oxblade::error::ErrorKind::Load
+                            && error.message == "missing or stale region selection"
+                    })
+            }));
+            Ok(())
+        }
+
+        let bound = app
+            .scope(async || -> oxwire::Result<RegionSelection> {
+                let request = RequestContext::default();
+                let _ = render_view_with_request(&laravel::view::view("region-test::entry", ()), &request)?;
+                let (bound, unbound) = captured
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .take()
+                    .ok_or_else(|| {
+                        laravel::abort_with(500, "registered direct render did not mint both selections")
+                    })?;
+                let state = RegionState::default();
+                assert!(render_region_with_request(&bound, &state, &request).is_ok());
+                assert_stale(render_region_with_request(&unbound, &state, &request))?;
+                Ok(bound)
+            })
+            .await?;
+
+        // Register byte-identical Blade source and the same extensions in a new
+        // application. Its origin is distinct even while the old app is alive.
+        let rebuilt = new_app().map_err(|error| laravel::Error::new(500, error))?;
+        rebuilt
+            .scope(async || -> oxwire::Result<()> {
+                let request = RequestContext::default();
+                let _ = render_view_with_request(&laravel::view::view("region-test::entry", ()), &request)?;
+                assert_stale(render_region_with_request(
+                    &bound,
+                    &RegionState::default(),
+                    &request,
+                ))?;
+                Ok(())
+            })
+            .await
+    })
+}
+
+#[oxwire::component(template = r#"<div>
+@island(name: 'first', lazy: true)
+@include('region-test::repeat')
+@endisland
+@island(name: 'second', lazy: true)
+@include('region-test::repeat')
+@endisland
+</div>"#)]
+#[derive(Serialize, Deserialize, Default)]
+struct RepeatedIsland {}
+
+fn target(method: &str, name: &str) -> serde_json::Value {
+    json!({"method": method, "params": [], "metadata": {"island": {"name": name, "mode": "morph"}}})
+}
+
+fn response_component(body: &str) -> serde_json::Value {
+    serde_json::from_str::<serde_json::Value>(body)
+        .unwrap_or_else(|error| panic!("invalid update JSON: {error}"))["components"][0]
+        .clone()
+}
+
+fn memo(response: &serde_json::Value) -> serde_json::Value {
+    serde_json::from_str::<serde_json::Value>(
+        response["snapshot"]
+            .as_str()
+            .unwrap_or_else(|| panic!("missing signed snapshot")),
+    )
+    .unwrap_or_else(|error| panic!("invalid snapshot JSON: {error}"))["memo"]
+        .clone()
+}
+
+#[test]
+fn same_site_load_grants_mount_only_the_pending_occurrence() -> oxwire::Result<()> {
+    oxwire::test::run(async {
+        let app = app()?;
+        let mut panel = oxwire::test::<RepeatedIsland>(&app).mount(()).await;
+        panel.assert_status(200);
+        let mut last = serde_json::Value::Null;
+        for name in ["first", "shared", "descendant", "second", "shared"] {
+            panel
+                .commit_batch((), [target("__lazyLoadIsland", name)])
+                .await
+                .assert_status(200);
+            last = response_component(panel.response().body());
+        }
+        let state = memo(&last);
+        let entries = state["islands"]
+            .as_array()
+            .unwrap_or_else(|| panic!("missing mounted island inventory"));
+        assert_eq!(entries.len(), 6, "{state}");
+        assert_eq!(entries[2]["name"], entries[4]["name"]);
+        assert_ne!(entries[2]["token"], entries[4]["token"]);
+        assert_ne!(
+            state["oxwireIslandBindingIds"][2],
+            state["oxwireIslandBindingIds"][4]
+        );
+        assert_eq!(entries[3]["name"], entries[5]["name"]);
+        assert_ne!(entries[3]["token"], entries[5]["token"]);
+        assert_eq!(
+            state["oxwireIslandLoads"]
+                .as_array()
+                .unwrap_or_else(|| panic!("missing pending grants"))
+                .len(),
+            1
+        );
+        let fragments = last["effects"]["islandFragments"]
+            .as_array()
+            .unwrap_or_else(|| panic!("missing selected fragments"));
+        assert_eq!(fragments.len(), 2);
+        assert!(
+            !fragments[0]
+                .as_str()
+                .unwrap_or_else(|| panic!("missing fragment"))
+                .contains("__lazyLoadIsland")
+        );
+        assert!(
+            fragments[1]
+                .as_str()
+                .unwrap_or_else(|| panic!("missing fragment"))
+                .contains("__lazyLoadIsland")
+        );
+        panel
+            .commit_batch((), [target("__lazyLoadIsland", "shared")])
+            .await
+            .assert_status(419);
+        panel
+            .commit_batch((), [target("__lazyLoadIsland", "descendant")])
+            .await
+            .assert_status(200);
+        assert!(memo(&response_component(panel.response().body()))["oxwireIslandLoads"].is_null());
+        Ok(())
+    })
+}
+
+#[oxwire::component(template = "<div>@include('region-test::unregistered')</div>")]
+#[derive(Serialize, Deserialize, Default)]
+struct UnregisteredIsland {}
+
+#[test]
+fn unregistered_defining_view_cannot_advertise_an_island() -> oxwire::Result<()> {
+    oxwire::test::run(async {
+        let app = app()?;
+        let mut panel = oxwire::test::<UnregisteredIsland>(&app).mount(()).await;
+        panel.assert_status(500);
+        assert!(
+            panel
+                .response()
+                .body()
+                .contains("mounting @island requires a registered defining Blade view")
+        );
+        assert!(!panel.response().body().contains("wire:intersect.once"));
+        Ok(())
+    })
+}
+
+#[oxwire::component(template = "<aside>{{ label }}{{ slot }}</aside>")]
+#[derive(Serialize, Deserialize, Default)]
+struct IslandChild {
+    #[reactive]
+    label: String,
+}
+
+#[oxwire::component(template = r#"<div>
+<x-oxwire-island-child label="outside"><b>Outside slot</b></x-oxwire-island-child>
+<x-oxwire-island-child key="same" label="outside-key"><b>Outside keyed slot</b></x-oxwire-island-child>
+@island(name: 'siblings', with: {__runtimeWith: 'visible scalar'})
+ <form>@csrf
+<span>{{ __runtimeWith }}</span>
+@session('island_note')<small>{{ value }}</small>@endsession
+@auth<strong>Authenticated</strong>@endauth
+@guest<strong>Guest</strong>@endguest
+@can('edit')<strong>May edit</strong>@endcan
+<x-oxwire-island-child :label="text"><b>{{ text }} slot</b></x-oxwire-island-child>
+<x-oxwire-island-child key="same" :label="text"><b>{{ text }} keyed slot</b></x-oxwire-island-child>
+</form>
+@endisland
+</div>"#)]
+#[derive(Serialize, Deserialize, Default)]
+struct IslandSiblings {
+    text: String,
+}
+
+#[oxwire::actions]
+impl IslandSiblings {
+    fn mount(&mut self, #[cx] cx: &mut oxwire::Cx) -> oxwire::Result<()> {
+        cx.session()
+            .ok_or_else(|| laravel::abort(500))?
+            .put("island_note", "session fact");
+        Ok(())
+    }
+
+    pub fn rename(&mut self) {
+        self.text = "updated".into();
+        laravel::view::share("auth_user", serde_json::Value::Null);
+        laravel::view::share("abilities", json!({"edit": {"": false}}));
+    }
+}
+
+fn child_attributes(markup: &str) -> Vec<(String, String)> {
+    use scraper::{ElementRef, Html};
+    Html::parse_fragment(markup)
+        .tree
+        .nodes()
+        .filter_map(ElementRef::wrap)
+        .filter(|child| child.attr("wire:name") == Some("island-child"))
+        .map(|child| {
+            (
+                child
+                    .attr("wire:id")
+                    .unwrap_or_else(|| panic!("missing child ID"))
+                    .to_owned(),
+                child
+                    .attr("wire:key")
+                    .unwrap_or_else(|| panic!("missing child key"))
+                    .to_owned(),
+            )
+        })
+        .collect()
+}
+
+fn csrf_field(markup: &str) -> String {
+    use scraper::{ElementRef, Html};
+    Html::parse_fragment(markup)
+        .tree
+        .nodes()
+        .filter_map(ElementRef::wrap)
+        .find(|el| el.attr("name") == Some("_token"))
+        .and_then(|el| el.attr("value"))
+        .unwrap_or_else(|| panic!("missing CSRF input"))
+        .to_owned()
+}
+
+#[test]
+fn selected_render_preserves_child_identity_request_facts_and_region_bytes() -> oxwire::Result<()> {
+    oxwire::test::run(async {
+        let app = app()?;
+        let mut panel = oxwire::test::<IslandSiblings>(&app)
+            .mount(json!({"text": "first"}))
+            .await;
+        panel.assert_status(200);
+        let children = child_attributes(panel.html());
+        assert_eq!(children.len(), 4);
+        for (outer, inner) in children[..2].iter().zip(&children[2..]) {
+            assert_ne!(outer.0, inner.0);
+            assert_ne!(outer.1, inner.1);
+        }
+        let token = csrf_field(panel.html());
+        assert!(!token.is_empty());
+        for expected in [
+            "]><![endif]--> <form>",
+            "<span>visible scalar</span>",
+            "<small>session fact</small>",
+        ] {
+            assert!(panel.html().contains(expected), "missing {expected}");
+        }
+        assert!(panel.html().contains("<strong>Authenticated</strong>"));
+        assert!(panel.html().contains("<strong>May edit</strong>"));
+        // A root render skips the island but must keep its live children.
+        panel.refresh().await.assert_status(200);
+        panel
+            .commit_batch((), [target("rename", "siblings")])
+            .await
+            .assert_status(200);
+        let response = response_component(panel.response().body());
+        let fragment = response["effects"]["islandFragments"][0]
+            .as_str()
+            .unwrap_or_else(|| panic!("missing rendered island"));
+        assert_eq!(csrf_field(fragment), token);
+        for expected in [
+            "]><![endif]--> <form>",
+            "<span>visible scalar</span>",
+            "<small>session fact</small>",
+        ] {
+            assert!(fragment.contains(expected), "missing {expected}: {fragment}");
+        }
+        assert!(fragment.contains("<strong>Guest</strong>"));
+        assert!(!fragment.contains("<strong>Authenticated</strong>"));
+        assert!(!fragment.contains("<strong>May edit</strong>"));
+        assert_eq!(child_attributes(fragment), children[2..]);
+        let slots = response["effects"]["slotFragments"]
+            .as_array()
+            .unwrap_or_else(|| panic!("missing slot updates"));
+        assert_eq!(slots.len(), 2);
+        for (slot, (id, _)) in slots.iter().zip(&children[2..]) {
+            let slot = slot.as_str().unwrap_or_else(|| panic!("missing slot markup"));
+            assert!(slot.contains(id) && slot.contains("updated"), "{slot}");
+            assert!(children[..2].iter().all(|(sibling, _)| !slot.contains(sibling)));
+        }
+        Ok(())
+    })
+}
+
+#[oxwire::component(template = r#"<div>
+@island(name: 'parent', lazy: true)
+<section>
+@island(name: child_name, lazy: true, always: true)<b>Loaded child</b>@endisland
+@placeholder<p>Loading parent</p></section>@endplaceholder
+<p>Loaded parent</p></section>
+@endisland
+</div>"#)]
+#[derive(Serialize, Deserialize)]
+struct LazyPrefix {
+    child_name: String,
+}
+
+impl Default for LazyPrefix {
+    fn default() -> Self {
+        Self {
+            child_name: "prefix".into(),
+        }
+    }
+}
+
+#[test]
+fn parent_resume_preserves_pending_and_consumed_prefix_occurrences() -> oxwire::Result<()> {
+    oxwire::test::run(async {
+        let app = app()?;
+        for consume_first in [false, true] {
+            let mut panel = oxwire::test::<LazyPrefix>(&app).mount(()).await;
+            panel.assert_status(200);
+            // Capture a signed memo while both grants are pending.
+            panel.refresh().await.assert_status(200);
+            let before = memo(&response_component(panel.response().body()));
+            assert_eq!(before["oxwireIslandLoads"].as_array().map(Vec::len), Some(2));
+            if consume_first {
+                panel
+                    .commit_batch((), [target("__lazyLoadIsland", "prefix")])
+                    .await
+                    .assert_status(200);
+            }
+
+            // Even changing the evaluated name does not make the same
+            // declaration visit a new occurrence or mint a fresh grant.
+            panel
+                .commit_batch(
+                    json!({"child_name": "alternate"}),
+                    [target("__lazyLoadIsland", "parent")],
+                )
+                .await
+                .assert_status(200);
+            let response = response_component(panel.response().body());
+            let saved = memo(&response);
+            assert_eq!(saved["islands"], before["islands"]);
+            assert_eq!(saved["oxwireIslandBindingIds"], before["oxwireIslandBindingIds"]);
+            if consume_first {
+                assert!(saved["oxwireIslandLoads"].is_null());
+            } else {
+                assert_eq!(
+                    saved["oxwireIslandLoads"],
+                    json!([before["oxwireIslandLoads"][1]])
+                );
+            }
+            let fragment = response["effects"]["islandFragments"][0]
+                .as_str()
+                .unwrap_or_default();
+            assert!(fragment.contains("|name=prefix|"));
+            assert!(fragment.contains("|mode=skip"));
+            assert!(!fragment.contains("__lazyLoadIsland"));
+            if !consume_first {
+                panel
+                    .commit_batch((), [target("__lazyLoadIsland", "prefix")])
+                    .await
+                    .assert_status(200);
+            }
+            for name in ["prefix", "alternate"] {
+                panel
+                    .commit_batch((), [target("__lazyLoadIsland", name)])
+                    .await
+                    .assert_status(419);
+            }
+        }
+        Ok(())
+    })
+}
+
+#[oxwire::component(template = r#"<div>
+@if(show)
+@island(name: 'conditional')
+<x-oxwire-island-child key="conditional" label="conditional"><b>Slot</b></x-oxwire-island-child>
+@endisland
+@endif
+@island(name: 'always', always: true)
+@if(show)
+<x-oxwire-island-child key="always" label="always"><b>Slot</b></x-oxwire-island-child>
+@endif
+@endisland
+@island(name: 'skip-parent')
+@island(name: 'nested')
+<x-oxwire-island-child key="nested" label="nested"><b>Slot</b></x-oxwire-island-child>
+@endisland
+@endisland
+</div>"#)]
+#[derive(Serialize, Deserialize)]
+struct RetireIslandChildren {
+    show: bool,
+}
+
+impl Default for RetireIslandChildren {
+    fn default() -> Self {
+        Self { show: true }
+    }
+}
+
+#[test]
+fn a_root_render_retires_omitted_children_but_keeps_skipped_subtrees() -> oxwire::Result<()> {
+    oxwire::test::run(async {
+        let app = app()?;
+        let mut panel = oxwire::test::<RetireIslandChildren>(&app).mount(()).await;
+        panel.assert_status(200);
+        let children = child_attributes(panel.html());
+        assert_eq!(children.len(), 3);
+        panel.set("show", false).await.assert_status(200);
+        let state = memo(&response_component(panel.response().body()));
+        for (id, key) in &children[..2] {
+            assert!(state["children"].get(key).is_none());
+            assert!(state["kids"].get(key).is_none(), "{id} survived removal");
+        }
+        let (nested_id, nested_key) = &children[2];
+        assert_eq!(state["children"][nested_key][1], *nested_id);
+        assert_eq!(state["kids"][nested_key]["id"], *nested_id);
+
+        panel.set("show", true).await.assert_status(200);
+        let rendered = child_attributes(panel.html());
+        assert_eq!(rendered.len(), 1);
+        assert_eq!(rendered[0].1, children[1].1);
+        assert_ne!(rendered[0].0, children[1].0);
+        Ok(())
+    })
+}
+
+#[oxwire::component(template = "<div>@include('mutable-island::entry')</div>")]
+#[derive(Serialize, Deserialize, Default)]
+struct MutableIsland {}
+
+static EDIT_WRITES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+#[oxwire::actions]
+impl MutableIsland {
+    pub fn write(&mut self) {
+        EDIT_WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+#[test]
+fn edited_defining_partial_is_rejected_before_targeted_actions() -> oxwire::Result<()> {
+    use std::{fs, sync::atomic::Ordering::Relaxed};
+    oxwire::test::run(async {
+        let path = std::env::temp_dir().join(format!("oxwire-island-revision-{}", std::process::id()));
+        fs::create_dir(&path)?;
+        struct Remove(std::path::PathBuf);
+        impl Drop for Remove {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+        let _cleanup = Remove(path.clone());
+        let file = path.join("entry.blade.html");
+        fs::write(&file, "@island(name: 'editable')<b>Original</b>@endisland")?;
+        let app = Application::configure()
+            .replace_env(Env::default())
+            .with_env("APP_DEBUG", "false")
+            .with_env("APP_URL", "http://app.test")
+            .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+            .with_views(move |views, _| {
+                views.namespace("mutable-island", path);
+            })
+            .with_providers(|providers| {
+                providers.add(BladeServiceProvider::new(|_| {
+                    BladeEngine::new().extend(|builder| builder.region_view("mutable-island::entry"))
+                }));
+                providers.add(OxwireServiceProvider::default());
+            })
+            .try_create()
+            .map_err(|error| laravel::Error::new(500, error))?;
+        let mut panel = oxwire::test::<MutableIsland>(&app).mount(()).await;
+        panel.assert_status(200);
+        let write = target("write", "editable");
+        panel.commit_batch((), [write.clone()]).await.assert_status(200);
+        assert_eq!(EDIT_WRITES.load(Relaxed), 1);
+        fs::write(&file, "@island(name: 'editable')<b>Edited</b>@endisland")?;
+        panel
+            .commit_batch((), [json!({"method": "write", "params": []}), write])
+            .await
+            .assert_status(419);
+        assert_eq!(EDIT_WRITES.load(Relaxed), 1);
+        Ok(())
+    })
+}

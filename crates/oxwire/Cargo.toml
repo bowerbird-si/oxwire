@@ -29,14 +29,15 @@ serde.workspace = true
 serde_json.workspace = true
 laravel = { package = "laravel-rust", version = "0.2", default-features = false }
 laravel-http = { package = "laravel-rust-http", version = "0.2", default-features = false }
-oxblade = "0.3.3"
-oxblade-laravel = "0.3.3"
+oxblade = "0.3.4"
+oxblade-laravel = "0.3.4"
 inventory = "0.3"
 jiff = "0.2"
 axum = "0.8"
 tokio = { version = "1.49", features = ["macros", "rt-multi-thread", "sync", "time"] }
 tower = { version = "0.5", features = ["util"] }
 futures-util = "0.3"
+indexmap = { version = "2", features = ["serde"] }
 rand = "0.9"
 sha2 = "0.10"
 base64 = "0.22"
@@ -57,7 +58,6 @@ aws-sdk-s3 = { version = "1", default-features = false, features = ["http-1x", "
 aws-smithy-http-client = { version = "1.5", default-features = false, features = ["rustls-ring"], optional = true }
 
 [dev-dependencies]
-indexmap = { version = "2", features = ["serde"] }
 laravel = { package = "laravel-rust", version = "0.2", default-features = false, features = ["database-sqlite"] }
 trybuild = "1"
 

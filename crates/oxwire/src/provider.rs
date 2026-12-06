@@ -286,6 +286,7 @@ impl OxwireServiceProvider {
 
 pub(crate) struct Runtime {
     pub config: OxwireConfig,
+    pub islands: crate::islands::Bindings,
     pub admission: OnceLock<crate::runtime::Admission>,
     pub update_path: String,
     catalogue: std::result::Result<Catalogue, String>,
@@ -393,6 +394,7 @@ impl ServiceProvider for OxwireServiceProvider {
                 .any(|entry| entry.guard.is_some());
         let runtime = Arc::new(Runtime {
             admission: OnceLock::new(),
+            islands: Default::default(),
             config,
             update_path: update_path.clone(),
             catalogue,

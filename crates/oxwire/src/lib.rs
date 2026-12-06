@@ -60,6 +60,8 @@ mod effects;
 mod form;
 mod guard;
 pub use form::FormHooks;
+mod islands;
+pub use islands::{Island, IslandMode};
 mod legacy;
 mod lifecycle;
 mod model;

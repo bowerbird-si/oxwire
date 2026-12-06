@@ -115,7 +115,13 @@ impl EffectsBuffer {
         if let Some((_, effects)) = component
             && !scripts.is_empty()
         {
-            effects.extra.insert("scripts".into(), Value::Object(scripts));
+            let accumulated = effects
+                .extra
+                .entry("scripts")
+                .or_insert_with(|| Value::Object(Map::new()));
+            if let Some(accumulated) = accumulated.as_object_mut() {
+                accumulated.extend(scripts);
+            }
         }
         Ok(())
     }

@@ -779,3 +779,88 @@ fn module_routes_only_serve_the_manifest_entry_and_kind() -> Result<()> {
         Ok(())
     })
 }
+
+#[crate::component(template = r#"<div>
+@island(name: 'eager')<b>Selected eager</b>@endisland
+@island(name: 'lazy', lazy: true)<b>Selected lazy</b>@endisland
+</div>"#)]
+#[derive(Default, Serialize, Deserialize)]
+struct IslandPreflight {}
+
+static ISLAND_WRITES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+#[crate::actions]
+impl IslandPreflight {
+    pub fn write(&mut self) {
+        ISLAND_WRITES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    #[renderless]
+    pub fn background(&mut self) -> &'static str {
+        "no selection needed"
+    }
+
+    pub async fn evict(&mut self) -> Result<()> {
+        laravel::resolve::<Arc<crate::provider::Runtime>>()
+            .await?
+            .islands
+            .clear_for_test();
+        Ok(())
+    }
+}
+
+#[test]
+fn island_preflight_pins_bindings_and_claims_loads_before_actions() -> Result<()> {
+    run(async {
+        use std::sync::atomic::Ordering::Relaxed;
+        let app = app();
+        let mut panel = test::<IslandPreflight>(&app).mount(()).await;
+        panel.assert_status(200);
+        let write = json!({"method": "write", "params": []});
+        let eager = json!({"method": "write", "params": [], "metadata": {"island": {"name": "eager", "mode": "morph"}}});
+        let lazy = json!({"method": "__lazyLoadIsland", "params": [], "metadata": {"island": {"name": "lazy", "mode": "morph"}}});
+
+        let original = panel.raw_snapshot.clone();
+        panel.commit_batch((), [lazy.clone()]).await.assert_status(200);
+        panel.raw_snapshot = original;
+        // A replay of the original signed snapshot cannot redeem the same grant.
+        panel
+            .commit_batch((), [write.clone(), lazy.clone()])
+            .await
+            .assert_status(419);
+        assert_eq!(ISLAND_WRITES.load(Relaxed), 0);
+
+        let mut panel = test::<IslandPreflight>(&app).mount(()).await;
+        panel.assert_status(200);
+        app.resolve::<Arc<crate::provider::Runtime>>()
+            .await
+            .islands
+            .clear_for_test();
+        // Both actual writes must be prevented, including the untargeted one.
+        panel.commit_batch((), [write, eager]).await.assert_status(419);
+        assert_eq!(ISLAND_WRITES.load(Relaxed), 0);
+
+        panel
+            .commit_batch((), [json!({"method": "background", "params": [], "metadata": {"island": {"name": "eager", "mode": "morph"}}})])
+            .await
+            .assert_status(200)
+            .assert_returned("no selection needed")
+            .assert_render_skipped();
+        assert!(panel.effects.get("islandFragments").is_none());
+
+        let mut panel = test::<IslandPreflight>(&app).mount(()).await;
+        panel.assert_status(200);
+        // Eviction by an earlier call does not invalidate this admitted selection.
+        panel
+            .commit_batch((), [json!({"method": "evict", "params": []}), lazy])
+            .await
+            .assert_status(200);
+        assert!(
+            panel.effects["islandFragments"][0]
+                .as_str()
+                .unwrap_or_else(|| panic!("missing selected fragment"))
+                .contains("Selected lazy")
+        );
+        Ok(())
+    })
+}

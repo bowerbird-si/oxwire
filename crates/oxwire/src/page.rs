@@ -560,6 +560,7 @@ impl PageFacts {
 
 pub(crate) struct Budget {
     nonce: String,
+    stream_assets: std::sync::Mutex<Props>,
     effects: EffectsBuffer,
     modules: std::sync::Mutex<BTreeMap<String, u32>>,
     count: AtomicUsize,
@@ -580,6 +581,7 @@ impl Budget {
     pub(crate) fn new(config: &OxwireConfig) -> Self {
         Self {
             nonce: random_id(32),
+            stream_assets: Default::default(),
             effects: EffectsBuffer::default(),
             limit: config.max_mounts,
             max_output: config.max_output_bytes,
@@ -618,6 +620,21 @@ impl Budget {
         Ok(())
     }
 
+    fn keep_stream_assets(&self, html: &mut String) -> Result<()> {
+        let mut assets = self
+            .stream_assets
+            .lock()
+            .map_err(|_| protocol(Error::Dehydrate))?;
+        self.drain_assets(html, &mut assets)
+    }
+
+    pub(crate) fn take_stream_assets(&self) -> Result<Props> {
+        self.stream_assets
+            .lock()
+            .map(|mut assets| std::mem::take(&mut *assets))
+            .map_err(|_| protocol(Error::Dehydrate))
+    }
+
     pub(crate) fn take_seed(&self, id: &str) -> Result<Option<ChildSeed>> {
         Ok(self
             .seeds
@@ -645,7 +662,7 @@ impl Budget {
     }
 }
 
-fn random_id(length: usize) -> String {
+pub(super) fn random_id(length: usize) -> String {
     Alphanumeric.sample_string(&mut rand::rng(), length)
 }
 
@@ -673,11 +690,20 @@ struct Frame {
     security_request: Option<Parts>,
     layout_slots: Option<LayoutSlots>,
     computed: Option<RenderValues>,
+    islands: crate::islands::Inline,
+    island_cx: Option<Box<Cx>>,
+    checking_island: bool,
+    island_markup: LayoutSlots,
     captures: Captures,
     dispatch: Option<inline::FrameState>,
 }
 
 impl Frame {
+    fn restore_island_cx(&mut self, cx: &mut Cx) -> Result<()> {
+        *cx = *self.island_cx.take().ok_or_else(|| protocol(Error::Dehydrate))?;
+        Ok(())
+    }
+
     fn new(budget: Arc<Budget>, origin: String, token: String, page: bool) -> Self {
         Self {
             budget,
@@ -695,6 +721,10 @@ impl Frame {
             security_request: None,
             layout_slots: None,
             computed: None,
+            islands: Default::default(),
+            island_cx: None,
+            checking_island: false,
+            island_markup: LayoutSlots::new(),
             captures: Captures::new(),
             dispatch: None,
         }
@@ -724,6 +754,100 @@ fn sync_scoped<T>(frame: Frame, render: impl FnOnce() -> T) -> (T, Frame) {
         let finished = FRAME
             .with(|frame| Frame::new(frame.borrow().budget.clone(), String::new(), String::new(), false));
         (rendered, FRAME.with(|frame| frame.replace(finished)))
+    })
+}
+
+pub(super) fn record_island_site(site: String) {
+    let _ = FRAME.try_with(|frame| {
+        let mut frame = frame.borrow_mut();
+        if frame.computed.is_some() {
+            frame.islands.site = Some(site);
+        }
+    });
+}
+
+pub(super) fn take_island_site() -> oxblade::error::Result<Option<(String, bool)>> {
+    FRAME
+        .try_with(|frame| {
+            let mut frame = frame.borrow_mut();
+            if frame.computed.is_none() {
+                return Ok(None);
+            }
+            let site = frame
+                .islands
+                .site
+                .take()
+                .ok_or_else(|| blade_error("missing @island site"))?;
+            Ok(Some((site, frame.islands.mounting)))
+        })
+        .unwrap_or(Ok(None))
+}
+
+pub(super) fn island_source() -> Option<Arc<str>> {
+    FRAME
+        .try_with(|frame| frame.borrow().inline.clone())
+        .ok()
+        .flatten()
+}
+
+pub(super) fn with_islands<T>(
+    record: impl FnOnce(&mut crate::islands::Inline) -> T,
+) -> oxblade::error::Result<T> {
+    FRAME
+        .try_with(|frame| record(&mut frame.borrow_mut().islands))
+        .map_err(|_| blade_error("missing @island component context"))
+}
+
+pub(super) fn island_scope<'a>(invocation: Props) -> oxblade::error::Result<oxblade::value::ValueMap<'a>> {
+    let (mut values, mut cx) = FRAME
+        .try_with(|frame| {
+            let mut frame = frame.borrow_mut();
+            Some((frame.computed.take()?, frame.island_cx.take()?))
+        })
+        .ok()
+        .flatten()
+        .ok_or_else(|| blade_error("missing @island scope"))?;
+    std::mem::swap(&mut values.state, &mut cx.computed_state);
+    let result = wait(async {
+        let mut fields = values.instance.view_fields()?;
+        values.fields = fields.clone();
+        fields.extend(invocation);
+        let mut data = values.instance.view_data(&mut cx, fields).await?;
+        if let Some(data) = data.as_object_mut() {
+            data.extend(cx.view_attributes.clone());
+            data.insert("errors".into(), crate::component::action_value(cx.errors())?);
+        }
+        Ok(data)
+    });
+    std::mem::swap(&mut values.state, &mut cx.computed_state);
+    let mut data = match result {
+        Ok(Value::Object(data)) => Some(data),
+        Ok(_) => Some(Props::new()),
+        Err(error) => {
+            values.error = Some(error);
+            None
+        }
+    };
+    FRAME.with(|frame| {
+        let mut frame = frame.borrow_mut();
+        frame.computed = Some(values);
+        frame.island_cx = Some(cx);
+        let data = data
+            .take()
+            .ok_or_else(|| blade_error("Oxwire island view data failed"))?;
+        let mut scope = data
+            .into_iter()
+            .map(|(key, value)| (key, owned_blade_value(value)))
+            .collect::<oxblade::value::ValueMap<'a>>();
+        scope.extend(
+            frame
+                .island_markup
+                .iter()
+                .map(|(key, value)| (key.clone(), BladeValue::html(value.clone()))),
+        );
+        scope.insert("this".into(), BladeValue::object(CurrentComponent));
+        scope.insert("__livewire".into(), BladeValue::object(CurrentComponent));
+        Ok(scope)
     })
 }
 
@@ -830,7 +954,7 @@ impl<'a> oxblade::value::Object<'a> for CurrentComponent {
     }
 }
 
-fn owned_blade_value<'a>(value: Value) -> BladeValue<'a> {
+pub(super) fn owned_blade_value<'a>(value: Value) -> BladeValue<'a> {
     match value {
         Value::Null => BladeValue::Null,
         Value::Bool(value) => BladeValue::Bool(value),
@@ -893,7 +1017,7 @@ fn try_extensions(
                 } else {
                     source
                 };
-                if frame.computed.is_some() {
+                if frame.computed.is_some() || frame.checking_island {
                     format!("@inject(this: OxwireComponent){source}")
                 } else {
                     source.to_owned()
@@ -901,6 +1025,17 @@ fn try_extensions(
             })
             .unwrap_or_else(|_| source.to_owned())
     });
+    builder = crate::islands::register(builder)?.directive_fn("oxwireSelectedRegion", |_, _, cx| {
+        inline::selected_region(cx.request())
+    })?;
+    let view_path = &config.section::<OxwireConfig>().view_path;
+    for entry in inventory::iter::<Registration> {
+        builder = builder.region_view(
+            entry
+                .view
+                .map_or_else(|| format!("{view_path}.{}", entry.name), str::to_owned),
+        );
+    }
     let style_options = config.section::<OxwireConfig>().clone();
     let pagination_theme = style_options.pagination_theme;
     let script_options = style_options.clone();
@@ -1513,7 +1648,21 @@ impl Render<'_> {
         let selection = cx.selected_view.take();
         instance.hook(Lifecycle::Rendering, cx).await?;
         cx.computed_state.prefetch().await;
-        let values = RenderValues {
+        let values = Self::render_values(instance, cx, memo, fields)?;
+        Ok(ViewInputs {
+            selection,
+            data,
+            values,
+        })
+    }
+
+    fn render_values(
+        instance: Box<dyn Instance>,
+        cx: &mut Cx,
+        memo: &Memo,
+        fields: Props,
+    ) -> Result<RenderValues> {
+        Ok(RenderValues {
             instance,
             state: std::mem::take(&mut cx.computed_state),
             fields,
@@ -1537,12 +1686,11 @@ impl Render<'_> {
                 ("errors".into(), crate::component::action_value(cx.errors())?),
             ]),
             error: None,
-        };
-        Ok(ViewInputs {
-            selection,
-            data,
-            values,
         })
+    }
+
+    fn park_island_cx(&self, frame: &mut Frame, cx: &mut Cx, memo: &Memo, registration: &Registration) {
+        frame.island_cx = Some(Box::new(std::mem::replace(cx, self.cx(memo, registration))));
     }
 
     fn view_sync(
@@ -1550,8 +1698,8 @@ impl Render<'_> {
         registration: &Registration,
         inputs: ViewInputs,
         cx: &mut Cx,
-        memo: &Memo,
-        render: impl FnOnce(&View, Frame) -> (Result<Html>, Frame),
+        memo: &mut Memo,
+        render: impl FnOnce(&View, Frame, &Memo) -> (Result<Html>, Frame),
     ) -> Result<ComponentView> {
         let ViewInputs {
             selection,
@@ -1606,9 +1754,14 @@ impl Render<'_> {
         let view = component_template(name, data, memo);
         let mut frame = Frame::new(self.budget.clone(), memo.origin.clone(), String::new(), false);
         frame.inline = inline;
+        frame.islands.mounting = cx.island_mount;
+        frame.islands.known = crate::islands::Inline::visited(memo).map_err(protocol)?;
+        frame.island_markup = component_markup(memo);
         frame.computed = Some(values);
         frame.layout_slots = (cx.page_mount).then(LayoutSlots::new);
-        let (rendered, frame) = render(&view, frame);
+        self.park_island_cx(&mut frame, cx, memo, registration);
+        let (rendered, mut frame) = render(&view, frame, memo);
+        frame.restore_island_cx(cx)?;
         if self.budget.exceeded.load(Ordering::Relaxed) {
             return Err(protocol(Error::Limit));
         }
@@ -1617,6 +1770,10 @@ impl Render<'_> {
             return Err(error);
         }
         let html = rendered?.into_string();
+        frame
+            .islands
+            .finish(memo, self.runtime.keys()?, &self.runtime.islands, None)
+            .map_err(protocol)?;
         cx.computed_state = values.state;
         Ok(ComponentView {
             ran_view: true,
@@ -1651,14 +1808,22 @@ struct ComponentView {
 }
 
 fn component_template(name: String, data: Value, memo: &Memo) -> View {
-    let mut view = laravel::view::view(name, data);
+    component_markup(memo)
+        .into_iter()
+        .fold(laravel::view::view(name, data), |view, (key, html)| {
+            view.with_html(key, Html::raw(html))
+        })
+}
+
+fn component_markup(memo: &Memo) -> LayoutSlots {
+    let mut markup = LayoutSlots::new();
     let attributes = memo
         .extra
         .get("attributes")
         .and_then(Value::as_object)
         .map(forwarded_attributes)
         .unwrap_or_default();
-    view = view.with_html("attributes", Html::raw(attributes));
+    markup.insert("attributes".into(), attributes);
     if let Some(slots) = memo.extra.get("slots").and_then(Value::as_array) {
         for entry in slots {
             let Some(name) = entry
@@ -1680,10 +1845,10 @@ fn component_template(name: String, data: Value, memo: &Memo) -> View {
             } else {
                 format!("slot_{}", name.replace('-', "_"))
             };
-            view = view.with_html(binding, Html::raw(fragment));
+            markup.insert(binding, fragment);
         }
     }
-    view
+    markup
 }
 
 fn layout_view(options: &FullPage, config: &OxwireConfig, markup: String, slots: LayoutSlots) -> View {
@@ -1927,7 +2092,14 @@ fn slot_fragment(name: &str, id: &str, parent: Option<&str>, content: Option<&st
 
 fn finish_slots(memo: &mut Memo, cx: &mut Cx, fragments: Vec<String>) {
     if !fragments.is_empty() {
-        cx.effects.extra.insert("slotFragments".into(), json!(fragments));
+        let fragments_out = cx
+            .effects
+            .extra
+            .entry("slotFragments")
+            .or_insert_with(|| json!([]));
+        if let Some(output) = fragments_out.as_array_mut() {
+            output.extend(fragments.into_iter().map(Value::String));
+        }
     }
     if !cx.skip_render {
         strip_slot_content(memo);

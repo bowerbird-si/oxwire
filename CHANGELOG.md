@@ -41,6 +41,9 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 - Configure a single custom update URI and its middleware while preserving
   the web and CSRF stack. Replace the persistent middleware allowlist when needed.
+- Render inline and selected Blade islands, including nested lazy and deferred
+  resumes, polling, append and prepend, runtime data, and island streams.
+  Selected updates use oxblade 0.3.4 and require the mounting worker.
 
 - Mount components and named slots with `<oxwire:…>` tags. The legacy
   `<x-oxwire-…>` spelling remains supported.
