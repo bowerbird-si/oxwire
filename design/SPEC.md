@@ -939,7 +939,8 @@ pub fn routes(r: &mut Router) {
   render them as `{{ slot_actions }}` in the child view. The default slot is `{{ slot }}`.
 - **Islands** (`@island(name: 'revenue', lazy: true) … @endisland`, `wire:island`, `.append` and `.prepend`,
   `$wire.$island`) use oxblade regions with an explicit component body scope. Inline regions do not see outer
-  template locals. Targeted updates use bound selections on the worker that mounted the view. See
+  template locals. Bundle admission pins every signed island occurrence on the worker that mounted it.
+  A missing binding returns 419 before component code, even when the request names no island. See
   [island differences](parity.md#island-differences) for current adapter limits.
 - Child mounts are async, inside oxblade's synchronous render, in native execution order.
   See [decision 0011](decisions/0011-laravel-stack-order.md).

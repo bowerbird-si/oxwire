@@ -69,14 +69,13 @@ Use the directly registered Blade engine from `BladeServiceProvider`.
 An island without a registered defining view fails at mount, before a trigger
 can reach the browser.
 
-Oxblade 0.3.4 binds a selection to its live engine and view finder. Targeted
-updates need the worker that mounted the component. A worker restart,
-request routed to a different process, or eviction from the bounded
-selection cache can require a fresh page mount. Before running any actions in
-a bundle, Oxwire checks incoming targets and pins their bindings through
-the response. An action receiving `#[cx]` or invoked through an event can
-choose its target at runtime, so Oxwire pins every mounted island on that
-component. A missing binding returns HTTP 419 without a full-view fallback.
+Oxblade 0.3.4 binds a selection to its live engine and view finder.
+Oxwire pins every island listed in each signed snapshot before component code
+runs. Hooks, features and actions can choose a target later, and cache
+eviction during the request does not interrupt their renders or streams.
+After a restart, on a different worker, or after eviction before preflight,
+a missing binding returns HTTP 419 even if the request names no island.
+The browser needs a fresh page mount.
 
 Oxwire emits `@island` inside `@verbatim` literally. Livewire rewrites the
 directive's text before protecting the verbatim block.

@@ -248,9 +248,9 @@ templates and manifest, never request data.
   token, opaque occurrence ID and parent chain under the `island-load`
   discriminator. Its envelope binds the component id and type. The browser
   sends only name and mode. Invalid grants and missing or stale bindings
-  fail with 419 before component hooks or actions. For actions with context
-  and event dispatch, Oxwire checks all mounted candidates before the action
-  can choose one. The bundle holds its bindings through rendering even if the
+  fail with 419 before component hooks or actions. Oxwire checks every signed
+  occurrence, since hooks, features and actions can choose a target at runtime.
+  The bundle holds its bindings through rendering even if the
   worker cache evicts them. The engine selection never leaves the server. Lazy grants are claimed once per occurrence on the
   mounting worker and removed from the returned snapshot. Replaying a signed
   older snapshot cannot redeem the same grant again. A cold worker has no

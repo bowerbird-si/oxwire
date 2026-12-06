@@ -147,10 +147,10 @@ Oxwire checks the envelope, payload bounds and bundle topology and
 authenticates every snapshot before running component code. The same
 bundle-wide admission checks release and binding mode, original route and
 session, lazy component containers, and signed JSON action declarations.
-For islands it checks occurrence bindings, defining view revisions and
-lazy grants before request hooks, component guards, decoding, hydration or
-dispatch. If that hook
-rewrites the envelope, Oxwire checks the final island intent again, reusing
+For islands it pins every signed occurrence by reference and checks defining
+view revisions and lazy grants before request hooks, component guards, decoding,
+hydration or dispatch. If a request hook rewrites the envelope, Oxwire
+checks the final island intent again, reusing
 route replay when its signed origin, method, path and route identity are
 unchanged. As in Livewire, consecutive snapshots on the same authorized
 route share its persistent middleware replay.
@@ -237,12 +237,13 @@ records both hook arguments, including their PHP types.
 - **Engine affinity.** Livewire can regenerate extracted island views on
   another worker. Oxblade 0.3.4 requires a process-local
   `Region::bound_selection()` from the exact live engine/finder. A miss in
-  the bounded Oxwire registry returns HTTP 419 for admitted targets,
-  before component actions and without a full view fallback. If an old selection is passed to the
-  rebuilt adapter, it rejects it with a Blade load error, `missing or stale
-  region selection`. A compile-only operation to re-mint from an
-  authenticated source identity, full revision, kind and entry is needed
-  before removing worker affinity.
+  the bounded Oxwire registry returns HTTP 419 before component code,
+  even for a property-only or renderless update, if any declared occurrence
+  is missing. Oxwire does not fall back to rendering the full view.
+  Cold workers still return 419 until Oxwire can use selection re-minting
+  and `warm()` with Oxblade 0.3.5
+  ([issue #108](https://github.com/bowerbird-si/oxblade/issues/108),
+  [PR #110](https://github.com/bowerbird-si/oxblade/pull/110)).
 - **Edited views.** Before running component code, Oxwire checks
   the signed occurrence's revision-bearing token against its pinned
   selection. It then opens the defining source through the adapter's
@@ -260,11 +261,9 @@ records both hook arguments, including their PHP types.
   Oxblade's dedicated `check_selection` preflight
   ([oxblade #108](https://github.com/bowerbird-si/oxblade/issues/108),
   planned for 0.3.5) will replace the temporary no-output region entry.
-  For an action that can choose a target at runtime through its `#[cx]`
-  parameter, or for event dispatch, Oxwire checks and pins every mounted
-  candidate. The selected render or stream uses those pins even if the
-  registry evicts the entries while the action runs. A statically renderless
-  action without a context parameter needs no selection.
+  Hooks, features and actions can choose a target at runtime. A selected
+  render or stream uses the bundle’s pins even if the registry evicts the
+  entries after preflight.
 - **View scope and sources.** Register named defining keys for partials,
   Blade component views and runtime-selected named sources. Framework
   view-shared data does not enter the standalone region scope. Directive

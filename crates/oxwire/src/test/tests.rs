@@ -829,7 +829,6 @@ fn island_preflight_pins_bindings_and_claims_loads_before_actions() -> Result<()
         let mut panel = test::<IslandPreflight>(&app).mount(()).await;
         panel.assert_status(200);
         let write = json!({"method": "write", "params": []});
-        let eager = json!({"method": "write", "params": [], "metadata": {"island": {"name": "eager", "mode": "morph"}}});
         let lazy = json!({"method": "__lazyLoadIsland", "params": [], "metadata": {"island": {"name": "lazy", "mode": "morph"}}});
 
         let original = panel.raw_snapshot.clone();
@@ -849,13 +848,13 @@ fn island_preflight_pins_bindings_and_claims_loads_before_actions() -> Result<()
             .islands
             .clear_for_test();
         // A missing binding in a later component rejects the bundle before
-        // either the targeted call or the first component's untargeted write.
+        // the first component's write, even without an incoming island target.
         let mut earlier = test::<IslandPreflight>(&app).mount(()).await;
         let payload = json!({
             "_token": earlier.csrf,
             "components": [
                 {"snapshot": earlier.raw_snapshot, "updates": {}, "calls": [write]},
-                {"snapshot": panel.raw_snapshot, "updates": {}, "calls": [eager]},
+                {"snapshot": panel.raw_snapshot, "updates": {}, "calls": []},
             ],
         });
         let (response, _) = earlier
@@ -870,16 +869,20 @@ fn island_preflight_pins_bindings_and_claims_loads_before_actions() -> Result<()
         assert_eq!(response.status.as_u16(), 419);
         assert_eq!(ISLAND_WRITES.load(Relaxed), 0);
 
+        let background = json!({"method": "background", "params": [], "metadata": {"island": {"name": "eager", "mode": "morph"}}});
         panel
-            .commit_batch((), [json!({"method": "background", "params": [], "metadata": {"island": {"name": "eager", "mode": "morph"}}})])
+            .commit_batch((), [background.clone()])
+            .await
+            .assert_status(419);
+        let mut panel = test::<IslandPreflight>(&app).mount(()).await;
+        panel
+            .commit_batch((), [background])
             .await
             .assert_status(200)
             .assert_returned("no selection needed")
             .assert_render_skipped();
         assert!(panel.effects.get("islandFragments").is_none());
 
-        let mut panel = test::<IslandPreflight>(&app).mount(()).await;
-        panel.assert_status(200);
         // Eviction by an earlier call does not invalidate this admitted selection.
         panel
             .commit_batch((), [json!({"method": "evict", "params": []}), lazy])
@@ -907,6 +910,115 @@ fn island_preflight_pins_bindings_and_claims_loads_before_actions() -> Result<()
                 writes,
                 "cold selection ran an action"
             );
+        }
+        Ok(())
+    })
+}
+
+#[crate::component(
+    features(SelectIsland),
+    template = r#"<div>@island(name: 'summary')<b>Selected summary</b>@endisland</div>"#
+)]
+#[derive(Default, Serialize, Deserialize)]
+struct HookIsland {
+    stream: Option<bool>,
+}
+
+static ISLAND_CALLBACKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+impl crate::Hooks for HookIsland {
+    fn updated(&mut self, _: &crate::Path<'_>, cx: &mut Cx) -> Result<()> {
+        ISLAND_CALLBACKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        cx.skip_render();
+        if self.stream == Some(true) {
+            cx.stream_island(crate::Island::new("summary"));
+        } else {
+            cx.render_island(crate::Island::new("summary"));
+        }
+        Ok(())
+    }
+}
+
+#[crate::actions]
+impl HookIsland {
+    pub fn select(&mut self) {}
+}
+
+struct SelectIsland;
+
+impl crate::Feature<HookIsland> for SelectIsland {
+    fn call(&self, _: &mut HookIsland, method: &str, cx: &mut Cx) -> Result<Option<Value>> {
+        if method != "select" {
+            return Ok(None);
+        }
+        ISLAND_CALLBACKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        cx.skip_render();
+        cx.render_island(crate::Island::new("summary"));
+        Ok(Some(Value::Null))
+    }
+}
+
+#[test]
+fn island_preflight_pins_targets_chosen_by_updated_hooks_and_features() -> Result<()> {
+    run(async {
+        use std::sync::atomic::Ordering::Relaxed;
+
+        let app = app();
+        for (updates, calls, stream) in [
+            (json!({"stream": false}), json!([]), false),
+            (json!({"stream": true}), json!([]), true),
+            (json!({}), json!([{"method": "select", "params": []}]), false),
+        ] {
+            let mut first = test::<IslandPreflight>(&app).mount(()).await;
+            let mut target = test::<HookIsland>(&app).mount(()).await;
+            first.assert_status(200);
+            target.assert_status(200);
+            let update = first.update.clone();
+            let payload = json!({
+                "_token": first.csrf,
+                "components": [
+                    {"snapshot": first.raw_snapshot, "updates": {}, "calls": [{"method": "evict", "params": []}]},
+                    {"snapshot": target.raw_snapshot, "updates": updates, "calls": calls},
+                ],
+            });
+            let before = ISLAND_CALLBACKS.load(Relaxed);
+            // Both snapshots are warm at admission. The first action evicts
+            // the entire cache before the second component chooses its target.
+            let (response, _) = first
+                .request(
+                    Method::POST,
+                    &update,
+                    Some(payload.clone()),
+                    Extensions::new(),
+                    false,
+                )
+                .await;
+            assert_eq!(response.status.as_u16(), 200, "{}", response.body);
+            assert_eq!(response.headers.contains_key("x-livewire-stream"), stream);
+            let final_payload = decode(response.body.lines().last().unwrap_or_default());
+            assert!(final_payload["components"][1]["snapshot"].is_string());
+            let fragment = if stream {
+                let frame = decode(response.body.lines().next().unwrap_or_default());
+                assert_eq!(frame["body"]["type"], "island");
+                frame["body"]["islandFragment"].clone()
+            } else {
+                final_payload["components"][1]["effects"]["islandFragments"][0].clone()
+            };
+            assert!(
+                fragment
+                    .as_str()
+                    .is_some_and(|html| html.contains("Selected summary"))
+            );
+            assert_eq!(ISLAND_CALLBACKS.load(Relaxed), before + 1);
+
+            // Replay only the second snapshot. The binding is now absent, so
+            // neither the updated hook nor the feature may run again.
+            let cold = json!({"_token": first.csrf, "components": [payload["components"][1]]});
+            let (response, _) = first
+                .request(Method::POST, &update, Some(cold), Extensions::new(), false)
+                .await;
+            assert_eq!(response.status.as_u16(), 419, "{}", response.body);
+            assert_eq!(ISLAND_CALLBACKS.load(Relaxed), before + 1);
         }
         Ok(())
     })

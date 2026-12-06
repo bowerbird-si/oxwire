@@ -102,11 +102,12 @@ trusted compile-only API to re-mint a selection on a cold worker.
 Do not emit a mounted entry, placeholder trigger or grant without a bound selection.
 An island in an unregistered defining view fails at mount with a registration error.
 
-Pin all incoming implicit targets before component hydration, hooks or calls, across the
-whole bundle. For an action that receives `#[cx]` or an event dispatch, also pin every mounted
-occurrence on that component. A server-selected target may depend on live state, so the set
-of possible targets is checked before invoking the action. The pins outlive cache eviction
-during a render or stream.
+Pin every occurrence in every signed component snapshot before component
+hydration, hooks or calls. Hooks, features and actions can choose a target
+using live state, including in an update that contains no calls.
+The pins are shared references and outlive cache eviction during a render
+or stream. A missing occurrence expires the bundle even if the request
+names no island.
 
 Before a lazy call, verify the grant MAC, exact occurrence ID, defining site
 revision, signed snapshot membership and parent chain. When a parent can

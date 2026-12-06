@@ -320,8 +320,8 @@ async fn preflight(
         routes.push(authorized);
     }
     validate_bundle(&verified).map_err(protocol)?;
-    // Resolve every incoming implicit target before bundle lifecycle or
-    // actions. Keep the resolved engine bindings alive through rendering.
+    // Pin every signed occurrence before bundle lifecycle or actions.
+    // Keep the resolved engine bindings alive through rendering.
     resolved.reset_intent();
     let keys = runtime.keys()?;
     let loads = verified
@@ -351,23 +351,7 @@ async fn preflight(
             }
             runtime
                 .islands
-                .preflight(
-                    resolved,
-                    keys,
-                    memo,
-                    &update.calls,
-                    |method| {
-                        methods
-                            .iter()
-                            .any(|spec| (spec.json || spec.renderless) && spec.name == method)
-                    },
-                    update.calls.iter().any(|call| {
-                        call.method == "__dispatch"
-                            || methods
-                                .iter()
-                                .any(|spec| spec.has_context && spec.name == call.method)
-                    }),
-                )
+                .preflight(resolved, keys, memo, &update.calls)
                 .map_err(protocol)
         })
         .collect::<Result<Vec<_>>>()?;

@@ -106,7 +106,7 @@ pub(crate) struct Resolved {
 
 impl Resolved {
     // A trusted request hook may rewrite the envelope. Keep our own claims
-    // and pins, but recompute what the rewritten request wants to render.
+    // and pins, but recompute the candidates and claims for the new envelope.
     pub(super) fn reset_intent(&mut self) {
         self.claims.clear();
         self.targets.clear();
@@ -213,73 +213,44 @@ impl Bindings {
         keys: &SnapshotKeys,
         memo: &Memo,
         calls: &[Call],
-        no_implicit_render: impl Fn(&str) -> bool,
-        can_select_explicitly: bool,
     ) -> Result<HashMap<String, BTreeSet<String>>, Error> {
-        // An action with access to Cx can choose any mounted name using live
-        // state. Admit the entire signed candidate set when such an action
-        // is present. A renderless action without Cx has no such dependency.
-        let pin = |resolved: &mut Resolved, index: usize| {
-            let id = binding_id(memo, index)?;
-            if !resolved.bindings.contains_key(id) {
-                let binding = self
-                    .0
-                    .lock()
-                    .map_err(|_| Error::Dehydrate)?
-                    .entries
-                    .get(id)
-                    .cloned()
-                    .ok_or(Error::Snapshot)?;
-                resolved.bindings.insert(id.to_owned(), binding);
-            }
-            let binding = &resolved.bindings[id];
-            if binding.child_scope.rsplit('.').next() != memo.islands[index]["token"].as_str() {
-                return Err(Error::Snapshot);
-            }
-            resolved.targets.insert(id.to_owned());
-            Ok(())
-        };
-        if can_select_explicitly {
-            for index in 0..memo.islands.len() {
-                pin(resolved, index)?;
+        // Hooks and features can choose a target from live state, even in a
+        // property-only update. Pin all signed occurrences before any of
+        // them run. The cache may evict its entries after we take these Arcs.
+        if !memo.islands.is_empty() {
+            let cache = self.0.lock().map_err(|_| Error::Dehydrate)?;
+            for (index, occurrence) in memo.islands.iter().enumerate() {
+                let id = binding_id(memo, index)?;
+                let binding = if let Some(binding) = resolved.bindings.get(id) {
+                    binding
+                } else {
+                    let binding = cache.entries.get(id).cloned().ok_or(Error::Snapshot)?;
+                    resolved.bindings.entry(id.to_owned()).or_insert(binding)
+                };
+                if binding.child_scope.rsplit('.').next() != occurrence["token"].as_str() {
+                    return Err(Error::Snapshot);
+                }
+                resolved.targets.insert(id.to_owned());
             }
         }
+
         let mut loads = HashMap::<_, BTreeSet<_>>::new();
         let mut claims = BTreeSet::new();
-        for call in calls {
-            let lazy = call.method == "__lazyLoadIsland";
-            let name = if lazy {
-                load_target(call)?
-            } else if call.metadata.get("renderless") == Some(&Value::Bool(true))
-                || no_implicit_render(&call.method)
-            {
-                continue;
-            } else if let Some((name, _)) = target_name_mode(call) {
-                name
-            } else {
-                continue;
-            };
-            for (index, occurrence) in memo.islands.iter().enumerate() {
-                if occurrence["name"].as_str() == Some(name) {
-                    // Even a renderless lazy call must prove its grant is
-                    // still valid for this revision.
-                    pin(resolved, index)?;
-                }
-            }
-            if lazy && !loads.contains_key(name) {
+        for call in calls.iter().filter(|call| call.method == "__lazyLoadIsland") {
+            let name = load_target(call)?;
+            if !loads.contains_key(name) {
                 let ids = validate_load(keys, memo, name, resolved)?;
                 if call.metadata.get("renderless") != Some(&Value::Bool(true)) {
                     claims.extend(ids.iter().cloned());
                 }
                 loads.insert(name.to_owned(), ids);
-            } else if lazy && call.metadata.get("renderless") != Some(&Value::Bool(true)) {
+            } else if call.metadata.get("renderless") != Some(&Value::Bool(true)) {
                 claims.extend(loads[name].iter().cloned());
             }
         }
         if !claims.is_empty() {
-            // A lazy resume can enter its placeholder prefix again and mount
-            // previously unreached sites. Validate each already visited
-            // descendant, including ordinary islands that have no grant.
+            // A lazy resume can revisit descendants without a grant. Their
+            // bindings are already pinned. Check the signed ancestry as well.
             let parents = memo
                 .extra
                 .get(PARENTS)
@@ -294,7 +265,6 @@ impl Bindings {
                     .iter()
                     .any(|id| id.as_str().is_some_and(|id| claims.contains(id)))
                 {
-                    pin(resolved, index)?;
                     let id = binding_id(memo, index)?;
                     let binding = resolved.get(id)?;
                     if chain.len() != binding.parents.len()
