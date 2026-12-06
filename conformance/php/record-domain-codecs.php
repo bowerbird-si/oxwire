@@ -221,18 +221,24 @@ class ProbeRequiredPair implements Wireable
     }
 }
 
+class ProbeNumericForm extends Form
+{
+    public int $count = 0;
+}
+
 class ProbeUpdateArguments extends Component
 {
     public static array $trace = [];
     public int $count = 0;
     public float $weight = 0;
     public array $numbers = [0];
-    public array $wrapper = ['nested' => null];
+    public array $wrapper = ['nested' => null, 'count' => 0];
     public array $parents = [
         ['id' => 10, 'children' => [['id' => 1, 'title' => 'one']]],
         ['id' => 20, 'children' => [['id' => 2, 'title' => 'two']]],
     ];
-    public array $rows = [['id' => 1], ['id' => 2]];
+    public array $rows = [['id' => 1, 'count' => 0], ['id' => 2]];
+    public ProbeNumericForm $form;
     public array $entries = ['target' => ['title' => 'before']];
     public ProbeRequiredPair $pair;
 
@@ -258,6 +264,9 @@ foreach ([
     'integer' => [['count' => '42'], 'count'],
     'floatProperty' => [['weight' => 42], 'weight'],
     'arrayElement' => [['numbers.0' => '42'], 'numbers'],
+    'arrayField' => [['wrapper.count' => '42'], 'wrapper.count'],
+    'arrayRowField' => [['rows.0.count' => '42'], 'rows.0.count'],
+    'formField' => [['form.count' => '42'], 'form.count'],
     'nestedOptionalCreation' => [['wrapper' => ['nested' => ['id' => 7, 'title' => 'new']]], 'wrapper'],
     'mixedReorder' => [['rows' => [['id' => 2, 'title' => 'written'], ['id' => 1]]], 'rows'],
     'ownerSwap' => [['parents.0.children' => [['id' => 1, 'title' => 'written']]], 'parents'],

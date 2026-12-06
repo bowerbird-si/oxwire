@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 
 use crate::{
     PathError, Wire,
-    wire::{Edit, Leaf, Shape, decode_new, identity, leaf_get},
+    wire::{Edit, Leaf, Shape, decode_new, identity, leaf_get, read_row_field},
 };
 
 /// A fixed scalar codec selected by the declared field, not by wire metadata.
@@ -496,6 +496,20 @@ impl<T: Wire> Wire for PhpArray<T> {
         ordered_read(&self.0, path)
     }
 
+    fn read_column(&self, path: &[&str], field: &str) -> Result<Map<String, Value>, PathError> {
+        if let Some((head, tail)) = path.split_first() {
+            return self
+                .0
+                .get(*head)
+                .ok_or(PathError::Unknown)?
+                .read_column(tail, field);
+        }
+        self.0
+            .iter()
+            .map(|(slot, row)| Ok((slot.clone(), read_row_field(row, field)?)))
+            .collect()
+    }
+
     fn edit(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
         let edit = ordered_edit(&self.0, OrderedKind::Array, path, value, false)?;
         Ok(Box::new(move |state| edit(&mut state.0)))
@@ -593,6 +607,10 @@ impl<T: Wire, C: CollectionClass> Wire for Collection<T, C> {
         self.0.read(path)
     }
 
+    fn read_column(&self, path: &[&str], field: &str) -> Result<Map<String, Value>, PathError> {
+        self.0.read_column(path, field)
+    }
+
     fn edit(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
         let edit = ordered_edit(
             &self.0.0,
@@ -675,6 +693,10 @@ impl<T: Wire> Wire for StdObject<T> {
 
     fn read(&self, path: &[&str]) -> Result<Value, PathError> {
         self.0.read(path)
+    }
+
+    fn read_column(&self, path: &[&str], field: &str) -> Result<Map<String, Value>, PathError> {
+        self.0.read_column(path, field)
     }
 
     fn edit(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {

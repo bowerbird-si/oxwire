@@ -107,6 +107,10 @@ impl<T: Synth> Wire for SynthValue<T> {
         self.0.to_wire()?.read(path)
     }
 
+    fn read_column(&self, path: &[&str], field: &str) -> Result<serde_json::Map<String, Value>, PathError> {
+        self.0.to_wire()?.read_column(path, field)
+    }
+
     fn edit(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
         Self::shape().check_path(path)?;
         if path.len() == 1 && value.is_none() && !T::supports_unset() {

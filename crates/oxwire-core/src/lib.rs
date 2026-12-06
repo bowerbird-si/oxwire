@@ -40,5 +40,5 @@ pub mod __private {
         protected_echo, read_as_string, snapshot_serde,
     };
     pub use serde;
-    pub use serde_json::Value;
+    pub use serde_json::{Map, Value};
 }

@@ -222,6 +222,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
     let mut descriptors = Vec::new();
     let mut validators = Vec::new();
     let mut readers = Vec::new();
+    let mut columns = Vec::new();
     let mut snapshots = Vec::new();
     let mut path_edits = Vec::new();
     let mut path_replays = Vec::new();
@@ -301,6 +302,9 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
             quote!(<#ty as #core::Wire>::read(&self.#ident, tail))
         };
         readers.push(quote!(#label => #read));
+        if !attrs.leaf && !as_string {
+            columns.push(quote!(#label => <#ty as #core::Wire>::read_column(&self.#ident, tail, field)));
+        }
         let snapshot = if attrs.leaf {
             quote!(#p::snapshot_serde(&self.#ident))
         } else {
@@ -415,6 +419,15 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                     }
                 }
                 Ok(value)
+            }
+            fn read_column(&self, path: &[&str], field: &str) -> ::core::result::Result<#p::Map<String, #p::Value>, #core::PathError> {
+                match path.split_first() {
+                    Some((head, tail)) => match *head {
+                        #(#columns,)*
+                        _ => Err(#core::PathError::Unknown),
+                    },
+                    None => Err(#core::PathError::Value),
+                }
             }
             fn edit_after_hook(&self, path: &[&str], value: Option<#p::Value>) -> ::core::result::Result<#p::Edit<Self>, #core::PathError> {
                 let Some((head, tail)) = path.split_first() else { return self.edit(path, value); };

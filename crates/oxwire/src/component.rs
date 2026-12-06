@@ -934,23 +934,20 @@ fn collection_owners<T: Wire>(state: &T, path: &[&str]) -> Option<Vec<Value>> {
             Shape::List(_) | Shape::Map(_) | Shape::OrderedMap(_) | Shape::Ordered(_, _)
         );
         if let Shape::Struct { key: Some(key), .. } = child {
-            let mut key_path = path[..=i].to_vec();
-            key_path.push(key);
-            let id = state.read(&key_path).ok()?;
-            if !matches!(id, Value::Number(_) | Value::String(_) | Value::Bool(_)) {
-                return None;
-            }
-            if container {
-                let siblings = state.read(&path[..i]).ok()?;
-                let matches_id = |row: &&Value| row.get(key) == Some(&id);
-                let unique = match &siblings {
-                    Value::Array(rows) => rows.iter().filter(matches_id).take(2).count() == 1,
-                    Value::Object(rows) => rows.values().filter(matches_id).take(2).count() == 1,
-                    _ => false,
-                };
-                if !unique {
+            let id = if container {
+                let mut ids = state.read_column(&path[..i], key).ok()?;
+                let id = ids.shift_remove(*segment)?;
+                if ids.values().any(|other| other == &id) {
                     return None;
                 }
+                id
+            } else {
+                let mut key_path = path[..=i].to_vec();
+                key_path.push(key);
+                state.read(&key_path).ok()?
+            };
+            if !matches!(id, Value::Number(_) | Value::String(_) | Value::Bool(_)) {
+                return None;
             }
             owners.push(id);
         } else if container {
@@ -1115,28 +1112,30 @@ impl<T: Component> Instance for T {
             return Ok(None);
         }
 
-        let is_new = |relative: &[String]| {
-            let mut full_path: Vec<_> = segments
-                .iter()
-                .copied()
-                .chain(relative.iter().map(String::as_str))
-                .collect();
-            // The projector calls this for keyed structs. Probe just the
-            // key to distinguish creation without projecting the whole row.
-            let Some(Shape::Struct { key: Some(key), .. }) = shape.shape_at(&full_path).map(Shape::unwrapped)
-            else {
-                return false;
-            };
+        let hook_value = target
+            .hook_value(value.clone(), self, segments)
+            .unwrap_or_default();
+        let is_new = if let Shape::Struct { key: Some(key), .. } = target.unwrapped() {
+            let mut full_path = segments.to_vec();
             full_path.push(key);
             self.read(&full_path).is_err()
+        } else {
+            false
         };
-        let hook_value = target.hook_value(value.clone(), is_new).unwrap_or_default();
         let value = target
-            .writable_value(value, is_new(&[]))
+            .writable_value(value, is_new)
             .ok_or_else(|| protocol(Error::Snapshot))?;
-        let typed_property = shape
-            .shape_at(&segments[..segments.len() - 1])
-            .is_some_and(|parent| matches!(parent.unwrapped(), Shape::Struct { .. }));
+        // Livewire hydrates an update by the PHP parent's declared property
+        // type. Plain nested Wire structs project as arrays, not objects.
+        let typed_property = segments.len() == 1
+            || shape
+                .shape_at(&segments[..segments.len() - 1])
+                .is_some_and(|mut parent| {
+                    while let Shape::Option(inner) = parent {
+                        parent = inner();
+                    }
+                    matches!(parent, Shape::Tagged { form: true, .. })
+                });
         let hook_value = if typed_property {
             target.hook_argument(hook_value)
         } else {

@@ -988,6 +988,117 @@ mod adapter {
         })
     }
 
+    #[derive(Serialize, Deserialize, Wire, Default)]
+    struct NumericRow {
+        count: i32,
+    }
+
+    #[oxwire::form]
+    #[derive(Serialize, Deserialize, Default)]
+    struct NumericForm {
+        count: i32,
+    }
+
+    #[oxwire::component(template = "<div>numeric parents</div>")]
+    #[derive(Serialize, Deserialize)]
+    struct NumericParents {
+        wrapper: NumericRow,
+        rows: Vec<NumericRow>,
+        form: Option<NumericForm>,
+        argument: Value,
+    }
+
+    impl Default for NumericParents {
+        fn default() -> Self {
+            Self {
+                wrapper: NumericRow::default(),
+                rows: vec![NumericRow::default()],
+                form: Some(NumericForm::default()),
+                argument: Value::Null,
+            }
+        }
+    }
+
+    impl oxwire::Hooks for NumericParents {
+        fn updating(&mut self, _: &Path<'_>, value: &Value, _: &mut Cx) -> oxwire::Result<()> {
+            self.argument = value.clone();
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn plain_nested_fields_and_form_fields_follow_native_hook_value_types() {
+        oxwire::test::run(async {
+            let app = application();
+            let oracle = fixture();
+            for (case, path, kind) in [
+                ("arrayField", "wrapper.count", "string"),
+                ("arrayRowField", "rows.0.count", "string"),
+                ("formField", "form.count", "int"),
+            ] {
+                let native = &oracle["updateArguments"][case];
+                assert_eq!(native["trace"][1][1], path);
+                assert_eq!(native["trace"][1][2], kind);
+                let mut mounted = oxwire::test::<NumericParents>(&app).mount(()).await;
+                mounted.set(path, "42").await.assert_status(200);
+                assert_eq!(mounted.get("argument").as_ref(), Some(&native["trace"][1][3]));
+                assert_eq!(mounted.get(path), Some(json!(42)));
+            }
+        })
+    }
+
+    #[derive(Serialize, Deserialize, Wire)]
+    #[wire(key = "id")]
+    struct OptionalChildRow {
+        id: u32,
+        nested: Option<DefaultedRow>,
+    }
+
+    #[oxwire::component(template = "<div>reordered rows</div>")]
+    #[derive(Serialize, Deserialize)]
+    struct OptionalChildReorder {
+        rows: Vec<OptionalChildRow>,
+        ordered: PhpArray<OptionalChildRow>,
+        argument: Value,
+    }
+
+    impl Default for OptionalChildReorder {
+        fn default() -> Self {
+            let rows = json!([{"id":1,"nested":{"id":12,"title":"before"}},{"id":2,"nested":null}]);
+            serde_json::from_value(json!({"rows":rows,"ordered":rows,"argument":null})).unwrap()
+        }
+    }
+
+    impl oxwire::Hooks for OptionalChildReorder {
+        fn updating(&mut self, _: &Path<'_>, value: &Value, _: &mut Cx) -> oxwire::Result<()> {
+            self.argument = value.clone();
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn reordered_rows_project_nested_selectors_against_matched_rows() {
+        oxwire::test::run(async {
+            let app = application();
+            let write = json!([
+                {"id":2,"nested":{"id":7,"title":"new"}},
+                {"id":1,"nested":{"id":12,"title":"changed"}}
+            ]);
+            for path in ["rows", "ordered"] {
+                let mut mounted = oxwire::test::<OptionalChildReorder>(&app).mount(()).await;
+                mounted.set(path, write.clone()).await.assert_status(200);
+                assert_eq!(mounted.get(path), Some(write.clone()));
+                assert_eq!(
+                    mounted.get("argument"),
+                    Some(json!([
+                        {"id":2,"nested":{"id":7,"title":"new"}},
+                        {"id":1,"nested":{"title":"changed"}}
+                    ]))
+                );
+            }
+        })
+    }
+
     #[derive(Serialize, Deserialize, Wire)]
     #[wire(key = "id")]
     struct CollectionOwner {
@@ -1061,6 +1172,109 @@ mod adapter {
                     {"id":20,"children":[{"id":2,"owner":"second","title":"two"}]},
                     {"id":10,"children":[{"id":1,"owner":"first","title":"one"}]}
                 ]))
+            );
+        })
+    }
+
+    #[derive(Serialize, Deserialize, Wire)]
+    #[wire(key = "id")]
+    struct Grandparent {
+        id: u32,
+        parents: Vec<CollectionOwner>,
+    }
+
+    #[derive(Serialize, Deserialize, Wire)]
+    struct UnkeyedOwner {
+        children: Vec<ReplacementRow>,
+    }
+
+    #[oxwire::component(template = "<div>owner changes</div>")]
+    #[derive(Serialize, Deserialize)]
+    struct OwnerChanges {
+        parents: Vec<CollectionOwner>,
+        grandparents: Vec<Grandparent>,
+        unkeyed: Vec<UnkeyedOwner>,
+        finished: Vec<String>,
+    }
+
+    impl Default for OwnerChanges {
+        fn default() -> Self {
+            let first = json!([{"id":1,"owner":"first","title":"one"}]);
+            let second = json!([{"id":2,"owner":"second","title":"two"}]);
+            serde_json::from_value(json!({
+                "parents":[{"id":10,"children":first},{"id":20,"children":second}],
+                "grandparents":[
+                    {"id":100,"parents":[{"id":10,"children":first}]},
+                    {"id":200,"parents":[{"id":10,"children":second}]}
+                ],
+                "unkeyed":[{"children":first}],
+                "finished":[]
+            }))
+            .unwrap()
+        }
+    }
+
+    static OWNER_CHANGE_HOOKS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+    impl oxwire::Hooks for OwnerChanges {
+        fn updating(&mut self, path: &Path<'_>, _: &Value, _: &mut Cx) -> oxwire::Result<()> {
+            let appended = ReplacementRow {
+                id: 3,
+                owner: "hook".into(),
+                title: "added".into(),
+            };
+            match path.segments() {
+                ["parents", "0", "children"] => self.parents[0].children.push(appended),
+                ["parents", "1", "children"] => self.parents.push(CollectionOwner {
+                    id: self.parents[1].id,
+                    children: vec![appended],
+                }),
+                ["grandparents", "0", "parents", "0", "children"] => self.grandparents.swap(0, 1),
+                ["unkeyed", "0", "children"] => self.unkeyed[0].children.push(appended),
+                _ => panic!("unexpected write"),
+            }
+            OWNER_CHANGE_HOOKS.lock().unwrap().push(path.segments().join("."));
+            Ok(())
+        }
+
+        fn updated(&mut self, path: &Path<'_>, _: &mut Cx) -> oxwire::Result<()> {
+            assert_eq!(path.segments(), ["parents", "0", "children"]);
+            self.finished.push(path.segments().join("."));
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn guarded_collection_replay_requires_unchanged_unique_keyed_ancestors() {
+        oxwire::test::run(async {
+            let app = application();
+            let stable = "parents.0.children";
+            let mut mounted = oxwire::test::<OwnerChanges>(&app).mount(()).await;
+            mounted
+                .set(stable, json!([{"id":1,"title":"written"}]))
+                .await
+                .assert_status(200);
+            assert_eq!(
+                mounted.get(stable),
+                Some(json!([{"id":1,"title":"written","owner":"first"}]))
+            );
+            assert_eq!(mounted.get("finished"), Some(json!([stable])));
+
+            let denied = [
+                ("grandparents.0.parents.0.children", 1),
+                ("unkeyed.0.children", 1),
+                ("parents.1.children", 2),
+            ];
+            for (path, id) in denied {
+                let mut mounted = oxwire::test::<OwnerChanges>(&app).mount(()).await;
+                mounted
+                    .set(path, json!([{"id":id,"title":"written"}]))
+                    .await
+                    .assert_status(419);
+            }
+            assert_eq!(
+                std::mem::take(&mut *OWNER_CHANGE_HOOKS.lock().unwrap()),
+                [stable, denied[0].0, denied[1].0, denied[2].0],
             );
         })
     }
