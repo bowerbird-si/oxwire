@@ -86,11 +86,11 @@ impl Middleware for GlobalTenant {
     }
 }
 
-struct ExpectUpdateTenant;
+struct ExpectUpdateTenant(&'static str);
 
 impl Middleware for ExpectUpdateTenant {
     async fn handle(&self, request: Request, next: Next) -> Result<Response> {
-        assert_eq!(request.route("tenant"), Some("fruit & veg"));
+        assert_eq!(request.route("tenant"), Some(self.0));
         Ok(next.run(request).await)
     }
 }
@@ -272,6 +272,13 @@ fn action_models_load_only_for_well_formed_calls_and_require_separate_authorizat
 }
 
 fn app(register: impl FnOnce(&mut laravel::routing::Router) + 'static) -> Application {
+    app_with_update_tenant("fruit & veg", register)
+}
+
+fn app_with_update_tenant(
+    expected_tenant: &'static str,
+    register: impl FnOnce(&mut laravel::routing::Router) + 'static,
+) -> Application {
     Application::configure()
         .replace_env(Env::default())
         .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
@@ -279,12 +286,12 @@ fn app(register: impl FnOnce(&mut laravel::routing::Router) + 'static) -> Applic
         .with_middleware(|global, _| {
             global.prepend(GlobalTenant);
         })
-        .with_providers(|providers| {
+        .with_providers(move |providers| {
             providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
             providers.add(
                 OxwireServiceProvider::default()
                     .update_route_parameter(|request, name| request.route(name).map(str::to_owned))
-                    .update_middleware(ExpectUpdateTenant),
+                    .update_middleware(ExpectUpdateTenant(expected_tenant)),
             );
         })
         .with_config(|config, _| {
@@ -317,6 +324,56 @@ fn parameterized_update_is_not_advertised_when_shadowed_or_unresolved() {
             .await
             .assert_status(500);
     });
+}
+
+#[test]
+fn update_preflight_checks_only_paths_oxwire_can_advertise() -> Result<()> {
+    oxwire::test::run(async {
+        // These literals match their raw path, not the canonical URL that
+        // Oxwire generates. An encoded slash is not a valid tenant value,
+        // but the literal string "%2F" is and gets its percent sign escaped.
+        for (literal, tenant) in [
+            ("/reports+archive/actions", "reports+archive"),
+            ("/reports%2barchive/actions", "reports+archive"),
+            ("/reports+archive/actions", "reports%2Barchive"),
+            ("/reports%2Farchive/actions", "reports%2Farchive"),
+            ("/reports+archive/actions", "café archive"),
+        ] {
+            let app = app_with_update_tenant(tenant, move |routes| {
+                routes.post(literal, || async { "Not Livewire" });
+            });
+            let mut picker = oxwire::test::<Picker>(&app)
+                .with_route_params([("tenant", tenant)])
+                .with_headers([("x-active-tenant", "routed")])
+                .mount(())
+                .await;
+            picker.assert_ok();
+            picker
+                .call("ordinary", ())
+                .await
+                .assert_ok()
+                .assert_returned("routed");
+        }
+
+        for (literal, encoded) in [
+            ("/reports%2Barchive/actions", "/reports%2Barchive/actions"),
+            ("/reports%252Barchive/actions", "/reports%252Barchive/actions"),
+            ("/reports%252Farchive/actions", "/reports%252Farchive/actions"),
+            ("/reports archive/actions", "/reports%20archive/actions"),
+            ("/café/actions", "/caf%C3%A9/actions"),
+        ] {
+            let Err(error) = OxwireServiceProvider::router(app(move |routes| {
+                routes.post(literal, || async { "Not Livewire" });
+            }))
+            .await
+            else {
+                panic!("{literal} hides the encoded update URL {encoded}");
+            };
+            assert_eq!(error.status().as_u16(), 500);
+            assert!(error.to_string().contains(&format!("shadowed at {encoded}")));
+        }
+        Ok(())
+    })
 }
 
 #[test]

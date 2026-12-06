@@ -73,9 +73,6 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ### Changed
 
-- **Breaking:** Exhaustive `OxwireConfig` struct literals must supply `script_uri`.
-  Add `script_uri: None` to keep the default asset route, or use `..Default::default()`.
-
 - **Breaking:** Blade limits now span the entire update bundle instead of resetting
   for each root. Before the response is committed, Blade limit errors return 413
   where they previously returned 500.

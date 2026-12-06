@@ -386,6 +386,9 @@ fn check_update_shadows(table: &RouteTable, update: &RouteInfo, matcher: &Matche
                 }
                 path
             });
+            if !is_generated_update_path(&update.uri, &path) {
+                continue;
+            }
             let shadows = if route.domain.is_none() {
                 // In the generic group, a more specific path hides the update
                 // even if it is GET-only.
@@ -416,6 +419,24 @@ fn check_update_shadows(table: &RouteTable, update: &RouteInfo, matcher: &Matche
         }
     }
     Ok(())
+}
+
+// Laravel matches the encoded path before decoding captured parameters. A
+// competing literal can supply a sample that Oxwire would never advertise,
+// such as a raw plus or a percent-encoded slash. Require an exact round trip
+// through the same endpoint resolver used when rendering the update URL.
+fn is_generated_update_path(update: &str, path: &str) -> bool {
+    use crate::config::{resolve_endpoint, route_parameter};
+
+    let mut segments = update.split('/').zip(path.split('/'));
+    resolve_endpoint(update, |name| {
+        let (_, encoded) = segments.find(|(segment, _)| route_parameter(segment) == Some(name))?;
+        percent_encoding::percent_decode_str(encoded)
+            .decode_utf8()
+            .ok()
+            .map(std::borrow::Cow::into_owned)
+    })
+    .is_some_and(|resolved| resolved == path)
 }
 
 fn route_accepts_post(route: &RouteInfo) -> bool {
