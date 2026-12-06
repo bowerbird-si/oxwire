@@ -456,3 +456,183 @@ fn concurrent_first_mounts_share_a_binding_in_both_session_drivers() -> TestResu
         Ok(())
     })
 }
+
+static SCOPED_BOOTS: AtomicUsize = AtomicUsize::new(0);
+static SCOPED_ACTIONS: AtomicUsize = AtomicUsize::new(0);
+static SCOPED_LOADS: AtomicUsize = AtomicUsize::new(0);
+
+struct TenantRecord(u64);
+
+impl WireModel for TenantRecord {
+    type Key = u64;
+
+    fn wire_key(&self) -> u64 {
+        self.0
+    }
+
+    async fn load(key: u64) -> Result<Option<Self>> {
+        SCOPED_LOADS.fetch_add(1, Ordering::SeqCst);
+        Ok(Some(Self(key)))
+    }
+}
+
+#[oxwire::component(template = "<div>Tenant editor</div>")]
+#[derive(Serialize, Deserialize, Default)]
+struct TenantEditor {}
+
+impl Hooks for TenantEditor {
+    fn boot(&mut self, _: &mut Cx) -> Result<()> {
+        SCOPED_BOOTS.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+#[oxwire::actions]
+impl TenantEditor {
+    pub fn edit(&mut self, row: Model<TenantRecord>, #[cx] cx: &mut Cx) -> Result<String> {
+        SCOPED_ACTIONS.fetch_add(1, Ordering::SeqCst);
+        let tenant: String = cx.route_arg("tenant")?;
+        Ok(format!("{tenant}:{}", row.get()?.0))
+    }
+}
+
+struct TenantMember;
+
+impl Middleware for TenantMember {
+    async fn handle(&self, request: Request, next: Next) -> Result<Response> {
+        if request.user::<Member>().await?.is_none_or(|user| user.id != 1)
+            || !matches!(request.route("tenant"), Some("orchard" | "grove"))
+        {
+            return Err(laravel::abort(403));
+        }
+        Ok(next.run(request).await)
+    }
+}
+
+struct TenantCanEdit;
+
+impl Middleware for TenantCanEdit {
+    async fn handle(&self, request: Request, next: Next) -> Result<Response> {
+        // This member may edit Orchard but can only view Grove.
+        if request.route("tenant") != Some("orchard") {
+            return Err(laravel::abort(403));
+        }
+        Ok(next.run(request).await)
+    }
+}
+
+#[test]
+fn strict_dynamic_route_rejects_cross_tenant_posts_and_mixed_bundles_before_loading() -> TestResult {
+    oxwire::test::run(async {
+        let app = Application::configure()
+            .replace_env(Env::default())
+            .with_env("APP_URL", ORIGIN)
+            .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+            .with_env("SESSION_DRIVER", "memory")
+            .with_env("SESSION_COOKIE", "oxwire_security")
+            .with_providers(|providers| {
+                providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+                providers.add(
+                    OxwireServiceProvider::default()
+                        .binding_user::<Member>()
+                        .binding_tenant(|request| Ok(request.route("tenant").map(str::to_owned)))
+                        .update_route_parameter(|request, name| request.route(name).map(str::to_owned))
+                        .update_middleware(TenantMember)
+                        .persistent_middleware([
+                            PersistentMiddleware::native(TenantMember),
+                            PersistentMiddleware::native(TenantCanEdit),
+                        ]),
+                );
+            })
+            .with_config(|config, _| {
+                let wire = config.section_mut::<OxwireConfig>();
+                wire.update_uri = Some("/{tenant}/actions".into());
+                wire.bind = BindMode::Strict;
+            })
+            .with_views(|views, _| {
+                views.namespace("security", laravel::embed!("tests/views"));
+            })
+            .with_services(|services| {
+                services.instance(Members);
+            })
+            .with_auth(|auth, _| {
+                auth.discover(env!("CARGO_CRATE_NAME")).session::<Members>();
+            })
+            .with_routing(|routing, _| {
+                routing.web(|routes| {
+                    routes.get("/as-one", login_one);
+                    routes
+                        .get(
+                            "/edit/{tenant}",
+                            oxwire::page::<TenantEditor>()
+                                .layout("security::guard-layout")
+                                .handler(),
+                        )
+                        .middleware(TenantMember)
+                        .middleware(TenantCanEdit);
+                    routes
+                        .get(
+                            "/read/{tenant}",
+                            oxwire::page::<Public>()
+                                .layout("security::guard-layout")
+                                .handler(),
+                        )
+                        .middleware(TenantMember);
+                });
+            })
+            .try_create()?;
+        let router = OxwireServiceProvider::router(app).await?;
+        let (200, cookie, csrf) = get(&router, "/as-one", "").await? else {
+            return Err("login failed".into());
+        };
+        let (200, _, editor) = get(&router, "/edit/orchard", &cookie).await? else {
+            return Err("editor mount failed".into());
+        };
+        assert_eq!(get(&router, "/edit/grove", &cookie).await?.0, 403);
+        let (200, _, reader) = get(&router, "/read/grove", &cookie).await? else {
+            return Err("reader mount failed".into());
+        };
+        let mounted = SCOPED_BOOTS.load(Ordering::SeqCst);
+        assert!(mounted > 0);
+        let editor = json!({
+            "snapshot": attribute(&editor, "wire:snapshot")?, "updates": {},
+            "calls": [{"method": "edit", "params": [42]}],
+        });
+        let reader = json!({
+            "snapshot": attribute(&reader, "wire:snapshot")?, "updates": {}, "calls": [],
+        });
+        for (tenant, bundle, expected) in [
+            ("grove", vec![editor.clone()], 419),
+            ("orchard", vec![editor.clone(), reader.clone()], 419),
+            ("grove", vec![reader.clone(), editor.clone()], 419),
+            ("grove", vec![reader], 200),
+            ("orchard", vec![editor], 200),
+        ] {
+            let response = router
+                .clone()
+                .oneshot(
+                    HttpRequest::post(format!("{ORIGIN}/{tenant}/actions"))
+                        .header(header::COOKIE, &cookie)
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .header("x-livewire", "1")
+                        .body(Body::from(
+                            json!({"_token": csrf, "components": bundle}).to_string(),
+                        ))?,
+                )
+                .await?;
+            assert_eq!(response.status().as_u16(), expected);
+            if tenant == "orchard" && expected == 200 {
+                let body: Value = serde_json::from_slice(&to_bytes(response.into_body(), 2_000_000).await?)?;
+                assert_eq!(body["components"][0]["effects"]["returns"], json!(["orchard:42"]));
+            } else {
+                assert_eq!(SCOPED_BOOTS.load(Ordering::SeqCst), mounted);
+                assert_eq!(SCOPED_ACTIONS.load(Ordering::SeqCst), 0);
+                assert_eq!(SCOPED_LOADS.load(Ordering::SeqCst), 0);
+            }
+        }
+        assert!(SCOPED_BOOTS.load(Ordering::SeqCst) > mounted);
+        assert_eq!(SCOPED_ACTIONS.load(Ordering::SeqCst), 1);
+        assert_eq!(SCOPED_LOADS.load(Ordering::SeqCst), 1);
+        Ok(())
+    })
+}

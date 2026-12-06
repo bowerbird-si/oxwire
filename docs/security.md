@@ -129,9 +129,11 @@ Invalidating the session drops the secret and expires its snapshots.
 `BindMode::Strict` additionally checks the resolved user ID and the
 tenant ID returned by the optional provider tenant resolver. Configure the
 provider with the application's authentication user type. A login, user
-switch, or tenant switch expires pages carrying the old identity. Have
-tenant middleware resolve the current tenant on mount and update before
-the check. See [configuration](configuration.md#guards-and-snapshot-binding).
+switch, or tenant switch expires pages carrying the old identity. The
+snapshot also signs the page's resolved update path. If any snapshot in a
+bundle was mounted for a different update path, the request returns 419
+before component code runs. Have tenant middleware resolve the current
+tenant on mount and update before the check. See [configuration](configuration.md#guards-and-snapshot-binding).
 
 Binding does not prevent replay of an older snapshot within the same
 session and identity. Authorize actions and make one-shot side effects

@@ -131,3 +131,29 @@ test('file boundaries compare exact shared statuses and pin backend-specific lim
   boundary.preCommitError.status = 500;
   assert.match(compare(oracle, candidate)[0], /boundaries.*preCommitError.*status/);
 });
+
+test('model boundaries compare commitment and pin backend-specific stream tails separately', () => {
+  const model = JSON.parse(readFileSync(new URL('../fixtures/request-followups.json', import.meta.url)));
+  // Use requests without backend-specific lazy containers to isolate the
+  // boundary comparator from the PHP and Oxwire snapshot encodings.
+  const oracle = JSON.parse(readFileSync(new URL('../fixtures/streaming.json', import.meta.url)));
+  for (const bundle of Object.keys(oracle.bundles)) {
+    oracle.bundles[bundle].boundaries = model.bundles[bundle].boundaries;
+  }
+  const candidate = structuredClone(oracle);
+  const boundary = candidate.bundles.normal.boundaries;
+
+  assert.equal(boundary.missingBeforeCommit.status, 404);
+  assert.equal(boundary.missingAfterCommit.status, 200);
+  assert.deepEqual(boundary.missingAfterCommit.frames, ['kept']);
+  assert.equal(boundary.missingAfterCommit.finalUpdate, false);
+  assert.equal(boundary.scriptConfigFallback, '/orchard/fixture/actions');
+
+  boundary.transport.lateModelError = 'error-body';
+  assert.match(compare(oracle, candidate)[0], /boundaries.*transport.*lateModelError/);
+  candidate.provenance.backend = 'oxwire';
+  assert.deepEqual(compare(oracle, candidate), []);
+
+  boundary.missingBeforeCommit.status = 403;
+  assert.match(compare(oracle, candidate)[0], /boundaries.*missingBeforeCommit.*status/);
+});

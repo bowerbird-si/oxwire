@@ -33,6 +33,9 @@ guard. Its provider must be able to reload that user. Use
 `with_query_params` (or `with_url_params`), `with_cookies`, and
 `with_headers` to seed browser state. Mounts are eager in the test client.
 `without_lazy_loading` makes that intent explicit but does not change it.
+For a parameterized update route whose resolver reads `request.route(name)`,
+seed the synthetic page route with `.with_route_params([("tenant", "orchard")])`.
+The mount fails if the resolver cannot produce a valid update URL.
 
 Common steps include `set`, `set_many` or `fill`, `toggle`, `call`,
 `commit`, `refresh`, `dispatch`, `upload` and `cross_site_commit`.

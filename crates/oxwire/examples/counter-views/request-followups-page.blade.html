@@ -5,7 +5,13 @@
     @oxwireStyles
 </head>
 <body>
-<main data-oxwire-case="request-followups"><x-oxwire-request-followups wire:key="request-followups-fixture" /></main>
-@oxwireScripts
+<main data-oxwire-case="request-followups"><x-oxwire-request-followups lazy="on-load" wire:key="request-followups-fixture" /></main>
+@if (fallback)
+    @oxwireScriptConfig
+    <script src="/fixture/runtime.js" nonce="fixture-runtime"></script>
+    <script nonce="fixture-runtime">window.Livewire.start();</script>
+@else
+    @oxwireScripts
+@endif
 </body>
 </html>

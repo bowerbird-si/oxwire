@@ -16,7 +16,7 @@ use crate::{
     BindMode, BindingScope, GuardCx, GuardFuture, OxwireConfig, PersistentMiddleware, Result, SnapshotKeys,
     binding,
     component::{Registration, protocol},
-    endpoint::{Ingress, ReplayIngress, update},
+    endpoint::{Ingress, update},
     finder::{Catalogue, Found, MissingResolver},
     guard,
     page::{PageRender, extensions},
@@ -434,10 +434,9 @@ impl ServiceProvider for OxwireServiceProvider {
         #[cfg(feature = "s3")]
         app.commands().add::<crate::upload::s3::ConfigureCleanup>();
         app.instance(runtime.clone());
-        app.middleware().prepend(ReplayIngress);
+        app.middleware().prepend(Ingress(runtime.clone()));
         let upload_guard = crate::upload::Guard(runtime.clone());
         app.middleware().web(|web| {
-            web.prepend(Ingress(runtime.clone()));
             web.append(PageRender(runtime));
         });
         let upload_path = format!("{}/upload", app.config().section::<OxwireConfig>().path);
@@ -463,9 +462,15 @@ impl ServiceProvider for OxwireServiceProvider {
             }
         });
         #[cfg(feature = "testing")]
-        app.routing().web(|route| {
-            route.get(crate::test::PAGE, crate::test::mount_page);
-        });
+        {
+            let page = crate::test::parameterized_page(&app.config().section::<OxwireConfig>().update_path());
+            app.routing().web(move |route| {
+                route.get(crate::test::PAGE, crate::test::mount_page);
+                if page != crate::test::PAGE {
+                    route.get(&page, crate::test::mount_page);
+                }
+            });
+        }
         if let Some(path) = script_path {
             if crate::config::valid_endpoint(&path, false) {
                 let middleware = self.script_middleware.clone();

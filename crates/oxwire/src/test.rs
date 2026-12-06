@@ -41,11 +41,20 @@ use crate::{Component, Cx, Memo, OxwireConfig, OxwireServiceProvider, Path, Resu
 pub(crate) struct Eager;
 
 pub(crate) const PAGE: &str = "/_oxwire/testing";
+pub(crate) fn parameterized_page(update: &str) -> String {
+    use std::fmt::Write as _;
+    let mut page = PAGE.to_owned();
+    for name in update.split('/').filter_map(crate::config::route_parameter) {
+        let _ = write!(page, "/{{{name}}}");
+    }
+    page
+}
+
 const SNAPSHOT: &str = "wire:snapshot";
 const EFFECTS: &str = "wire:effects";
 
 #[derive(Clone)]
-struct Mount {
+pub(crate) struct Mount {
     name: &'static str,
     props: Props,
 }
@@ -152,6 +161,7 @@ pub fn test<T: Component>(app: &Application) -> TestBuilder<T> {
     TestBuilder {
         app: app.clone(),
         query: Props::new(),
+        route_params: BTreeMap::new(),
         headers: HeaderMap::new(),
         cookies: BTreeMap::new(),
         login: None,
@@ -166,6 +176,7 @@ pub fn test<T: Component>(app: &Application) -> TestBuilder<T> {
 pub struct TestBuilder<T> {
     app: Application,
     query: Props,
+    route_params: BTreeMap<String, String>,
     headers: HeaderMap,
     cookies: BTreeMap<String, String>,
     login: Option<Login>,
@@ -203,6 +214,18 @@ impl<T: Component> TestBuilder<T> {
     /// Alias for [`Self::with_query_params`], e.g. `.with_url_params(json!({"page": 2}))`.
     pub fn with_url_params(self, query: impl Serialize) -> Self {
         self.with_query_params(query)
+    }
+
+    /// Supply named parameters on the synthetic page route so the app's
+    /// update URL resolver can read them with `request.route(name)`.
+    /// For example, `.with_route_params([("tenant", "orchard")])`.
+    pub fn with_route_params(
+        mut self,
+        params: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>,
+    ) -> Self {
+        self.route_params
+            .extend(params.into_iter().map(|(key, value)| (key.into(), value.into())));
+        self
     }
 
     /// Seed plaintext cookies, e.g. `.with_cookies([("theme", "dark")])`.
@@ -265,10 +288,18 @@ impl<T: Component> TestBuilder<T> {
                 )
             }))
             .finish();
-        let page = if query.is_empty() {
-            format!("{origin}{PAGE}")
+        let path = if self.route_params.is_empty() {
+            PAGE.to_owned()
         } else {
-            format!("{origin}{PAGE}?{query}")
+            crate::config::resolve_endpoint(&parameterized_page(&config.update_path()), |name| {
+                self.route_params.get(name).cloned()
+            })
+            .expect("missing or invalid Oxwire test page route parameter")
+        };
+        let page = if query.is_empty() {
+            format!("{origin}{path}")
+        } else {
+            format!("{origin}{path}?{query}")
         };
         let router = OxwireServiceProvider::router(self.app.clone())
             .await
@@ -281,7 +312,7 @@ impl<T: Component> TestBuilder<T> {
                 jar: BTreeMap::new(),
                 output_limit: config.max_output_bytes,
             },
-            update: format!("{origin}{}", config.update_path()),
+            update: None,
             origin,
             page,
             csrf: String::new(),
@@ -324,7 +355,7 @@ impl<T: Component> TestBuilder<T> {
             .await;
         if response.status == StatusCode::OK {
             if let Some(path) = &observed.update_path {
-                mounted.update = format!("{}{path}", mounted.origin);
+                mounted.update = Some(format!("{}{path}", mounted.origin));
             }
             mounted.rendered = Some(observed.view_data.is_some());
             let (snapshot, effects) = mount_attributes::<T>(&response.body);
@@ -538,7 +569,7 @@ pub struct Testable<T> {
     browser: Browser,
     origin: String,
     page: String,
-    update: String,
+    update: Option<String>,
     csrf: String,
     state: Value,
     raw_snapshot: String,
@@ -631,7 +662,10 @@ impl<T: Component> Testable<T> {
         let (response, observed) = self
             .request(
                 Method::POST,
-                &self.update.clone(),
+                &self
+                    .update
+                    .clone()
+                    .expect("Oxwire test page did not resolve an update URL"),
                 Some(payload),
                 Extensions::new(),
                 cross_site,

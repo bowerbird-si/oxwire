@@ -61,9 +61,15 @@ The callback can also read a trusted tenant or locale from earlier web
 middleware. It gets the page request, not the later update request. Both
 `@oxwireScripts` and `@oxwireScriptConfig` advertise the resolved URI.
 Rendering either fails if a required value is missing or is not a valid
-single path segment. Update-route parameters are routing inputs, not proof
-of access. Validate them in middleware, and authorize the component and
-any records it acts on.
+single path segment. Laravel selects more specific paths before checking
+their methods, so even a GET-only literal route such as `/reports/actions`
+can hide the update POST. Oxwire rejects detectable overlaps when preparing
+the router and checks the concrete host and POST path before advertising it.
+
+Update-route parameters are routing inputs, not proof of access. Strict
+binding signs the resolved update path and rejects the whole bundle with
+419 if a snapshot was mounted for another path. Still validate the tenant
+in middleware and authorize the component and the records it acts on.
 
 `OxwireConfig::update_path()` returns the configured pattern.
 `is_update_route(request)` checks the method and matched route when

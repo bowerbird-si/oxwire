@@ -252,6 +252,40 @@ impl Matcher {
         Ok(Self { hosts, entries })
     }
 
+    fn matches_update(&self, update: usize, host: &str, path: &str) -> bool {
+        self.resolve(host, path, &Method::POST)
+            .is_some_and(|(index, _)| index == update)
+    }
+
+    fn check_update_shadows(&self, update: usize) -> Result<()> {
+        let pattern = &self.entries[update].info.uri;
+        for entry in &self.entries {
+            // Use each competing route's most specific segments as a witness,
+            // including the shortened forms of routes with optional parameters.
+            let host = entry.info.domain.as_deref().map_or_else(
+                || "oxwire.invalid".to_owned(),
+                |domain| {
+                    domain
+                        .split('.')
+                        .map(|label| if label.starts_with('{') { "oxwire" } else { label })
+                        .collect::<Vec<_>>()
+                        .join(".")
+                },
+            );
+            for other in patterns(&entry.info.uri) {
+                if let Some(path) = update_witness(pattern, &other)
+                    && !self.matches_update(update, &host, &path)
+                {
+                    return Err(laravel::abort_with(
+                        500,
+                        format!("Oxwire update route is shadowed at {host}{path}"),
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn resolve(&self, host: &str, path: &str, method: &Method) -> Option<(usize, Params)> {
         let mut best = None;
         for (domain, routes) in &self.hosts {
@@ -336,6 +370,38 @@ fn domain_captures(pattern: Option<&str>, host: &str) -> Option<Params> {
     labels.next().is_none().then_some(params)
 }
 
+// The update template has only whole, required named segments. Produce one
+// canonical URL in the intersection with another template, if possible.
+// Every concrete page URL is also checked with the route matcher.
+fn update_witness(update: &str, other: &str) -> Option<String> {
+    use crate::config::{resolve_endpoint, route_parameter};
+    let mut candidates = other.trim_start_matches('/').split('/');
+    let mut catch_all = false;
+    let mut params = HashMap::new();
+    for segment in update.trim_start_matches('/').split('/') {
+        let other = if catch_all { "{*rest}" } else { candidates.next()? };
+        let (prefix, dynamic) = other.split_once('{').unwrap_or((other, ""));
+        catch_all = dynamic.starts_with('*');
+        if let Some(name) = route_parameter(segment) {
+            let value = if dynamic.is_empty() {
+                prefix.to_owned()
+            } else {
+                format!("{prefix}oxwire")
+            };
+            let decoded = percent_encoding::percent_decode_str(&value).decode_utf8().ok()?;
+            params.insert(name, decoded.into_owned());
+        } else if (dynamic.is_empty() && segment != prefix)
+            || (!dynamic.is_empty() && (!segment.starts_with(prefix) || segment == prefix))
+        {
+            return None;
+        }
+    }
+    if candidates.next().is_some() {
+        return None;
+    }
+    resolve_endpoint(update, |name| params.remove(name))
+}
+
 fn patterns(template: &str) -> Vec<String> {
     let mut result = Vec::new();
     let mut path = String::new();
@@ -404,6 +470,7 @@ pub(crate) enum ReplayOutcome {
 
 pub(crate) struct Replay {
     matcher: Matcher,
+    update: usize,
     shadow: axum::Router,
     real: axum::Router,
 }
@@ -414,7 +481,17 @@ impl Replay {
         policies: &HashMap<&'static str, MiddlewareGroup>,
         scopes: &Scopes,
     ) -> Result<Self> {
-        let mut matcher = Matcher::new(app.routes())?;
+        let table = app.routes();
+        let update_route = table
+            .handled_by(crate::endpoint::update)
+            .next()
+            .ok_or_else(|| laravel::abort_with(500, "Oxwire update route was not registered"))?;
+        let update = table
+            .iter()
+            .position(|route| std::ptr::eq(route, update_route))
+            .ok_or_else(|| laravel::abort(500))?;
+        let mut matcher = Matcher::new(table)?;
+        matcher.check_update_shadows(update)?;
         let scopes = resolve_scopes(&matcher.entries, scopes)?;
         let mut skipped = HashMap::<_, BTreeSet<_>>::new();
         for entry in &mut matcher.entries {
@@ -483,9 +560,14 @@ impl Replay {
         let real = app.into_router();
         Ok(Self {
             matcher,
+            update,
             shadow,
             real,
         })
+    }
+
+    pub(crate) fn matches_update(&self, host: &str, path: &str) -> bool {
+        self.matcher.matches_update(self.update, host, path)
     }
 
     pub(crate) fn router(self) -> axum::Router {

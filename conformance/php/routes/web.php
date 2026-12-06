@@ -46,7 +46,7 @@ if (getenv('OXWIRE_ORACLE_CASE') === 'request-followups') {
     Route::get('/{tenant}/request-followups', static function (Request $request) {
         config(['livewire.csp_safe' => $request->query('bundle') === 'csp']);
         \Illuminate\Support\Facades\URL::defaults(['tenant' => $request->route('tenant')]);
-        return response()->view('request-followups-page')
+        return response()->view('request-followups-page', ['fallback' => $request->query('script') === 'config'])
             ->cookie('fixture_bundle', config('livewire.csp_safe') ? 'csp' : 'normal')
             ->header('Content-Security-Policy', "script-src 'nonce-fixture-runtime'".
                 (config('livewire.csp_safe') ? "" : " 'unsafe-eval'")."; object-src 'none'; base-uri 'none'");

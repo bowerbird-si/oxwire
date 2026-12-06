@@ -316,6 +316,8 @@ struct FullPage {
 
 type LayoutSlots = BTreeMap<String, String>;
 
+pub(crate) const SIGNED_UPDATE_PATH: &str = "oxwireUpdatePath";
+
 #[derive(Clone)]
 pub(crate) struct PageRender(pub Arc<Runtime>);
 
@@ -331,9 +333,20 @@ impl Middleware for PageRender {
         let runtime = &self.0;
         let update_path = crate::config::resolve_endpoint(&runtime.config.update_path(), |name| {
             runtime.update_parameter.as_ref()?(&request, name)
+        })
+        .filter(|path| {
+            request
+                .extension::<Arc<crate::routes::Replay>>()
+                .is_none_or(|replay| replay.matches_update(&request.host(), path))
         });
         #[cfg(feature = "testing")]
         if let Some(probe) = request.extension::<crate::test::Probe>() {
+            if request.extension::<crate::test::Mount>().is_some() && update_path.is_none() {
+                return Err(laravel::abort_with(
+                    500,
+                    "Missing, invalid or shadowed Oxwire update URL",
+                ));
+            }
             probe.update_path(update_path.clone());
         }
         let request = request.into_http();
@@ -357,7 +370,7 @@ impl Middleware for PageRender {
 
         let (mut head, body) = response.into_http().into_parts();
         let route = facts.route.ok_or_else(|| laravel::abort(404))?;
-        let memo = Memo {
+        let mut memo = Memo {
             path: facts.path,
             method: facts.method,
             origin: facts.origin,
@@ -365,6 +378,13 @@ impl Middleware for PageRender {
             locale: current_locale(),
             ..Default::default()
         };
+        if runtime.config.bind == crate::BindMode::Strict {
+            let path = frame
+                .update_path
+                .as_ref()
+                .ok_or_else(|| laravel::abort_with(500, "Missing, invalid or shadowed Oxwire update URL"))?;
+            memo.extra.insert(SIGNED_UPDATE_PATH.into(), json!(path));
+        }
         let budget = &budget;
         let deferred = document.is_some();
         let process = async {
@@ -428,7 +448,7 @@ impl Middleware for PageRender {
                             &runtime.config,
                             &memo.origin,
                             frame.update_path.as_deref().ok_or_else(|| {
-                                laravel::abort_with(500, "Missing or invalid Oxwire update route parameter")
+                                laravel::abort_with(500, "Missing, invalid or shadowed Oxwire update URL")
                             })?,
                             &frame.token,
                             Scripts::Tag,
@@ -1150,7 +1170,7 @@ fn script_directive(config: &OxwireConfig, mode: Scripts) -> oxblade::error::Res
                 let path = frame
                     .update_path
                     .as_deref()
-                    .ok_or_else(|| blade_error("Missing or invalid Oxwire update route parameter"))?;
+                    .ok_or_else(|| blade_error("Missing, invalid or shadowed Oxwire update URL"))?;
                 Ok(assets::scripts(config, &frame.origin, path, &frame.token, mode))
             } else {
                 Ok(String::new())
@@ -1231,6 +1251,9 @@ impl Render<'_> {
             locale: current_locale(),
             ..Default::default()
         };
+        if let Some(path) = page.extra.get(SIGNED_UPDATE_PATH) {
+            memo.extra.insert(SIGNED_UPDATE_PATH.into(), path.clone());
+        }
         let mut cx = self.cx(&memo, registration);
         cx.page_mount = item.page.is_some();
         let lazy = lazy_mode(&mut item.props, item.page, registration.lazy);

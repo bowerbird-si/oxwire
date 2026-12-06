@@ -64,7 +64,13 @@ pub trait WireModel: Sized + Send + Sync + 'static {
     /// Restore one model, returning `None` if its row no longer exists.
     fn load(key: Self::Key) -> impl Future<Output = Result<Option<Self>>> + Send;
 
-    /// Restore a batch. For framework models the derive uses a single query.
+    /// Restore a batch. The default calls `load`. The framework model derive
+    /// uses a primary-key query, not route model binding.
+    ///
+    /// Both snapshot restoration and action binding use this method. If you
+    /// override it, enforce applicable tenant and soft-delete visibility
+    /// filters here too. Omit scoped-out rows so action binding treats them as
+    /// missing (404), rather than revealing their existence with a later 403.
     fn load_many(keys: Vec<Self::Key>) -> impl Future<Output = Result<Vec<Self>>> + Send {
         async move {
             let mut rows = Vec::with_capacity(keys.len());
@@ -393,6 +399,10 @@ pub(crate) struct Batches {
 }
 
 impl Batches {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.by_type.is_empty() && self.after.is_empty()
+    }
+
     fn register<T: WireModel>(&mut self, key: &T::Key, required: bool, policy: LoadPolicy) -> Cell<T> {
         let batch = self
             .by_type

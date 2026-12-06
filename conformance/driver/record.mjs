@@ -8,6 +8,7 @@ import { chromium } from 'playwright';
 import { initialMarkup, protocolMarkup } from './html.mjs';
 import { invalidBody, negativeResult } from './negative.mjs';
 import { assertResponseBoundaries } from './file-boundaries.mjs';
+import { assertActionModelBoundaries } from './action-model-boundaries.mjs';
 
 const { values: options } = parseArgs({
   options: {
@@ -468,7 +469,11 @@ async function record(bundle) {
     assert.ok(exchanges.length > 0, 'case did not generate any updates');
     const boundaries = scenario.responseBoundaries
       ? await assertResponseBoundaries(page, exchanges.at(-1), { base, path: scenario.path, php: options.php })
-      : undefined;
+      : scenario.actionModelBoundaries
+        ? await assertActionModelBoundaries(page, exchanges.find(exchange =>
+          exchange.request.body.components[0].calls[0]?.method === 'select'
+          && exchange.response.status === 200), { base, scenario, bundle, php: options.php })
+        : undefined;
     if (scenario.mountRedirect) {
       const [from, to] = scenario.mountRedirect;
       const response = await page.request.get(new URL(from, base).href, { maxRedirects: 0 });

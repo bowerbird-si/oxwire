@@ -51,21 +51,7 @@ fn render_order(snapshots: &[VerifiedSnapshot]) -> Result<Vec<usize>> {
     Ok(order)
 }
 
-/// Enter the handler-free replay router before global middleware can run twice.
-#[derive(Clone, Copy)]
-pub(crate) struct ReplayIngress;
-
-impl Middleware for ReplayIngress {
-    async fn handle(&self, request: Request, next: Next) -> Result<Response> {
-        if let Some(replay) = request.extension::<Reenter>().cloned() {
-            return replay.dispatch(request).await;
-        }
-        Ok(next.run(request).await)
-    }
-}
-
-/// Catch only the matched update route before the rest of the web group
-/// reads the body for CSRF.
+/// Enter replay or start the update producer before application globals.
 #[derive(Clone)]
 pub(crate) struct Ingress(pub Arc<Runtime>);
 
@@ -74,7 +60,16 @@ struct RawUpdate(Bytes);
 
 impl Middleware for Ingress {
     async fn handle(&self, request: Request, next: Next) -> Result<Response> {
-        if !request.route_is(update) {
+        if let Some(replay) = request.extension::<Reenter>().cloned() {
+            return replay.dispatch(request).await;
+        }
+        // Laravel runs global middleware before it populates CurrentRoute.
+        // Match against the same route table instead of guessing by shape.
+        if request.method() != laravel::http::Method::POST
+            || !request
+                .extension::<Arc<Replay>>()
+                .is_some_and(|replay| replay.matches_update(&request.host(), request.uri().path()))
+        {
             return Ok(next.run(request).await);
         }
         let is_json = request
@@ -116,6 +111,12 @@ impl Middleware for Ingress {
 
 #[laravel::routing::debug_handler]
 pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> Result<Response> {
+    if request.extension::<Arc<Replay>>().is_none() {
+        return Err(laravel::abort_with(
+            500,
+            "serve the application with OxwireServiceProvider::router",
+        ));
+    }
     let origin = request.origin();
     let raw = request
         .extension::<RawUpdate>()
@@ -184,6 +185,17 @@ async fn process_update(
             .ok_or_else(|| protocol(Error::Snapshot))?;
         if memo.release != runtime.release(&memo.name, entry)
             || (runtime.config.bind == BindMode::Off) != memo.bind.is_none()
+        {
+            return Err(protocol(Error::Snapshot));
+        }
+        // Authenticate the actual action endpoint for the whole bundle before
+        // replay, guards or hydration can enter any component code.
+        if runtime.config.bind == BindMode::Strict
+            && memo
+                .extra
+                .get(crate::page::SIGNED_UPDATE_PATH)
+                .and_then(Value::as_str)
+                != Some(request.uri().path())
         {
             return Err(protocol(Error::Snapshot));
         }

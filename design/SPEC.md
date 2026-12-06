@@ -231,7 +231,8 @@ Oxwire's key order is fixed: `memo` first, with `children` first inside it, then
 `lazyLoaded`, `lazyIsolated`, `props`, `bindings`, `bindingsDirectives`, `async`, `json`, `islands`, `scripts`,
 `assets`. Everything else (`path`, `method`, `origin`, `route`, `release`, `locale`, `parent`, `slots`,
 `attributes`) is server bookkeeping that the client passes back untouched. Oxwire adds its own keys, which the
-client ignores: `kids` (signed child descriptors), `bind` (only when session binding is on) and `guard` (only
+client ignores: `kids` (signed child descriptors), `bind` (only when session binding is on),
+`oxwireUpdatePath` (the resolved update path in strict mode) and `guard` (only
 when a component has a guard).
 
 Two client details shape the defaults:
@@ -1257,7 +1258,8 @@ pages carry no internals.
 ### Order of checks
 
 For each request: the IP's failure quota (429, before any MAC work) → envelope structure and limits (404, 413)
-→ for each component: MAC (419, counted against the quota) → parse → component name and release token (419) → session binding,
+→ for each component: MAC (419, counted against the quota) → parse → component name, release token, and
+strict update path (419) → session binding,
 when in session mode (419) → origin and route (404), persistent middleware → strict binding, if enabled (419) →
 the optional app-wide and component guards → child and parent descriptors (419) → decode data into the struct (419) → load models
 → hooks → updates → calls → render.

@@ -979,6 +979,7 @@ fn shim(method: &mut ImplItemFn, core: &Tokens, mount: bool, options: &MethodOpt
 
     let mut bind = Vec::new();
     let mut pass = Vec::new();
+    let mut bound = Vec::new();
     let mut has_context = false;
     let mut policy_arguments = std::collections::BTreeMap::new();
     for (i, arg) in sig.inputs.iter_mut().skip(1).enumerate() {
@@ -1066,6 +1067,7 @@ fn shim(method: &mut ImplItemFn, core: &Tokens, mount: bool, options: &MethodOpt
             bind.push(quote_spanned! {ty.span()=> let #variable: #ty = #source; });
             policy_arguments.insert(pat.ident.to_string(), variable.clone());
             pass.push(quote!(#variable));
+            bound.push(variable);
         }
     }
 
@@ -1107,6 +1109,44 @@ fn shim(method: &mut ImplItemFn, core: &Tokens, mount: bool, options: &MethodOpt
         .as_ref()
         .map(|kind| quote!(cx.transition(#kind);));
     let skip_transition = options.skip_transition.then(|| quote!(cx.skip_transition();));
+    if !mount && sig.asyncness.is_none() && typed_policies.is_empty() {
+        let prepare = if returns_result(&sig.output) && !options.json {
+            quote! {
+                match #expression {
+                    Ok(value) => #core::__adapter::Return(value).prepare(),
+                    Err(error) => {
+                        #core::__adapter::recover(state, cx, Err::<(), _>(error))?;
+                        Ok(#core::__adapter::ActionReturn::Json(#core::__adapter::Value::Null))
+                    }
+                }
+            }
+        } else {
+            let q = returns_result(&sig.output).then(|| quote!(?));
+            quote!(#core::__adapter::Return((#expression) #q).prepare())
+        };
+        return Ok(quote! {
+            #(#early_policies)*
+            let prepared = {
+                #[allow(unused_imports)]
+                use #core::__adapter::{InvokeLocal as _, SerializeReturn as _};
+                #args
+                #(#bind)*
+                #core::__adapter::BoundArguments((#(#bound,)*))
+                    .invoke(args, |(#(#bound,)*)| {
+                        #renderless
+                        #transition
+                        #skip_transition
+                        if let Some(value) =
+                            <Self as #core::Component>::__before_action(state, stringify!(#ident), cx)?
+                        {
+                            return Ok(#core::__adapter::ActionReturn::Json(value));
+                        }
+                        #prepare
+                    })
+            }.await?;
+            prepared.effect(cx).await
+        });
+    }
     let serialize = if mount {
         if returns_result(&sig.output) {
             serialize_callback(core, state, expression)

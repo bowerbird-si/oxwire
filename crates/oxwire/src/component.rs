@@ -847,6 +847,17 @@ impl Arguments {
         self.check_finished()
     }
 
+    fn finish_local(self) -> Result<()> {
+        self.check_finished()?;
+        if !self.models.is_empty() {
+            return Err(laravel::abort_with(
+                500,
+                "Oxwire actions that load model arguments require Send parameters",
+            ));
+        }
+        Ok(())
+    }
+
     fn check_finished(&self) -> Result<()> {
         let extra = match &self.values {
             CallParams::Positional(values) => values.len() > self.index,
@@ -863,6 +874,29 @@ impl Arguments {
     pub async fn resolve(self) -> Result<()> {
         self.check_finished()?;
         self.models.restore().await
+    }
+}
+
+/// Invoke a synchronous action after checking its decoded arguments.
+pub struct BoundArguments<T>(pub T);
+
+impl<T: Send> BoundArguments<T> {
+    /// Resolve queued models before invoking an action with sendable arguments.
+    pub async fn invoke<R>(self, args: Arguments, call: impl FnOnce(T) -> Result<R> + Send) -> Result<R> {
+        args.resolve().await?;
+        call(self.0)
+    }
+}
+
+/// Keep thread-local values out of the action future when no model needs loading.
+pub trait InvokeLocal<T> {
+    /// Invoke synchronously and carry only the prepared result into the future.
+    fn invoke<R>(self, args: Arguments, call: impl FnOnce(T) -> Result<R>) -> std::future::Ready<Result<R>>;
+}
+
+impl<T> InvokeLocal<T> for BoundArguments<T> {
+    fn invoke<R>(self, args: Arguments, call: impl FnOnce(T) -> Result<R>) -> std::future::Ready<Result<R>> {
+        std::future::ready(args.finish_local().and_then(|()| call(self.0)))
     }
 }
 

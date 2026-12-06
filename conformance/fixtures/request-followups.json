@@ -18,7 +18,27 @@
   "bundles": {
     "normal": {
       "assetSha384": "58df645dcf594e87a5c41c4e9351c87a6b29be42d09f9cd3aa24af008b03d7b3aa53da252c614e1f92edd48a8aaafda1",
-      "initial": "<div wire:key=\"request-followups-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;caption&quot;:&quot;None&quot;},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;request-followups&quot;,&quot;path&quot;:&quot;orchard\\/request-followups&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;{tenant}\\/request-followups&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;843d7a725c4c814deefbddbfa843603ac0cad837a83cbf03399f269bdf696d23&quot;}\" wire:effects=\"[]\" wire:id=\"273fdd106845612e7594\" wire:name=\"request-followups\">\n    <output id=\"caption\">None</output>\n    <button id=\"select\" wire:click=\"select(2)\">Select second</button>\n    <button id=\"missing\" wire:click=\"select(99)\">Missing row</button>\n</div>\n",
+      "initial": "<div wire:key=\"request-followups-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;caption&quot;:&quot;None&quot;},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;request-followups&quot;,&quot;path&quot;:&quot;orchard\\/request-followups&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;{tenant}\\/request-followups&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;lazyLoaded&quot;:false,&quot;lazyIsolated&quot;:true,&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;1c09f3ffd3339c24ce9ca1c20c9096424e9ba6aee76cb9a862e8aac0370adfb1&quot;}\" wire:effects=\"[]\" wire:id=\"273fdd106845612e7594\" wire:name=\"request-followups\" x-init=\"$wire.__lazyLoad(&#039;eyJkYXRhIjp7ImZvck1vdW50IjpbW10seyJzIjoiYXJyIn1dLCJmb3JDb21wb25lbnQiOiJyZXF1ZXN0LWZvbGxvd3VwcyJ9LCJtZW1vIjp7ImlkIjoiZDgyNzU1MTcwOWUxYWQ1ZTIwZWUiLCJuYW1lIjoiX19tb3VudFBhcmFtc0NvbnRhaW5lciIsInBhdGgiOiJvcmNoYXJkXC9yZXF1ZXN0LWZvbGxvd3VwcyIsIm1ldGhvZCI6IkdFVCIsIm9yaWdpbiI6Imh0dHA6XC9cLzEyNy4wLjAuMToxOTgxMyIsInJvdXRlIjp7InVyaSI6Int0ZW5hbnR9XC9yZXF1ZXN0LWZvbGxvd3VwcyIsImRvbWFpbiI6bnVsbH0sInJlbGVhc2UiOiJhLWEtYSJ9LCJjaGVja3N1bSI6Ijc3Mzc1NTY4YmM2ZTc5ZDE2NzY2MDMxMzM5MzM1Yjk2ZGE2MjhkNjc4MTIwYmM2MGU4NGUwNTBiNmQ3ODIxNDYifQ==&#039;)\"></div>",
+      "boundaries": {
+        "scriptConfigFallback": "/orchard/fixture/actions",
+        "missingBeforeCommit": {
+          "status": 404,
+          "streaming": false,
+          "frames": [],
+          "finalUpdate": false
+        },
+        "missingAfterCommit": {
+          "status": 200,
+          "streaming": true,
+          "frames": [
+            "kept"
+          ],
+          "finalUpdate": false
+        },
+        "transport": {
+          "lateModelError": "clean-eof"
+        }
+      },
       "updates": [
         {
           "request": {
@@ -31,7 +51,51 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"caption\":\"None\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"request-followups\",\"path\":\"orchard\\/request-followups\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"{tenant}\\/request-followups\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"843d7a725c4c814deefbddbfa843603ac0cad837a83cbf03399f269bdf696d23\"}",
+                  "snapshot": "{\"data\":{\"caption\":\"None\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"request-followups\",\"path\":\"orchard\\/request-followups\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"{tenant}\\/request-followups\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"lazyLoaded\":false,\"lazyIsolated\":true,\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"1c09f3ffd3339c24ce9ca1c20c9096424e9ba6aee76cb9a862e8aac0370adfb1\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "__lazyLoad",
+                      "params": [
+                        "eyJkYXRhIjp7ImZvck1vdW50IjpbW10seyJzIjoiYXJyIn1dLCJmb3JDb21wb25lbnQiOiJyZXF1ZXN0LWZvbGxvd3VwcyJ9LCJtZW1vIjp7ImlkIjoiZDgyNzU1MTcwOWUxYWQ1ZTIwZWUiLCJuYW1lIjoiX19tb3VudFBhcmFtc0NvbnRhaW5lciIsInBhdGgiOiJvcmNoYXJkXC9yZXF1ZXN0LWZvbGxvd3VwcyIsIm1ldGhvZCI6IkdFVCIsIm9yaWdpbiI6Imh0dHA6XC9cLzEyNy4wLjAuMToxOTgxMyIsInJvdXRlIjp7InVyaSI6Int0ZW5hbnR9XC9yZXF1ZXN0LWZvbGxvd3VwcyIsImRvbWFpbiI6bnVsbH0sInJlbGVhc2UiOiJhLWEtYSJ9LCJjaGVja3N1bSI6Ijc3Mzc1NTY4YmM2ZTc5ZDE2NzY2MDMxMzM5MzM1Yjk2ZGE2MjhkNjc4MTIwYmM2MGU4NGUwNTBiNmQ3ODIxNDYifQ=="
+                      ],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"caption\":\"None\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"request-followups\",\"path\":\"orchard\\/request-followups\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"{tenant}\\/request-followups\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"lazyLoaded\":true,\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"021cc98e0980acb00d5775e13103fa92368e1cbc82a347b191f5dbcd8e94aeb7\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"request-followups\">\n    <output id=\"caption\">None</output>\n    <button id=\"select\" wire:click=\"select(2)\">Select second</button>\n    <button id=\"missing\" wire:click=\"select(99)\">Missing row</button>\n</div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"caption\":\"None\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"request-followups\",\"path\":\"orchard\\/request-followups\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"{tenant}\\/request-followups\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"lazyLoaded\":true,\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"021cc98e0980acb00d5775e13103fa92368e1cbc82a347b191f5dbcd8e94aeb7\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -51,7 +115,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"caption\":\"Second\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"request-followups\",\"path\":\"orchard\\/request-followups\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"{tenant}\\/request-followups\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"933be324b4ee666575a0d9110d58534a94f6e1863e9cbe5e3bcfdc4ba0d21421\"}",
+                  "snapshot": "{\"data\":{\"caption\":\"Second\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"request-followups\",\"path\":\"orchard\\/request-followups\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"{tenant}\\/request-followups\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"lazyLoaded\":true,\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"29c3df0a11ba9be4b8ac49583d560580fd129bbc283270ba485347596d391706\"}",
                   "effects": {
                     "returns": [
                       null
@@ -75,7 +139,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"caption\":\"Second\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"request-followups\",\"path\":\"orchard\\/request-followups\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"{tenant}\\/request-followups\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"933be324b4ee666575a0d9110d58534a94f6e1863e9cbe5e3bcfdc4ba0d21421\"}",
+                  "snapshot": "{\"data\":{\"caption\":\"Second\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"request-followups\",\"path\":\"orchard\\/request-followups\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"{tenant}\\/request-followups\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"lazyLoaded\":true,\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"29c3df0a11ba9be4b8ac49583d560580fd129bbc283270ba485347596d391706\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -102,7 +166,27 @@
     },
     "csp": {
       "assetSha384": "0e1f20b7010c0e642526db47fb6c56c1e59acc8c337580596423d283f30468414fd168820a47ee0fb2eedeff4793965e",
-      "initial": "<div wire:key=\"request-followups-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;caption&quot;:&quot;None&quot;},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;request-followups&quot;,&quot;path&quot;:&quot;orchard\\/request-followups&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;{tenant}\\/request-followups&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;843d7a725c4c814deefbddbfa843603ac0cad837a83cbf03399f269bdf696d23&quot;}\" wire:effects=\"[]\" wire:id=\"273fdd106845612e7594\" wire:name=\"request-followups\">\n    <output id=\"caption\">None</output>\n    <button id=\"select\" wire:click=\"select(2)\">Select second</button>\n    <button id=\"missing\" wire:click=\"select(99)\">Missing row</button>\n</div>\n",
+      "initial": "<div wire:key=\"request-followups-fixture\" wire:snapshot=\"{&quot;data&quot;:{&quot;caption&quot;:&quot;None&quot;},&quot;memo&quot;:{&quot;id&quot;:&quot;273fdd106845612e7594&quot;,&quot;name&quot;:&quot;request-followups&quot;,&quot;path&quot;:&quot;orchard\\/request-followups&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;origin&quot;:&quot;http:\\/\\/127.0.0.1:19813&quot;,&quot;route&quot;:{&quot;uri&quot;:&quot;{tenant}\\/request-followups&quot;,&quot;domain&quot;:null},&quot;release&quot;:&quot;a-a-a&quot;,&quot;children&quot;:[],&quot;scripts&quot;:[],&quot;assets&quot;:[],&quot;lazyLoaded&quot;:false,&quot;lazyIsolated&quot;:true,&quot;errors&quot;:[],&quot;locale&quot;:&quot;en&quot;,&quot;islands&quot;:[]},&quot;checksum&quot;:&quot;1c09f3ffd3339c24ce9ca1c20c9096424e9ba6aee76cb9a862e8aac0370adfb1&quot;}\" wire:effects=\"[]\" wire:id=\"273fdd106845612e7594\" wire:name=\"request-followups\" x-init=\"$wire.__lazyLoad(&#039;eyJkYXRhIjp7ImZvck1vdW50IjpbW10seyJzIjoiYXJyIn1dLCJmb3JDb21wb25lbnQiOiJyZXF1ZXN0LWZvbGxvd3VwcyJ9LCJtZW1vIjp7ImlkIjoiZDgyNzU1MTcwOWUxYWQ1ZTIwZWUiLCJuYW1lIjoiX19tb3VudFBhcmFtc0NvbnRhaW5lciIsInBhdGgiOiJvcmNoYXJkXC9yZXF1ZXN0LWZvbGxvd3VwcyIsIm1ldGhvZCI6IkdFVCIsIm9yaWdpbiI6Imh0dHA6XC9cLzEyNy4wLjAuMToxOTgxMyIsInJvdXRlIjp7InVyaSI6Int0ZW5hbnR9XC9yZXF1ZXN0LWZvbGxvd3VwcyIsImRvbWFpbiI6bnVsbH0sInJlbGVhc2UiOiJhLWEtYSJ9LCJjaGVja3N1bSI6Ijc3Mzc1NTY4YmM2ZTc5ZDE2NzY2MDMxMzM5MzM1Yjk2ZGE2MjhkNjc4MTIwYmM2MGU4NGUwNTBiNmQ3ODIxNDYifQ==&#039;)\"></div>",
+      "boundaries": {
+        "scriptConfigFallback": "/orchard/fixture/actions",
+        "missingBeforeCommit": {
+          "status": 404,
+          "streaming": false,
+          "frames": [],
+          "finalUpdate": false
+        },
+        "missingAfterCommit": {
+          "status": 200,
+          "streaming": true,
+          "frames": [
+            "kept"
+          ],
+          "finalUpdate": false
+        },
+        "transport": {
+          "lateModelError": "clean-eof"
+        }
+      },
       "updates": [
         {
           "request": {
@@ -115,7 +199,51 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"caption\":\"None\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"request-followups\",\"path\":\"orchard\\/request-followups\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"{tenant}\\/request-followups\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"843d7a725c4c814deefbddbfa843603ac0cad837a83cbf03399f269bdf696d23\"}",
+                  "snapshot": "{\"data\":{\"caption\":\"None\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"request-followups\",\"path\":\"orchard\\/request-followups\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"{tenant}\\/request-followups\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"lazyLoaded\":false,\"lazyIsolated\":true,\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"1c09f3ffd3339c24ce9ca1c20c9096424e9ba6aee76cb9a862e8aac0370adfb1\"}",
+                  "updates": {},
+                  "calls": [
+                    {
+                      "method": "__lazyLoad",
+                      "params": [
+                        "eyJkYXRhIjp7ImZvck1vdW50IjpbW10seyJzIjoiYXJyIn1dLCJmb3JDb21wb25lbnQiOiJyZXF1ZXN0LWZvbGxvd3VwcyJ9LCJtZW1vIjp7ImlkIjoiZDgyNzU1MTcwOWUxYWQ1ZTIwZWUiLCJuYW1lIjoiX19tb3VudFBhcmFtc0NvbnRhaW5lciIsInBhdGgiOiJvcmNoYXJkXC9yZXF1ZXN0LWZvbGxvd3VwcyIsIm1ldGhvZCI6IkdFVCIsIm9yaWdpbiI6Imh0dHA6XC9cLzEyNy4wLjAuMToxOTgxMyIsInJvdXRlIjp7InVyaSI6Int0ZW5hbnR9XC9yZXF1ZXN0LWZvbGxvd3VwcyIsImRvbWFpbiI6bnVsbH0sInJlbGVhc2UiOiJhLWEtYSJ9LCJjaGVja3N1bSI6Ijc3Mzc1NTY4YmM2ZTc5ZDE2NzY2MDMxMzM5MzM1Yjk2ZGE2MjhkNjc4MTIwYmM2MGU4NGUwNTBiNmQ3ODIxNDYifQ=="
+                      ],
+                      "metadata": {}
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "response": {
+            "status": 200,
+            "body": {
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"caption\":\"None\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"request-followups\",\"path\":\"orchard\\/request-followups\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"{tenant}\\/request-followups\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"lazyLoaded\":true,\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"021cc98e0980acb00d5775e13103fa92368e1cbc82a347b191f5dbcd8e94aeb7\"}",
+                  "effects": {
+                    "returns": [
+                      null
+                    ],
+                    "html": "<div wire:id=\"273fdd106845612e7594\" wire:name=\"request-followups\">\n    <output id=\"caption\">None</output>\n    <button id=\"select\" wire:click=\"select(2)\">Select second</button>\n    <button id=\"missing\" wire:click=\"select(99)\">Missing row</button>\n</div>\n"
+                  }
+                }
+              ],
+              "assets": []
+            }
+          }
+        },
+        {
+          "request": {
+            "method": "POST",
+            "headers": {
+              "content-type": "application/json",
+              "x-livewire": "1"
+            },
+            "body": {
+              "_token": "<session>",
+              "components": [
+                {
+                  "snapshot": "{\"data\":{\"caption\":\"None\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"request-followups\",\"path\":\"orchard\\/request-followups\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"{tenant}\\/request-followups\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"lazyLoaded\":true,\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"021cc98e0980acb00d5775e13103fa92368e1cbc82a347b191f5dbcd8e94aeb7\"}",
                   "updates": {},
                   "calls": [
                     {
@@ -135,7 +263,7 @@
             "body": {
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"caption\":\"Second\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"request-followups\",\"path\":\"orchard\\/request-followups\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"{tenant}\\/request-followups\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"933be324b4ee666575a0d9110d58534a94f6e1863e9cbe5e3bcfdc4ba0d21421\"}",
+                  "snapshot": "{\"data\":{\"caption\":\"Second\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"request-followups\",\"path\":\"orchard\\/request-followups\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"{tenant}\\/request-followups\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"lazyLoaded\":true,\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"29c3df0a11ba9be4b8ac49583d560580fd129bbc283270ba485347596d391706\"}",
                   "effects": {
                     "returns": [
                       null
@@ -159,7 +287,7 @@
               "_token": "<session>",
               "components": [
                 {
-                  "snapshot": "{\"data\":{\"caption\":\"Second\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"request-followups\",\"path\":\"orchard\\/request-followups\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"{tenant}\\/request-followups\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"933be324b4ee666575a0d9110d58534a94f6e1863e9cbe5e3bcfdc4ba0d21421\"}",
+                  "snapshot": "{\"data\":{\"caption\":\"Second\"},\"memo\":{\"id\":\"273fdd106845612e7594\",\"name\":\"request-followups\",\"path\":\"orchard\\/request-followups\",\"method\":\"GET\",\"origin\":\"http:\\/\\/127.0.0.1:19813\",\"route\":{\"uri\":\"{tenant}\\/request-followups\",\"domain\":null},\"release\":\"a-a-a\",\"children\":[],\"scripts\":[],\"assets\":[],\"lazyLoaded\":true,\"errors\":[],\"locale\":\"en\",\"islands\":[]},\"checksum\":\"29c3df0a11ba9be4b8ac49583d560580fd129bbc283270ba485347596d391706\"}",
                   "updates": {},
                   "calls": [
                     {

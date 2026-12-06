@@ -2,9 +2,17 @@
 
 #![cfg(feature = "testing")]
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::{
+    rc::Rc,
+    sync::atomic::{AtomicUsize, Ordering},
+};
 
-use laravel::{Application, config::Env};
+use laravel::{
+    Application,
+    config::Env,
+    http::{Middleware, Next, Request, Response},
+    model::model,
+};
 use oxblade_laravel::{BladeEngine, BladeServiceProvider};
 use oxwire::{Model, OxwireConfig, OxwireServiceProvider, WireModel, prelude::*};
 
@@ -21,11 +29,77 @@ impl WireModel for Record {
 
     async fn load(key: String) -> Result<Option<Self>> {
         LOADS.fetch_add(1, Ordering::Relaxed);
-        Ok(matches!(key.as_str(), "visible" | "private").then_some(Self(key)))
+        Ok(matches!(key.as_str(), "visible" | "private" | "other-tenant" | "deleted").then_some(Self(key)))
+    }
+
+    async fn load_many(keys: Vec<String>) -> Result<Vec<Self>> {
+        assert_eq!(scoped_tenant()?, "fruit & veg");
+        tokio::task::yield_now().await;
+        assert_eq!(scoped_tenant()?, "fruit & veg");
+        let mut visible = Vec::new();
+        for key in keys {
+            if let Some(record) = Self::load(key).await?
+                && !matches!(record.0.as_str(), "other-tenant" | "deleted")
+            {
+                visible.push(record);
+            }
+        }
+        Ok(visible)
     }
 }
 
 type BoundRecord = Model<Record>;
+
+// Compile-pass regression: the alias does not identify a model, and the
+// decoded value cannot live across even an immediately-ready await.
+type LocalString = LocalValue;
+
+#[derive(Deserialize)]
+struct LocalValue(#[serde(deserialize_with = "local_value")] Rc<String>);
+
+fn local_value<'de, D: serde::Deserializer<'de>>(value: D) -> std::result::Result<Rc<String>, D::Error> {
+    String::deserialize(value).map(Rc::new)
+}
+
+#[model]
+#[derive(WireModel)]
+struct FrameworkPost {
+    id: i64,
+    owner_id: i64,
+}
+
+#[derive(Clone, laravel::auth::Authenticatable)]
+struct PostUser {
+    id: i64,
+    password: Option<laravel::hash::PasswordHash>,
+    remember_token: Option<laravel::auth::RememberToken>,
+}
+
+tokio::task_local! { static ACTIVE_TENANT: String; }
+
+struct GlobalTenant;
+
+impl Middleware for GlobalTenant {
+    async fn handle(&self, request: Request, next: Next) -> Result<Response> {
+        let tenant = request.header("x-active-tenant").unwrap_or_default().to_owned();
+        Ok(ACTIVE_TENANT.scope(tenant, next.run(request)).await)
+    }
+}
+
+struct ExpectUpdateTenant;
+
+impl Middleware for ExpectUpdateTenant {
+    async fn handle(&self, request: Request, next: Next) -> Result<Response> {
+        assert_eq!(request.route("tenant"), Some("fruit & veg"));
+        Ok(next.run(request).await)
+    }
+}
+
+fn scoped_tenant() -> Result<String> {
+    ACTIVE_TENANT
+        .try_with(Clone::clone)
+        .map_err(|error| laravel::Error::new(500, error))
+}
 
 #[oxwire::component(template = "<div>{{ selected }}</div>")]
 #[derive(Serialize, Deserialize, Default)]
@@ -43,6 +117,42 @@ async fn denied(_: &mut Cx) -> bool {
 
 #[oxwire::actions]
 impl Picker {
+    pub fn local(&mut self, label: LocalString) -> String {
+        label.0.as_str().to_owned()
+    }
+
+    #[json]
+    pub fn select_json(&mut self, row: Model<Record>) -> Result<String> {
+        Ok(row.get()?.0.clone())
+    }
+
+    // Compile-check the consuming framework delete pattern from the guide.
+    pub async fn delete(&mut self, post: Model<FrameworkPost>, #[cx] cx: &mut Cx) -> Result<()> {
+        let post = post.get()?;
+        cx.authorize(
+            |user: &PostUser, owner_id: i64| user.id == owner_id,
+            post.owner_id,
+        )
+        .await?;
+        (*post).clone().delete().await?;
+        Ok(())
+    }
+
+    pub fn mount(&mut self) -> Result<()> {
+        self.selected = scoped_tenant()?;
+        Ok(())
+    }
+
+    pub fn ordinary(&mut self) -> Result<String> {
+        scoped_tenant()
+    }
+
+    pub async fn streaming(&mut self, #[cx] cx: &mut Cx) -> Result<String> {
+        cx.stream("tenant").append(scoped_tenant()?).await?;
+        tokio::task::yield_now().await;
+        scoped_tenant()
+    }
+
     #[authorize(permitted, row)]
     pub fn select(&mut self, row: BoundRecord, suffix: String) -> Result<()> {
         self.selected = format!("{}{}", row.get()?.0, suffix);
@@ -65,27 +175,29 @@ impl Picker {
 #[test]
 fn action_models_load_only_for_well_formed_calls_and_require_separate_authorization() {
     oxwire::test::run(async {
-        let app = Application::configure()
-            .replace_env(Env::default())
-            .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
-            .with_env("SESSION_DRIVER", "memory")
-            .with_providers(|providers| {
-                providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
-                providers.add(
-                    OxwireServiceProvider::default().update_route_parameter(|request, _| {
-                        request.header("x-test-tenant").map(str::to_owned)
-                    }),
-                );
-            })
-            .with_config(|config, _| {
-                config.section_mut::<OxwireConfig>().update_uri = Some("/{tenant}/actions".into());
-            })
-            .create();
-
+        let app = app(None);
         let mut picker = oxwire::test::<Picker>(&app)
-            .with_headers([("x-test-tenant", "fruit & veg")])
+            .with_route_params([("tenant", "fruit & veg")])
+            .with_headers([("x-active-tenant", "fruit & veg")])
             .mount(())
             .await;
+        picker.assert_ok().assert_set("selected", "fruit & veg");
+        picker
+            .call("ordinary", ())
+            .await
+            .assert_ok()
+            .assert_returned("fruit & veg");
+        picker
+            .call("streaming", ())
+            .await
+            .assert_ok()
+            .assert_returned("fruit & veg");
+        assert_eq!(picker.response().headers()["x-livewire-stream"], "1");
+        picker
+            .call("local", json!(["local value"]))
+            .await
+            .assert_ok()
+            .assert_returned("local value");
         picker
             .call("forbidden", json!(["private"]))
             .await
@@ -141,5 +253,65 @@ fn action_models_load_only_for_well_formed_calls_and_require_separate_authorizat
             .await
             .assert_not_found();
         assert_eq!(LOADS.load(Ordering::Relaxed), 5);
+        for key in ["other-tenant", "deleted"] {
+            picker.call("select", json!([key, "!"])).await.assert_not_found();
+        }
+        picker
+            .call("select_json", json!(["other-tenant"]))
+            .await
+            .assert_ok()
+            .assert_returned(Value::Null);
+        let response: Value = serde_json::from_str(picker.response().body()).unwrap();
+        assert_eq!(
+            response["components"][0]["effects"]["returnsMeta"],
+            json!([{"status": 404}])
+        );
+    });
+}
+
+fn app(shadow: Option<laravel::http::Method>) -> Application {
+    Application::configure()
+        .replace_env(Env::default())
+        .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+        .with_env("SESSION_DRIVER", "memory")
+        .with_middleware(|global, _| {
+            global.append(GlobalTenant);
+        })
+        .with_providers(|providers| {
+            providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+            providers.add(
+                OxwireServiceProvider::default()
+                    .update_route_parameter(|request, name| request.route(name).map(str::to_owned))
+                    .update_middleware(ExpectUpdateTenant),
+            );
+        })
+        .with_config(|config, _| {
+            config.section_mut::<OxwireConfig>().update_uri = Some("/{tenant}/actions".into());
+        })
+        .with_routing(move |routing, _| {
+            if let Some(method) = shadow {
+                routing.web(move |routes| {
+                    routes.on(&[method], "/reports/actions", || async { "Not Livewire" });
+                });
+            }
+        })
+        .create()
+}
+
+#[test]
+fn parameterized_update_is_not_advertised_when_shadowed_or_unresolved() {
+    oxwire::test::run(async {
+        for method in [laravel::http::Method::GET, laravel::http::Method::POST] {
+            let Err(error) = OxwireServiceProvider::router(app(Some(method.clone()))).await else {
+                panic!("a literal {method} route hides the update POST");
+            };
+            assert_eq!(error.status().as_u16(), 500);
+            assert!(error.to_string().contains("/reports/actions"));
+        }
+
+        oxwire::test::<Picker>(&app(None))
+            .mount(())
+            .await
+            .assert_status(500);
     });
 }

@@ -13,6 +13,8 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   replace the old per-mount concurrency and discovery budget settings.
   Replace `#[tokio::test]` and `#[laravel::test]` with plain `#[test]`
   and wrap the test body in `oxwire::test::run`.
+- **Breaking:** Exhaustive `OxwireConfig` literals must set `script_uri: None`
+  to keep the default asset route, or use `..Default::default()`.
 
 ### Added
 
@@ -122,6 +124,11 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   framework cache has no tag support.
 
 ### Fixed
+
+- Strict snapshots bind to the resolved update path, preventing cross-tenant
+  updates even when the same user has access to both tenants.
+- Keep application global middleware in scope throughout ordinary and streamed
+  updates. Refuse update URLs shadowed by application routes.
 
 - Preserve HTTP action error statuses in JSON call metadata and apply
   PHP truthiness to bound lazy and defer flags, matching Livewire 4.4.11.
