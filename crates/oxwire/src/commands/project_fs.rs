@@ -293,16 +293,61 @@ impl Snapshot {
     }
 
     pub(super) fn remove_if_current(&self) -> Result<bool> {
-        // Unix does not offer a conditional unlink by inode. Check immediately
-        // before unlink, through the same held parent, without following links.
+        // Leave an already visible replacement in place. This check is only
+        // advisory, never the authorization to unlink.
         if !self.entry.names(&self.fd)? {
             return Ok(false);
         }
-        match unlinkat(&*self.entry.dir, &self.entry.name, AtFlags::empty()) {
-            Ok(()) => Ok(true),
-            Err(Errno::NOENT) => Ok(false),
-            Err(error) => Err(io::Error::from(error).into()),
+
+        // Reserve a private destination exclusively. The source name can change
+        // at any time, so first move the entry, then verify it inside this directory.
+        let stage = self
+            .entry
+            .sibling(format!(".oxwire-cleanup-{}", crate::page::random_id(20)).into());
+        mkdirat(&*stage.dir, &stage.name, Mode::from_bits_truncate(0o700)).map_err(io::Error::from)?;
+        let dir = stage.open_directory(false)?;
+        let stat = fstat(&*dir.dir).map_err(io::Error::from)?;
+        if stat.st_uid != rustix::process::geteuid().as_raw() || stat.st_mode & 0o077 != 0 {
+            return Err(laravel::Error::msg(format!(
+                "cleanup directory is not private: {}",
+                dir.entry.path.display()
+            )));
         }
+        dir.check_empty()?;
+        let staged = dir.child(self.entry.name.clone());
+        #[cfg(test)]
+        test_hook::before_cleanup_rename();
+        match renameat(&*self.entry.dir, &self.entry.name, &*staged.dir, &staged.name) {
+            Ok(()) => {}
+            Err(Errno::NOENT) => {
+                dir.remove_if_empty()?;
+                return Ok(false);
+            }
+            Err(error) => {
+                let _ = dir.remove_if_empty();
+                return Err(io::Error::from(error).into());
+            }
+        }
+
+        // Never restore over a potentially new source name. Report the retained
+        // entry so the operator can recover it without clobbering another file.
+        let retained = |reason: &str| {
+            laravel::Error::msg(format!(
+                "cleanup stopped for {}: {reason}; retained entry at {}",
+                self.entry.path.display(),
+                staged.path.display()
+            ))
+        };
+        if !staged
+            .names(&self.fd)
+            .map_err(|error| retained(&error.to_string()))?
+        {
+            return Err(retained("the source changed during cleanup"));
+        }
+        unlinkat(&*staged.dir, &staged.name, AtFlags::empty())
+            .map_err(|error| retained(&io::Error::from(error).to_string()))?;
+        dir.remove_if_empty()?;
+        Ok(true)
     }
 
     pub(super) fn cleanup(&self, console: &mut laravel::console::Console) -> Result<()> {
@@ -360,6 +405,13 @@ pub(super) mod test_hook {
 
     thread_local! {
         pub(in crate::commands) static BEFORE_INSTALL: RefCell<Option<Box<dyn FnOnce()>>> = RefCell::default();
+        pub(in crate::commands) static BEFORE_CLEANUP_RENAME: RefCell<Option<Box<dyn FnOnce()>>> = RefCell::default();
+    }
+
+    pub(super) fn before_cleanup_rename() {
+        if let Some(hook) = BEFORE_CLEANUP_RENAME.take() {
+            hook();
+        }
     }
 
     pub(in crate::commands) fn before_install() {

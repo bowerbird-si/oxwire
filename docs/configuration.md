@@ -316,6 +316,15 @@ modules and adjacent test files, and leaves unrelated files alone.
 `--to inline` and `--to separate` switch the view declaration of native Rust
 scaffolds without translating their Rust logic.
 
+To remove an old view or sidecar, conversion first moves it into a private
+staging directory and checks its identity there. It deletes only the file it read.
+If a replacement is already visible when cleanup starts, conversion warns and
+leaves it in place. If a replacement arrives during the move, conversion reports
+an error with the retained file's recovery path instead of overwriting anything
+at the original name. The new files are already installed when cleanup runs.
+Avoid concurrent edits by processes running as your user, which can also access
+the staging directory.
+
 - `oxwire:form signup` writes a Rust form. `oxwire:attribute track-updates`
   writes a native lifecycle feature that you can attach with
   `#[oxwire::component(features(TrackUpdates))]`.

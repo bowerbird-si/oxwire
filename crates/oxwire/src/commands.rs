@@ -604,6 +604,52 @@ struct ExternalCard {}
     }
 
     #[tokio::test]
+    async fn view_conversion_retains_a_replacement_swapped_in_during_cleanup() -> Result<()> {
+        use project_fs::test_hook::BEFORE_CLEANUP_RENAME;
+        use std::fs;
+
+        let base = tempfile_path();
+        let root = base.0.join("resources/views/components");
+        let source = root.join("card.blade.html");
+        let original = root.join("saved-original");
+        fs::create_dir_all(&root)?;
+        fs::write(&source, "<div>Original</div>")?;
+        let hook_source = source.clone();
+        let hook_original = original.clone();
+        BEFORE_CLEANUP_RENAME.set(Some(Box::new(move || {
+            fs::rename(&hook_source, hook_original).unwrap();
+            fs::write(hook_source, "<div>Replacement</div>").unwrap();
+        })));
+
+        let command = race_test_app(base.0.clone())
+            .command("oxwire:convert card --mfc")
+            .await;
+        command
+            .assert_failed()
+            .assert_error_output_contains("the source changed during cleanup");
+        let recovery = fs::read_dir(&root)?
+            .collect::<std::io::Result<Vec<_>>>()?
+            .into_iter()
+            .find(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with(".oxwire-cleanup-")
+            })
+            .expect("replacement retained for recovery")
+            .path()
+            .join("card.blade.html");
+        command.assert_error_output_contains(&recovery.to_string_lossy());
+        assert_eq!(fs::read_to_string(recovery)?, "<div>Replacement</div>");
+        assert_eq!(fs::read_to_string(original)?, "<div>Original</div>");
+        assert_eq!(
+            fs::read_to_string(root.join("card/card.blade.html"))?,
+            "<div>Original</div>"
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn class_conversion_preserves_a_replaced_view_and_refuses_a_replaced_class() -> Result<()> {
         use project_fs::test_hook::BEFORE_INSTALL;
         use std::fs;

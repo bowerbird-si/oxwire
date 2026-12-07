@@ -60,7 +60,7 @@ aws-sdk-s3 = { version = "1", default-features = false, features = ["http-1x", "
 aws-smithy-http-client = { version = "1.5", default-features = false, features = ["rustls-ring"], optional = true }
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1", features = ["fs"] }
+rustix = { version = "1", features = ["fs", "process"] }
 
 [dev-dependencies]
 laravel = { package = "laravel-rust", version = "0.2", default-features = false, features = ["database-sqlite"] }
