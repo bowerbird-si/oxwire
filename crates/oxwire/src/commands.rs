@@ -760,6 +760,37 @@ struct ExternalCard {}
     }
 
     #[tokio::test]
+    async fn conversion_keeps_sources_when_the_combined_view_exceeds_the_byte_limit() -> Result<()> {
+        use std::fs;
+
+        let base = tempfile_path();
+        let root = base.0.join("resources/views/components");
+        let source = root.join("card");
+        fs::create_dir_all(&source)?;
+        let view = "<div>Original</div>";
+        let script = format!("//{}", "é".repeat((crate::finder::MAX_SOURCE_BYTES - 2) / 2));
+        fs::write(source.join("card.blade.html"), view)?;
+        fs::write(source.join("card.js"), &script)?;
+        fs::write(source.join("card.test.rs"), "// original test")?;
+
+        let app = race_test_app(base.0.clone());
+        app.command("oxwire:convert card --sfc")
+            .await
+            .assert_failed()
+            .assert_error_output_contains("combined single-file view exceeds the source byte limit");
+
+        assert_eq!(fs::read_to_string(source.join("card.blade.html"))?, view);
+        assert!(fs::read_to_string(source.join("card.js"))? == script);
+        assert_eq!(
+            fs::read_to_string(source.join("card.test.rs"))?,
+            "// original test"
+        );
+        assert!(!root.join("card.blade.html").exists());
+        assert!(!root.join("card.test.rs").exists());
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn failed_mfc_creation_can_be_retried() -> Result<()> {
         use std::fs;
 

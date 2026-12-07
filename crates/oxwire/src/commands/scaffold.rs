@@ -580,6 +580,11 @@ pub(super) fn convert(command: Convert, console: &mut Console) -> Result<()> {
                 sidecars.push(snapshot);
             }
         }
+        if contents.len() > crate::finder::MAX_SOURCE_BYTES {
+            return Err(laravel::Error::msg(
+                "combined single-file view exceeds the source byte limit",
+            ));
+        }
         // Confirm that the runtime would recognize each appended module.
         let (_, modules) =
             crate::view_sources::split_for_conversion(&contents).map_err(laravel::Error::msg)?;
