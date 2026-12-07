@@ -97,6 +97,26 @@ namespace {
         }
     }
 
+    // H > L, but PHP compares E and D equal to both H and L. Sorting
+    // these lists depends on the small-array insertion and partition probes.
+    $symbols = [
+        'H' => '9223372036854775807',
+        'L' => '9223372036854775806',
+        'E' => '9.223372036854775808e18',
+        'D' => '9223372036854775808.0',
+    ];
+    $expand = fn ($pattern) => array_map(fn ($symbol) => $symbols[$symbol], str_split($pattern));
+    foreach ([
+        'signed_maximum_seven_element_sort' => ['HLLLEHL', 'LLLLHEH'],
+        'signed_maximum_eight_element_sort' => ['ELEHLDHL', 'ELEHLLDH'],
+        'signed_maximum_partition_sort' => ['HLEDLEELHDHEDDLDL', 'HEDEELHDLHEDDLLLD'],
+    ] as $name => [$actual, $expected]) {
+        $body = json_encode(['ids' => $expand($actual)], JSON_THROW_ON_ERROR);
+        $expected = ['ids' => $expand($expected)];
+        $cases[] = ["{$name}_fragment", $body, 'assertJsonFragment', $expected];
+        $cases[] = ["{$name}_missing", $body, 'assertJsonMissing', $expected];
+    }
+
     $observed = [];
     foreach ($cases as [$name, $body, $method, $expected]) {
         $response = TestResponse::fromBaseResponse(new Response($body, 422));

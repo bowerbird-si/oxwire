@@ -4,6 +4,10 @@ use std::{cmp::Ordering, fmt::Write as _};
 
 use serde_json::{Number, Value};
 
+mod php_sort;
+
+use php_sort::sort_regular;
+
 /// Laravel checks literal top-level keys first without a wildcard. With a
 /// wildcard it tests the flattened keys, including empty containers as
 /// leaves. A wildcard covers one nonempty segment, not a dot.
@@ -281,35 +285,6 @@ fn compare(left: &Value, right: &Value) -> Ordering {
     }
 }
 
-fn sort_regular<T>(mut values: Vec<T>, compare: impl Fn(&T, &T) -> Ordering + Copy) -> Vec<T> {
-    // Mixed PHP values don't have a total order. Don't pass their comparisons
-    // to slice::sort_by, which can panic when the ordering isn't total.
-    if values.len() < 16 {
-        for i in 1..values.len() {
-            let mut j = i;
-            while j > 0 && compare(&values[j - 1], &values[j]) == Ordering::Greater {
-                values.swap(j - 1, j);
-                j -= 1;
-            }
-        }
-        return values;
-    }
-    let right = values.split_off(values.len() / 2);
-    let mut left = sort_regular(values, compare).into_iter().peekable();
-    let mut right = sort_regular(right, compare).into_iter().peekable();
-    let mut sorted = Vec::with_capacity(left.len() + right.len());
-    while let (Some(a), Some(b)) = (left.peek(), right.peek()) {
-        sorted.extend(if compare(a, b) == Ordering::Greater {
-            right.next()
-        } else {
-            left.next()
-        });
-    }
-    sorted.extend(left);
-    sorted.extend(right);
-    sorted
-}
-
 fn encode(value: &Value) -> String {
     fn append(value: &Value, out: &mut String) {
         match value {
@@ -373,6 +348,43 @@ fn number_string(number: &Number) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn signed_maximum_sort_matches_php_at_partition_cutoffs() {
+        use sha2::{Digest as _, Sha256};
+
+        const NUMBERS: [&str; 4] = [
+            "9223372036854775807",
+            "9223372036854775806",
+            "9.223372036854775808e18",
+            "9223372036854775808.0",
+        ];
+        // PHP 8.4.27 sort($values, SORT_REGULAR), followed by SHA-256 of
+        // the sorted H/L/E/D labels. These straddle both Zend cutoffs.
+        for (size, expected) in [
+            (
+                16,
+                "1be38e5b5ee4bc3ebe1a22daae680f2c022cffd3802ff3b1bddd56c83e75a9a0",
+            ),
+            (
+                17,
+                "f645b32388fa168bfdb2d491de9cfa229c6f7eadbf98efe2da32ea29bda99b34",
+            ),
+            (
+                1023,
+                "e9d9148a15aa79cd8ee46e66dde5e8c87ff66574e1b778697e88b84704e53684",
+            ),
+            (
+                1024,
+                "1ed77d55ade0e5b1bc44d18859ca86e55a29512a6790e5ba3d296a037466d5b8",
+            ),
+        ] {
+            let input = (0..size).map(|i| (i / 7 + (i % 5) * (i % 11)) % 4).collect();
+            let sorted = sort_regular(input, |&a, &b| compare_text(NUMBERS[a], NUMBERS[b]));
+            let labels: Vec<_> = sorted.into_iter().map(|i| b"HLED"[i]).collect();
+            assert_eq!(format!("{:x}", Sha256::digest(labels)), expected, "size {size}");
+        }
+    }
 
     #[test]
     fn numeric_string_order_matches_php() {
