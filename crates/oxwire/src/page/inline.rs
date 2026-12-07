@@ -156,12 +156,15 @@ pub(super) fn html(rendered: RenderedView) -> Result<Html> {
     }
 }
 
-fn blade_request() -> Result<RequestContext<'static>> {
-    let budget = crate::runtime::BLADE_BUDGET
+fn region_budget() -> Result<RenderBudget> {
+    crate::runtime::BLADE_BUDGET
         .try_with(RenderBudget::from_shared)
-        .map_err(|_| laravel::abort_with(500, "Oxwire Blade render entered without admission"))?;
+        .map_err(|_| laravel::abort_with(500, "Oxwire Blade render entered without admission"))
+}
+
+fn blade_request() -> Result<RequestContext<'static>> {
     Ok(RequestContext {
-        budget: Some(budget.with_render_state(RenderState::with_shared_sections())),
+        budget: Some(region_budget()?.with_render_state(RenderState::with_shared_sections())),
         ..Default::default()
     })
 }
@@ -200,6 +203,18 @@ fn blade_failure(error: laravel::Error) -> laravel::Error {
         return laravel::Error::new(status, blade.clone());
     }
     error
+}
+
+fn region_failure(error: laravel::Error) -> laravel::Error {
+    if error.chain().any(|cause| {
+        cause.downcast_ref::<BladeError>().is_some_and(|blade| {
+            blade.kind == ErrorKind::Load && blade.message.starts_with("missing or stale region selection")
+        })
+    }) {
+        protocol(Error::Snapshot)
+    } else {
+        blade_failure(error)
+    }
 }
 
 /// Renders an HTML Blade view from an admitted Oxwire lifecycle hook or action.
@@ -333,7 +348,7 @@ pub(super) fn selected_region(request: &RequestContext<'_>) -> oxblade::error::R
         .ok_or_else(|| blade_error("selected island entry requires an active selection"))?;
     let selected = oxblade::region::RegionState::new(crate::islands::Selected(island));
     let rendered = oxblade_laravel::render_region_with_request(&binding.selection, &selected, request)
-        .map_err(blade_failure)
+        .map_err(region_failure)
         .and_then(html);
     FRAME.with(|frame| {
         if let Some(state) = frame.borrow_mut().dispatch.as_mut() {
@@ -685,13 +700,35 @@ fn component_view(
 }
 
 impl Render<'_> {
-    pub(crate) fn check_island_revisions(&self, resolved: &Resolved) -> Result<()> {
+    pub(crate) fn remint_island(
+        &self,
+        memo: &Memo,
+        registration: &Registration,
+        descriptor: &oxblade::region::SelectionDescriptor,
+    ) -> Result<(oxblade::region::RegionSelection, Option<Arc<str>>)> {
+        in_place(|| {
+            check()?;
+            // Recover only server-owned sources, without invoking with(),
+            // composers or the component lifecycle during authentication.
+            let source = self.registered_inline_source(registration, memo)?;
+            let mut frame = Frame::new(self.budget.clone(), String::new(), String::new(), false);
+            frame.inline = source.clone();
+            frame.checking_island = true;
+            let (result, _) = sync_scoped(frame, || {
+                oxblade_laravel::remint_region_selection_with_budget(descriptor, &region_budget()?)
+                    .map_err(region_failure)
+            });
+            Ok((result?, source))
+        })
+    }
+
+    pub(crate) fn check_island_selections(&self, resolved: &Resolved) -> Result<()> {
         let mut targets = resolved.targets().peekable();
         if targets.peek().is_none() {
             return Ok(());
         }
         in_place(|| {
-            let request = blade_request()?;
+            let budget = region_budget()?;
             let mut seen = std::collections::HashSet::new();
             for binding in targets {
                 if !seen.insert(&binding.selection) {
@@ -701,21 +738,10 @@ impl Render<'_> {
                 let mut frame = Frame::new(self.budget.clone(), String::new(), String::new(), false);
                 frame.inline = binding.source.clone();
                 frame.checking_island = true;
-                let state = oxblade::region::RegionState::new(crate::islands::CheckSelection);
                 let (result, _) = sync_scoped(frame, || {
-                    oxblade_laravel::render_region_with_request(&binding.selection, &state, &request)
+                    oxblade_laravel::check_region_selection_with_budget(&binding.selection, &budget)
                 });
-                result.map_err(|error| {
-                    if error.chain().any(|cause| {
-                        cause
-                            .downcast_ref::<BladeError>()
-                            .is_some_and(|error| error.kind == oxblade::error::ErrorKind::Load)
-                    }) {
-                        protocol(Error::Snapshot)
-                    } else {
-                        blade_failure(error)
-                    }
-                })?;
+                result.map_err(region_failure)?;
             }
             Ok(())
         })

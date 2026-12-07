@@ -2077,6 +2077,20 @@ impl Render<'_> {
         frame.island_cx = Some(Box::new(std::mem::replace(cx, self.cx(memo, registration))));
     }
 
+    fn registered_inline_source(&self, registration: &Registration, memo: &Memo) -> Result<Option<Arc<str>>> {
+        if let Some(source) = self.runtime.prepared_source(&memo.name) {
+            Ok(Some(Arc::clone(&source.view)))
+        } else {
+            registration
+                .files
+                .first()
+                .map(|(_, source)| std::str::from_utf8(source))
+                .transpose()
+                .map_err(|error| laravel::Error::new(500, error))
+                .map(|source| source.map(Arc::from))
+        }
+    }
+
     fn view_sync(
         &self,
         registration: &Registration,
@@ -2105,17 +2119,7 @@ impl Render<'_> {
                 ),
             }
         } else {
-            let inline = if let Some(source) = self.runtime.prepared_source(&memo.name) {
-                Some(Arc::clone(&source.view))
-            } else {
-                registration
-                    .files
-                    .first()
-                    .map(|(_, source)| std::str::from_utf8(source))
-                    .transpose()
-                    .map_err(|error| laravel::Error::new(500, error))?
-                    .map(Arc::from)
-            };
+            let inline = self.registered_inline_source(registration, memo)?;
             let name = if inline.is_some() {
                 "oxwire-inline::component".to_owned()
             } else {

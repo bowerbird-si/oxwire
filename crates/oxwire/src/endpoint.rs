@@ -326,18 +326,20 @@ async fn preflight(
     let loads = verified
         .iter()
         .zip(&input.components)
-        .map(|(snapshot, update)| {
+        .zip(&registry)
+        .map(|((snapshot, update), registration)| {
             let memo = snapshot.memo();
             crate::islands::Inline::visited(memo).map_err(protocol)?;
             runtime
                 .islands
-                .preflight(resolved, keys, memo, &update.calls)
-                .map_err(protocol)
+                .preflight(resolved, keys, snapshot, &update.calls, |descriptor| {
+                    render.remint_island(memo, registration, descriptor)
+                })
         })
         .collect::<Result<Vec<_>>>()?;
     let order = render_order(&verified)?;
 
-    render.check_island_revisions(resolved)?;
+    render.check_island_selections(resolved)?;
     let memos = verified
         .iter()
         .zip(&loads)

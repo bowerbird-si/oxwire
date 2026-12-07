@@ -139,7 +139,9 @@ fn app(config: OxwireConfig) -> Result<Application> {
             routes.web(|routes| {
                 routes.get("/", oxwire::page::<AdmissionPage>().handler());
                 routes.get("/probe", oxwire::page::<DeadlineProbe>().handler());
-                routes.get("/authoring-limit", || async { oxwire::view("admission::authoring-limit", ()) });
+                routes.get("/authoring-limit", || async {
+                    oxwire::view("admission::authoring-limit", ())
+                });
                 routes.get("/fragment", || async {
                     oxwire::view(
                         "admission::fragment",
@@ -311,7 +313,7 @@ impl DeadlineProbe {
     }
 
     pub fn render_authoring_limit(&mut self) -> Result<()> {
-        oxwire::render_hook_view(&laravel::view::view("admission::authoring-limit", ()))?;
+        let _ = oxwire::render_hook_view(&laravel::view::view("admission::authoring-limit", ()))?;
         Ok(())
     }
 
@@ -1401,9 +1403,16 @@ fn lazy_placeholders_share_the_page_blade_allowance() -> Result<()> {
 }
 
 #[test]
-fn blade_authoring_limits_are_server_errors_on_pages_and_updates() -> Result<()> {
+fn blade_authoring_and_output_limits_have_distinct_statuses_on_pages_and_updates() -> Result<()> {
     oxwire::test::run(bounded(async {
-        let router = OxwireServiceProvider::router(app(config())?).await?;
+        let router = OxwireServiceProvider::router(app(OxwireConfig {
+            max_output_bytes: 3000,
+            ..config()
+        })?)
+        .await?;
+        assert_eq!(request(router.clone(), "/budget/hook").await.0, 413);
+        let update = update_request(router.clone(), "render_hook").await;
+        assert_eq!(send(router.clone(), update).await.status(), 413);
         let (status, body) = request(router.clone(), "/authoring-limit").await;
         assert_eq!(status, 500);
         assert!(body.contains("template directive expansion depth exceeded"));

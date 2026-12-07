@@ -202,6 +202,7 @@ test('normalize island tokens consistently in markers, memos, and call targets',
       if (backend === 'oxwire') {
         snapshot.memo.oxwireIslandBindingIds = ['a'.repeat(32)];
         snapshot.memo.oxwireIslandParents = [[]];
+        snapshot.memo.oxwireIslandDescriptors = [Buffer.from('OXRS\x01').toString('base64')];
       }
       component.snapshot = JSON.stringify(snapshot);
       component.calls.push({ method: '$refresh', params: [], metadata: { island: { name, mode: 'morph' } } });
@@ -215,6 +216,10 @@ test('normalize island tokens consistently in markers, memos, and call targets',
   const missing = structuredClone(candidate);
   const component = missing.bundles.normal.updates[0].request.body.components[0];
   const snapshot = JSON.parse(component.snapshot);
+  snapshot.memo.oxwireIslandDescriptors = [];
+  component.snapshot = JSON.stringify(snapshot);
+  assert.throws(() => compare(oracle, missing), /each mounted occurrence must have a descriptor/);
+  snapshot.memo.oxwireIslandDescriptors = [Buffer.from('OXRS\x01').toString('base64')];
   snapshot.memo.oxwireIslandBindingIds = [null];
   component.snapshot = JSON.stringify(snapshot);
   assert.throws(() => compare(oracle, missing), /string/);

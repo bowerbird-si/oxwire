@@ -3,9 +3,9 @@
 ## Status
 
 Oxwire renders inline and selected islands through the Laravel adapter in
-oxblade 0.3.4. The selected path uses the same admitted request and shared
-Blade budget as root view renders. Cross-worker selection is pending an
-adapter capability (see [parity notes](parity.md#island-differences)).
+oxblade 0.3.5. The selected path uses the same admitted request and shared
+Blade budget as root view renders. Selections for reproducible views can
+be re-minted on another worker (see [parity notes](parity.md#island-differences)).
 
 ## Context
 
@@ -90,14 +90,17 @@ strictly against the current component instance's authenticated mounted list. An
 target adds no island render and does not suppress the ordinary update. An unmounted declaration
 is not a target. [Snapshot verification][verify], [target check][calls], [memo][memo].
 
-Bind each authenticated mounted occurrence to a private selection of trusted loader key, full
-source revision hash, region kind and entry. Oxwire records a separate binding ID in the signed memo
-for each occurrence and stores only `Region::bound_selection()` in the worker's bounded registry.
-For inline strings, the registry holds the trusted source under the Oxwire reserved view key.
-Never take a loader key, path, ordinal or source revision from the browser, and never resolve a
-view globally from a name or short hash. An ambiguous, missing or stale binding fails closed.
-The adapter currently requires worker affinity and pre-registered defining loader keys. It has no
-trusted compile-only API to re-mint a selection on a cold worker.
+Bind each occurrence to an engine selection. At mount, encode its opaque
+descriptor as base64 in the signed memo, with a 16 KiB cap on the descriptor
+bytes. Decode only after snapshot authentication. Do not accept loader keys,
+paths, ordinals or revisions from call metadata. Oxblade reopens registered
+sources and validates the descriptor without rendering the caller or body.
+
+The worker registry holds live selections and, for inline strings, their
+trusted source. For re-minting, recover source text only from server-owned
+registrations or the boot catalogue. A runtime-selected inline string that
+is not cached or recoverable fails closed. Prefer a registered named view
+for a dynamically selected template that must survive a worker restart.
 
 Do not emit a mounted entry, placeholder trigger or grant without a bound selection.
 An island in an unregistered defining view fails at mount with a registration error.
@@ -124,7 +127,10 @@ or hydration. The original route's security checks still apply.
 Reserve the authorized occurrences atomically before those callbacks.
 A rejected preflight, guard or property update does not spend that component’s grant.
 Once admitted, remove the grants from the returned snapshot. Consumption is
-single-use on the mounting worker, even with an older valid snapshot.
+single-use per worker, even with an older valid snapshot. Eviction retires
+the local grant without preventing re-minting for ordinary targeted renders.
+If the bounded retired-grant history fills, do not rearm uncached grants
+on that worker. This is not a distributed replay ledger.
 A failure after consumption requires a new page mount. Only claimed
 occurrences enter the mount path. Other occurrences in the group render
 normally. The signed inventory records visits even after a grant is spent.

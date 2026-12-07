@@ -273,11 +273,14 @@ templates and manifest, never request data.
   sends only name and mode. Invalid grants and missing or stale bindings
   fail with 419 before component hooks or actions. Oxwire checks every signed
   occurrence, since hooks, features and actions can choose a target at runtime.
-  The bundle holds its bindings through rendering even if the
-  worker cache evicts them. The engine selection never leaves the server. Lazy grants are claimed once per occurrence on the
-  mounting worker and removed from the returned snapshot. Replaying a signed
-  older snapshot cannot redeem the same grant again. A cold worker has no
-  selection and cannot redeem it either.
+  The bundle holds its bindings through rendering even if the worker cache
+  evicts them. A live engine selection never leaves the server. Its capped
+  descriptor travels under the component snapshot MAC and is decoded only
+  after that MAC is verified. Re-minting verifies it against the current
+  registered source. Lazy grants are claimed once per occurrence on each
+  worker and removed from the returned snapshot. Local eviction does not
+  let an older snapshot redeem the same grant on that worker. Grant replay
+  across worker boundaries or restarts is not tracked.
 - **Slots.** Slot target ids come from the verified parent-child relationship in `memo.kids`. Lazy slot HTML is
   restored only from the authenticated `memo.slots`. The CRC tokens in slot markers only pair markers in the DOM
   and carry no authority.

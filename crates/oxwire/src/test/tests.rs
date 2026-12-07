@@ -843,18 +843,16 @@ fn island_preflight_pins_bindings_and_claims_loads_before_actions() -> Result<()
 
         let mut panel = test::<IslandPreflight>(&app).mount(()).await;
         panel.assert_status(200);
-        app.resolve::<Arc<crate::provider::Runtime>>()
-            .await
-            .islands
-            .clear_for_test();
-        // A missing binding in a later component rejects the bundle before
-        // the first component's write, even without an incoming island target.
+        let mut tampered: Value = serde_json::from_str(&panel.raw_snapshot)?;
+        tampered["memo"]["oxwireIslandDescriptors"][0] = json!("dGFtcGVyZWQ=");
+        // A modified descriptor in a later component rejects the bundle
+        // before the first component's write, even without an island target.
         let mut earlier = test::<IslandPreflight>(&app).mount(()).await;
         let payload = json!({
             "_token": earlier.csrf,
             "components": [
                 {"snapshot": earlier.raw_snapshot, "updates": {}, "calls": [write]},
-                {"snapshot": panel.raw_snapshot, "updates": {}, "calls": []},
+                {"snapshot": tampered.to_string(), "updates": {}, "calls": []},
             ],
         });
         let (response, _) = earlier
@@ -870,11 +868,6 @@ fn island_preflight_pins_bindings_and_claims_loads_before_actions() -> Result<()
         assert_eq!(ISLAND_WRITES.load(Relaxed), 0);
 
         let background = json!({"method": "background", "params": [], "metadata": {"island": {"name": "eager", "mode": "morph"}}});
-        panel
-            .commit_batch((), [background.clone()])
-            .await
-            .assert_status(419);
-        let mut panel = test::<IslandPreflight>(&app).mount(()).await;
         panel
             .commit_batch((), [background])
             .await
@@ -904,13 +897,37 @@ fn island_preflight_pins_bindings_and_claims_loads_before_actions() -> Result<()
             assert_eq!(panel.response().headers.contains_key("x-livewire-stream"), stream);
 
             let writes = ISLAND_WRITES.load(Relaxed);
-            panel.commit_batch((), [select]).await.assert_status(419);
-            assert_eq!(
-                ISLAND_WRITES.load(Relaxed),
-                writes,
-                "cold selection ran an action"
-            );
+            panel.commit_batch((), [select]).await.assert_status(200);
+            assert_eq!(ISLAND_WRITES.load(Relaxed), writes + 1);
+            assert!(panel.response().body.contains("Selected eager"));
         }
+        Ok(())
+    })
+}
+
+#[test]
+fn first_request_on_fresh_worker_remints_and_resumes_a_lazy_island() -> Result<()> {
+    run(async {
+        let mounting_worker = app();
+        let mut panel = test::<IslandPreflight>(&mounting_worker).mount(()).await;
+        panel.assert_status(200);
+        let original = panel.raw_snapshot.clone();
+
+        // Keep the cookie session and signed snapshot, but do not render any
+        // view on the receiving app before sending its first HTTP request.
+        let fresh_worker = app();
+        panel.browser.router = OxwireServiceProvider::router(fresh_worker.clone()).await?;
+        let load = json!({"method": "__lazyLoadIsland", "params": [], "metadata": {"island": {"name": "lazy", "mode": "morph"}}});
+        panel.commit_batch((), [load.clone()]).await.assert_status(200);
+        assert!(panel.response().body.contains("Selected lazy"));
+
+        fresh_worker
+            .resolve::<Arc<crate::provider::Runtime>>()
+            .await
+            .islands
+            .clear_for_test();
+        panel.raw_snapshot = original;
+        panel.commit_batch((), [load]).await.assert_status(419);
         Ok(())
     })
 }
@@ -1011,14 +1028,16 @@ fn island_preflight_pins_targets_chosen_by_updated_hooks_and_features() -> Resul
             );
             assert_eq!(ISLAND_CALLBACKS.load(Relaxed), before + 1);
 
-            // Replay only the second snapshot. The binding is now absent, so
-            // neither the updated hook nor the feature may run again.
+            // The second snapshot now re-mints its selection from the
+            // signed descriptor before the hook or feature picks a target.
             let cold = json!({"_token": first.csrf, "components": [payload["components"][1]]});
             let (response, _) = first
                 .request(Method::POST, &update, Some(cold), Extensions::new(), false)
                 .await;
-            assert_eq!(response.status.as_u16(), 419, "{}", response.body);
-            assert_eq!(ISLAND_CALLBACKS.load(Relaxed), before + 1);
+            assert_eq!(response.status.as_u16(), 200, "{}", response.body);
+            assert_eq!(response.headers.contains_key("x-livewire-stream"), stream);
+            assert!(response.body.contains("Selected summary"));
+            assert_eq!(ISLAND_CALLBACKS.load(Relaxed), before + 2);
         }
         Ok(())
     })

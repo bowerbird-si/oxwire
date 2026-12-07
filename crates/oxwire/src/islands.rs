@@ -1,6 +1,6 @@
 //! Livewire island regions, wire markers and authenticated mount bindings.
 use std::{
-    collections::{BTreeSet, HashMap, VecDeque},
+    collections::{BTreeSet, HashMap, HashSet, VecDeque},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -13,7 +13,7 @@ use oxblade::{
     error::{Error as BladeError, ErrorKind, Result as BladeResult},
     extend::DirectiveArgs,
     lexer::{DirectiveTable, Mode as LexMode, TokenKind, lex},
-    region::{Region, RegionMode, RegionSelection, RegionState, Registration},
+    region::{Region, RegionMode, RegionSelection, RegionState, Registration, SelectionDescriptor},
     span::FileId,
     value::{Value as BladeValue, ValueMap},
 };
@@ -23,6 +23,8 @@ use sha2::{Digest, Sha256};
 use crate::{Call, CallParams, Error, Memo, SnapshotKeys};
 
 pub(super) const INLINE_VIEW: &str = "oxwire-inline::component";
+const MAX_DESCRIPTOR_BYTES: usize = 16 * 1024;
+const DESCRIPTORS: &str = "oxwireIslandDescriptors";
 const BINDINGS: &str = "oxwireIslandBindingIds";
 const PARENTS: &str = "oxwireIslandParents";
 const GRANTS: &str = "oxwireIslandLoads";
@@ -91,6 +93,7 @@ struct Mounted {
     token: String,
     id: String,
     binding: Arc<Binding>,
+    descriptor: String,
 }
 
 pub(super) struct Binding {
@@ -192,10 +195,27 @@ struct BindingCache {
     entries: HashMap<String, Arc<Binding>>,
     order: VecDeque<String>,
     bytes: usize,
+    retired_loads: HashSet<String>,
+    load_history_full: bool,
+}
+
+impl BindingCache {
+    fn retire(&mut self, id: String, binding: &Binding) {
+        self.bytes -= binding.source.as_ref().map_or(0, |source| source.len());
+        // A descriptor restores the selection, not the right to spend a
+        // locally evicted grant again. Bounds are fail closed for cache misses.
+        if binding.pending.is_some() {
+            if self.retired_loads.len() < 16_384 {
+                self.retired_loads.insert(id);
+            } else {
+                self.load_history_full = true;
+            }
+        }
+    }
 }
 
 impl Bindings {
-    fn insert(&self, id: String, binding: Arc<Binding>) -> Result<(), Error> {
+    fn remember(&self, id: String, binding: Arc<Binding>, reopening: bool) -> Result<Arc<Binding>, Error> {
         // Selections are engine-local. Bound the mount registry even when clients
         // discard their pages without ever issuing another request.
         const MAX_ENTRIES: usize = 16_384;
@@ -205,52 +225,49 @@ impl Bindings {
             return Err(Error::Limit);
         }
         let mut cache = self.0.lock().map_err(|_| Error::Dehydrate)?;
+        if let Some(binding) = cache.entries.get(&id) {
+            return Ok(binding.clone());
+        }
         while cache.entries.len() >= MAX_ENTRIES || cache.bytes + size > MAX_BYTES {
             if let Some(id) = cache.order.pop_front()
                 && let Some(old) = cache.entries.remove(&id)
             {
-                cache.bytes -= old.source.as_ref().map_or(0, |source| source.len());
+                cache.retire(id, &old);
             }
         }
-        cache.entries.insert(id.clone(), binding);
+        if reopening
+            && (cache.load_history_full || cache.retired_loads.contains(&id))
+            && let Some(flag) = &binding.pending
+        {
+            flag.store(false, Ordering::Relaxed);
+        }
+        cache.entries.insert(id.clone(), binding.clone());
         cache.order.push_back(id);
         cache.bytes += size;
-        Ok(())
+        Ok(binding)
     }
 
     pub(super) fn preflight(
         &self,
         resolved: &mut Resolved,
         keys: &SnapshotKeys,
-        memo: &Memo,
+        snapshot: &crate::VerifiedSnapshot,
         calls: &[Call],
-    ) -> Result<HashMap<String, BTreeSet<String>>, Error> {
-        // Hooks and features can choose a target from live state, even in a
-        // property-only update. Pin all signed occurrences before any of
-        // them run. The cache may evict its entries after we take these Arcs.
+        reopen: impl Fn(&SelectionDescriptor) -> laravel::Result<(RegionSelection, Option<Arc<str>>)>,
+    ) -> laravel::Result<HashMap<String, BTreeSet<String>>> {
+        let memo = snapshot.memo();
+        // Hooks and features can choose a target even in a property-only
+        // update. Pin all signed occurrences before any of them run.
         if !memo.islands.is_empty() {
-            let cache = self.0.lock().map_err(|_| Error::Dehydrate)?;
-            for (index, occurrence) in memo.islands.iter().enumerate() {
-                let id = binding_id(memo, index)?;
-                let binding = if let Some(binding) = resolved.bindings.get(id) {
-                    binding
-                } else {
-                    let binding = cache.entries.get(id).cloned().ok_or(Error::Snapshot)?;
-                    resolved.pin(id.to_owned(), binding)
-                };
-                if binding.child_scope.rsplit('.').next() != occurrence["token"].as_str() {
-                    return Err(Error::Snapshot);
-                }
-                resolved.targets.insert(id.to_owned());
-            }
+            self.pin_snapshot(resolved, keys, memo, reopen)?;
         }
 
         let mut loads = HashMap::<_, BTreeSet<_>>::new();
         let mut claims = BTreeSet::new();
         for call in calls.iter().filter(|call| call.method == "__lazyLoadIsland") {
-            let name = load_target(call)?;
+            let name = load_target(call).map_err(crate::component::protocol)?;
             if !loads.contains_key(name) {
-                let ids = validate_load(keys, memo, name, resolved)?;
+                let ids = validate_load(keys, memo, name, resolved).map_err(crate::component::protocol)?;
                 if call.metadata.get("renderless") != Some(&Value::Bool(true)) {
                     claims.extend(ids.iter().cloned());
                 }
@@ -259,43 +276,112 @@ impl Bindings {
                 claims.extend(loads[name].iter().cloned());
             }
         }
-        if !claims.is_empty() {
-            // A lazy resume can revisit descendants without a grant. Their
-            // bindings are already pinned. Check the signed ancestry as well.
-            let parents = memo
-                .extra
-                .get(PARENTS)
-                .and_then(Value::as_array)
-                .ok_or(Error::Snapshot)?;
-            if parents.len() != memo.islands.len() {
-                return Err(Error::Snapshot);
-            }
-            for (index, chain) in parents.iter().enumerate() {
-                let chain = chain.as_array().ok_or(Error::Snapshot)?;
-                if chain
-                    .iter()
-                    .any(|id| id.as_str().is_some_and(|id| claims.contains(id)))
-                {
-                    let id = binding_id(memo, index)?;
-                    let binding = resolved.get(id)?;
-                    if chain.len() != binding.parents.len()
-                        || !chain
-                            .iter()
-                            .zip(&binding.parents)
-                            .all(|(id, parent)| id.as_str() == Some(parent))
-                    {
-                        return Err(Error::Snapshot);
-                    }
-                }
-            }
-        }
         resolved.claims.extend(claims);
         Ok(loads)
     }
 
+    fn pin_snapshot(
+        &self,
+        resolved: &mut Resolved,
+        keys: &SnapshotKeys,
+        memo: &Memo,
+        reopen: impl Fn(&SelectionDescriptor) -> laravel::Result<(RegionSelection, Option<Arc<str>>)>,
+    ) -> laravel::Result<()> {
+        let parents = signed_array(memo, PARENTS)?;
+        let descriptors = signed_array(memo, DESCRIPTORS)?;
+        let mut grants = None;
+        for (index, occurrence) in memo.islands.iter().enumerate() {
+            let id = binding_id(memo, index).map_err(crate::component::protocol)?;
+            let token = occurrence["token"]
+                .as_str()
+                .filter(|token| valid_token(token))
+                .ok_or_else(stale)?;
+            let name = occurrence["name"].as_str().ok_or_else(stale)?;
+            let chain = parents[index].as_array().ok_or_else(stale)?;
+            let cached = if let Some(binding) = resolved.bindings.get(id) {
+                Some(binding.clone())
+            } else {
+                self.0
+                    .lock()
+                    .map_err(|_| crate::component::protocol(Error::Dehydrate))?
+                    .entries
+                    .get(id)
+                    .cloned()
+            };
+            let binding = if let Some(binding) = cached {
+                binding
+            } else {
+                let parents = chain
+                    .iter()
+                    .map(|value| {
+                        value
+                            .as_str()
+                            .filter(|id| valid_id(id))
+                            .map(str::to_owned)
+                            .ok_or_else(stale)
+                    })
+                    .collect::<laravel::Result<Vec<_>>>()?;
+                let child_scope = if let Some(parent_id) = parents.last() {
+                    let parent = resolved.get(parent_id).map_err(crate::component::protocol)?;
+                    if parent.parents != parents[..parents.len() - 1] {
+                        return Err(stale());
+                    }
+                    format!("{}.{token}", parent.child_scope)
+                } else {
+                    token.to_owned()
+                };
+                if grants.is_none() {
+                    grants = Some(signed_grants(keys, memo).map_err(crate::component::protocol)?);
+                }
+                let site = token.split_once('-').ok_or_else(stale)?.0.to_owned();
+                let pending = grants
+                    .as_ref()
+                    .and_then(|grants| grants.get(id))
+                    .map(|grant| {
+                        if grant.parents != parents
+                            || grant.site != site
+                            || grant.token != token
+                            || grant.name != name
+                        {
+                            return Err(stale());
+                        }
+                        Ok(AtomicBool::new(true))
+                    })
+                    .transpose()?;
+                let descriptor = decode_descriptor(&descriptors[index])?;
+                let (selection, source) = reopen(&descriptor)?;
+                let binding = Arc::new(Binding {
+                    selection,
+                    site,
+                    source,
+                    child_scope,
+                    parents,
+                    pending,
+                });
+                self.remember(id.to_owned(), binding, true)
+                    .map_err(crate::component::protocol)?
+            };
+            if binding.child_scope.rsplit('.').next() != Some(token)
+                || !chain
+                    .iter()
+                    .map(Value::as_str)
+                    .eq(binding.parents.iter().map(|id| Some(id.as_str())))
+            {
+                return Err(stale());
+            }
+            resolved.pin(id.to_owned(), binding);
+            resolved.targets.insert(id.to_owned());
+        }
+        Ok(())
+    }
+
     #[cfg(all(test, feature = "testing"))]
     pub(crate) fn clear_for_test(&self) {
-        *self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = BindingCache::default();
+        let mut cache = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        cache.order.clear();
+        for (id, binding) in std::mem::take(&mut cache.entries) {
+            cache.retire(id, &binding);
+        }
     }
 
     #[cfg(all(test, feature = "testing"))]
@@ -332,6 +418,44 @@ impl Bindings {
     }
 }
 
+fn stale() -> laravel::Error {
+    crate::component::protocol(Error::Snapshot)
+}
+
+fn signed_array<'a>(memo: &'a Memo, key: &str) -> laravel::Result<&'a [Value]> {
+    memo.extra
+        .get(key)
+        .and_then(Value::as_array)
+        .filter(|entries| entries.len() == memo.islands.len())
+        .map(Vec::as_slice)
+        .ok_or_else(stale)
+}
+
+fn decode_descriptor(value: &Value) -> laravel::Result<SelectionDescriptor> {
+    let encoded = value
+        .as_str()
+        .filter(|encoded| encoded.len() <= MAX_DESCRIPTOR_BYTES.div_ceil(3) * 4)
+        .ok_or_else(stale)?;
+    let bytes = STANDARD.decode(encoded).map_err(|_| stale())?;
+    if bytes.len() > MAX_DESCRIPTOR_BYTES {
+        return Err(stale());
+    }
+    SelectionDescriptor::from_trusted_bytes(&bytes).ok_or_else(stale)
+}
+
+fn signed_grants(keys: &SnapshotKeys, memo: &Memo) -> Result<HashMap<String, Grant>, Error> {
+    let mut grants = HashMap::new();
+    if let Some(value) = memo.extra.get(GRANTS) {
+        for encoded in value.as_array().ok_or(Error::Checksum)? {
+            let grant = decode_load(keys, memo, encoded.as_str().ok_or(Error::Checksum)?)?;
+            if grants.insert(grant.id.clone(), grant).is_some() {
+                return Err(Error::Checksum);
+            }
+        }
+    }
+    Ok(grants)
+}
+
 impl Inline {
     pub(super) fn finish(
         self,
@@ -346,6 +470,11 @@ impl Inline {
         let mut ids = memo
             .extra
             .shift_remove(BINDINGS)
+            .and_then(|v| v.as_array().cloned())
+            .unwrap_or_default();
+        let mut descriptors = memo
+            .extra
+            .shift_remove(DESCRIPTORS)
             .and_then(|v| v.as_array().cloned())
             .unwrap_or_default();
         let mut parents = memo
@@ -363,6 +492,7 @@ impl Inline {
             token,
             id,
             binding,
+            descriptor,
         } in self.mounted
         {
             if binding.pending.is_some() {
@@ -380,12 +510,15 @@ impl Inline {
             }
             memo.islands.push(json!({ "name": name, "token": token }));
             parents.push(json!(binding.parents));
-            bindings.insert(id.clone(), binding.clone())?;
+            let binding = bindings.remember(id.clone(), binding, false)?;
             if let Some(resolved) = resolved.as_deref_mut() {
                 resolved.pin(id.clone(), binding);
             }
             ids.push(Value::String(id));
+            descriptors.push(Value::String(descriptor));
         }
+        memo.extra
+            .insert(DESCRIPTORS.to_owned(), Value::Array(descriptors));
         memo.extra.insert(BINDINGS.to_owned(), Value::Array(ids));
         memo.extra.insert(PARENTS.to_owned(), Value::Array(parents));
         if !grants.is_empty() {
@@ -396,10 +529,6 @@ impl Inline {
 }
 
 pub(super) struct Selected(pub Island);
-
-// A selected entry has already been checked against the live loader and
-// compiled program by the time Oxblade dispatches this callback.
-pub(super) struct CheckSelection;
 
 /// How an island response changes its current DOM range.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -711,9 +840,6 @@ fn overlay<'a>(value: &BladeValue<'a>) -> BladeResult<ValueMap<'a>> {
 
 fn inline(region: &mut Region<'_, '_>) -> BladeResult<()> {
     if region.mode() == RegionMode::Standalone {
-        if region.state().get::<CheckSelection>().is_some() {
-            return Ok(());
-        }
         let Selected(options) = region
             .state()
             .get::<Selected>()
@@ -751,6 +877,14 @@ fn inline(region: &mut Region<'_, '_>) -> BladeResult<()> {
             .bound_selection()
             .cloned()
             .ok_or_else(|| blade_error("mounting @island requires a registered defining Blade view"))?;
+        let descriptor = selection
+            .descriptor()
+            .ok_or_else(|| blade_error("mounting @island requires a bound selection descriptor"))?
+            .to_bytes();
+        if descriptor.len() > MAX_DESCRIPTOR_BYTES {
+            return Err(blade_error("Oxwire island selection descriptor exceeds 16 KiB"));
+        }
+        let descriptor = STANDARD.encode(descriptor);
         let source = crate::page::island_source();
         let id = crate::page::random_id(32);
         crate::page::with_islands(|islands| {
@@ -758,6 +892,7 @@ fn inline(region: &mut Region<'_, '_>) -> BladeResult<()> {
                 name: name.to_owned(),
                 token: token.clone(),
                 id: id.clone(),
+                descriptor,
                 binding: Arc::new(Binding {
                     selection,
                     site: site.clone(),

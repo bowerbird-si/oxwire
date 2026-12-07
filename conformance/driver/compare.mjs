@@ -118,6 +118,21 @@ function normalizeRun(run, { backend, origin, s3Origin, compareLimits }) {
       for (const id of ids) assert.match(id, /^[0-9A-Za-z]{32}$/);
       assert.equal(new Set(ids).size, ids.length, 'each mounted occurrence must have its own binding');
       delete rest.oxwireIslandBindingIds;
+      // Older Oxwire recordings predate descriptors. When present, check
+      // their bounded opaque wire form before comparing public behavior.
+      if (rest.oxwireIslandDescriptors !== undefined) {
+        const descriptors = rest.oxwireIslandDescriptors;
+        assert.ok(Array.isArray(descriptors));
+        assert.equal(descriptors.length, entries.length, 'each mounted occurrence must have a descriptor');
+        for (const encoded of descriptors) {
+          assert.equal(typeof encoded, 'string');
+          const bytes = Buffer.from(encoded, 'base64');
+          assert.equal(bytes.toString('base64'), encoded);
+          assert.ok(bytes.length <= 16 * 1024, 'island descriptor exceeds its wire cap');
+          assert.equal(bytes.subarray(0, 5).toString('hex'), '4f58525301', 'island descriptor version');
+        }
+        delete rest.oxwireIslandDescriptors;
+      }
       const parents = rest.oxwireIslandParents ?? [];
       assert.ok(Array.isArray(parents), 'mounted island parent chains must be an array');
       assert.equal(parents.length, entries.length, 'each mounted occurrence must record its parent chain');

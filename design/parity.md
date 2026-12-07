@@ -177,7 +177,7 @@ A candidate POST starts the response producer before the application middleware
         then recheck strict binding against the replayed request
       Validate topology, then pin signed island occurrences and validate requested lazy grants
         and their ancestry
-      Compute parent-first order → check defining view revisions
+      Compute parent-first order → preflight authenticated island selections
         → remove intended grants from working memo copies → reserve those grants
       Check signed JSON action declarations and bound edit paths and depth
   ↓ Request hooks, once
@@ -377,33 +377,20 @@ records both hook arguments, including their PHP types.
 
 ### Island differences
 
-- **Engine affinity.** Livewire can regenerate extracted island views on
-  another worker. Oxblade 0.3.4 requires a process-local
-  `Region::bound_selection()` from the exact live engine/finder. A miss in
-  the bounded Oxwire registry returns HTTP 419 before component code,
-  even for a property-only or renderless update, if any declared occurrence
-  is missing. Oxwire does not fall back to rendering the full view.
-  Cold workers still return 419 until Oxwire can use selection re-minting
-  and `warm()` with Oxblade 0.3.5
-  ([issue #108](https://github.com/bowerbird-si/oxblade/issues/108),
-  [PR #110](https://github.com/bowerbird-si/oxblade/pull/110)).
-- **Edited views.** Before running component code, Oxwire checks
-  the signed occurrence's revision-bearing token against its pinned
-  selection. It then opens the defining source through the adapter's
-  finder and verifies the full source and compiled revision without
-  evaluating the island body. A lazy parent resume also checks every
-  authenticated, previously visited descendant against its defining view,
-  even after its grant was spent. A missing or stale selection returns
-  HTTP 419 before request hooks, component guards, typed property decoding,
-  hydration or actions. Route replay and session binding still apply.
-  This covers defining includes and slots, not just the root view.
-  A concurrent edit after this check, or an edit in a
-  dependency only opened by the body, can still fail after a targeted
-  write has finished. Retrying can repeat the write. Use immutable view
-  assets for deploys and update the application release when they change.
-  Oxblade's dedicated `check_selection` preflight
-  ([oxblade #108](https://github.com/bowerbird-si/oxblade/issues/108),
-  planned for 0.3.5) will replace the temporary no-output region entry.
+- **Cold workers and edited views.** Oxwire re-mints selections from
+  signed descriptors using the receiving worker's Blade finder. Named
+  views and registered component templates can resume without a previous
+  page render. Runtime-selected inline strings still need the mounting
+  worker's cached source. Oxwire does not fall back to rendering a full
+  view, invoking a lifecycle hook or trusting a template sent by a client.
+  Compile-only preflight checks the source and compiled revision of every
+  signed occurrence, including a lazy parent's previously visited
+  descendants. A missing or stale selection returns HTTP 419 before
+  request hooks, component guards, property decoding, hydration or actions.
+  Route replay and session binding still apply. The selected render
+  rechecks freshness. A concurrent edit after preflight or a change to an
+  include opened only by the body can still fail after a targeted write.
+  Use immutable view assets and change the application release on deploy.
   Hooks, features and actions can choose a target at runtime. A selected
   render or stream uses the bundle’s pins even if the registry evicts the
   entries after preflight. Dropping a committed streamed response cancels
@@ -439,7 +426,7 @@ records both hook arguments, including their PHP types.
   rendered bodies that no longer contain a child retire those child IDs.
   Deletion after selected morphs is not yet tracked per region.
 - **Lazy authorization.** Oxwire requires an independently signed
-  occurrence grant, claims it once on the mounting worker, and does not
+  occurrence grant, claims it once per worker, and does not
   turn previously consumed or eager same-name occurrences into mounts.
   Re-entering a lazy parent's placeholder prefix preserves previously
   visited occurrences and does not issue replacement grants.

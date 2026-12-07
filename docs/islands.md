@@ -59,7 +59,7 @@ or `.content(oxblade::Html::new("…"))` to supply trusted markup and bypass
 the Blade body. Supplied markup does not change preflight, which runs before
 the action chooses how to render its fragment.
 
-## View registration and worker affinity
+## View registration and worker restarts
 
 Oxwire registers declared component views and its inline-template view for
 selected rendering. If an island is defined in a partial, Blade component
@@ -69,13 +69,21 @@ Use the directly registered Blade engine from `BladeServiceProvider`.
 An island without a registered defining view fails at mount, before a trigger
 can reach the browser.
 
-Oxblade 0.3.4 binds a selection to its live engine and view finder.
-Oxwire pins every island listed in each signed snapshot before component code
-runs. Hooks, features and actions can choose a target later, and cache
-eviction during the request does not interrupt their renders or streams.
-After a restart, on a different worker, or after eviction before preflight,
-a missing binding returns HTTP 419 even if the request names no island.
-The browser needs a fresh page mount.
+Oxwire checks and pins every island listed in each signed snapshot before
+component code runs. On a fresh worker it can reopen registered views and
+static component templates without first rendering a page. An edited or
+missing defining view returns HTTP 419, even when the update does not name
+an island. Reload the page to mount it again.
+
+Use a named view for runtime-selected templates that must resume on another
+worker. If an island is defined inside a string passed to
+`RenderView::inline`, Oxwire can only reopen that string while the worker
+still has the original source cached. Oxwire never puts the template source
+in a snapshot or runs a component hook to recover it.
+
+A lazy grant can be spent once on a given worker. The returned snapshot
+no longer carries it. Use application-level idempotency for side effects
+that must not run twice across worker boundaries or restarts.
 
 Oxwire emits `@island` inside `@verbatim` literally. Livewire rewrites the
 directive's text before protecting the verbatim block.

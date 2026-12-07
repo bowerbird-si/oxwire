@@ -22,6 +22,9 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   component tag. Existing signed snapshots expire so they cannot replay
   attributes admitted by the previous policy.
 
+- Blade template authoring limits now log and return 500. Request budget
+  limits still return 413.
+
 ### Added
 
 - Select full-page layouts and sections with `RenderView`, pass layout-only
@@ -69,13 +72,16 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   the web and CSRF stack. Replace the persistent middleware allowlist when needed.
 - Render inline and selected Blade islands, including nested lazy and deferred
   resumes, polling, append and prepend, runtime data, and island streams.
-  Selected updates use oxblade 0.3.4 and require the mounting worker.
+  Oxblade 0.3.5 lets a fresh worker resume islands in registered views and
+  static templates from a signed descriptor. Existing island snapshots
+  without descriptors expire and need a fresh page mount.
 
 - Mount components and named slots with `<oxwire:…>` tags. The legacy
   `<x-oxwire-…>` spelling remains supported.
 - Capture `@script` and `@assets` blocks and finalize their effects in
   document order after child renders.
-- Share Blade stacks and once keys across components on initial pages.
+- Share Blade stacks, once keys and captured sections across components on
+  initial pages. An enclosing view or layout can yield a child's section.
   Updates still use `@assets` and `@script` to send markup and scripts to the
   browser.
 - The package scaffold.
