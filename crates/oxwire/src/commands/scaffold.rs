@@ -2,7 +2,7 @@ use std::path::{Component, Path, PathBuf};
 
 use laravel::console::{Commands, Console, clap};
 
-use rustix::fs::AtFlags;
+use super::project_fs::Entry;
 
 use super::{Convert, LAYOUT, Name, Project, PublishAssets, VIEW, base, stub};
 use crate::finder::{Catalogue, ViewKind};
@@ -233,30 +233,52 @@ fn write_project_files(
     force: bool,
     console: &mut Console,
 ) -> Result<()> {
-    // Capture every parent before installing any file. Rollback uses the same
-    // descriptors, so swapping a directory for a symlink cannot redirect it.
-    let mut plan = Vec::new();
-    for (path, contents) in files {
-        let entry = project.entry(&path, true)?;
-        entry.check_write(force)?;
-        plan.push((entry, contents));
-    }
+    write_entries(bind_files(project, files)?, force, console)
+}
 
-    let mut created: Vec<super::project_fs::Entry> = Vec::new();
+fn bind_files(project: &Project, files: Vec<(PathBuf, String)>) -> Result<Vec<(Entry, String)>> {
+    files
+        .into_iter()
+        .map(|(path, contents)| Ok((project.entry(&path, true)?, contents)))
+        .collect()
+}
+
+fn write_entries(plan: Vec<(Entry, String)>, force: bool, console: &mut Console) -> Result<()> {
+    for (entry, _) in &plan {
+        entry.check_write(force)?;
+    }
+    #[cfg(test)]
+    super::project_fs::test_hook::before_install();
+
+    let mut created = Vec::new();
     for (entry, contents) in plan {
-        if let Err(error) = entry.write(contents.as_bytes(), force) {
-            for entry in created {
-                let _ = entry.remove(AtFlags::empty());
+        match entry.write(contents.as_bytes(), force) {
+            Ok(snapshot) if !force => created.push(snapshot),
+            Ok(_) => {}
+            Err(error) => {
+                for snapshot in created {
+                    let _ = snapshot.remove_if_current();
+                }
+                return Err(error);
             }
-            return Err(error);
         }
         console.info(format!(
             "{} {}",
             if force { "Published" } else { "Created" },
             entry.path.display()
         ));
-        if !force {
-            created.push(entry);
+    }
+    Ok(())
+}
+
+fn check_sidecars(view: &Entry, stem: &str, extensions: &[&str]) -> Result<()> {
+    for extension in extensions {
+        let sidecar = view.sibling(format!("{stem}.{extension}").into());
+        if sidecar.kind()?.is_some() {
+            return Err(laravel::Error::msg(format!(
+                "destination sidecar already exists: {}",
+                sidecar.path.display()
+            )));
         }
     }
     Ok(())
@@ -423,19 +445,35 @@ impl Make {
             if self.test || options.with.test {
                 files.push(view_test(&project, &base, config, &name, &view)?);
             }
+            let mut plan = bind_files(&project, files)?;
             if kind == MakeFormat::Mfc {
-                let directory = project.entry(&path.decorated, true)?;
-                directory.create_directory()?;
-                files.push((view, stub(&project, "mfc.blade.html", STATIC_VIEW)?));
+                let template = stub(&project, "mfc.blade.html", STATIC_VIEW)?;
+                let mut modules = Vec::new();
                 if self.js || options.with.js {
-                    files.push((path.multi("js"), stub(&project, "component.js", JS)?));
+                    modules.push(("js", stub(&project, "component.js", JS)?));
                 }
                 if self.css || options.with.css {
-                    files.push((path.multi("css"), stub(&project, "component.css", CSS)?));
+                    modules.push(("css", stub(&project, "component.css", CSS)?));
                 }
+                let directory = project.entry(&path.decorated, true)?.open_directory(true)?;
+                // A failed attempt can leave an empty directory. Reuse it,
+                // but never adopt files left by the user or another command.
+                directory.check_empty()?;
+                let view = directory.child(format!("{}.blade.html", path.stem).into());
+                for (extension, contents) in modules {
+                    plan.push((
+                        view.sibling(format!("{}.{extension}", path.stem).into()),
+                        contents,
+                    ));
+                }
+                plan.push((view, template));
             } else {
-                files.push((view, stub(&project, "sfc.blade.html", STATIC_VIEW)?));
+                let entry = project.entry(&view, true)?;
+                let decorated = format!("{prefix}{}", path.stem);
+                check_sidecars(&entry, &decorated, &["test.rs"])?;
+                plan.push((entry, stub(&project, "sfc.blade.html", STATIC_VIEW)?));
             }
+            return write_entries(plan, false, console);
         }
         write_project_files(&project, files, false, console)
     }
@@ -466,9 +504,6 @@ pub(super) fn convert(command: Convert, console: &mut Console) -> Result<()> {
     if (single && command.sfc) || (!single && command.mfc) {
         return Err(laravel::Error::msg("component is already in the target format"));
     }
-    let entry = project.entry(view, false)?;
-    let mut contents = entry.require_text()?;
-
     // Use the logical name for the destination. For an index or repeated-leaf
     // view the source is nested one level deeper; simply replacing its suffix
     // would give the converted component a different public name.
@@ -495,41 +530,35 @@ pub(super) fn convert(command: Convert, console: &mut Console) -> Result<()> {
         |emoji| if emoji { "⚡" } else { "" },
     );
     let target = ViewPaths::new(&parent, &name.leaf.slug, prefix);
-    let cleanup = if single {
+    let source_directory = if single {
         None
     } else {
-        Some(project.entry(source_dir, false)?)
+        Some(project.entry(source_dir, false)?.open_directory(false)?)
     };
+    let entry = if let Some(directory) = &source_directory {
+        directory.child(format!("{source_stem}.blade.html").into())
+    } else {
+        project.entry(view, false)?
+    };
+    let (mut contents, source) = entry.require_text_snapshot()?;
     let sibling = |extension: &str| entry.sibling(format!("{source_stem}.{extension}").into());
-    let mut files = Vec::new();
+    let mut plan = Vec::new();
     let mut sidecars = Vec::new();
     let extensions = ["js", "css", "global.css"];
     let tags = [("script", ""), ("style", ""), ("style", " global")];
-    let target_view = if single {
-        target.multi("blade.html")
+    let (target_view, target_stem) = if single {
+        (target.multi("blade.html"), target.stem.clone())
     } else {
-        target.single("blade.html")
+        (target.single("blade.html"), format!("{prefix}{}", target.stem))
     };
+    let mut modules_to_write = Vec::new();
     if single {
-        let target_entry = project.entry(&target_view, true)?;
-        for extension in extensions.into_iter().chain(["test.rs"]) {
-            let sidecar = target.multi(extension);
-            let name = sidecar
-                .file_name()
-                .ok_or_else(|| laravel::Error::msg("invalid sidecar name"))?;
-            if target_entry.sibling(name.into()).kind()?.is_some() {
-                return Err(laravel::Error::msg(format!(
-                    "destination sidecar already exists: {}",
-                    sidecar.display()
-                )));
-            }
-        }
         let (body, modules) =
             crate::view_sources::split_for_conversion(&contents).map_err(laravel::Error::msg)?;
-        files.push((target_view.clone(), body));
+        contents = body;
         for (extension, module) in extensions.into_iter().zip(modules) {
             if let Some(module) = module {
-                files.push((target.multi(extension), module));
+                modules_to_write.push((extension, module));
             }
         }
     } else {
@@ -541,15 +570,14 @@ pub(super) fn convert(command: Convert, console: &mut Console) -> Result<()> {
             ));
         }
         for (extension, (tag, attrs)) in extensions.into_iter().zip(tags) {
-            let path = sibling(extension);
-            if let Some(body) = path.read_text()? {
+            if let Some((body, snapshot)) = sibling(extension).read_text_snapshot()? {
                 if body.to_ascii_lowercase().contains(&format!("</{tag}>")) {
                     return Err(laravel::Error::msg(format!(
                         "cannot inline a literal closing {tag} tag"
                     )));
                 }
                 contents.push_str(&format!("\n<{tag}{attrs}>\n{body}\n</{tag}>\n"));
-                sidecars.push(path);
+                sidecars.push(snapshot);
             }
         }
         // Confirm that the runtime would recognize each appended module.
@@ -560,30 +588,40 @@ pub(super) fn convert(command: Convert, console: &mut Console) -> Result<()> {
                 "view contains ambiguous inline component modules",
             ));
         }
-        files.push((target_view.clone(), contents));
     }
-    let previous_test = sibling("test.rs");
-    if let Some(test) = previous_test.read_text()? {
-        let path = if single {
-            target.multi("test.rs")
-        } else {
-            target.single("test.rs")
-        };
-        files.push((path, test));
-        sidecars.push(previous_test);
+    if let Some((test, snapshot)) = sibling("test.rs").read_text_snapshot()? {
+        modules_to_write.push(("test.rs", test));
+        sidecars.push(snapshot);
     }
     let test_path = name.test_path(&base);
     if command.test && !present(&test_path) {
-        files.push(view_test(&project, &base, config, &name, &target_view)?);
+        let (path, test) = view_test(&project, &base, config, &name, &target_view)?;
+        plan.push((project.entry(&path, true)?, test));
     }
-    write_project_files(&project, files, false, console)?;
+    // Bind exactly once. Sidecar checks and all installs in this destination
+    // use the parent descriptor from this entry, even if its path is moved.
+    let target_entry = project.entry(&target_view, true)?;
+    let reserved: &[_] = if single {
+        &["js", "css", "global.css", "test.rs"]
+    } else {
+        &["test.rs"]
+    };
+    check_sidecars(&target_entry, &target_stem, reserved)?;
+    for (extension, body) in modules_to_write {
+        plan.push((
+            target_entry.sibling(format!("{target_stem}.{extension}").into()),
+            body,
+        ));
+    }
+    plan.push((target_entry, contents));
+    write_entries(plan, false, console)?;
     for sidecar in sidecars {
-        sidecar.remove(AtFlags::empty())?;
+        sidecar.cleanup(console)?;
     }
-    entry.remove(AtFlags::empty())?;
-    if let Some(directory) = cleanup {
-        // Leave unrecognized files in place rather than deleting user work.
-        let _ = directory.remove(AtFlags::REMOVEDIR);
+    source.cleanup(console)?;
+    if let Some(directory) = source_directory {
+        // Leave replacements and unrecognized files in place.
+        let _ = directory.remove_if_empty();
     }
     Ok(())
 }

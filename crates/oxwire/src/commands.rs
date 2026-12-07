@@ -221,18 +221,21 @@ impl Convert {
         let view = scaffold::relative_string(&base, &view_file)?;
         let project = Project::open(&base)?;
         let source_file = project.entry(&source_file, false)?;
-        let source = source_file.require_text()?;
+        let (mut source, snapshot) = source_file.require_text_snapshot()?;
         let argument = template_argument(&source, &name.leaf)?;
-        let view_entry;
-        let (replacement, create_view) = match (to, argument.inline) {
+        let (replacement, create_view, cleanup) = match (to, argument.inline) {
             (Format::Inline, false) if argument.value == view => {
-                view_entry = project.entry(&view_file, false)?;
-                let template = view_entry.require_text()?;
-                (format!("template = {template:?}"), None)
+                let view_entry = project.entry(&view_file, false)?;
+                let (template, snapshot) = view_entry.require_text_snapshot()?;
+                (format!("template = {template:?}"), None, Some(snapshot))
             }
             (Format::Separate, true) => {
-                view_entry = project.entry(&view_file, true)?;
-                (format!("template_file = {view:?}"), Some(argument.value))
+                let view_entry = project.entry(&view_file, true)?;
+                (
+                    format!("template_file = {view:?}"),
+                    Some((view_entry, argument.value)),
+                    None,
+                )
             }
             _ => {
                 return Err(laravel::Error::msg(
@@ -240,19 +243,21 @@ impl Convert {
                 ));
             }
         };
-        let mut next = source;
-        next.replace_range(argument.range, &replacement);
-        if let Some(template) = &create_view {
-            view_entry.write(template.as_bytes(), false)?;
-        }
-        if let Err(error) = source_file.write(next.as_bytes(), true) {
-            if create_view.is_some() {
-                let _ = view_entry.remove(rustix::fs::AtFlags::empty());
+        source.replace_range(argument.range, &replacement);
+        #[cfg(test)]
+        project_fs::test_hook::before_install();
+
+        let created = create_view
+            .map(|(entry, template)| entry.write(template.as_bytes(), false))
+            .transpose()?;
+        if let Err(error) = snapshot.replace(source.as_bytes()) {
+            if let Some(created) = created {
+                let _ = created.remove_if_current();
             }
             return Err(error);
         }
-        if matches!(to, Format::Inline) {
-            view_entry.remove(rustix::fs::AtFlags::empty())?;
+        if let Some(cleanup) = cleanup {
+            cleanup.cleanup(console)?;
         }
         console.info(format!("Converted {}", name.public));
         Ok(())
@@ -512,6 +517,177 @@ struct ExternalCard {}
         Ok(())
     }
 
+    fn race_test_app(base: PathBuf) -> Application {
+        Application::configure()
+            .replace_env(Env::default())
+            .with_env("APP_ENV", "testing")
+            .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+            .with_config(move |config, _| config.app.base_path.clone_from(&base))
+            .with_providers(|providers| {
+                providers.add(crate::OxwireServiceProvider::default());
+            })
+            .create()
+    }
+
+    #[tokio::test]
+    async fn mfc_commands_install_into_the_checked_directory() -> Result<()> {
+        use project_fs::test_hook::BEFORE_INSTALL;
+        use std::fs;
+
+        let base = tempfile_path();
+        let root = base.0.join("resources/views/components");
+        fs::create_dir_all(&root)?;
+        let app = race_test_app(base.0.clone());
+        for (name, command) in [
+            ("make-card", "oxwire:make make-card --mfc --js --emoji=false"),
+            ("convert-card", "oxwire:convert convert-card --mfc"),
+        ] {
+            if name == "convert-card" {
+                fs::write(root.join("convert-card.blade.html"), "<div>Original</div>")?;
+            }
+            let target = root.join(name);
+            let held = root.join(format!("{name}-held"));
+            let (target_in_hook, held_in_hook) = (target.clone(), held.clone());
+            BEFORE_INSTALL.set(Some(Box::new(move || {
+                fs::rename(&target_in_hook, &held_in_hook).unwrap();
+                fs::create_dir(&target_in_hook).unwrap();
+                fs::write(target_in_hook.join(format!("{name}.css")), "unchecked").unwrap();
+            })));
+            app.command(command).await.assert_successful();
+            assert!(held.join(format!("{name}.blade.html")).is_file());
+            assert!(!target.join(format!("{name}.blade.html")).exists());
+            assert_eq!(
+                fs::read_to_string(target.join(format!("{name}.css")))?,
+                "unchecked"
+            );
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn view_conversion_preserves_replaced_sources_and_sidecars() -> Result<()> {
+        use project_fs::test_hook::BEFORE_INSTALL;
+        use std::fs;
+
+        let base = tempfile_path();
+        let root = base.0.join("resources/views/components");
+        let dir = root.join("card");
+        fs::create_dir_all(&dir)?;
+        let files = [
+            ("card.blade.html", "<div>Original</div>"),
+            ("card.js", "// original script"),
+            ("card.test.rs", "// original test"),
+        ];
+        for (name, contents) in files {
+            fs::write(dir.join(name), contents)?;
+        }
+        let hook_dir = dir.clone();
+        BEFORE_INSTALL.set(Some(Box::new(move || {
+            for (name, _) in files {
+                fs::remove_file(hook_dir.join(name)).unwrap();
+                fs::write(hook_dir.join(name), "replacement").unwrap();
+            }
+        })));
+        race_test_app(base.0.clone())
+            .command("oxwire:convert card --sfc")
+            .await
+            .assert_successful()
+            .assert_error_output_contains("Skipped cleanup because the source changed");
+        for (name, _) in files {
+            assert_eq!(fs::read_to_string(dir.join(name))?, "replacement");
+        }
+        let converted = fs::read_to_string(root.join("card.blade.html"))?;
+        assert!(converted.contains("<div>Original</div>"));
+        assert!(converted.contains("// original script"));
+        assert_eq!(fs::read_to_string(root.join("card.test.rs"))?, "// original test");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn class_conversion_preserves_a_replaced_view_and_refuses_a_replaced_class() -> Result<()> {
+        use project_fs::test_hook::BEFORE_INSTALL;
+        use std::fs;
+
+        let base = tempfile_path();
+        let app = race_test_app(base.0.clone());
+        app.command("oxwire:make card --class").await.assert_successful();
+        let view = base.0.join("resources/views/livewire/card.blade.html");
+        let source = base.0.join("src/components/card.rs");
+        fs::write(&view, "<div>Original</div>")?;
+        let hook_view = view.clone();
+        BEFORE_INSTALL.set(Some(Box::new(move || {
+            fs::remove_file(&hook_view).unwrap();
+            fs::write(hook_view, "<div>Replacement</div>").unwrap();
+        })));
+        app.command("oxwire:convert card --to inline")
+            .await
+            .assert_successful()
+            .assert_error_output_contains("Skipped cleanup because the source changed");
+        assert_eq!(fs::read_to_string(&view)?, "<div>Replacement</div>");
+        assert!(fs::read_to_string(&source)?.contains("<div>Original</div>"));
+
+        fs::remove_file(&view)?;
+        let hook_source = source.clone();
+        BEFORE_INSTALL.set(Some(Box::new(move || {
+            fs::remove_file(&hook_source).unwrap();
+            fs::write(hook_source, "// replacement").unwrap();
+        })));
+        app.command("oxwire:convert card --to separate")
+            .await
+            .assert_failed()
+            .assert_error_output_contains("source changed");
+        assert_eq!(fs::read_to_string(&source)?, "// replacement");
+        assert!(!view.exists());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn sfc_commands_do_not_adopt_destination_tests() -> Result<()> {
+        use std::fs;
+
+        let base = tempfile_path();
+        let root = base.0.join("resources/views/components");
+        fs::create_dir_all(root.join("card"))?;
+        let sidecar = root.join("card.test.rs");
+        fs::write(&sidecar, "// unrelated test")?;
+        let app = race_test_app(base.0.clone());
+        app.command("oxwire:make card --emoji=false")
+            .await
+            .assert_failed()
+            .assert_error_output_contains("destination sidecar already exists");
+        let source = root.join("card/card.blade.html");
+        fs::write(&source, "<div>Original</div>")?;
+        app.command("oxwire:convert card --sfc")
+            .await
+            .assert_failed()
+            .assert_error_output_contains("destination sidecar already exists");
+        assert!(source.is_file());
+        assert!(!root.join("card.blade.html").exists());
+        assert_eq!(fs::read_to_string(sidecar)?, "// unrelated test");
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn failed_mfc_creation_can_be_retried() -> Result<()> {
+        use std::fs;
+
+        let base = tempfile_path();
+        let root = base.0.join("resources/views/components");
+        let test = base.0.join("tests/card.rs");
+        fs::create_dir_all(test.parent().unwrap())?;
+        fs::write(&test, "// existing")?;
+        let app = race_test_app(base.0.clone());
+        let command = "oxwire:make card --mfc --test --emoji=false";
+        app.command(command).await.assert_failed();
+        assert_eq!(fs::read_to_string(&test)?, "// existing");
+        assert!(!root.join("card/card.blade.html").exists());
+        fs::remove_file(&test)?;
+        app.command(command).await.assert_successful();
+        assert!(root.join("card/card.blade.html").is_file());
+        assert!(test.is_file());
+        Ok(())
+    }
+
     #[cfg(target_os = "linux")]
     #[tokio::test]
     async fn console_conversion_rejects_non_regular_sources_and_sidecars() -> Result<()> {
@@ -570,14 +746,16 @@ struct ExternalCard {}
         let project = Project::open(&directory.0)?;
         let create = project.entry(&parent.join("create"), false)?;
         let replace = project.entry(&parent.join("replace"), false)?;
-        let remove = project.entry(&parent.join("remove"), false)?;
+        let (_, remove) = project
+            .entry(&parent.join("remove"), false)?
+            .require_text_snapshot()?;
         let moved = directory.0.join("moved");
         fs::rename(&parent, &moved)?;
         symlink(&outside.0, &parent)?;
         assert!(project.entry(&parent.join("create"), true).is_err());
         create.write(b"created", false)?;
         replace.write(b"replaced", true)?;
-        remove.remove(rustix::fs::AtFlags::empty())?;
+        assert!(remove.remove_if_current()?);
         assert_eq!(fs::read(moved.join("replace"))?, b"replaced");
         assert_eq!(fs::read(moved.join("create"))?, b"created");
         assert!(!moved.join("remove").exists());
