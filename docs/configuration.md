@@ -201,12 +201,12 @@ them. Oxwire does not remove any header your application has set.
 
 | Livewire key | Livewire 4.4.11 default | Oxwire equivalent |
 | --- | --- | --- |
-| `disk` | `LIVEWIRE_TEMPORARY_FILE_UPLOAD_DISK`, falling back to Laravel's default disk | `disk: None` uses Laravel's default. To use an environment override, read it when configuring your app. Uploads require a private local or S3 disk. |
+| `disk` | `LIVEWIRE_TEMPORARY_FILE_UPLOAD_DISK`, falling back to Laravel's default disk | `disk: None` uses Laravel's default. Set `LIVEWIRE_TEMPORARY_FILE_UPLOAD_DISK` or override the field in your configuration hook. Uploads require a private local or S3 disk. |
 | `directory` | `livewire-tmp` | `directory` defaults to `oxwire-tmp`. Keep it dedicated to temporary uploads. |
 | `rules` | `required\|file\|max:12288` for each file | Assign a typed `Vec<UploadRule>` to replace the defaults. The default 12 MiB size check can be replaced. Required multipart parts must still be files, and rules on a component field remain additive. |
 | `middleware` | Laravel web middleware plus `throttle:60,1` | The default is web middleware plus `requests_per_minute: 60` per IP. `OxwireServiceProvider::upload_middleware` replaces the throttle with app middleware without removing the web or signed-upload checks. Local multipart only. |
 | `preview_mimes` | `png, gif, bmp, svg, wav, mp4, mov, avi, wmv, mp3, m4a, jpg, jpeg, mpga, webp, wma` | Same default list. Entries match detected extensions, not the name or MIME type supplied by the browser. The set of formats recognized by Laravel for Rust's detector can differ. |
-| `max_upload_time` | `5` minutes to use a signed upload URL | `max_upload_time`, also 5 minutes (including when set to zero). Independent of the one-day file reference lifetime. |
+| `max_upload_time` | `5` minutes to use a signed upload URL | `max_upload_time`, also defaults to 5 minutes (zero falls back to 5). Independent of the one-day file reference lifetime. |
 | `cleanup` | `true`, deleting local temporary files older than 24 hours on finish | `true`, sweeping managed local files after a successful finish at most once per minute per app instance. The console cleanup command also respects this flag. S3 uses bucket lifecycle rules. |
 
 These keys are fields on `OxwireConfig::temporary_file_upload`. Oxwire
@@ -214,8 +214,7 @@ also sets `max_direct_bytes` to 12 MiB by default, an independent cap on
 the bytes it reads back from a staging object when validating a direct upload.
 
 Livewire's `navigate` table is flat here. Legacy model binding is an explicit
-wrapper. Global component locations, a default placeholder, automatic morph
-markers and smart wire keys are not configurable.
+wrapper. Automatic morph markers and compiler-generated smart wire keys are not available in the pinned Oxblade version. Use explicit keys and markers where required.
 
 ## Tokio runtime and render capacity
 
@@ -282,3 +281,52 @@ a hook that does not yield. It rejects the response when control returns.
 Use a plain `#[test]` and wrap the test body with
 `oxwire::test::run(async { /* boot and exercise the app */ })`. It builds a
 supported runtime and drives the test from a spawned request task.
+
+## Console scaffolds
+
+Run the following through your app's Laravel console. Here `cargo run --`
+passes each command to the app.
+
+```shellscript
+cargo run -- make:oxwire status-card
+cargo run -- oxwire:make pages::reports.summary --mfc --js --css --test
+cargo run -- oxwire:convert pages::reports.summary --sfc
+cargo run -- make:oxwire summary-total --class --test
+```
+
+By default, the generator makes a single-file Blade component under the first
+configured component location. For namespaced components it uses that
+namespace's root. `--emoji=false` drops the lightning prefix. `--mfc` creates a
+same-stem view directory and can add JS and CSS sidecars. Use `--test` on an
+existing scaffold to add its smoke test without rewriting it. For
+`--class` include the generated Rust module in the app. Use `--inline`
+to embed a compiled component's view rather than creating a separate file.
+
+| Field | Default | Use |
+| --- | --- | --- |
+| `oxwire.make_command.kind` | `MakeFormat::Sfc` | Generator format. Livewire calls this key `type`. |
+| `oxwire.make_command.emoji` | `true` | Lightning prefix for generated view-first components. |
+| `oxwire.make_command.with.js`, `.css`, `.test` | All `false` | Optional JS and CSS sidecars for multi-file components and optional Cargo test. |
+| `oxwire.class_path` | `src/components` | Root for compiled Rust component scaffolds. |
+| `oxwire.class_view_path` | `resources/views/livewire` | Filesystem path for compiled component view scaffolds. Separate from the `view_path` lookup prefix. |
+
+`oxwire:convert` toggles between view-first formats unless you pass `--sfc` or
+`--mfc`. It keeps the lightning prefix unless you override it, moves component
+modules and adjacent test files, and leaves unrelated files alone.
+`--to inline` and `--to separate` switch the view declaration of native Rust
+scaffolds without translating their Rust logic.
+
+- `oxwire:form signup` writes a Rust form. `oxwire:attribute track-updates`
+  writes a native lifecycle feature that you can attach with
+  `#[oxwire::component(features(TrackUpdates))]`.
+- `oxwire:layout` writes the configured component layout. Pass `--stub compact`
+  to select `stubs/oxwire/compact/layout.blade.html`.
+- `oxwire:stubs` exports the templates under `stubs/oxwire` for customization.
+- `oxwire:config` writes `config/oxwire.rs`. Include it as a module in your
+  application so Laravel registers its config section.
+- `oxwire:publish` writes the config and pagination views. Use `--config`,
+  `--pagination` or `--assets` to publish only that group.
+
+Publishers, layout, form and feature generators preserve existing files unless
+you pass `--force`. Conversion refuses ambiguous source names and existing
+destinations. It never translates PHP classes into Rust.

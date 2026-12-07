@@ -152,7 +152,7 @@ pub fn has_livewire_header(request: &laravel::http::Request) -> bool {
     request.headers().contains_key("x-livewire")
 }
 
-pub use config::{BindMode, OxwireConfig};
+pub use config::{BindMode, MakeCommand, MakeFormat, MakeWith, OxwireConfig};
 /// Recommended starting allowance for opt-in Blade work metering.
 ///
 /// ```

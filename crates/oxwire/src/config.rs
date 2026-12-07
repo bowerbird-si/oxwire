@@ -1,6 +1,62 @@
 use std::{collections::BTreeMap, path::PathBuf};
 
+use laravel::console::clap;
+
 use crate::Limits;
+
+/// Default format for `make:oxwire`.
+///
+/// For example, set `config.make_command.kind = MakeFormat::Mfc` for directories.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum)]
+pub enum MakeFormat {
+    /// Single-file Blade component (the default).
+    #[default]
+    Sfc,
+    /// Multi-file Blade component with optional JS and CSS sidecars.
+    Mfc,
+    /// Compiled Rust component with a separate Blade template.
+    Class,
+}
+
+/// Optional files created by the generator.
+///
+/// For example, set `config.make_command.with.test = true` to always emit a smoke test.
+#[derive(Clone, Debug, Default)]
+pub struct MakeWith {
+    /// Generate JavaScript for multi-file components.
+    pub js: bool,
+    /// Generate a stylesheet for multi-file components.
+    pub css: bool,
+    /// Generate a Rust smoke test.
+    pub test: bool,
+}
+
+/// Defaults for `make:oxwire`.
+///
+/// ```
+/// let options = oxwire::MakeCommand::default();
+/// assert!(options.emoji);
+/// assert!(!options.with.test);
+/// ```
+#[derive(Clone, Debug)]
+pub struct MakeCommand {
+    /// Default component type. Rust uses `kind` for Livewire's `type` key.
+    pub kind: MakeFormat,
+    /// Prefix view-first sources with a lightning bolt.
+    pub emoji: bool,
+    /// Additional generated files.
+    pub with: MakeWith,
+}
+
+impl Default for MakeCommand {
+    fn default() -> Self {
+        Self {
+            kind: MakeFormat::Sfc,
+            emoji: true,
+            with: MakeWith::default(),
+        }
+    }
+}
 
 /// The Oxwire configuration section, registered by [`crate::OxwireServiceProvider`].
 ///
@@ -39,6 +95,12 @@ pub struct OxwireConfig {
     pub component_view_bindings: BTreeMap<String, String>,
     /// Global named Blade skeleton used when a lazy component has no placeholder of its own.
     pub component_placeholder: Option<String>,
+    /// Defaults for `make:oxwire`, e.g. `config.make_command.with.test = true`.
+    pub make_command: MakeCommand,
+    /// Rust component source root, relative to the application or an absolute path inside it.
+    pub class_path: PathBuf,
+    /// Blade template root for generated Rust components.
+    pub class_view_path: PathBuf,
     /// Default layout for full-page components, e.g. `"layouts::app"`.
     pub component_layout: String,
     /// Deployment release identifier. Change it to expire old snapshots.
@@ -124,6 +186,9 @@ impl Default for OxwireConfig {
             component_aliases: BTreeMap::new(),
             component_view_bindings: BTreeMap::new(),
             component_placeholder: None,
+            make_command: MakeCommand::default(),
+            class_path: "src/components".into(),
+            class_view_path: "resources/views/livewire".into(),
             component_layout: "layouts::app".into(),
             release: "a".into(),
             timezone: "UTC".into(),
@@ -151,6 +216,18 @@ impl Default for OxwireConfig {
 }
 
 impl OxwireConfig {
+    /// Apply Laravel environment defaults before application overrides.
+    ///
+    /// For example, set `LIVEWIRE_TEMPORARY_FILE_UPLOAD_DISK` to a configured
+    /// private disk. An explicit assignment to `temporary_file_upload.disk` wins.
+    pub fn from_env(env: &laravel::config::Env) -> Self {
+        let mut config = Self::default();
+        config.temporary_file_upload.disk = env
+            .get::<String>("LIVEWIRE_TEMPORARY_FILE_UPLOAD_DISK")
+            .filter(|value| !value.is_empty());
+        config
+    }
+
     /// The configured update path pattern, before parameter substitution.
     ///
     /// ```

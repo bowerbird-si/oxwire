@@ -453,8 +453,8 @@ impl Runtime {
 }
 
 impl ServiceProvider for OxwireServiceProvider {
-    fn config(&self, config: &mut Config, _: &Env) {
-        config.set(OxwireConfig::default());
+    fn config(&self, config: &mut Config, env: &Env) {
+        config.set(OxwireConfig::from_env(env));
         oxblade_laravel::register_blade_extensions(config, extensions);
     }
 

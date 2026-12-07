@@ -54,6 +54,10 @@ jobs:
       - run: node conformance/driver/surface.mjs --check
       - run: composer install --working-dir=conformance/php --no-interaction --no-progress --prefer-dist
       - run: php conformance/php/island-render-hooks-oracle.php
+      - name: Record and compare native developer tooling
+        run: |
+          php conformance/php/devtools-oracle.php > "$RUNNER_TEMP/oxwire-devtools.json"
+          cmp conformance/native/devtools/wp7.json "$RUNNER_TEMP/oxwire-devtools.json"
       - name: Record and compare native PHP value codecs
         run: |
           for fixture in conformance/native/*.json; do

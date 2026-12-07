@@ -1,0 +1,27 @@
+{
+    "make": {
+        "type": "sfc",
+        "emoji": true,
+        "with": {
+            "js": false,
+            "css": false,
+            "test": false
+        }
+    },
+    "default_single": true,
+    "test_only": true,
+    "converted": {
+        "view": true,
+        "js": true,
+        "css": true,
+        "global_css": true,
+        "test": true
+    },
+    "round_trip": true,
+    "lazy": {
+        "pending": true,
+        "pending_amount": 0,
+        "eager": true,
+        "eager_amount": 6
+    }
+}

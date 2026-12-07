@@ -567,8 +567,9 @@ impl Counter {
   The `script`, `style` and `global_style` options accept explicit crate-relative companion paths.
   They are served as modules at `/oxwire/js/{name}.js` and
   `/oxwire/css/{name}.css` and announced with the `scriptModule` and `styleModule` effects. The component's Rust
-  code stays in Rust. `oxwire:make counter` generates the struct, the view and a test; `oxwire:convert` switches
-  between the inline-template and separate-file layouts.
+  code stays in Rust. `oxwire:make counter --class --test` generates the struct, view and a test.
+  The default generator format is a single-file Blade view. `oxwire:convert` switches between
+  the two view-first formats or between a Rust component's inline and separate template.
 - Every field is public state unless it is marked `#[wire(skip)]`: server-only, rebuilt from `Default` on each
   request, like Livewire's protected properties. The macro adds the matching `#[serde(skip)]`, so a skipped
   field never reaches the snapshot.
@@ -956,20 +957,9 @@ pub fn routes(r: &mut Router) {
 
 ### Component commands
 
-Run these commands through the application's Laravel console, for example
-`cargo run -- oxwire:make status-card`.
-
-- `oxwire:make status-card` creates `src/components/status_card.rs`,
-  `resources/views/oxwire/status-card.blade.html` and `tests/status_card.rs`.
-  Add the generated Rust module to your application. Pass `--inline` to embed the view instead.
-- `oxwire:form signup` generates a form with a sample validation rule.
-- `oxwire:layout dashboard` writes a layout with the component slot and Livewire assets.
-- `oxwire:stubs` exports the view and layout stubs to `stubs/oxwire/`.
-  Edit them to change what `oxwire:make` and `oxwire:layout` generate.
-- `oxwire:convert status-card --to inline` embeds the generated component's separate template.
-  `--to separate` extracts it again. Other attributes and the Rust component code stay in place.
-  The command does not overwrite an existing destination view or remove a custom template path.
-
+Run component generators and publishers through Laravel's console. See
+[console scaffolds](../docs/configuration.md#console-scaffolds) for formats,
+options and paths.
 
 ### Uploads, pagination, downloads and streaming
 
@@ -1202,7 +1192,9 @@ Every `config/livewire.php` key with a meaning on the server is available under 
 | `oxwire.component_placeholder` | string or none | none | The default lazy placeholder view. |
 | `oxwire.component_locations`, `oxwire.component_namespaces` | lists | Livewire's | Where view-based components and the `layouts` and `pages` namespaces are found. |
 | `oxwire.view_path` | string | `"oxwire"` | The view prefix of components without an explicit `view`. |
-| `oxwire.make_command` | table | `type = "sfc"`, `emoji = true`, `with = {js, css, test} = false` | Defaults of `oxwire:make`. |
+| `oxwire.make_command` | table | `kind = Sfc`, `emoji = true`, `with = {js, css, test} = false` | Defaults of `make:oxwire`. |
+| `oxwire.class_path` | path | `src/components` | Compiled component source scaffold root. |
+| `oxwire.class_view_path` | path | `resources/views/livewire` | Compiled component template scaffold root. |
 | `oxwire.temporary_file_upload.disk` | string | the default disk | |
 | `oxwire.temporary_file_upload.rules` | rules | `required`, `file`, `max_kilobytes(12288)` | Global upload rules, checked at ingress. |
 | `oxwire.temporary_file_upload.directory` | string | `"oxwire-tmp"` | Livewire's is `livewire-tmp`. |
@@ -1211,18 +1203,18 @@ Every `config/livewire.php` key with a meaning on the server is available under 
 | `oxwire.temporary_file_upload.max_upload_time` | minutes | `5` | The lifetime of the signed upload URL. |
 | `oxwire.temporary_file_upload.cleanup` | bool | `true` | Removes temporary files older than 24 hours. |
 | `oxwire.render_on_redirect` | bool | `false` | |
-| `oxwire.legacy_model_binding` | bool | `false` | |
+| Livewire `legacy_model_binding` | — | — | Opt in per property using the typed `LegacyModel` wrapper. |
 | `oxwire.inject_assets` | bool | `true` | Auto-injection of styles and scripts. |
 | `oxwire.navigate.show_progress_bar` | bool | `true` | |
 | `oxwire.navigate.progress_bar_color` | string | `"#2299dd"` | |
-| `oxwire.inject_morph_markers` | bool | `true` | |
-| `oxwire.smart_wire_keys` | bool | `true` | |
+| Livewire `inject_morph_markers` | — | — | Use explicit markers with the current Oxblade compiler. |
+| Livewire `smart_wire_keys` | — | — | Use explicit keys for dynamic loops. |
 | `oxwire.pagination_theme` | string | `"tailwind"` | `"tailwind"` or `"bootstrap"`. |
 | `oxwire.release` | string | `"a"` | Livewire's `release_token`. Part of `memo.release`. |
 | `oxwire.csp` | bool | `false` | Livewire's `csp_safe`. Serves `livewire.csp.min.js`. |
-| `oxwire.payload.max_size` | bytes | `1048576` (1 MiB) | |
-| `oxwire.payload.max_nesting_depth` | integer | `10` | Path segments. |
-| `oxwire.payload.max_calls` | integer | `50` | Calls per request. |
+| `oxwire.payload.max_body_bytes` | optional bytes | `1048576` (1 MiB) | Livewire's `max_size`. |
+| `oxwire.payload.max_path_depth` | optional integer | `10` | Path segments (Livewire's `max_nesting_depth`). |
+| `oxwire.payload.max_calls` | optional integer | `50` | Calls per component. |
 | `oxwire.payload.max_components` | integer | `200` | Components per request. |
 | `oxwire.bind` | `"off"`, `"session"` or `"strict"` | `"off"` | Oxwire only. [Decision 0006](decisions/0006-session-binding-opt-in.md). |
 | `oxwire.download.max_bytes` | bytes | 10 MB | Oxwire only. |

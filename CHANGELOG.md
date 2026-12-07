@@ -17,6 +17,11 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   and `script_tag_attributes: Default::default()` for the default asset behavior,
   or use `..Default::default()`.
 
+- **Breaking:** `oxwire:make` defaults to a single-file Blade component.
+  Use `--class --test` to scaffold compiled Rust behavior and a Cargo test.
+  Generated class views now default to `resources/views/livewire`. Use
+  `..Default::default()` for the new fields in exhaustive config literals.
+
 - Evaluated mount maps and attribute spreads accept declared props only.
   Move forwarded HTML attributes, keys and mount directives onto the
   component tag. Existing signed snapshots expire so they cannot replay

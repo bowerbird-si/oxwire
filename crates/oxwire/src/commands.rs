@@ -4,15 +4,13 @@ use laravel::console::{Commands, Console, clap};
 
 use crate::Result;
 
+mod scaffold;
+
 const VIEW: &str = "<div>\n    {{ title }}\n</div>\n";
 const LAYOUT: &str = "<!doctype html>\n<html lang=\"en\">\n<head>\n    <meta charset=\"utf-8\">\n    <title>Application</title>\n    @oxwireStyles\n</head>\n<body>\n    {!! slot !!}\n    @oxwireScripts\n</body>\n</html>\n";
 
 pub(crate) fn register(commands: &mut Commands) {
-    commands.add::<Make>();
-    commands.add::<Form>();
-    commands.add::<Layout>();
-    commands.add::<Stubs>();
-    commands.add::<Convert>();
+    scaffold::register(commands);
     commands.add::<PublishPagination>();
     commands.add::<PublishAssets>();
 }
@@ -50,22 +48,10 @@ impl Name {
             type_name,
         })
     }
-
-    fn component_file(&self) -> String {
-        format!("src/components/{}.rs", self.module)
-    }
-
-    fn view_file(&self) -> String {
-        format!("resources/views/oxwire/{}.blade.html", self.slug)
-    }
 }
 
 fn base() -> PathBuf {
     laravel::config().app.base_path.clone()
-}
-
-fn generated_attribute(name: &Name, template: &str) -> String {
-    format!("#[oxwire::component(name = {:?}, {template})]", name.slug)
 }
 
 async fn stub(base: &Path, name: &str, fallback: &str) -> Result<String> {
@@ -74,23 +60,6 @@ async fn stub(base: &Path, name: &str, fallback: &str) -> Result<String> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(fallback.to_owned()),
         Err(error) => Err(error.into()),
     }
-}
-
-fn component(name: &Name, template: &str) -> String {
-    format!(
-        "use oxwire::prelude::*;\n\n{}\n#[derive(Default, Serialize, Deserialize)]\npub struct {} {{\n    pub title: String,\n}}\n",
-        generated_attribute(name, template),
-        name.type_name,
-    )
-}
-
-fn test(name: &Name) -> String {
-    format!(
-        "#[path = \"../{}\"]\nmod component;\n\n#[test]\nfn is_registered() {{\n    assert_eq!(<component::{} as oxwire::Component>::NAME, {:?});\n}}\n",
-        name.component_file(),
-        name.type_name,
-        name.slug,
-    )
 }
 
 async fn write_new(path: &Path, contents: &[u8]) -> Result<()> {
@@ -103,7 +72,11 @@ async fn write_new(path: &Path, contents: &[u8]) -> Result<()> {
         .write(true)
         .open(path)
         .await?;
-    file.write_all(contents).await?;
+    if let Err(error) = file.write_all(contents).await {
+        drop(file);
+        let _ = tokio::fs::remove_file(path).await;
+        return Err(error.into());
+    }
     Ok(())
 }
 
@@ -292,131 +265,36 @@ struct PublishPagination;
 #[laravel::console::command]
 impl PublishPagination {
     async fn handle(self, console: &mut Console) -> Result<()> {
-        let directory = laravel::config()
-            .app
-            .resource_path("views/vendor/oxwire-pagination");
-        let files = [
-            (
-                "tailwind.blade.html",
-                include_str!("../assets/pagination/tailwind.blade.html"),
-            ),
-            (
-                "simple-tailwind.blade.html",
-                include_str!("../assets/pagination/simple-tailwind.blade.html"),
-            ),
-            (
-                "bootstrap.blade.html",
-                include_str!("../assets/pagination/bootstrap.blade.html"),
-            ),
-            (
-                "simple-bootstrap.blade.html",
-                include_str!("../assets/pagination/simple-bootstrap.blade.html"),
-            ),
-        ];
-        generate(
-            files
-                .into_iter()
-                .map(|(name, content)| (directory.join(name), content.into()))
-                .collect(),
-            console,
-        )
-        .await
+        scaffold::write_files(pagination_files(), false, console).await
     }
 }
 
-/// Generate an Oxwire component, its view, and a test.
-#[derive(clap::Parser)]
-#[command(name = "oxwire:make")]
-struct Make {
-    name: String,
-    /// Put the Blade template in the Rust attribute.
-    #[arg(long)]
-    inline: bool,
-}
-
-#[laravel::console::command]
-impl Make {
-    async fn handle(self, console: &mut Console) -> Result<()> {
-        let name = Name::parse(&self.name)?;
-        let base = base();
-        let view = name.view_file();
-        let template = stub(&base, "view.blade.html", VIEW).await?;
-        let arg = if self.inline {
-            format!("template = {template:?}")
-        } else {
-            format!("template_file = {view:?}")
-        };
-        let mut files = vec![
-            (base.join(name.component_file()), component(&name, &arg)),
-            (base.join(format!("tests/{}.rs", name.module)), test(&name)),
-        ];
-        if !self.inline {
-            files.push((base.join(view), template));
-        }
-        generate(files, console).await
-    }
-}
-
-/// Generate a component form with an example validation rule.
-#[derive(clap::Parser)]
-#[command(name = "oxwire:form")]
-struct Form {
-    name: String,
-}
-
-#[laravel::console::command]
-impl Form {
-    async fn handle(self, console: &mut Console) -> Result<()> {
-        let name = Name::parse(&self.name)?;
-        let source = format!(
-            "use oxwire::prelude::*;\n\n#[derive(Default, Serialize, Deserialize, Wire, oxwire::Rules)]\npub struct {} {{\n    #[rules(required)]\n    pub title: String,\n}}\n",
-            name.type_name,
-        );
-        generate(
-            vec![(base().join(format!("src/forms/{}.rs", name.module)), source)],
-            console,
-        )
-        .await
-    }
-}
-
-/// Generate the Blade layout for page components.
-#[derive(clap::Parser)]
-#[command(name = "oxwire:layout")]
-struct Layout {
-    #[arg(default_value = "app")]
-    name: String,
-}
-
-#[laravel::console::command]
-impl Layout {
-    async fn handle(self, console: &mut Console) -> Result<()> {
-        let name = Name::parse(&self.name)?;
-        let base = base();
-        let path = base.join(format!("resources/views/layouts/{}.blade.html", name.slug));
-        let layout = stub(&base, "layout.blade.html", LAYOUT).await?;
-        generate(vec![(path, layout)], console).await
-    }
-}
-
-/// Export the view and layout scaffold templates.
-#[derive(clap::Parser)]
-#[command(name = "oxwire:stubs")]
-struct Stubs;
-
-#[laravel::console::command]
-impl Stubs {
-    async fn handle(self, console: &mut Console) -> Result<()> {
-        let base = base().join("stubs/oxwire");
-        generate(
-            vec![
-                (base.join("view.blade.html"), VIEW.into()),
-                (base.join("layout.blade.html"), LAYOUT.into()),
-            ],
-            console,
-        )
-        .await
-    }
+fn pagination_files() -> Vec<(PathBuf, String)> {
+    let directory = laravel::config()
+        .app
+        .resource_path("views/vendor/oxwire-pagination");
+    let files = [
+        (
+            "tailwind.blade.html",
+            include_str!("../assets/pagination/tailwind.blade.html"),
+        ),
+        (
+            "simple-tailwind.blade.html",
+            include_str!("../assets/pagination/simple-tailwind.blade.html"),
+        ),
+        (
+            "bootstrap.blade.html",
+            include_str!("../assets/pagination/bootstrap.blade.html"),
+        ),
+        (
+            "simple-bootstrap.blade.html",
+            include_str!("../assets/pagination/simple-bootstrap.blade.html"),
+        ),
+    ];
+    files
+        .into_iter()
+        .map(|(name, content)| (directory.join(name), content.into()))
+        .collect()
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -431,28 +309,40 @@ enum Format {
 struct Convert {
     name: String,
     #[arg(long)]
-    to: Format,
+    to: Option<Format>,
+    #[arg(long, conflicts_with_all = ["sfc", "to"])]
+    mfc: bool,
+    #[arg(long, conflicts_with = "to")]
+    sfc: bool,
+    #[arg(long)]
+    emoji: Option<bool>,
+    #[arg(long)]
+    test: bool,
 }
 
 #[laravel::console::command]
 impl Convert {
     async fn handle(self, console: &mut Console) -> Result<()> {
-        let name = Name::parse(&self.name)?;
-        let view = name.view_file();
+        let Some(to) = self.to else {
+            return scaffold::convert(self, console).await;
+        };
+        let name = scaffold::ComponentName::parse(&self.name)?;
         let base = base();
-        let source_file = base.join(name.component_file());
+        let app_config = laravel::config();
+        let config = app_config.section::<crate::OxwireConfig>();
+        let source_file = name.class_source(&base, config);
+        let view_file = name.class_view(&base, config);
+        let view = scaffold::relative_string(&base, &view_file)?;
+        scaffold::check_path(&source_file)?;
+        scaffold::check_path(&view_file)?;
         let source = tokio::fs::read_to_string(&source_file).await?;
-        let view_file = base.join(&view);
-        let argument = template_argument(&source, &name)?;
-        let replacement = match (self.to, argument.inline) {
+        let argument = template_argument(&source, &name.leaf)?;
+        let (replacement, create_view) = match (to, argument.inline) {
             (Format::Inline, false) if argument.value == view => {
                 let template = tokio::fs::read_to_string(&view_file).await?;
-                format!("template = {template:?}")
+                (format!("template = {template:?}"), None)
             }
-            (Format::Separate, true) => {
-                write_new(&view_file, argument.value.as_bytes()).await?;
-                format!("template_file = {view:?}")
-            }
+            (Format::Separate, true) => (format!("template_file = {view:?}"), Some(argument.value)),
             _ => {
                 return Err(laravel::Error::msg(
                     "the component already uses this layout or has a custom file path",
@@ -463,14 +353,23 @@ impl Convert {
         next.replace_range(argument.range, &replacement);
         let scratch = source_file.with_extension(laravel::str::random(32));
         write_new(&scratch, next.as_bytes()).await?;
+        if let Some(template) = &create_view
+            && let Err(error) = write_new(&view_file, template.as_bytes()).await
+        {
+            let _ = tokio::fs::remove_file(&scratch).await;
+            return Err(error);
+        }
         if let Err(error) = tokio::fs::rename(&scratch, &source_file).await {
             let _ = tokio::fs::remove_file(&scratch).await;
+            if create_view.is_some() {
+                let _ = tokio::fs::remove_file(&view_file).await;
+            }
             return Err(error.into());
         }
-        if matches!(self.to, Format::Inline) {
+        if matches!(to, Format::Inline) {
             tokio::fs::remove_file(&view_file).await?;
         }
-        console.info(format!("Converted {}", name.slug));
+        console.info(format!("Converted {}", name.public));
         Ok(())
     }
 }
@@ -587,6 +486,184 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn view_first_command_shapes_match_the_native_oracle() -> Result<()> {
+        let directory = tempfile_path();
+        let base = directory.0.clone();
+        let app = Application::configure()
+            .replace_env(Env::default())
+            .with_env("APP_ENV", "testing")
+            .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+            .with_config(move |config, _| {
+                config.app.base_path.clone_from(&base);
+                let oxwire = config.section_mut::<crate::OxwireConfig>();
+                oxwire
+                    .component_namespaces
+                    .insert("examples".into(), "custom/components".into());
+                oxwire.component_layout = "examples::layouts.shell".into();
+            })
+            .with_providers(|providers| {
+                providers.add(crate::OxwireServiceProvider::default());
+            })
+            .create();
+        let native: serde_json::Value =
+            serde_json::from_str(include_str!("../../../conformance/native/devtools/wp7.json"))?;
+        let root = directory.0.join("custom/components");
+        let single = root.join("⚡status-card.blade.html");
+        let sidecar_test = root.join("⚡status-card.test.rs");
+        let cargo_tests = directory.0.join("tests");
+        let multi = root.join("⚡status-card");
+        let defaults = &app.config().section::<crate::OxwireConfig>().make_command;
+        assert_eq!(
+            native["make"],
+            serde_json::json!({
+                "type": format!("{:?}", defaults.kind).to_ascii_lowercase(),
+                "emoji": defaults.emoji,
+                "with": { "js": defaults.with.js, "css": defaults.with.css, "test": defaults.with.test },
+            })
+        );
+        app.command("make:oxwire examples::StatusCard")
+            .await
+            .assert_successful();
+        assert_eq!(native["default_single"], single.is_file());
+        assert!(!cargo_tests.exists());
+        let content = "<div>Example</div>
+@placeholder
+<div>Waiting</div>
+@endplaceholder
+<script>
+console.log('example');
+</script>
+<style>
+div { color: red; }
+</style>
+<style global>
+body { color: black; }
+</style>
+";
+        tokio::fs::write(&single, content).await?;
+        app.command("oxwire:make examples::status-card --test")
+            .await
+            .assert_successful();
+        assert_eq!(
+            native["test_only"],
+            tokio::fs::read_dir(&cargo_tests)
+                .await?
+                .next_entry()
+                .await?
+                .is_some()
+        );
+        assert_eq!(tokio::fs::read_to_string(&single).await?, content);
+
+        tokio::fs::write(
+            &sidecar_test,
+            "// Synthetic adjacent test
+",
+        )
+        .await?;
+        app.command("oxwire:convert examples::status-card --mfc")
+            .await
+            .assert_successful();
+        assert!(!single.exists());
+        for (key, suffix) in [
+            ("view", "blade.html"),
+            ("js", "js"),
+            ("css", "css"),
+            ("global_css", "global.css"),
+            ("test", "test.rs"),
+        ] {
+            assert_eq!(
+                native["converted"][key],
+                multi.join(format!("status-card.{suffix}")).is_file()
+            );
+        }
+        let view = tokio::fs::read_to_string(multi.join("status-card.blade.html")).await?;
+        assert!(view.contains("@placeholder") && !view.contains("<script>"));
+        assert_eq!(
+            tokio::fs::read_to_string(multi.join("status-card.js")).await?,
+            "console.log('example');"
+        );
+        tokio::fs::write(multi.join("notes.txt"), "Keep this").await?;
+        app.command("oxwire:convert examples::status-card")
+            .await
+            .assert_successful();
+        assert_eq!(
+            native["round_trip"],
+            single.is_file() && sidecar_test.is_file() && !multi.join("status-card.blade.html").exists()
+        );
+        assert_eq!(
+            tokio::fs::read_to_string(multi.join("notes.txt")).await?,
+            "Keep this"
+        );
+        assert_eq!(
+            crate::view_sources::split_for_conversion(content)
+                .map_err(laravel::Error::msg)?
+                .1,
+            crate::view_sources::split_for_conversion(&tokio::fs::read_to_string(&single).await?)
+                .map_err(laravel::Error::msg)?
+                .1
+        );
+
+        app.command("oxwire:make examples::demo --mfc --js --css --emoji=false")
+            .await
+            .assert_successful();
+        assert!(root.join("demo/demo.js").is_file() && root.join("demo/demo.css").is_file());
+        app.command("oxwire:layout").await.assert_successful();
+        assert!(root.join("layouts/shell.blade.html").is_file());
+
+        app.command("oxwire:stubs").await.assert_successful();
+        let stubs = directory.0.join("stubs/oxwire");
+        tokio::fs::write(
+            stubs.join("feature.rs"),
+            "pub struct __TYPE__;
+",
+        )
+        .await?;
+        app.command("oxwire:attribute AuditTrait")
+            .await
+            .assert_successful();
+        let feature = directory.0.join("src/features/audit_trait.rs");
+        assert_eq!(
+            tokio::fs::read_to_string(&feature).await?,
+            "pub struct AuditTrait;
+"
+        );
+        app.command("oxwire:attribute AuditTrait").await.assert_failed();
+        app.command("oxwire:attribute AuditTrait --force")
+            .await
+            .assert_successful();
+
+        app.command("oxwire:publish").await.assert_successful();
+        let config = directory.0.join("config/oxwire.rs");
+        assert!(syn::parse_file(&tokio::fs::read_to_string(&config).await?).is_ok());
+        assert!(
+            directory
+                .0
+                .join("resources/views/vendor/oxwire-pagination/tailwind.blade.html")
+                .is_file()
+        );
+        tokio::fs::write(&config, "// Customized").await?;
+        app.command("oxwire:config").await.assert_failed();
+        assert_eq!(tokio::fs::read_to_string(&config).await?, "// Customized");
+        app.command("oxwire:publish --config --force")
+            .await
+            .assert_successful();
+        assert_ne!(tokio::fs::read_to_string(config).await?, "// Customized");
+        Ok(())
+    }
+
+    struct TestDirectory(PathBuf);
+
+    impl Drop for TestDirectory {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn tempfile_path() -> TestDirectory {
+        TestDirectory(std::env::temp_dir().join(format!("oxwire-console-{}", laravel::str::random(32))))
+    }
+
+    #[tokio::test]
     async fn scaffolds_and_converts_without_overwriting_other_files() -> Result<()> {
         struct Directory(PathBuf);
         impl Drop for Directory {
@@ -651,9 +728,11 @@ mod tests {
         app.command("oxwire:form signup").await.assert_successful();
         let template = "<div>Custom</div>\n";
         tokio::fs::write(base.0.join("stubs/oxwire/view.blade.html"), template).await?;
-        app.command("oxwire:make status-card").await.assert_successful();
+        app.command("make:oxwire status-card --class --test")
+            .await
+            .assert_successful();
         let source = base.0.join("src/components/status_card.rs");
-        let view = base.0.join("resources/views/oxwire/status-card.blade.html");
+        let view = base.0.join("resources/views/livewire/status-card.blade.html");
         let original = tokio::fs::read_to_string(&source).await?;
         assert!(original.contains("template_file = "));
         assert_eq!(tokio::fs::read_to_string(&view).await?, template);

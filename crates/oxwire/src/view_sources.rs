@@ -55,7 +55,7 @@ impl PreparedSource {
     ) -> Result<Self, String> {
         let load = || {
             let text = read(path, root, limit)?.ok_or("component view disappeared")?;
-            let mut pieces = split(&text, kind)?;
+            let mut pieces = split(&text, kind, false)?;
             if kind == ViewKind::Multi {
                 let stem = path
                     .file_name()
@@ -144,7 +144,12 @@ struct Pieces {
     modules: [Option<String>; 3],
 }
 
-fn split(source: &str, kind: ViewKind) -> Result<Pieces, String> {
+pub(crate) fn split_for_conversion(source: &str) -> Result<(String, [Option<String>; 3]), String> {
+    let pieces = split(source, ViewKind::Single, true)?;
+    Ok((pieces.view, pieces.modules))
+}
+
+fn split(source: &str, kind: ViewKind, converting: bool) -> Result<Pieces, String> {
     let mut table = DirectiveTable::new();
     for name in [
         "placeholder",
@@ -223,6 +228,9 @@ fn split(source: &str, kind: ViewKind) -> Result<Pieces, String> {
     let mut modules = [None, None, None];
     if kind == ViewKind::Single {
         protected.extend(removals.iter().cloned());
+        if converting {
+            removals.clear();
+        }
         protected.sort_unstable_by_key(|range| range.start);
         let mut end = 0;
         for range in &mut protected {
@@ -237,7 +245,7 @@ fn split(source: &str, kind: ViewKind) -> Result<Pieces, String> {
                 }
             }) {
                 let text = source[element.body.clone()].trim();
-                *module = Some(if index == 0 {
+                *module = Some(if index == 0 && !converting {
                     javascript(text)
                 } else {
                     text.to_owned()
@@ -413,7 +421,7 @@ console.log(x);</script>
 <style>.local { color: red }</style>
 <style global>.global { color: red }</style>
 "#;
-        let pieces = split(source, ViewKind::Single)?;
+        let pieces = split(source, ViewKind::Single, false)?;
         assert_eq!(
             pieces.placeholder.as_deref().map(str::trim),
             Some("<div>component skeleton</div>")
@@ -437,7 +445,7 @@ console.log(x);</script>
         );
         assert_eq!(pieces.modules[1].as_deref(), Some(".local { color: red }"));
         assert_eq!(pieces.modules[2].as_deref(), Some(".global { color: red }"));
-        let multi = split(source, ViewKind::Multi)?;
+        let multi = split(source, ViewKind::Multi, false)?;
         assert_eq!(multi.modules, [None, None, None]);
         assert!(multi.view.contains("console.log"));
         Ok(())
@@ -450,7 +458,7 @@ console.log(x);</script>
             "<main></main>\n@placeholder x",
             "<?php echo 'not a native component'; ?><main></main>",
         ] {
-            assert!(split(malformed, ViewKind::Single).is_err(), "{malformed}");
+            assert!(split(malformed, ViewKind::Single, false).is_err(), "{malformed}");
         }
     }
 }
