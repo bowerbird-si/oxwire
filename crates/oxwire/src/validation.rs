@@ -235,6 +235,9 @@ impl ValidationRules {
     /// rule parameter. Pass the field parameter first and then any string
     /// comparison parameters that use Laravel's wildcard syntax. Plain root
     /// and nested paths can still be passed directly to [`Self::field`].
+    /// Use the canonical Laravel name for `bail` and implicit rules such as
+    /// `required_if`. The validator checks those declarations without running
+    /// factories for rules it has not reached.
     /// ```
     /// use oxwire::{Rule, ValidationRules};
     /// let rules = ValidationRules::new().field_with_paths(
@@ -693,6 +696,50 @@ impl ConcreteRule {
                 rule
             }
             Self::Dependent(rule) => rule.static_rule(),
+        }
+    }
+
+    fn is_bail(&self) -> bool {
+        match self {
+            Self::Ready(rule) => literal::rule_kind(rule) == "Bail",
+            Self::Dependent(rule) => rule.name.as_str() == "bail",
+        }
+    }
+
+    fn declares_implicit(&self) -> bool {
+        match self {
+            Self::Ready(rule) => {
+                dependent::Stop::from_rule(rule, &literal::rule_kind(rule)) == dependent::Stop::Implicit
+            }
+            // For a deferred declaration, use the rule's Laravel name.
+            // Invoking its factory here would expand an unreached parameter.
+            Self::Dependent(rule) => matches!(
+                rule.name.as_str(),
+                "accepted"
+                    | "accepted_if"
+                    | "declined"
+                    | "declined_if"
+                    | "filled"
+                    | "missing"
+                    | "missing_if"
+                    | "missing_unless"
+                    | "missing_with"
+                    | "missing_with_all"
+                    | "present"
+                    | "present_if"
+                    | "present_unless"
+                    | "present_with"
+                    | "present_with_all"
+                    | "required"
+                    | "required_if"
+                    | "required_if_accepted"
+                    | "required_if_declined"
+                    | "required_unless"
+                    | "required_with"
+                    | "required_with_all"
+                    | "required_without"
+                    | "required_without_all"
+            ),
         }
     }
 }

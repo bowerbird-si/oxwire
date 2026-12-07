@@ -1,6 +1,6 @@
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
-use laravel::validation::{Field, Rule, RuleError, ValidationRule};
+use laravel::validation::{Field, RuleError, ValidationRule};
 
 use super::{
     ConcreteRule, ValidationErrors,
@@ -43,38 +43,19 @@ impl ValidationRule for Ordered {
                 ledger.implicit.contains(&self.public),
             )
         };
-        // A lookahead and a reached rule share an expansion, but no
-        // wildcard row keeps those strings alive while the next row runs.
-        let resolved: Vec<OnceLock<Box<dependent::Resolved>>> =
-            self.rules.iter().map(|_| OnceLock::new()).collect();
-        let stops_on_error = OnceLock::new();
-        let has_stopping_rule = || {
-            let matches = |rule: &Rule| {
-                let kind = literal::rule_kind(rule);
-                kind == "Bail" || (prior_implicit && Stop::from_rule(rule, &kind) == Stop::Implicit)
-            };
-            // Inspect known traits first. In particular, an explicit bail
-            // settles the decision without invoking any later factory.
-            self.rules.iter().zip(&resolved).any(|(rule, slot)| match rule {
-                ConcreteRule::Ready(rule) => matches(rule),
-                ConcreteRule::Dependent(_) => slot.get().is_some_and(|resolved| matches(&resolved.rule)),
-            }) || self.rules.iter().zip(&resolved).any(|(rule, slot)| {
-                if let ConcreteRule::Dependent(rule) = rule {
-                    slot.get().is_none() && matches(&slot.get_or_init(|| Box::new(rule.resolve())).rule)
-                } else {
-                    false
-                }
-            })
-        };
+        // Laravel inspects the rule list for Bail and implicit rule names, not
+        // their parameters. An ordinary failure alone never stops this loop.
+        let bail = self.rules.iter().any(ConcreteRule::is_bail);
+        let inherited_implicit_stop =
+            prior_implicit && self.rules.iter().any(ConcreteRule::declares_implicit);
         let mut errors = indexmap::IndexSet::new();
         let mut failed_implicit = false;
-        for (rule, slot) in self.rules.iter().zip(&resolved) {
+        for rule in &self.rules {
+            let has_error = prior_error || !errors.is_empty();
             let outcome = match rule {
                 ConcreteRule::Ready(rule) => {
                     let kind = literal::rule_kind(rule);
-                    if dependent::skips(rule, field, self.nullable)
-                        || (kind == "Database" && (prior_error || !errors.is_empty()))
-                    {
+                    if dependent::skips(rule, field, self.nullable) || (kind == "Database" && has_error) {
                         Outcome::default()
                     } else {
                         let messages =
@@ -90,20 +71,17 @@ impl ValidationRule for Ordered {
                         }
                     }
                 }
-                ConcreteRule::Dependent(rule) => {
-                    let resolved = slot.get_or_init(|| Box::new(rule.resolve()));
-                    rule.validate(resolved, field, self.nullable).await?
-                }
+                ConcreteRule::Dependent(rule) => rule.validate(field, self.nullable).await?,
             };
             let failed = !outcome.messages.is_empty();
             errors.extend(outcome.messages);
             failed_implicit |= failed && outcome.stop == Stop::Implicit;
 
-            // Laravel always runs the first rule of this encoded attribute.
-            // Only afterwards can a failure on its restored path stop it.
+            // Laravel checks the stop condition after visiting a rule, even
+            // when the first rule shares a public path that already failed.
             if (failed && outcome.stop != Stop::No)
-                || ((prior_error || prior_implicit || failed)
-                    && *stops_on_error.get_or_init(has_stopping_rule))
+                || (bail && (has_error || failed))
+                || inherited_implicit_stop
             {
                 break;
             }

@@ -87,5 +87,32 @@
             ]
         },
         "late_calls": 0
+    },
+    "before-accepted": {
+        "errors": {
+            "name": [
+                "The name field must be at least 5 characters.",
+                "The name field must be accepted."
+            ]
+        },
+        "factory_calls": 1
+    },
+    "after-accepted": {
+        "errors": {
+            "name": [
+                "The name field must be at least 5 characters.",
+                "The name field must be accepted."
+            ]
+        },
+        "factory_calls": 0
+    },
+    "before-accepted-with-prior-implicit": {
+        "errors": {
+            "name.value": [
+                "The name.value field is required.",
+                "The name.value field must be at least 5 characters."
+            ]
+        },
+        "factory_calls": 0
     }
 }

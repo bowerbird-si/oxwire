@@ -66,8 +66,8 @@ pub(super) struct Pending {
     pub(super) build: PathRule,
 }
 
-pub(super) struct Resolved {
-    pub(super) rule: Rule,
+struct Resolved {
+    rule: Rule,
     invalid_format: Option<&'static str>,
     parameters: Vec<String>,
     binary: Vec<(String, String)>,
@@ -84,7 +84,7 @@ impl Pending {
         }
     }
 
-    pub(super) fn resolve(&self) -> Resolved {
+    fn resolve(&self) -> Resolved {
         let Self {
             context,
             captures,
@@ -132,7 +132,6 @@ impl Pending {
 
     pub(super) async fn validate(
         &self,
-        resolved: &Resolved,
         field: &Field<'_>,
         nullable: bool,
     ) -> Result<Outcome, laravel::Error> {
@@ -150,7 +149,7 @@ impl Pending {
             invalid_format,
             parameters,
             binary,
-        } = resolved;
+        } = &self.resolve();
         if let Some(reason) = invalid_format {
             // PHP throws here. Reject the field without exposing the format
             // string or turning a submitted update into a server error.

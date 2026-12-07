@@ -76,4 +76,20 @@ $output['explicit-bail'] = [
     'late_calls' => $calls,
 ];
 
+foreach (['before-accepted', 'after-accepted', 'before-accepted-with-prior-implicit'] as $id) {
+    $calls = 0;
+    $probe = function ($attribute, $value, $fail) use (&$calls) {
+        $calls++;
+    };
+    [$input, $rules] = match ($id) {
+        'before-accepted' => [['name' => 'abc'], ['name' => ['min:5', $probe, 'accepted']]],
+        'after-accepted' => [['name' => 'abc'], ['name' => ['min:5', 'accepted', $probe]]],
+        'before-accepted-with-prior-implicit' => [
+            ['name' => ['value' => ''], 'name.value' => 'abc'],
+            ['name.value' => ['required'], 'name\\.value' => ['min:5', $probe, 'accepted']],
+        ],
+    };
+    $output[$id] = ['errors' => errors($input, $rules), 'factory_calls' => $calls];
+}
+
 echo json_encode($output, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR), "\n";

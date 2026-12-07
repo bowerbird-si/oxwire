@@ -86,13 +86,13 @@ async fn validation_issue_regressions_match_laravel() -> Result<()> {
         .field(r"a\.b", [("string", Rule::string())]);
         let rules = match id {
             "native-bail" => rules
-                .field_with_paths(r"a\.b", "different", |_| Rule::bail())
+                .field(r"a\.b", [("different", Rule::bail())])
                 .field(r"a\.b", [("min", Rule::min_length(6))]),
-            "tag-bail" => rules.field_with_paths(r"a\.b", "bail", |_| Rule::min_length(6)),
+            "tag-bail" => rules.field(r"a\.b", [("bail", Rule::min_length(6))]),
             "native-implicit" => rules
                 .field(r"a\.b", [("min", Rule::min_length(6))])
-                .field_with_paths(r"a\.b", "conditional", |p| Rule::required_if(p("mode"), "go")),
-            _ => rules.field_with_paths(r"a\.b", "required_if", |_| Rule::min_length(6)),
+                .field_with_paths(r"a\.b", "required_if", |p| Rule::required_if(p("mode"), "go")),
+            _ => rules.field(r"a\.b", [("required_if", Rule::min_length(6))]),
         };
         check(
             json!({"mode": "go", "a": {"b": if implicit { "" } else { "abc" }}, "a.b": "abc"}),
@@ -145,6 +145,50 @@ async fn validation_issue_regressions_match_laravel() -> Result<()> {
         json!(calls.load(Ordering::Relaxed)),
         oracle["explicit-bail"]["late_calls"]
     );
+
+    for id in [
+        "before-accepted",
+        "after-accepted",
+        "before-accepted-with-prior-implicit",
+    ] {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let probe = {
+            let calls = calls.clone();
+            move |p: &dyn Fn(&str) -> String| {
+                calls.fetch_add(1, Ordering::Relaxed);
+                Rule::same(p("other"))
+            }
+        };
+        let (input, path, rules) = if id == "before-accepted-with-prior-implicit" {
+            (
+                json!({"name": {"value": ""}, "name.value": "abc", "other": "abc"}),
+                r"name\.value",
+                ValidationRules::new().field("name.value", [("required", Rule::required())]),
+            )
+        } else {
+            (
+                json!({"name": "abc", "other": "abc"}),
+                "name",
+                ValidationRules::new(),
+            )
+        };
+        let rules = rules.field(path, [("min", Rule::min_length(5))]);
+        let rules = if id == "after-accepted" {
+            rules
+                .field(path, [("accepted", Rule::accepted())])
+                .field_with_paths(path, "same", probe)
+        } else {
+            rules
+                .field_with_paths(path, "same", probe)
+                .field(path, [("accepted", Rule::accepted())])
+        };
+        check(input, rules, &oracle[id]["errors"]).await?;
+        assert_eq!(
+            json!(calls.load(Ordering::Relaxed)),
+            oracle[id]["factory_calls"],
+            "{id}"
+        );
+    }
     Ok(())
 }
 
