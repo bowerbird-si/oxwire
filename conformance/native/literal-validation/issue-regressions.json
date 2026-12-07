@@ -62,5 +62,30 @@
             "The a.b field is required when mode is go.",
             "The a.b field must be at least 6 characters."
         ]
+    },
+    "label-case": {
+        "single": [
+            "shipping \/ billing | Shipping \/ billing | SHIPPING \/ BILLING"
+        ],
+        "multiple": [
+            "shipping \/ billing \/ \u01c6ungla | Shipping \/ billing \/ \u01c5ungla | SHIPPING \/ BILLING \/ \u01c4UNGLA"
+        ],
+        "unicode": [
+            "\u01c6ungla \/ \u1f80\u03bb\u03c6\u03b1 \/ \u10d7\u10d1\u10d8\u10da\u10d8\u10e1\u10d8 \/ \ufb03eld | \u01c5ungla \/ \u1f88\u03bb\u03c6\u03b1 \/ \u10d7\u10d1\u10d8\u10da\u10d8\u10e1\u10d8 \/ Ffield | \u01c4UNGLA \/ \u1f08\u0399\u039b\u03a6\u0391 \/ \u1c97\u1c91\u1c98\u1c9a\u1c98\u1ca1\u1c98 \/ FFIELD"
+        ],
+        "confirm": [
+            "\u01c6ungla | \u01c5ungla | \u01c4UNGLA"
+        ],
+        "rows.0.name": [
+            "pickup \/ dropoff \/ \u01c6ungla | Pickup \/ dropoff \/ \u01c5ungla | PICKUP \/ DROPOFF \/ \u01c4UNGLA"
+        ]
+    },
+    "explicit-bail": {
+        "errors": {
+            "name": [
+                "The name field must be at least 5 characters."
+            ]
+        },
+        "late_calls": 0
     }
 }

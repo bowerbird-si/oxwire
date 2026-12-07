@@ -1,3 +1,6 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use laravel::validation::{Field, RuleError, ValidationRule};
 use serde_json::json;
 
 use super::*;
@@ -98,5 +101,105 @@ async fn validation_issue_regressions_match_laravel() -> Result<()> {
         )
         .await?;
     }
+    check(
+        json!({"mode": "go", "locale": "es", "greek": "el", "georgian": "ka", "ligature": "fr", "rows": [{"mode": "go"}]}),
+        ValidationRules::new()
+            .field("single", [("required_with", Rule::required_with(["mode"]))])
+            .field_with_paths("multiple", "required_with", |p| Rule::required_with([p("mode"), p("locale")]))
+            .field_with_paths("rows.*.name", "required_with", |p| {
+                Rule::required_with([p("rows.*.mode"), p("locale")])
+            })
+            .field(
+                "unicode",
+                [("required_with", Rule::required_with(["locale", "greek", "georgian", "ligature"]))],
+            )
+            .field_with_paths("confirm", "required_if", |p| Rule::required_if(p("locale"), "es"))
+            .message("required_with", ":values | :Values | :VALUES")
+            .message("required_if", ":other | :Other | :OTHER")
+            .attribute("mode", "shipping / billing")
+            .attribute("rows.*.mode", "pickup / dropoff")
+            .attribute("locale", "ǆungla")
+            .attribute("greek", "ᾀλφα")
+            .attribute("georgian", "თბილისი")
+            .attribute("ligature", "ﬃeld"),
+        &oracle["label-case"],
+    )
+    .await?;
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    check(
+        json!({"name": "abc"}),
+        ValidationRules::new()
+            .field("name", [("min", Rule::min_length(5)), ("bail", Rule::bail())])
+            .field_with_paths("name", "late", {
+                let calls = calls.clone();
+                move |p| {
+                    calls.fetch_add(1, Ordering::Relaxed);
+                    Rule::same(p("other"))
+                }
+            }),
+        &oracle["explicit-bail"]["errors"],
+    )
+    .await?;
+    assert_eq!(
+        json!(calls.load(Ordering::Relaxed)),
+        oracle["explicit-bail"]["late_calls"]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn wildcard_expansions_keep_only_one_rows_parameters_alive() -> Result<()> {
+    #[derive(Default)]
+    struct Allocations {
+        live: AtomicUsize,
+        peak: AtomicUsize,
+        total: AtomicUsize,
+    }
+
+    struct Expanded {
+        bytes: String,
+        allocations: Arc<Allocations>,
+    }
+
+    impl Drop for Expanded {
+        fn drop(&mut self) {
+            self.allocations
+                .live
+                .fetch_sub(self.bytes.len(), Ordering::Relaxed);
+        }
+    }
+
+    impl ValidationRule for Expanded {
+        async fn validate(&self, _: &Field<'_>) -> std::result::Result<(), RuleError> {
+            Ok(())
+        }
+    }
+
+    const ROWS: usize = 1024;
+    const WIDTH: usize = 16_384;
+    let input = Props::from_iter([("rows".into(), json!(vec!["valid"; ROWS]))]);
+    let allocations = Arc::new(Allocations::default());
+    let rules = ValidationRules::new().field_with_paths("rows.*", "expanded", {
+        let allocations = allocations.clone();
+        let parameter = format!("%{WIDTH}s");
+        move |path| {
+            let bytes = path(&parameter);
+            assert_eq!(bytes.len(), WIDTH);
+            let live = allocations.live.fetch_add(bytes.len(), Ordering::Relaxed) + bytes.len();
+            allocations.peak.fetch_max(live, Ordering::Relaxed);
+            allocations.total.fetch_add(1, Ordering::Relaxed);
+            Rule::custom(Expanded {
+                bytes,
+                allocations: allocations.clone(),
+            })
+        }
+    });
+    let data = ParsedData::new(&input);
+    let (compiled, _) = rules.compile(&data, None, false);
+    assert!(compiled.validate(&data).await?.is_empty());
+    assert_eq!(allocations.total.load(Ordering::Relaxed), ROWS);
+    assert_eq!(allocations.peak.load(Ordering::Relaxed), WIDTH);
+    assert_eq!(allocations.live.load(Ordering::Relaxed), 0);
     Ok(())
 }

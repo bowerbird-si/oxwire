@@ -64,11 +64,10 @@ pub(super) struct Pending {
     pub(super) message: Option<String>,
     pub(super) tagged: bool,
     pub(super) build: PathRule,
-    pub(super) resolved: OnceLock<Box<Resolved>>,
 }
 
 pub(super) struct Resolved {
-    rule: Rule,
+    pub(super) rule: Rule,
     invalid_format: Option<&'static str>,
     parameters: Vec<String>,
     binary: Vec<(String, String)>,
@@ -85,11 +84,7 @@ impl Pending {
         }
     }
 
-    pub(super) fn native_rule(&self) -> &Rule {
-        &self.resolved.get_or_init(|| Box::new(self.resolve())).rule
-    }
-
-    fn resolve(&self) -> Resolved {
+    pub(super) fn resolve(&self) -> Resolved {
         let Self {
             context,
             captures,
@@ -137,6 +132,7 @@ impl Pending {
 
     pub(super) async fn validate(
         &self,
+        resolved: &Resolved,
         field: &Field<'_>,
         nullable: bool,
     ) -> Result<Outcome, laravel::Error> {
@@ -154,7 +150,7 @@ impl Pending {
             invalid_format,
             parameters,
             binary,
-        } = self.resolved.get_or_init(|| Box::new(self.resolve())).as_ref();
+        } = resolved;
         if let Some(reason) = invalid_format {
             // PHP throws here. Reject the field without exposing the format
             // string or turning a submitted update into a server error.
@@ -187,12 +183,12 @@ impl Pending {
         let bridge = template
             .as_deref()
             .map(|template| message_case::Bridge::new(&kind, template, value_override.as_deref()));
-        let mut rule = if let Some(bridge) = &bridge {
+        let mut native_rule = if let Some(bridge) = &bridge {
             rule.clone().message(&bridge.template)
         } else {
             super::laravel_array_message(rule.clone())
         };
-        data.public_rules(path, std::slice::from_mut(&mut rule));
+        data.public_rules(path, std::slice::from_mut(&mut native_rule));
 
         // Recreate the native schema only for compound messages or for
         // replacements that need a dependency label resolved at rule time.
@@ -214,13 +210,32 @@ impl Pending {
                 }
             }
         }
-        let stop = Stop::from_rule(&rule, &kind);
+        let label_for = |path: &str| {
+            labels
+                .iter()
+                .find(|(parameter, _)| *parameter == path)
+                .map_or_else(|| field.other_label(path), |(_, label)| label.clone())
+        };
+        let stop = Stop::from_rule(&native_rule, &kind);
         let mut messages = if kind == "StrongPassword" {
-            native_messages(rule, field, &data.input, path, parameters, labels).await?
+            native_messages(native_rule, field, &data.input, path, parameters, &labels).await?
         } else {
-            let messages = single_message(&rule, field).await?;
+            let messages = single_message(&native_rule, field).await?;
             if !messages.is_empty() && !labels.is_empty() {
-                let rendered = native_messages(rule, field, &data.input, path, parameters, labels).await?;
+                // The projected schema doesn't inherit the original labels.
+                let projected_labels: Vec<_> = parameters
+                    .iter()
+                    .map(|path| (path.as_str(), label_for(path)))
+                    .collect();
+                let rendered = native_messages(
+                    native_rule,
+                    field,
+                    &data.input,
+                    path,
+                    parameters,
+                    &projected_labels,
+                )
+                .await?;
                 if !rendered.is_empty() { rendered } else { messages }
             } else {
                 messages
@@ -234,7 +249,7 @@ impl Pending {
                 *failure = failure.replace(encoded, display);
             }
             if let Some(bridge) = &bridge {
-                bridge.restore(failure);
+                bridge.restore(failure, rule, label_for);
             }
         }
         Ok(Outcome { messages, stop })
@@ -291,7 +306,7 @@ pub(super) async fn native_messages(
     input: &Props,
     path: &[String],
     parameters: &[String],
-    labels: Vec<(&str, String)>,
+    labels: &[(&str, String)],
 ) -> Result<Vec<String>, laravel::Error> {
     let mut schema = FrameworkRules::new();
     if let Some(root) = path.first().filter(|_| path.len() > 1) {
@@ -299,7 +314,7 @@ pub(super) async fn native_messages(
     }
     schema = schema.field(field.name, [rule]).label(field.name, field.label());
     for (parameter, label) in labels {
-        schema = schema.label(parameter, label);
+        schema = schema.label(*parameter, label);
     }
     let fields = std::iter::once(path.to_vec())
         .chain(

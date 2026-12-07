@@ -38,15 +38,82 @@ pub(super) fn conditional_template(kind: &str) -> Option<&'static str> {
 
 fn ucfirst(text: &str) -> String {
     let mut chars = text.chars();
-    chars.next().map_or_else(String::new, |first| {
-        let mut upper = first.to_uppercase();
-        let initial: String = upper
-            .next()
-            .into_iter()
-            .chain(upper.flat_map(char::to_lowercase))
-            .collect();
-        initial + chars.as_str()
-    })
+    let Some(first) = chars.next() else {
+        return String::new();
+    };
+    let mut initial = titlecase(first);
+    initial.push_str(chars.as_str());
+    initial
+}
+
+// Illuminate Str::ucfirst calls mb_ucfirst($string, 'UTF-8'). Only the first
+// scalar changes. These are PHP 8.4's full titlecase exceptions to uppercase
+// (including the newer Rust uppercase mappings that mbstring doesn't have).
+fn titlecase(first: char) -> String {
+    match first {
+        'ß' => "Ss",
+        'Ǆ'..='ǆ' => "ǅ",
+        'Ǉ'..='ǉ' => "ǈ",
+        'Ǌ'..='ǌ' => "ǋ",
+        'Ǳ'..='ǳ' => "ǲ",
+        'և' => "Եւ",
+        '\u{1f80}'..='\u{1faf}' => {
+            // The titlecase of each lower/upper pair is the precomposed form
+            // with prosgegrammeni (rather than uppercase plus a separate iota).
+            return char::from_u32(u32::from(first) | 8).unwrap_or(first).to_string();
+        }
+        '\u{1fb2}' => "Ὰͅ",
+        '\u{1fb3}' | '\u{1fbc}' => "ᾼ",
+        '\u{1fb4}' => "Άͅ",
+        '\u{1fb7}' => "ᾼ͂",
+        '\u{1fc2}' => "Ὴͅ",
+        '\u{1fc3}' | '\u{1fcc}' => "ῌ",
+        '\u{1fc4}' => "Ήͅ",
+        '\u{1fc7}' => "ῌ͂",
+        '\u{1ff2}' => "Ὼͅ",
+        '\u{1ff3}' | '\u{1ffc}' => "ῼ",
+        '\u{1ff4}' => "Ώͅ",
+        '\u{1ff7}' => "ῼ͂",
+        'ﬀ' => "Ff",
+        'ﬁ' => "Fi",
+        'ﬂ' => "Fl",
+        'ﬃ' => "Ffi",
+        'ﬄ' => "Ffl",
+        'ﬅ' | 'ﬆ' => "St",
+        'ﬓ' => "Մն",
+        'ﬔ' => "Մե",
+        'ﬕ' => "Մի",
+        'ﬖ' => "Վն",
+        'ﬗ' => "Մխ",
+        // Georgian Mkhedruli has uppercase forms but no titlecase distinction.
+        '\u{10d0}'..='\u{10ff}'
+        | '\u{277}'
+        | '\u{27c}'
+        | '\u{a7cf}'
+        | '\u{a7d3}'
+        | '\u{a7d5}'
+        | '\u{ab4b}'..='\u{ab4c}'
+        | '\u{16ebb}'..='\u{16ed3}'
+        | '\u{1df41}'
+        | '\u{1df49}'
+        | '\u{1df4b}'
+        | '\u{1df4e}'
+        | '\u{1df52}'
+        | '\u{1df69}'
+        | '\u{1df6b}'
+        | '\u{1df6d}'
+        | '\u{1df6f}'
+        | '\u{1df73}'
+        | '\u{1df75}'
+        | '\u{1df77}'
+        | '\u{1df79}'
+        | '\u{1df7b}'
+        | '\u{1df7d}'
+        | '\u{1df7f}'
+        | '\u{1df95}' => return first.to_string(),
+        _ => return first.to_uppercase().collect(),
+    }
+    .to_owned()
 }
 
 pub(super) fn needs_bridge(rule: &Rule) -> bool {
@@ -74,7 +141,7 @@ pub(super) async fn validate_ready(
             let mut messages =
                 dependent::single_message(&rule.clone().message(&bridge.template), field).await?;
             for message in &mut messages {
-                bridge.restore(message);
+                bridge.restore(message, rule, |path| field.other_label(path));
             }
             return Ok(messages);
         }
@@ -154,7 +221,8 @@ impl<'a> Bridge<'a> {
         bridge
     }
 
-    pub(super) fn restore(&self, message: &mut String) {
+    pub(super) fn restore(&self, message: &mut String, rule: &Rule, label: impl Fn(&str) -> String) {
+        let initial_list = std::cell::OnceCell::new();
         for marker in &self.markers {
             let mut offset = 0;
             while let Some(index) = message[offset..].find(&marker.start) {
@@ -167,9 +235,18 @@ impl<'a> Bridge<'a> {
                 let value = match marker.case {
                     Case::Lower => value.to_owned(),
                     Case::Upper => value.to_uppercase(),
-                    Case::Initial if marker.list => {
-                        value.split(" / ").map(ucfirst).collect::<Vec<_>>().join(" / ")
-                    }
+                    Case::Initial if marker.list => initial_list
+                        .get_or_init(|| {
+                            literal::attribute_list(rule).map(|paths| {
+                                paths
+                                    .iter()
+                                    .map(|path| ucfirst(&label(path)))
+                                    .collect::<Vec<_>>()
+                                    .join(" / ")
+                            })
+                        })
+                        .clone()
+                        .unwrap_or_else(|| ucfirst(value)),
                     Case::Initial => ucfirst(value),
                 };
                 message.replace_range(start..end + marker.end.len(), &value);

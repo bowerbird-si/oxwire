@@ -51,4 +51,29 @@ foreach ([
     );
 }
 
+$output['label-case'] = errors(
+    ['mode' => 'go', 'locale' => 'es', 'greek' => 'el', 'georgian' => 'ka', 'ligature' => 'fr', 'rows' => [['mode' => 'go']]],
+    [
+        'single' => ['required_with:mode'],
+        'multiple' => ['required_with:mode,locale'],
+        'rows.*.name' => ['required_with:rows.*.mode,locale'],
+        'unicode' => ['required_with:locale,greek,georgian,ligature'],
+        'confirm' => ['required_if:locale,es'],
+    ],
+    ['required_with' => ':values | :Values | :VALUES', 'required_if' => ':other | :Other | :OTHER'],
+    ['mode' => 'shipping / billing', 'rows.*.mode' => 'pickup / dropoff', 'locale' => 'ǆungla', 'greek' => 'ᾀλφα', 'georgian' => 'თბილისი', 'ligature' => 'ﬃeld'],
+);
+
+$calls = 0;
+$output['explicit-bail'] = [
+    'errors' => errors(
+        ['name' => 'abc'],
+        ['name' => ['min:5', 'bail', function ($attribute, $value, $fail) use (&$calls) {
+            $calls++;
+            $fail('late rule ran');
+        }]],
+    ),
+    'late_calls' => $calls,
+];
+
 echo json_encode($output, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR), "\n";

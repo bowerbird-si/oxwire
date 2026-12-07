@@ -159,6 +159,30 @@ pub(super) fn rule_message(rule: &Rule) -> Option<String> {
         .map(|message| message.value())
 }
 
+// The list replacers titlecase each label before joining. Read the actual
+// field arguments from the pinned framework, not the already joined message
+// or the paths a deferred factory happened to resolve.
+pub(super) fn attribute_list(rule: &Rule) -> Option<Vec<String>> {
+    let debug = syn::parse_str::<syn::ExprStruct>(&format!("{rule:?}")).ok()?;
+    let syn::Expr::Call(kind) = &debug.fields.first()?.expr else {
+        return None;
+    };
+    let syn::Expr::Array(fields) = kind.args.first()? else {
+        return None;
+    };
+    fields
+        .elems
+        .iter()
+        .map(|field| match field {
+            syn::Expr::Lit(syn::ExprLit {
+                lit: syn::Lit::Str(field),
+                ..
+            }) => Some(field.value()),
+            _ => None,
+        })
+        .collect()
+}
+
 pub(super) fn root_property(path: &str) -> String {
     let end = path
         .match_indices('.')

@@ -5,7 +5,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use laravel::validation::{Rule, RuleValue, Rules as FrameworkRules, ValidationError, ValidationRule};
+use laravel::validation::{Rule, RuleValue, Rules as FrameworkRules, ValidationError};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -420,7 +420,6 @@ impl ValidationRules {
                                     message: message.map(str::to_owned),
                                     tagged,
                                     build: build.clone(),
-                                    resolved: Default::default(),
                                 })
                             }
                         });
@@ -695,17 +694,6 @@ impl ConcreteRule {
             }
             Self::Dependent(rule) => rule.static_rule(),
         }
-    }
-
-    fn traits(&self) -> (bool, bool) {
-        let rule = match self {
-            Self::Ready(rule) => rule,
-            // Inspect the resolved native rule, but report a parameter
-            // formatting error only if evaluation reaches that declaration.
-            Self::Dependent(pending) => pending.native_rule(),
-        };
-        let kind = literal::rule_kind(rule);
-        (kind == "Bail", rule.implicit() && kind != "Custom")
     }
 }
 
