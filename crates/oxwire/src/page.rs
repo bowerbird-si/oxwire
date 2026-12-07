@@ -2138,7 +2138,7 @@ impl Render<'_> {
         if memo.parent.is_none()
             && let Some(probe) = self.request.extensions.get::<crate::test::Probe>()
         {
-            probe.view(memo, &data);
+            probe.view(memo, &name, &data);
         }
         let attributes = component_attributes(memo);
         let markup = component_markup(memo, &attributes)?;

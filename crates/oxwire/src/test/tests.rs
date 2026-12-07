@@ -136,6 +136,10 @@ impl Panel {
         crate::Download::new("note.txt", b"hi".to_vec()).content_type("text/plain")
     }
 
+    pub fn reported_failure(&mut self) -> Result<()> {
+        Err(laravel::Error::new(500, TestFailure))
+    }
+
     pub fn fail(&mut self, status: u16) -> Result<()> {
         Err(laravel::abort(status))
     }
@@ -161,6 +165,30 @@ impl laravel::http::Middleware for EmptyResponse {
         request: LaravelRequest,
         next: laravel::http::Next,
     ) -> Result<laravel::http::Response> {
+        if request.header("x-test-wp7-json").is_some() {
+            let session = request.session()?;
+            session.put("errors", json!({"checkout": {"name": ["Required"]}}));
+            session.put("_old_input", json!({"name": "Example"}));
+            let body = laravel::http::Json(json!({"errors":{"name":["Required"]},"items":[2,1]}));
+            return Ok(laravel::http::Response::new(body)
+                .with_status(422)
+                .with_header("x-example", "value")
+                .with_cookie(WebCookie::new("theme", "dark"))
+                .without_cookie("obsolete"));
+        }
+        if request.header("x-test-wp7-head").is_some() {
+            let html =
+                laravel::view::Html::raw("<html><head><title>Example</title></head><body></body></html>");
+            return Ok(laravel::http::Response::new(html).with_status(202));
+        }
+        if request.header("x-test-wp7-stream").is_some() {
+            return Ok(laravel::http::Response::new(laravel::http::Streamed::channel(
+                |sender| async move {
+                    sender.send("Partial").await?;
+                    Err(laravel::Error::new(500, TestFailure))
+                },
+            )));
+        }
         if request.header("x-test-empty").is_some() {
             Ok(laravel::http::Response::new(laravel::http::NoContent))
         } else {
@@ -179,6 +207,7 @@ fn app_with_sessions(driver: &str) -> Application {
         .with_env("APP_URL", "https://test.example")
         .with_env("APP_ENV", "testing")
         .with_env("SESSION_DRIVER", driver)
+        .with_env("SESSION_COOKIE", "laravel_session")
         .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
         .with_providers(|providers| {
             providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
@@ -1495,4 +1524,186 @@ fn island_disconnect_releases_first_lazy_resume_pin_during_its_with() -> Result<
         .expect("the disconnected lazy resume left its first island pinned");
         Ok(())
     })
+}
+
+#[crate::component(lazy, template = "<section>Ready: {{ amount }}</section>")]
+#[derive(Default, Serialize, Deserialize)]
+struct LazyTestPanel {
+    amount: u32,
+}
+
+#[crate::actions]
+impl LazyTestPanel {
+    fn placeholder() -> &'static str {
+        "<section>Waiting</section>"
+    }
+
+    fn mount(&mut self, start: u32) {
+        self.amount = start + 1;
+    }
+}
+
+#[test]
+fn lazy_test_mounts_use_the_placeholder_until_the_signed_resume() {
+    run(async {
+        let app = app();
+        let mut pending = test::<LazyTestPanel>(&app).mount(json!({"start": 2})).await;
+        let native = decode(include_str!("../../../../conformance/native/devtools/wp7.json"));
+        assert_eq!(json!(pending.is_lazy_pending()), native["lazy"]["pending"]);
+        assert_eq!(
+            pending.get("amount").as_ref(),
+            Some(&native["lazy"]["pending_amount"])
+        );
+        pending.assert_see("Waiting").assert_set("amount", 0);
+        pending
+            .load_lazy()
+            .await
+            .assert_ok()
+            .assert_see("Ready: 3")
+            .assert_set("amount", 3);
+        assert!(!pending.is_lazy_pending());
+
+        let mut eager = test::<LazyTestPanel>(&app)
+            .without_lazy_loading()
+            .mount(json!({"start": 5}))
+            .await;
+        assert!(!eager.is_lazy_pending());
+        assert_eq!(json!(eager.html().contains("Ready: 6")), native["lazy"]["eager"]);
+        assert_eq!(
+            eager.get("amount").as_ref(),
+            Some(&native["lazy"]["eager_amount"])
+        );
+        eager
+            .assert_dont_see("Waiting")
+            .assert_see("Ready: 6")
+            .assert_set("amount", 6);
+
+        let mut deferred = test::<LazyTestPanel>(&app)
+            .mount(json!({"defer": true, "start": 7}))
+            .await;
+        deferred
+            .assert_see_html("x-init=")
+            .load_lazy()
+            .await
+            .assert_see("Ready: 8");
+    });
+}
+
+#[derive(Debug)]
+struct TestFailure;
+
+impl std::fmt::Display for TestFailure {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str("synthetic application failure")
+    }
+}
+
+impl std::error::Error for TestFailure {}
+
+#[test]
+fn http_assertions_observe_the_latest_response_not_component_effects() {
+    run(async {
+        let user = member();
+        let mut panel = test::<Panel>(&app())
+            .acting_as(&user)
+            .with_cookie("theme", "dark")
+            .mount(json!({"initial": 2, "q": "draft"}))
+            .await;
+        panel
+            .assert_header_contains("Content-Type", "text/html")
+            .assert_header_present("set-cookie")
+            .assert_header_missing("location")
+            .assert_cookie_present("laravel_session")
+            .assert_cookie_missing("theme")
+            .assert_view_is("oxwire-inline::component")
+            .assert_view_has("view_only", 42)
+            .assert_view_present("count")
+            .assert_view_missing("private")
+            .assert_view_where("view_only", |n: u32| n > 40)
+            .assert_see_in_order(&["4", "2"])
+            .assert_session_has("mount_cookie", true)
+            .assert_session_present("seen")
+            .assert_session_where("seen", |n: u32| n == 1)
+            .assert_session_missing("unused")
+            .assert_session_missing_input("password")
+            .assert_authenticated_as(&user)
+            .assert_authenticated()
+            .assert_nothing_reported();
+        fails!(panel.assert_guest());
+
+        panel
+            .call("skip", ())
+            .await
+            .assert_header_contains("content-type", "application/json")
+            .assert_json_count_at("components", 1)
+            .assert_json_path_where("components.0.snapshot", |snapshot: String| !snapshot.is_empty())
+            .assert_json_missing_path("components.0.effects.html")
+            .assert_json_structure(json!({"components": {"*": ["snapshot", "effects"]}}))
+            .assert_exact_json_structure(
+                json!({"components": {"*": ["snapshot", "effects"]}, "assets": null}),
+            )
+            .assert_json_matches(|body| body["components"].is_array())
+            .assert_valid(&[]);
+        fails!(panel.assert_view_present("count"));
+        fails!(panel.assert_json_path("components.0", "not a component"));
+
+        panel
+            .call("reported_failure", ())
+            .await
+            .assert_internal_server_error()
+            .assert_error::<TestFailure>()
+            .assert_error_where(|error: &TestFailure| error.to_string().contains("synthetic"))
+            .assert_reported::<TestFailure>()
+            .assert_not_reported::<std::io::Error>();
+        fails!(panel.assert_nothing_reported());
+
+        let mut guest = test::<Panel>(&app()).mount(()).await;
+        guest.assert_guest();
+    });
+}
+
+#[test]
+fn http_assertions_distinguish_validation_cookies_and_body_errors() {
+    run(async {
+        let app = app();
+        let mut invalid = test::<Panel>(&app)
+            .with_headers([("x-test-wp7-json", "1")])
+            .mount(())
+            .await;
+        invalid
+            .assert_unprocessable()
+            .assert_header("x-example", "value")
+            .assert_cookie("theme", "dark")
+            .assert_cookie_expired("obsolete")
+            .assert_invalid(&["name"])
+            .assert_invalid_in("checkout", &["name"])
+            .assert_invalid_messages(&[("name", "equired")])
+            .assert_valid(&["other"])
+            .assert_session_has_input("name", "Example")
+            .assert_json_count(2)
+            .assert_json(json!({"items": [2]}))
+            .assert_json_fragment(json!({"name": ["Required"]}))
+            .assert_json_missing(json!({"name": ["Different"]}))
+            .assert_exact_json(json!({"items": [2, 1], "errors": {"name": ["Required"]}}))
+            .assert_similar_json(json!({"items": [1, 2], "errors": {"name": ["Required"]}}));
+        fails!(invalid.assert_valid(&[]));
+        fails!(invalid.assert_cookie_missing("obsolete"));
+        fails!(invalid.assert_json_path("items.0", 1));
+
+        let page = test::<Panel>(&app)
+            .with_headers([("x-test-wp7-head", "1")])
+            .mount(())
+            .await;
+        let _ = page.assert_head().title("Example");
+
+        let mut truncated = test::<Panel>(&app)
+            .with_headers([("x-test-wp7-stream", "1")])
+            .mount(())
+            .await;
+        truncated
+            .assert_ok()
+            .assert_body_failed()
+            .assert_reported::<TestFailure>();
+        assert_eq!(truncated.response().body(), "Partial");
+    });
 }

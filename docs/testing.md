@@ -31,8 +31,11 @@ named arguments use a serializable map or struct.
 Use `acting_as(&user)` to log in through the configured Laravel session
 guard. Its provider must be able to reload that user. Use
 `with_query_params` (or `with_url_params`), `with_cookies`, and
-`with_headers` to seed browser state. Mounts are eager in the test client.
-`without_lazy_loading` makes that intent explicit but does not change it.
+`with_headers` to seed browser state. Use `with_cookie` for one cookie.
+Lazy or deferred components initially show their placeholder. Use
+`is_lazy_pending()` to check that state and `load_lazy().await` to send the
+same signed resume call as the browser. Use `without_lazy_loading()` before
+`mount` to render eagerly, including nested components.
 For a parameterized update route whose resolver reads `request.route(name)`,
 seed the synthetic page route with `.with_route_params([("tenant", "orchard")])`.
 The mount fails if the resolver cannot produce a valid update URL.
@@ -79,6 +82,89 @@ navigation and JavaScript handlers.
 | Client errors | `assert_bad_request` (400), `assert_unauthorized` (401), `assert_payment_required` (402), `assert_forbidden` (403), `assert_not_found` (404), `assert_method_not_allowed` (405), `assert_not_acceptable` (406), `assert_request_timeout` (408), `assert_conflict` (409), `assert_gone` (410), `assert_unsupported_media_type` (415), `assert_unprocessable` (422), `assert_failed_dependency` (424), `assert_too_many_requests` (429) |
 | Server errors | `assert_internal_server_error` (500), `assert_service_unavailable` (503) |
 
-These assertions belong to Oxwire's prepared-router client. It does not
-forward all Laravel `TestResponse` assertions, such as JSON structure or
-cookie checks. Inspect `response()` for those details.
+The last HTTP response also supports `assert_header`, `assert_cookie` and
+the related presence and expiry assertions. Use `assert_json_path`,
+`assert_json_structure` or `assert_json_matches(|body| ...)` on a JSON response.
+The predicate receives a `serde_json::Value`, not Laravel's fluent JSON builder.
+
+Use `assert_view_has` for data in the last rendered view and `assert_see_in_order`
+for ordered text in the HTTP body. Use the component HTML assertions when
+you need the retained component markup after a renderless update. In the
+HTTP update the HTML may instead be nested under `components.0.effects.html`.
+
+Use `assert_invalid` and `assert_valid` for Laravel's HTTP validation response
+or session error bags. Use `assert_has_errors` for validation captured as
+component effects. The HTTP helpers also inspect saved session data, the
+web guard's authenticated user, handled errors and reports. A failed
+response body can be checked with `assert_body_failed`.
+
+Oxwire prepares a separate router for replay. Laravel for Rust 0.2 only
+constructs `TestResponse` through its own client, so helpers tied to its
+client, such as Inertia assertions, aren't forwarded.
+
+## Browser tests
+
+Use Playwright when the assertion depends on Livewire's JavaScript or a real
+browser. Register a test-only page in your fixture app's web routes.
+
+```rust
+use oxwire::prelude::*;
+
+#[oxwire::component(template = r#"<div>
+    <output id="count">{{ count }}</output>
+    <button type="button" wire:click="increment">Increment</button>
+</div>"#)]
+#[derive(Default, Serialize, Deserialize)]
+struct CounterProbe { count: u32 }
+
+#[oxwire::actions]
+impl CounterProbe {
+    pub fn increment(&mut self) {
+        self.count += 1;
+    }
+}
+
+// Inside the fixture application's with_routing callback:
+routes.web(|web| {
+    web.get("/test/counter", || async { oxwire::view("counter-probe", ()) });
+});
+```
+
+Create `resources/views/counter-probe.blade.html` in the fixture app.
+
+```blade
+<!doctype html>
+<html lang="en">
+<head><title>Counter test</title></head>
+<body><oxwire:counter-probe /></body>
+</html>
+```
+
+Serve the fixture with the prepared Oxwire router. Point Playwright's
+`use.baseURL` at that server, then write a test that waits for both the
+HTTP update and the changed DOM.
+
+```javascript
+import { expect, test } from '@playwright/test';
+
+test('increments after the Livewire update', async ({ page }) => {
+    await page.goto('/test/counter');
+    const root = page.locator('[wire\\:name="counter-probe"]');
+    await expect(root.locator('#count')).toHaveText('0');
+    await page.waitForFunction(() => window.Livewire?.all().length === 1);
+
+    const update = page.waitForResponse(response =>
+        response.request().method() === 'POST'
+        && response.request().headers()['x-livewire'] !== undefined
+    );
+    await root.getByRole('button', { name: 'Increment' }).click();
+    expect((await update).ok()).toBe(true);
+    await expect(root.locator('#count')).toHaveText('1');
+});
+```
+
+For lazy components, register the response wait before scrolling or navigating
+to a deferred mount. Then assert the replacement DOM with a retrying locator
+assertion. The repository's [lazy conformance case](../conformance/cases/lazy.json)
+also checks that a listener receives events after mount. Oxwire does not bundle
+Playwright or extend its locator API.

@@ -5,6 +5,7 @@
 //! in-process extension.
 
 mod assertions;
+mod http_assertions;
 
 pub use crate::runtime::run_test as run;
 pub use assertions::{ErrorExpectation, PageAssertions};
@@ -15,21 +16,30 @@ use std::{
     future::Future,
     marker::PhantomData,
     pin::Pin,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use axum::{
     Router,
-    body::{Body, to_bytes},
+    body::Body,
     extract::FromRequestParts as _,
     http::{Extensions, HeaderMap, HeaderValue, Method, Request, StatusCode, Uri, header},
 };
 use cookie::Cookie;
+use futures_util::StreamExt as _;
 use laravel::{
     Application,
     auth::{Auth, Authenticatable},
     cookie::Cookie as WebCookie,
     http::{NoContent, Request as LaravelRequest, Response as LaravelResponse},
+};
+use laravel_http::{
+    errors::{Handled, RecordReports},
+    session::Session,
+    view::RenderedView,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -87,6 +97,7 @@ pub(crate) async fn mount_page(request: LaravelRequest) -> Result<LaravelRespons
 struct Observed {
     instance: Option<Box<dyn Any + Send>>,
     view_data: Option<Value>,
+    view_name: Option<String>,
     csrf: Option<String>,
     update_path: Option<String>,
     rules: crate::ValidationErrors,
@@ -118,12 +129,11 @@ impl Probe {
         }
     }
 
-    pub(crate) fn view(&self, memo: &Memo, data: &Value) {
+    pub(crate) fn view(&self, memo: &Memo, name: &str, data: &Value) {
         if self.matches(memo) {
-            self.observed
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .view_data = Some(data.clone());
+            let mut observed = self.observed.lock().unwrap_or_else(PoisonError::into_inner);
+            observed.view_data = Some(data.clone());
+            observed.view_name = Some(name.to_owned());
         }
     }
 
@@ -257,6 +267,12 @@ impl<T: Component> TestBuilder<T> {
         self
     }
 
+    /// Seed one cookie, e.g. `.with_cookie("theme", "dark")`.
+    pub fn with_cookie(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+        self.cookies.insert(name.into(), value.into());
+        self
+    }
+
     /// Mount the test component and its children eagerly.
     /// For example, `.without_lazy_loading().mount(()).await`.
     pub fn without_lazy_loading(mut self) -> Self {
@@ -305,13 +321,14 @@ impl<T: Component> TestBuilder<T> {
             .await
             .unwrap_or_else(|error| panic!("could not prepare Oxwire test router: {error}"));
         let mut mounted = Testable {
-            app: self.app,
             browser: Browser {
                 router,
                 headers: self.headers,
                 jar: BTreeMap::new(),
                 output_limit: config.max_output_bytes,
+                app: self.app.clone(),
             },
+            app: self.app,
             update: None,
             origin,
             page,
@@ -350,10 +367,11 @@ impl<T: Component> TestBuilder<T> {
             name: T::NAME,
             props: object(encode(props)),
         });
-        let (response, observed) = mounted
+        let (mut response, observed) = mounted
             .request(Method::GET, &mounted.page.clone(), None, extensions, false)
             .await;
-        if response.status == StatusCode::OK {
+        response.record_view(&observed);
+        if response.status == StatusCode::OK && !response.body_failed {
             if let Some(path) = &observed.update_path {
                 mounted.update = Some(format!("{}{path}", mounted.origin));
             }
@@ -374,21 +392,51 @@ struct Browser {
     headers: HeaderMap,
     jar: BTreeMap<(String, String, String), Cookie<'static>>,
     output_limit: usize,
+    app: Application,
 }
 
 impl Browser {
-    async fn send(&mut self, request: Request<Body>) -> Response {
+    async fn send(&mut self, mut request: Request<Body>) -> Response {
+        let records = RecordReports::default();
+        request.extensions_mut().insert(records.clone());
         let (parts, body) = self.send_http(request).await.into_parts();
+        let time = self.app.scope(async || laravel_http::clock::system_now()).await;
+        let received_at = cookie::time::OffsetDateTime::from(time);
+        let session = parts
+            .extensions
+            .get::<Session>()
+            .map(|session| Value::Object(session.all()));
         // The JSON envelope can be larger than its component HTML due to
         // escaping, snapshots and effects.
         let limit = self.output_limit.saturating_mul(8).max(1024 * 1024);
-        let body = to_bytes(body, limit)
-            .await
-            .unwrap_or_else(|error| panic!("could not read Oxwire test response: {error}"));
+        let mut data = Vec::new();
+        let mut body_failed = false;
+        let mut stream = body.into_data_stream();
+        while let Some(chunk) = stream.next().await {
+            let Ok(chunk) = chunk else {
+                body_failed = true;
+                break;
+            };
+            assert!(
+                data.len().saturating_add(chunk.len()) <= limit,
+                "Oxwire test response exceeded its body limit"
+            );
+            data.extend_from_slice(&chunk);
+        }
+        let reports = std::mem::take(&mut *records.0.lock().unwrap_or_else(PoisonError::into_inner));
         Response {
             status: parts.status,
             headers: parts.headers,
-            body: String::from_utf8_lossy(&body).into_owned(),
+            body: String::from_utf8_lossy(&data).into_owned(),
+            body_failed,
+            asserted_body_failure: AtomicBool::new(false),
+            session,
+            handled: parts.extensions.get::<Handled>().cloned(),
+            reports,
+            view: parts.extensions.get::<RenderedView>().cloned(),
+            component_view: None,
+            app: self.app.clone(),
+            received_at,
         }
     }
 
@@ -488,6 +536,26 @@ pub struct Response {
     status: StatusCode,
     headers: HeaderMap,
     body: String,
+    body_failed: bool,
+    asserted_body_failure: AtomicBool,
+    session: Option<Value>,
+    handled: Option<Handled>,
+    reports: Vec<Arc<laravel::Error>>,
+    view: Option<RenderedView>,
+    component_view: Option<(String, Value)>,
+    app: Application,
+    received_at: cookie::time::OffsetDateTime,
+}
+
+impl Drop for Response {
+    fn drop(&mut self) {
+        assert!(
+            !self.body_failed
+                || self.asserted_body_failure.load(Ordering::Relaxed)
+                || std::thread::panicking(),
+            "Oxwire test response body failed; use assert_body_failed if the truncation was expected"
+        );
+    }
 }
 
 impl Response {
@@ -664,7 +732,7 @@ impl<T: Component> Testable<T> {
         if !cross_site {
             payload["_token"] = json!(self.csrf);
         }
-        let (response, observed) = self
+        let (mut response, observed) = self
             .request(
                 Method::POST,
                 &self
@@ -676,9 +744,10 @@ impl<T: Component> Testable<T> {
                 cross_site,
             )
             .await;
+        response.record_view(&observed);
         self.effects = Value::Null;
         self.rendered = None;
-        if response.status == StatusCode::OK {
+        if response.status == StatusCode::OK && !response.body_failed {
             let payload = if response.headers.contains_key("x-livewire-stream") {
                 response.body.lines().last().unwrap_or_default()
             } else {
@@ -764,6 +833,24 @@ impl<T: Component> Testable<T> {
         .await
     }
 
+    /// Whether the last snapshot still represents a lazy or deferred placeholder.
+    /// For example, `assert!(component.is_lazy_pending())` before calling `load_lazy`.
+    pub fn is_lazy_pending(&self) -> bool {
+        self.state["memo"]["lazyLoaded"] == Value::Bool(false)
+    }
+
+    /// Simulate the browser's lazy or deferred trigger for this component.
+    /// For example, `component.load_lazy().await.assert_see("Loaded")`.
+    /// Panics if the component has no pending lazy mount.
+    pub async fn load_lazy(&mut self) -> &mut Self {
+        assert!(
+            self.is_lazy_pending(),
+            "Oxwire test component is not awaiting a lazy mount"
+        );
+        let argument = lazy_argument(&self.html, self.id());
+        self.call("__lazyLoad", [argument]).await
+    }
+
     /// Commit without changing properties, e.g. `.commit().await.assert_ok()`.
     pub async fn commit(&mut self) -> &mut Self {
         self.change(Props::new(), json!([]), false).await
@@ -817,7 +904,7 @@ impl<T: Component> Testable<T> {
             .send(multipart_request(url, &self.csrf, &files)?)
             .await;
         if !response.status.is_success() {
-            let errors = (response.status == StatusCode::UNPROCESSABLE_ENTITY).then_some(response.body);
+            let errors = (response.status == StatusCode::UNPROCESSABLE_ENTITY).then(|| response.body.clone());
             return Ok(self.call("_uploadErrored", json!([path, errors, multiple])).await);
         }
         let paths = decode(&response.body)["paths"].clone();
@@ -887,6 +974,27 @@ fn object(value: Value) -> Props {
 fn decode(input: &str) -> Value {
     serde_json::from_str(input)
         .unwrap_or_else(|error| panic!("could not decode Oxwire test response: {error}"))
+}
+
+fn lazy_argument(html: &str, id: &str) -> String {
+    let document = scraper::Html::parse_fragment(html);
+    document
+        .tree
+        .nodes()
+        .filter_map(scraper::ElementRef::wrap)
+        .find_map(|element| {
+            if element.attr("wire:id") != Some(id) {
+                return None;
+            }
+            ["x-intersect", "x-init"].into_iter().find_map(|key| {
+                element
+                    .attr(key)?
+                    .strip_prefix("$wire.__lazyLoad('")?
+                    .strip_suffix("')")
+            })
+        })
+        .unwrap_or_else(|| panic!("Oxwire lazy placeholder has no resume argument"))
+        .to_owned()
 }
 
 fn mount_attributes<T: Component>(html: &str) -> (String, Value) {

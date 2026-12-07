@@ -42,6 +42,22 @@ also checks the order after reuse, skip, a mount failure and a failing
 `with()`. Automatic smart keys and generated morph markers need the
 unreleased Oxblade WP66 compiler support and are not covered by this recording.
 
+## Native developer tools oracle
+
+With the locked Composer dependencies installed, record Livewire's default
+generator options, SFC and MFC file creation and conversion, and its test
+helper's lazy and eager initial mounts.
+
+```sh
+php conformance/php/devtools-oracle.php > /tmp/oxwire-devtools.json
+cmp conformance/native/devtools/wp7.json /tmp/oxwire-devtools.json
+cargo test --locked -p oxwire --features testing --lib
+```
+
+The Rust console and test-browser cases read the same recording. Source file
+extensions, standalone Cargo smoke tests, and generated Rust code are
+native to Oxwire and are not compared byte for byte.
+
 ## Install and record
 
 Use PHP 8.4 with PDO SQLite and the extensions required by Composer, Composer 2 and Node 22
