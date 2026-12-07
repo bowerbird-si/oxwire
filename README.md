@@ -69,6 +69,15 @@ See [runtime and render capacity](docs/configuration.md#tokio-runtime-and-render
 264 tests · 11 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
+<!-- kit:related -->
+## Related packages
+
+- [`oxblade`](https://github.com/bowerbird-si/oxblade) ([docs](https://oss.bowerbird.si/oxblade/)): the Blade template engine underlying every oxwire component.
+- [`oxblade-icons`](https://github.com/bowerbird-si/oxblade-icons) ([docs](https://oss.bowerbird.si/oxblade-icons/)): inline SVG icons inside reactive component templates.
+- [`oxblade-matice`](https://github.com/bowerbird-si/oxblade-matice): share Laravel translations with JavaScript alongside live updates.
+- [`laravel-rust-format`](https://github.com/bowerbird-si/laravel-rust-format) ([docs](https://oss.bowerbird.si/format/)): format numbers, currencies and dates inside component views.
+<!-- /kit:related -->
+
 ## Contributing
 
 Issues and pull requests of any size are welcome. Please say what you checked.
