@@ -318,6 +318,16 @@ impl OxwireServiceProvider {
     pub async fn router(app: Application) -> Result<axum::Router> {
         app.boot().await?;
         let runtime = app.resolve::<Arc<Runtime>>().await;
+        // Laravel 0.2 exposes booted callbacks on ApplicationBuilder, not
+        // on a provider's Registrar. This is the provider's post-boot step.
+        app.scope(async || {
+            runtime.blade_warmed.get_or_init(|| {
+                if let Err(error) = oxblade_laravel::warm() {
+                    tracing::error!(%error, "Oxwire could not warm the Blade view finder");
+                }
+            });
+        })
+        .await;
         Ok(routes::Replay::new(app, &runtime.persistent, &runtime.scopes)?
             .router(runtime.config.max_output_bytes))
     }
@@ -359,6 +369,7 @@ impl MountLayout {
 pub(crate) struct Runtime {
     pub config: OxwireConfig,
     pub islands: crate::islands::Bindings,
+    blade_warmed: OnceLock<()>,
     pub admission: OnceLock<crate::runtime::Admission>,
     pub update_parameter: Option<UpdateParameter>,
     catalogue: std::result::Result<Catalogue, String>,
@@ -480,6 +491,7 @@ impl ServiceProvider for OxwireServiceProvider {
         let runtime = Arc::new(Runtime {
             admission: OnceLock::new(),
             islands: Default::default(),
+            blade_warmed: OnceLock::new(),
             config,
             update_parameter: self.update_parameter.clone(),
             catalogue,
