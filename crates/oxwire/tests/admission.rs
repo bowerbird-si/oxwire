@@ -9,7 +9,7 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode},
 };
-use futures_util::FutureExt as _;
+use futures_util::{FutureExt as _, StreamExt as _};
 use laravel::{Application, config::Env};
 use oxblade_laravel::{BladeEngine, BladeServiceProvider};
 use oxwire::{OxwireConfig, OxwireServiceProvider, Result};
@@ -149,6 +149,12 @@ fn app(config: OxwireConfig) -> Result<Application> {
                 routes.get("/db-holder", oxwire::page::<DeadlineProbe>().handler());
                 routes.get("/probe/{mode}", oxwire::page::<DeadlineProbe>().handler());
                 routes.get("/review-hook/{mode}", oxwire::page::<ReviewHookRoot>().handler());
+                routes.get(
+                    "/review-assets/{mode}",
+                    |laravel::routing::Params(mode): laravel::routing::Params<String>| async move {
+                        oxwire::view("admission::review-page-assets", serde_json::json!({"mode": mode}))
+                    },
+                );
                 routes.get(
                     "/review-effect/{mode}",
                     oxwire::page::<ReviewEffectRoot>().handler(),
@@ -311,7 +317,11 @@ impl DeadlineProbe {
     }
 
     pub async fn after_commit(&mut self, #[cx] cx: &mut oxwire::Cx) -> Result<()> {
+        let gates = cx.extract::<Option<axum::Extension<Gates>>>().await?;
         cx.stream("status").append("first").await?;
+        if let Some(axum::Extension(gates)) = gates {
+            gates.entered.notify_one();
+        }
         std::future::pending::<()>().await;
         Ok(())
     }
@@ -570,6 +580,37 @@ fn streaming_deadline_returns_504_before_commit_and_clean_eof_after_commit() -> 
         let frame: serde_json::Value = serde_json::from_slice(&body)?;
         assert_eq!(frame["body"]["content"], "first");
         assert!(frame.get("components").is_none());
+        assert_eq!(request(router, "/probe").await.0, 200);
+        Ok(())
+    }))
+}
+
+#[test]
+fn dropping_non_island_stream_releases_admission_before_the_deadline() -> Result<()> {
+    let _scenario = SCENARIOS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    oxwire::test::run(bounded(async {
+        let router = OxwireServiceProvider::router(app(OxwireConfig {
+            render_timeout: Duration::from_secs(30),
+            admission_timeout: Duration::from_secs(1),
+            ..limited()
+        })?)
+        .await?;
+        let gates = Gates::default();
+        let mut update = update_request(router.clone(), "after_commit").await;
+        update.extensions_mut().insert(gates.clone());
+        let response = send(router.clone(), update).await;
+        assert_eq!(response.headers()["x-livewire-stream"], "1");
+        let mut body = response.into_body().into_data_stream();
+        let first = body.next().await.expect("missing first frame")?;
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&first)?["body"]["content"],
+            "first"
+        );
+        gates.entered.notified().await;
+
+        drop(body);
         assert_eq!(request(router, "/probe").await.0, 200);
         Ok(())
     }))
@@ -875,6 +916,20 @@ impl ReviewHookChild {
             "tag" => "admission::review-hook-tag",
             "assets" => "admission::review-hook-assets",
             "script" => "admission::review-hook-script",
+            "styles" | "scripts" | "config" => {
+                let view =
+                    laravel::view::view("admission::review-asset-hook", serde_json::json!({"mode": mode}));
+                let Err(error) = view.render() else {
+                    return Err(laravel::abort_with(500, "hook unexpectedly claimed page assets"));
+                };
+                assert!(
+                    error
+                        .to_string()
+                        .contains("Oxwire page assets cannot render inside a lifecycle hook"),
+                    "{error}"
+                );
+                return Ok(());
+            }
             _ => return Err(laravel::abort_with(422, "first child failed")),
         };
         let _ = laravel::view::view(view, ()).render()?;
@@ -932,6 +987,21 @@ fn hook_views_reject_tags_and_effects_before_reentering_the_renderer() -> Result
             assert!(body.contains(diagnostic), "missing {diagnostic}");
         }
         assert_eq!(REVIEW_LEAVES.load(SeqCst), before);
+        Ok(())
+    }))
+}
+
+#[test]
+fn hook_views_cannot_claim_page_assets() -> Result<()> {
+    oxwire::test::run(bounded(async {
+        let router = OxwireServiceProvider::router(app(config())?).await?;
+        for mode in ["styles", "scripts", "config"] {
+            let (status, body) = request(router.clone(), &format!("/review-assets/{mode}")).await;
+            assert_eq!(status, 200, "{body}");
+            assert_eq!(body.matches("<style").count(), 1, "{body}");
+            assert_eq!(body.matches("data-update-uri=").count(), 1, "{body}");
+            assert!(body.contains("<i wire:"), "{body}");
+        }
         Ok(())
     }))
 }

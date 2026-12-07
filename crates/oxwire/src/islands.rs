@@ -113,9 +113,6 @@ pub(crate) struct Resolved {
 
 impl Resolved {
     fn pin(&mut self, id: String, binding: Arc<Binding>) -> &Binding {
-        if self.bindings.is_empty() {
-            crate::stream::cancel_with_island_pins();
-        }
         self.bindings.entry(id).or_insert(binding)
     }
 
@@ -757,12 +754,6 @@ fn inline(region: &mut Region<'_, '_>) -> BladeResult<()> {
         let source = crate::page::island_source();
         let id = crate::page::random_id(32);
         crate::page::with_islands(|islands| {
-            // The frame owns this binding until finish moves it into the
-            // registry and request pins. The island's own with() can suspend
-            // before then, so arm cancellation before staging its binding.
-            if islands.mounted.is_empty() {
-                crate::stream::cancel_with_island_pins();
-            }
             islands.mounted.push(Mounted {
                 name: name.to_owned(),
                 token: token.clone(),

@@ -1445,3 +1445,244 @@ fn rewriting_update_data_does_not_repeat_route_middleware() -> TestResult {
         Ok(())
     })
 }
+
+#[oxwire::component(guard = order_guard, view = "security::guard-integer-island")]
+#[derive(Serialize, Deserialize, Default)]
+struct OrderedBundle {
+    first: u32,
+    second: u32,
+}
+
+async fn order_guard(cx: &mut GuardCx) -> Result<()> {
+    let second = cx.page_url().ends_with("/second");
+    shape_event(if second { "guard second" } else { "guard first" });
+    if second && cx.request().session()?.get::<bool>("deny_second") == Some(true) {
+        return Err(laravel::abort(403));
+    }
+    Ok(())
+}
+
+impl Hooks for OrderedBundle {
+    fn hydrate(&mut self, _: &mut Cx) -> Result<()> {
+        shape_event("hydrate");
+        Ok(())
+    }
+
+    fn updating(&mut self, path: &oxwire::Path<'_>, _: &Value, _: &mut Cx) -> Result<()> {
+        if path.segments() == ["first"] {
+            assert_eq!((self.first, self.second), (0, 0));
+            shape_event("updating first");
+        } else {
+            assert_eq!((self.first, self.second), (1, 0));
+            shape_event("updating second");
+        }
+        Ok(())
+    }
+
+    fn updated(&mut self, path: &oxwire::Path<'_>, _: &mut Cx) -> Result<()> {
+        assert_eq!((self.first, self.second), (1, 2));
+        shape_event(if path.segments() == ["first"] {
+            "updated first"
+        } else {
+            "updated second"
+        });
+        Ok(())
+    }
+
+    fn rendering(&mut self, _: &mut Cx) {
+        shape_event("rendering");
+    }
+
+    fn rendered(&mut self, _: &str, _: &mut Cx) {
+        shape_event("rendered");
+    }
+
+    fn dehydrate(&mut self, _: &mut Cx) {
+        shape_event("dehydrate");
+    }
+}
+
+#[oxwire::actions]
+impl OrderedBundle {
+    pub fn save(&mut self) {
+        assert_eq!((self.first, self.second), (1, 2));
+        shape_event("save");
+    }
+}
+
+#[derive(Clone, Copy)]
+struct OrderUpdateMiddleware;
+
+impl Middleware for OrderUpdateMiddleware {
+    async fn handle(&self, request: Request, next: Next) -> Result<Response> {
+        shape_event("update middleware");
+        Ok(next.run(request).await)
+    }
+}
+
+#[derive(Clone, Copy)]
+struct OrderReplay;
+
+impl Middleware for OrderReplay {
+    async fn handle(&self, request: Request, next: Next) -> Result<Response> {
+        if request.path().ends_with("/second") {
+            shape_event("replay second");
+            if request.session()?.get::<bool>("deny_replay") == Some(true) {
+                return Err(laravel::abort(404));
+            }
+        } else {
+            shape_event("replay first");
+        }
+        Ok(next.run(request).await)
+    }
+}
+
+#[test]
+fn bundle_checks_finish_before_request_hooks_then_components_run_sequentially() -> TestResult {
+    oxwire::test::run(async {
+        let app = Application::configure()
+            .replace_env(Env::default())
+            .with_env("APP_URL", ORIGIN)
+            .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+            .with_env("SESSION_DRIVER", "memory")
+            .with_env("SESSION_COOKIE", "oxwire_security")
+            .with_providers(|providers| {
+                providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+                providers.add(
+                    OxwireServiceProvider::default()
+                        .binding_user::<Member>()
+                        .binding_tenant(|request| {
+                            shape_event(if request.method() == "POST" {
+                                "bind update"
+                            } else {
+                                "bind page"
+                            });
+                            Ok(None)
+                        })
+                        .update_middleware(OrderUpdateMiddleware)
+                        .persistent_middleware([PersistentMiddleware::native(OrderReplay)])
+                        .on_request(|_, _| {
+                            shape_event("request");
+                            Ok(())
+                        }),
+                );
+            })
+            .with_config(|config, _| config.section_mut::<OxwireConfig>().bind = BindMode::Strict)
+            .with_auth(|auth, _| {
+                auth.discover(env!("CARGO_CRATE_NAME")).session::<Members>();
+            })
+            .with_services(|services| {
+                services.instance(Members);
+            })
+            .with_views(|views, _| {
+                views.namespace("security", laravel::embed!("tests/views"));
+            })
+            .with_routing(|routing, _| {
+                routing.web(|routes| {
+                    for path in ["/order/first", "/order/second"] {
+                        routes
+                            .get(
+                                path,
+                                oxwire::page::<OrderedBundle>()
+                                    .layout("security::guard-layout")
+                                    .handler(),
+                            )
+                            .middleware(OrderReplay);
+                    }
+                    routes.get("/deny-second", |session: Session| async move {
+                        session.put("deny_second", true);
+                        session.token()
+                    });
+                    routes.get("/deny-replay", |session: Session| async move {
+                        session.put("deny_replay", true);
+                        session.token()
+                    });
+                });
+            })
+            .try_create()?;
+        let router = boot_router(app).await?;
+        let _recording = SHAPE_RECORDING.lock().await;
+        let mount = async |path, cookie| -> TestResult<_> {
+            let (status, cookie, html) = get(&router, path, cookie).await?;
+            assert_eq!(status, 200, "{html}");
+            Ok((cookie, attribute(&html, "wire:snapshot")?))
+        };
+        let (cookie, first) = mount("/order/first", "").await?;
+        let (cookie, second) = mount("/order/second", &cookie).await?;
+        let (_, other) = mount("/order/second", "").await?;
+        let (_, cookie, csrf) = get(&router, "/deny-second", &cookie).await?;
+        take_shape_events();
+
+        let post = async |second: &str, updates: Value, calls: Value| -> TestResult<u16> {
+            let request = HttpRequest::post(format!("{ORIGIN}/oxwire/update"))
+                .header(header::COOKIE, &cookie)
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("x-livewire", "1")
+                .body(Body::from(json!({
+                    "_token": csrf,
+                    "components": [
+                        {"snapshot": first, "updates": {"first": 1, "second": 2}, "calls": [{"method": "save", "params": []}]},
+                        {"snapshot": second, "updates": updates, "calls": calls},
+                    ]
+                }).to_string()))?;
+            Ok(router.clone().oneshot(request).await?.status().as_u16())
+        };
+        let preflight = [
+            "update middleware",
+            "bind update",
+            "bind update",
+            "replay first",
+            "bind page",
+            "replay second",
+            "bind page",
+        ];
+        let missing_load = json!([{
+            "method": "__lazyLoadIsland",
+            "params": [],
+            "metadata": {"island": {"name": "shape", "mode": "morph"}}
+        }]);
+
+        // #50 checks the whole bundle's POST binding before any page replay.
+        assert_eq!(post(&other, json!({}), json!([])).await?, 419);
+        assert_eq!(take_shape_events(), preflight[..3]);
+        // The eager island has no lazy grant. Both routes were already replayed,
+        // but the request hook and all component callbacks are still untouched.
+        assert_eq!(post(&second, json!({}), missing_load.clone()).await?, 419);
+        assert_eq!(take_shape_events(), preflight);
+        // Built-in, callback-free integer checks follow the request hook.
+        assert_eq!(
+            post(&second, json!({"first": u64::MAX.to_string()}), json!([])).await?,
+            419
+        );
+        assert_eq!(take_shape_events(), [preflight.as_slice(), &["request"]].concat());
+
+        assert_eq!(post(&second, json!({}), json!([])).await?, 403);
+        assert_eq!(
+            take_shape_events(),
+            [
+                preflight.as_slice(),
+                &[
+                    "request",
+                    "guard first",
+                    "hydrate",
+                    "updating first",
+                    "updating second",
+                    "updated first",
+                    "updated second",
+                    "save",
+                    "rendering",
+                    "rendered",
+                    "dehydrate",
+                    "guard second",
+                ]
+            ]
+            .concat()
+        );
+
+        // With both checks denying, the replay error wins over the island error.
+        assert_eq!(get(&router, "/deny-replay", &cookie).await?.0, 200);
+        assert_eq!(post(&second, json!({}), missing_load).await?, 404);
+        assert_eq!(take_shape_events(), preflight[..6]);
+        Ok(())
+    })
+}

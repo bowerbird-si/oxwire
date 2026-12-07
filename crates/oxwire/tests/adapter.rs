@@ -2201,6 +2201,30 @@ async fn hydrate_attribute_defaults(
 }
 
 #[test]
+fn nested_directive_rejects_non_object_options_from_hydrated_state() -> TestResult {
+    oxwire::test::run(async {
+        let router = router(None, false, false).await?;
+        let initial = page(&router, "/attribute-parent", None).await?;
+        for options in [Value::Null, json!(42), json!(true), json!("marker"), json!([1])] {
+            let hydrated = hydrate_attribute_defaults(&router, &initial, options.clone()).await?;
+            let input = component(&hydrated, json!({"mode": "directive"}), json!([]));
+            let response = send(&router, &hydrated, &hydrated.token, vec![input]).await?;
+            assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY, "{options}");
+            assert!(!response.headers().contains_key("x-livewire-stream"));
+        }
+        let hydrated = hydrate_attribute_defaults(&router, &initial, json!({"label": "valid"})).await?;
+        let input = component(&hydrated, json!({"mode": "directive"}), json!([]));
+        let result = update(&router, &hydrated, vec![input]).await?;
+        assert!(
+            result["components"][0]["effects"]["html"]
+                .as_str()
+                .is_some_and(|html| html.contains(">valid</i>"))
+        );
+        Ok(())
+    })
+}
+
+#[test]
 fn attribute_defaults_reject_hydrated_scalars() -> TestResult {
     oxwire::test::run(async {
         let router = router(None, false, false).await?;

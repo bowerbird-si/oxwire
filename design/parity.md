@@ -157,30 +157,71 @@ without writing. A numeric string is not a numeric echo.
 
 ### Bundle admission and component order
 
-Oxwire checks the envelope, payload bounds and bundle topology and
-authenticates every snapshot before running component code. The same
-bundle-wide admission checks release and binding mode, original route and
-session, lazy component containers, and signed JSON action declarations.
-For islands it pins every signed occurrence by reference and checks defining
-view revisions and lazy grants before request hooks, component guards, decoding,
-hydration or dispatch. If a request hook rewrites the envelope, Oxwire
-checks the final island intent again. It reuses route replay when the
-signed origin, method, path and route identity are unchanged. As in
-Livewire, consecutive snapshots on the same authorized route share its
-persistent middleware replay.
+This is the update endpoint's check order, including application callbacks
+that can run before the first component guard.
 
-Livewire 4.4.11's `HandleRequests::handleUpdate` completes each component
-before the next one. Oxwire likewise runs each component's guard, state
-decoding, hydration, property updates and calls in sequence (with parents
-before dependent children). Ordinary property types are not collected in a
-separate bundle check. Typed values decode at their individual write after
-hydration. A plain scalar assignment can fail after its updating hook, while a value
-that fails a custom decoder never reaches that hook. Oxwire also checks
-locks against current live state before each updating hook. Updated hooks
-are deferred until every write for that component succeeds. Ordinary method
-lookup and argument binding happen at each call, after the property hooks.
-A later property or action failure can leave earlier callbacks or actions
-executed, in the same component or a preceding one. A 419 is not a rollback.
+```text
+Matched update route, Livewire header, JSON media type and bounded body
+  ↓ Web session and CSRF, then custom update middleware
+  ↓ Snapshot rate limit, envelope validation and render admission
+  ↓ Bundle preflight
+      Authenticate every snapshot and strict POST route; check origin, registration and release
+      Check actual POST session binding for every snapshot (#50)
+        Strict mode resolves the authenticated user and trusted tenant
+      In bundle order: validate lazy component containers, replay original route middleware
+        for authorization, then recheck strict binding against the replayed request
+      Validate bundle topology, then pin islands, check view revisions and validate/reserve lazy grants
+      Check signed JSON action declarations and bound edit paths and depth
+  ↓ Request hooks, once
+      If rewritten: parse and repeat bundle preflight; reuse unchanged route authorization
+  ↓ Callback-free integer range checks on the final authenticated bundle (#51)
+  ↓ For each component to completion (parents before dependent children)
+      Guard under the authorized request context
+      Deferred shape, validator and codec checks (#51), then hydrate state
+      Boot and hydrate hooks (or lazy mount)
+      For each property: validate/decode, run updating, write
+      Run updated hooks after that component's property writes
+      Resolve and run actions, including any application writes
+      Render and run render/dehydrate hooks, then sign the next snapshot
+  ↓ Return responses in the original bundle order, or finish a committed stream
+```
+
+[Livewire 4.4.11's HandleRequests](https://github.com/livewire/livewire/blob/v4.4.11/src/Mechanisms/HandleRequests/HandleRequests.php)
+validates the envelope and runs the request event and its finisher before
+the component loop. Its
+[HandleComponents](https://github.com/livewire/livewire/blob/v4.4.11/src/Mechanisms/HandleComponents/HandleComponents.php)
+verifies each checksum before the `snapshot-verified` event (which replays
+persistent middleware), then hydrates, updates properties, calls actions,
+renders and dehydrates that component before processing the next one.
+Oxwire likewise runs request hooks before component guards and dispatches
+components sequentially. Native has no Oxwire binding, request-wide island
+pinning or component guard. Oxwire deliberately moves snapshot verification,
+route authorization and island preflight ahead of the hook for the whole
+bundle so callbacks do not receive unauthenticated, denied or stale
+snapshots. Consecutive snapshots with the same signed replay identity
+share its authorization, as in native.
+
+Typed values decode at their individual write after hydration. A plain
+scalar assignment can fail after its updating hook, while a value that
+fails a custom decoder never reaches it. Oxwire checks locks against the
+live state before each updating hook. Ordinary method lookup and argument
+binding happen at each call, after the property hooks. An earlier
+component can write before a later guard denies. An earlier property or
+action can also complete before a later failure in the same component.
+An error response is not a rollback.
+
+The `security` bundle ordering trace covers middleware and binding
+resolvers, guard denial, replay versus island preflight, the request hook
+and the per-component write sequence. The same binary pins rewrite replay
+and deferred application callbacks. The `islands` and `domain_codecs`
+binaries cover revision expiry and callback-free integer checks on a
+rewritten bundle.
+
+For nested directive options, Livewire's
+[HandleComponents::mount](https://github.com/livewire/livewire/blob/v4.4.11/src/Mechanisms/HandleComponents/HandleComponents.php)
+passes the parameters to PHP's array iteration, which rejects a scalar or
+null during view rendering. Oxwire requires an object (named options) and
+returns 422 for a non-object instead of exposing an internal render error.
 
 ### Hook arguments and collection ownership
 
@@ -277,9 +318,9 @@ records both hook arguments, including their PHP types.
   planned for 0.3.5) will replace the temporary no-output region entry.
   Hooks, features and actions can choose a target at runtime. A selected
   render or stream uses the bundle’s pins even if the registry evicts the
-  entries after preflight. If a committed streamed response is dropped,
-  an island update suspended between polls is cancelled and releases its
-  pins. Synchronous Blade work is not interrupted. A failed island stream
+  entries after preflight. Dropping a committed streamed response cancels
+  a suspended update and releases its permit and any island pins.
+  Synchronous Blade work is not interrupted. A failed island stream
   write ends the update at that boundary.
 - **View scope and sources.** Register named defining keys for partials,
   Blade component views and runtime-selected named sources. Framework

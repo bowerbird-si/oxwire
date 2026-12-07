@@ -182,7 +182,9 @@ fn blade_failure(error: laravel::Error) -> laravel::Error {
             // diagnostic carries the message and optional source location.
             ErrorKind::Render => {
                 let message = blade.message.split(" at ").next().unwrap_or_default();
-                if message != oxblade::attributes::AttributeError::InvalidName.to_string() {
+                if message != INVALID_DIRECTIVE_PROPS
+                    && message != oxblade::attributes::AttributeError::InvalidName.to_string()
+                {
                     continue;
                 }
                 422
@@ -199,7 +201,7 @@ fn blade_failure(error: laravel::Error) -> laravel::Error {
 /// Use this instead of Laravel's ordinary `View::render` to spend from the
 /// same output, iteration, expansion and work allowance as the component views.
 /// The hook view has its own stacks and once keys. It cannot mount Oxwire tags
-/// or capture Oxwire effects.
+/// or render Oxwire page asset directives or capture Oxwire effects.
 ///
 /// ```no_run
 /// fn render_receipt() -> oxwire::Result<laravel::view::Html> {

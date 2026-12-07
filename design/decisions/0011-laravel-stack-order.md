@@ -160,13 +160,12 @@ at 8 stalled on 50 concurrent pages, even with timer-only mounts. The admission 
     `spawn_blocking` wrapper.
   - The deadline also breaks wait cycles. A mount awaiting a DB connection held by a request still queued for
     admission fails at the deadline and frees the permit, and the queued request proceeds.
-- **Client disconnect.** A request future can only be dropped between polls. A render that has entered
-  `block_in_place` is inside one poll, so it keeps running until it finishes or its deadline expires. Then the
-  request future yields and the server drops it. No mount future is abandoned half-polled, and the response is
-  discarded. The permit is an RAII guard owned by the request future, so it's released on drop. A dependency
-  that never resolves can't hold the permit past the deadline.
-  For updates holding island pins, a disconnect also ends a pending inline async stage so the pins
-  can drop before the deadline. Synchronous Blade code still runs to the next stage or completion.
+- **Client disconnect.** A request future can only be dropped between polls. Synchronous Blade code
+  inside `block_in_place` keeps running to its next async stage or completion. Update ingress
+  runs a detached stream producer so the waiting handler and then the committed body signal it
+  on drop. Both the producer and its nested async stages watch the signal. A suspended update
+  releases its permit and any island pins without waiting for the render deadline. Full-page
+  renders have no update-body signal and use the deadline to bound pending inline stages.
 - **Disconnect before admission.** A request dropped while waiting for a permit never acquires one.
 - **Panics.** A panic in a mount, hook or template unwinds through `block_in_place`. The permit guard drops
   during the unwind. The server's existing panic handling turns it into a 500, and the next request is served.

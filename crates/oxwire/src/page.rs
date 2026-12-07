@@ -338,6 +338,7 @@ struct FullPage {
 
 type LayoutSlots = BTreeMap<String, String>;
 
+const INVALID_DIRECTIVE_PROPS: &str = "Oxwire directive props must be an object";
 const NO_UPDATE_URL: &str = "Missing, invalid or shadowed Oxwire update URL";
 pub(crate) const SIGNED_UPDATE_PATH: &str = "oxwireUpdatePath";
 pub(crate) const SIGNED_UPDATE_PARAMS: &str = "oxwireUpdateParams";
@@ -1487,7 +1488,7 @@ fn try_extensions(
                 None => Props::new(),
                 Some(value) => match blade_value(value)? {
                     Value::Object(props) => props,
-                    _ => return Err(blade_error("Oxwire directive props must be an object")),
+                    _ => return Err(blade_error(INVALID_DIRECTIVE_PROPS)),
                 },
             };
             output.raw(&render_tag(
@@ -1500,6 +1501,7 @@ fn try_extensions(
             )?)
         })?
         .directive_fn("oxwireStyles", move |args, output, _| {
+            check_asset_directive_scope()?;
             let options = parse_script_options(args, false)?;
 
             FRAME
@@ -1513,6 +1515,7 @@ fn try_extensions(
                 .map_err(|_| blade_error("Oxwire assets must render inside the web middleware"))?
         })?
         .directive_fn("oxwireScripts", move |args, output, _| {
+            check_asset_directive_scope()?;
             output.raw(&script_directive(
                 &script_options,
                 Scripts::Tag,
@@ -1520,6 +1523,7 @@ fn try_extensions(
             )?)
         })?
         .directive_fn("oxwireScriptConfig", move |args, output, _| {
+            check_asset_directive_scope()?;
             output.raw(&script_directive(
                 &script_config_options,
                 Scripts::Config,
@@ -1589,6 +1593,17 @@ fn capture(
             Ok(())
         })
         .map_err(|_| blade_error("Oxwire effects must render in its web middleware"))?
+}
+
+fn check_asset_directive_scope() -> oxblade::error::Result<()> {
+    // A hook view is not part of its enclosing document. Do not let it
+    // claim that document's styles or script slot through the live frame.
+    if crate::runtime::in_lifecycle() {
+        return Err(blade_error(
+            "Oxwire page assets cannot render inside a lifecycle hook",
+        ));
+    }
+    Ok(())
 }
 
 fn parse_script_options<'r>(

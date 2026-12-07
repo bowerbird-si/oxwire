@@ -229,6 +229,8 @@ than `worker_threads + 1` blocking slots free.
 Both timeouts must be positive. Waiting renders are admitted in arrival
 order. Apps on the same runtime share the in-flight render count and
 blocking capacity, even if they configure different admission caps.
+They also share one admission queue, so a queued request from an app with
+a lower concurrency cap can delay requests from an app with a higher cap.
 
 Each admitted request holds one permit. Children reuse it. Waiting requests do
 not block a thread, and a 503 from admission means no component code ran. Await
@@ -259,7 +261,7 @@ disabling the other limits. Tighter limits set on the Blade engine still apply.
 For a Blade view rendered in a lifecycle hook or action, call
 `oxwire::render_hook_view(&view)` so it spends from the same allowance.
 Laravel's ordinary `View::render()` does not accept a request budget. Hook views
-cannot mount Oxwire tags or capture Oxwire effects.
+cannot mount Oxwire tags, render page asset directives, or capture Oxwire effects.
 
 Blade budget exhaustion returns 413 before the response is committed. Oxblade
 0.3.3 does not yet tell budget limits apart from template limits (span size,

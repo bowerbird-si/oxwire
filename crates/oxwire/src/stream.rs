@@ -55,43 +55,33 @@ impl Writer {
     }
 }
 
-#[derive(Default)]
-struct BodyState {
-    pinned: bool,
-    disconnected: bool,
-}
-
 tokio::task_local! {
-    static UPDATE_BODY: watch::Sender<BodyState>;
+    static UPDATE_BODY: watch::Sender<bool>;
 }
 
-struct BodyAlive(watch::Sender<BodyState>);
+struct BodyAlive(watch::Sender<bool>);
 
 impl Drop for BodyAlive {
     fn drop(&mut self) {
-        self.0.send_modify(|state| state.disconnected = true);
+        self.0.send_replace(true);
     }
 }
 
-pub(crate) fn cancel_with_island_pins() {
-    let _ = UPDATE_BODY.try_with(|body| body.send_modify(|state| state.pinned = true));
-}
-
-async fn pinned_disconnect() {
+async fn disconnected() {
     if let Ok(mut body) = UPDATE_BODY.try_with(watch::Sender::subscribe) {
-        let _ = body.wait_for(|state| state.pinned && state.disconnected).await;
+        let _ = body.wait_for(|disconnected| *disconnected).await;
     } else {
         std::future::pending::<()>().await;
     }
 }
 
-// The outer producer cannot be polled while an inline stage uses block_on.
-// Watch the same signal there, so pending lifecycle work unwinds to the pin
-// guard. Synchronous Blade itself is never raced against a disconnect.
+// The producer cannot be polled while an inline stage uses block_on.
+// Watch the same signal there so a suspended lifecycle future unwinds.
+// Synchronous Blade itself is never raced against a disconnect.
 pub(crate) async fn connected_stage<T>(future: impl Future<Output = Result<T>>) -> Result<T> {
     tokio::select! {
         biased;
-        () = pinned_disconnect() => Err(laravel::Error::new(499, laravel::http::ClientGone)),
+        () = disconnected() => Err(laravel::Error::new(499, laravel::http::ClientGone)),
         result = future => result,
     }
 }
@@ -105,7 +95,7 @@ where
     F: Future<Output = Result<Response>> + Send + 'static,
 {
     let (choice, chosen) = oneshot::channel();
-    let (body, _) = watch::channel(BodyState::default());
+    let (body, _) = watch::channel(false);
     let body_alive = BodyAlive(body.clone());
     let streamed = Streamed::channel(move |sender| {
         let writer = Writer {
@@ -115,11 +105,11 @@ where
         };
         let result = produce(writer.clone());
         UPDATE_BODY.scope(body, async move {
-            // A committed response with island pins owns the update's lifetime.
-            // Dropping the future here happens between polls, never inside Blade.
+            // The waiting handler or committed body owns the update's lifetime.
+            // Dropping this future happens between polls, never inside Blade.
             let response = tokio::select! {
                 biased;
-                () = pinned_disconnect() => return Ok(()),
+                () = disconnected() => return Ok(()),
                 response = result => response,
             };
             if let Some(choice) = writer.choice() {
