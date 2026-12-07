@@ -148,21 +148,69 @@ fn normalize(value: Value) -> Value {
     }
 }
 
-fn numeric(text: &str) -> Option<f64> {
-    // PHP accepts decimal and exponent forms, including leading plus/space.
+enum NumericString {
+    Integer(i64),
+    Double { value: f64, overflow: Option<Ordering> },
+}
+
+fn numeric(text: &str) -> Option<NumericString> {
+    // Match the ASCII whitespace and decimal grammar accepted by PHP.
     let text = text.trim_matches(|c| matches!(c, ' ' | '\t' | '\r' | '\n' | '\x0b' | '\x0c'));
+    if let Ok(value) = text.parse::<i64>() {
+        return Some(NumericString::Integer(value));
+    }
     if !text
         .bytes()
         .all(|b| matches!(b, b'0'..=b'9' | b'+' | b'-' | b'.' | b'e' | b'E'))
     {
         return None;
     }
-    text.parse().ok()
+    let value = text.parse::<f64>().ok()?;
+    let unsigned = text.trim_start_matches(['+', '-']);
+    let digits = unsigned.split(['.', 'e', 'E']).next().unwrap_or_default();
+    // Zend also marks overflow if it scans 20 significant integer digits
+    // before seeing a decimal point or exponent.
+    let overflow = (digits == unsigned || digits.trim_start_matches('0').len() >= 20).then(|| {
+        if text.starts_with('-') {
+            Ordering::Less
+        } else {
+            Ordering::Greater
+        }
+    });
+    Some(NumericString::Double { value, overflow })
 }
 
 fn compare_text(left: &str, right: &str) -> Ordering {
+    use NumericString::{Double, Integer};
+
+    // PHP 8.4 zendi_smart_strcmp: compare longs exactly, account for the
+    // overflow side against a long, and use binary string ordering when
+    // rounded doubles on the same overflow side (or equal infinities) tie.
     match (numeric(left), numeric(right)) {
-        (Some(left), Some(right)) => left.partial_cmp(&right).unwrap_or(Ordering::Equal),
+        (Some(Integer(a)), Some(Integer(b))) => a.cmp(&b),
+        (Some(Integer(a)), Some(Double { value, overflow })) => overflow.map_or_else(
+            || (a as f64).partial_cmp(&value).unwrap_or(Ordering::Equal),
+            Ordering::reverse,
+        ),
+        (Some(Double { value, overflow }), Some(Integer(b))) => {
+            overflow.unwrap_or_else(|| value.partial_cmp(&(b as f64)).unwrap_or(Ordering::Equal))
+        }
+        (
+            Some(Double {
+                value: a,
+                overflow: oa,
+            }),
+            Some(Double {
+                value: b,
+                overflow: ob,
+            }),
+        ) => {
+            if a == b && (!a.is_finite() || (oa.is_some() && oa == ob)) {
+                left.cmp(right)
+            } else {
+                a.partial_cmp(&b).unwrap_or(Ordering::Equal)
+            }
+        }
         _ => left.cmp(right),
     }
 }
