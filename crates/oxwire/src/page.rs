@@ -28,6 +28,7 @@ use oxblade::{
 use oxblade_laravel::BladeExtensions;
 
 mod directives;
+mod injection;
 mod inline;
 pub use inline::render_hook_view;
 
@@ -491,13 +492,21 @@ impl Middleware for PageRender {
                 html = read_html(body, runtime.config.max_output_bytes).await?;
             }
             if is_html(&head.headers, head.status)
-                && let Some(points) = asset_insertion_points(&html)
+                && let Some(placement) = injection::Placement::detect(&html)
             {
                 let mut head_markup = page_assets.values().filter_map(Value::as_str).collect::<String>();
+                for (name, hash) in budget.take_modules()? {
+                    head_markup.push_str(&crate::modules::preload(
+                        &runtime.config.path,
+                        &memo.origin,
+                        &name,
+                        hash,
+                    ));
+                }
                 let mut body_markup = String::new();
                 let inject_client = budget.force_assets.load(Ordering::Relaxed)
                     || (runtime.config.inject_assets && rendered_component);
-                if inject_client {
+                if inject_client && matches!(placement, injection::Placement::Native) {
                     if !frame.styles {
                         head_markup.push_str(&assets::styles(&runtime.config));
                     }
@@ -511,24 +520,16 @@ impl Middleware for PageRender {
                         );
                     }
                 }
-                for (name, hash) in budget.take_modules()? {
-                    head_markup.push_str(&crate::modules::preload(
-                        &runtime.config.path,
-                        &memo.origin,
-                        &name,
-                        hash,
-                    ));
-                }
-                if !head_markup.is_empty() || !body_markup.is_empty() {
-                    html.insert_str(points.body, &body_markup);
-                    if let Some(head) = points.head {
-                        html.insert_str(head, &head_markup);
-                    }
+                let original_len = html.len();
+                placement.insert(
+                    &mut html,
+                    &head_markup,
+                    &body_markup,
+                    runtime.config.max_output_bytes,
+                )?;
+                if html.len() != original_len {
                     head.headers.remove(header::CONTENT_LENGTH);
                     head.headers.remove(header::ETAG);
-                }
-                if html.len() > runtime.config.max_output_bytes {
-                    return Err(protocol(Error::Limit));
                 }
             }
             let mut response = Response::from_http(axum::http::Response::from_parts(head, Body::from(html)));
@@ -612,112 +613,6 @@ fn is_html(headers: &header::HeaderMap, status: StatusCode) -> bool {
 async fn read_html(body: Body, max: usize) -> Result<String> {
     let data = to_bytes(body, max).await.map_err(|_| protocol(Error::Limit))?;
     String::from_utf8(data.to_vec()).map_err(|_| laravel::abort(500))
-}
-
-struct AssetInsertion {
-    head: Option<usize>,
-    body: usize,
-}
-
-fn asset_insertion_points(html: &str) -> Option<AssetInsertion> {
-    let (mut open, mut head, mut body, mut end) = (None, None, None, None);
-    let mut at = 0;
-    let mut raw = None::<&str>;
-    let mut templates = 0usize;
-
-    while let Some(next) = html[at..].find('<') {
-        let start = at + next;
-        let token = &html[start..];
-        if raw.is_none() && token.starts_with("<!--") {
-            let Some(end) = token.find("-->") else { break };
-            at = start + end + 3;
-            continue;
-        }
-        let closing = token.starts_with("</");
-        let offset = if closing { 2 } else { 1 };
-        let name_end = offset
-            + token.as_bytes()[offset..]
-                .iter()
-                .take_while(|b| !b.is_ascii_whitespace() && !b"/><".contains(b))
-                .count();
-        let name = &token[offset..name_end];
-        if let Some(raw_tag) = raw {
-            if !closing || !name.eq_ignore_ascii_case(raw_tag) {
-                at = start + 1;
-                continue;
-            }
-            raw = None;
-        } else if !name
-            .as_bytes()
-            .first()
-            .is_some_and(|b| b.is_ascii_alphabetic() || matches!(b, b'!' | b'?'))
-        {
-            at = start + 1;
-            continue;
-        }
-        let Some(tag_len) = tag_end(&token[name_end..]) else {
-            break;
-        };
-        at = start + name_end + tag_len;
-        if name.eq_ignore_ascii_case("template") {
-            if closing {
-                templates = templates.saturating_sub(1);
-            } else {
-                templates += 1;
-            }
-        } else if !closing
-            && [
-                "script", "style", "title", "textarea", "xmp", "iframe", "noembed", "noframes",
-            ]
-            .iter()
-            .any(|tag| name.eq_ignore_ascii_case(tag))
-        {
-            raw = Some(name);
-        } else if templates == 0 {
-            if name.eq_ignore_ascii_case("html") {
-                if closing {
-                    end = Some(start);
-                    break;
-                } else {
-                    open.get_or_insert(at);
-                }
-            } else if closing && name.eq_ignore_ascii_case("head") {
-                head = Some(start);
-            } else if closing && name.eq_ignore_ascii_case("body") {
-                body = Some(start);
-            }
-        }
-    }
-
-    let end = end?;
-    // Livewire falls back to the HTML boundaries when head/body tags are
-    // omitted. The closing boundary still works without an opening tag.
-    if let (Some(head), Some(body)) = (head, body)
-        && head < body
-        && body < end
-    {
-        return Some(AssetInsertion {
-            head: Some(head),
-            body,
-        });
-    }
-    Some(AssetInsertion {
-        head: open.filter(|at| *at <= end),
-        body: end,
-    })
-}
-
-fn tag_end(tail: &str) -> Option<usize> {
-    let mut quote = None;
-    for (offset, byte) in tail.bytes().enumerate() {
-        match (quote, byte) {
-            (None, b'>') => return Some(offset + 1),
-            (None, b'\'' | b'"') => quote = Some(byte),
-            (Some(q), byte) if q == byte => quote = None,
-            _ => {}
-        }
-    }
-    None
 }
 
 pub(crate) fn clone_parts(request: &axum::http::Request<Body>) -> Parts {

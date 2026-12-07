@@ -51,6 +51,13 @@ allowlist teleport targets and namespace persist keys on the server. These
 operations do not change the update endpoint's authorization, and persisted
 DOM is not an authority for access to private data.
 
+Asset publication assumes only trusted users can write to the configured
+public directory and its asset subdirectories. Keep the destination
+directory and staging entries stable until the command finishes.
+Directory-relative operations and atomic installation do not stop a
+concurrent writer with filesystem permissions from moving the destination
+or replacing the staging entry.
+
 ## Trust boundaries
 
 | Boundary | What crosses it | Authority on the far side |

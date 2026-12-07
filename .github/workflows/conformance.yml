@@ -90,6 +90,12 @@ jobs:
           const current = JSON.parse(readFileSync(process.argv[2]));
           assert.deepEqual(current, recorded);
           JS
+      - name: Compare native PHP page injection and published assets
+        run: |
+          php conformance/php/page-injection-oracle.php > "$RUNNER_TEMP/oxwire-injection.json"
+          cmp conformance/native/page-effects/injection.json "$RUNNER_TEMP/oxwire-injection.json"
+          php conformance/php/page-assets-oracle.php > "$RUNNER_TEMP/oxwire-published.json"
+          cmp conformance/native/page-effects/published.json "$RUNNER_TEMP/oxwire-published.json"
       - run: npm exec --prefix conformance/driver -- playwright install --with-deps --only-shell chromium
       - name: Record and compare the PHP oracle
         run: |

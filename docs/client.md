@@ -33,7 +33,10 @@ For manual ESM startup, supply Livewire's matching ESM build separately.
 The `oxwire:publish-assets` command copies the pinned classic bundles,
 manifest and notices to `public/vendor/oxwire` for static serving. No
 publish step is required for embedded delivery. Use `--force` when an
-upgrade replaces existing bundles.
+upgrade replaces existing bundles. The public directory and its asset
+subdirectories must not be writable by untrusted users. Deploy tooling
+must leave the destination directory and temporary files in place while
+publication runs.
 
 Use `@entangle('message')` or `@entangle('message').live` in a
 double-quoted Alpine expression. For a Blade attribute bag, use

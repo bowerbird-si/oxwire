@@ -102,6 +102,12 @@ async fn router(tree: &Tree, global_placeholder: bool) -> TestResult<axum::Route
                             .handler(),
                     );
                 }
+                routes.get(
+                    "/omitted-html-end",
+                    oxwire::page_named("single")
+                        .layout("oxwire-test::page-omitted-html-end")
+                        .handler(),
+                );
                 for (path, name) in [
                     ("/local", "single"),
                     ("/global", "bound"),
@@ -297,6 +303,34 @@ fn view_first_binding_and_placeholder_fallbacks() -> TestResult {
         assert_eq!(status, 200, "{body}");
         assert!(body.contains("</div>"));
         assert!(!body.contains("Global skeleton"));
+        Ok(())
+    })
+}
+
+#[test]
+fn page_injection_handles_inline_svg_and_an_omitted_html_end() -> TestResult {
+    oxwire::test::run(async {
+        let tree = fixtures()?;
+        tree.put("panel/panel.blade.html", "<main><svg><title/></svg></main>")?;
+        let router = router(&tree, false).await?;
+        let (status, html) = get(&router, "/panel").await?;
+        assert_eq!(status, 200);
+        assert!(html.contains("<svg><title/></svg>"), "{html}");
+        assert!(
+            html.split_once("</body>")
+                .is_some_and(|(body, _)| body.contains("data-update-uri")),
+            "{html}"
+        );
+
+        let (status, html) = get(&router, "/omitted-html-end").await?;
+        assert_eq!(status, 200);
+        assert!(!html.contains("</html>"), "{html}");
+        let (head, body) = html.split_once("</head>").ok_or("missing head end")?;
+        assert!(head.contains(r#"id="omitted-html-asset""#), "{html}");
+        assert!(head.contains(r#"rel="modulepreload""#), "{html}");
+        assert!(body.contains("Module panel"), "{html}");
+        // Like native, don't auto-inject the client when </html> is absent.
+        assert!(!html.contains("data-update-uri"), "{html}");
         Ok(())
     })
 }

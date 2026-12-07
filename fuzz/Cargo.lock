@@ -2484,6 +2484,7 @@ dependencies = [
  "percent-encoding",
  "proc-macro2",
  "rand",
+ "regex",
  "rustix",
  "serde",
  "serde_json",

@@ -40,6 +40,7 @@ tower = { version = "0.5", features = ["util"] }
 futures-util = "0.3"
 indexmap = { version = "2", features = ["serde"] }
 rand = "0.9"
+regex = "1"
 sha2 = "0.10"
 base64 = "0.22"
 mime = "0.3"

@@ -234,9 +234,7 @@ fn directives_and_mutator_fail_closed() -> std::result::Result<(), Box<dyn std::
         assert!(html.contains("data-update-uri"));
         let (comment, rest) = html.split_once("-->").ok_or("missing fixture comment")?;
         assert!(comment.contains("<html-example>") && !comment.contains("headless"));
-        let (open, rest) = rest
-            .split_once(r#"<html title="greater > sign">"#)
-            .ok_or("missing html opening tag")?;
+        let (open, rest) = rest.split_once("<html>").ok_or("missing html opening tag")?;
         assert!(!open.contains("headless"));
         assert!(rest.starts_with(r#"<style id="headless">"#), "{rest}");
         assert!(

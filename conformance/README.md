@@ -296,6 +296,8 @@ evaluates the captured script and sends an Alpine entanglement update.
 PHP_BIN=php8.4 node conformance/driver/record-php.mjs conformance/fixtures/page-effects.json page-effects
 node conformance/driver/record-rust.mjs /tmp/oxwire-rust-page-effects.json target/debug/examples/counter page-effects
 node conformance/driver/compare.mjs conformance/fixtures/page-effects.json /tmp/oxwire-rust-page-effects.json
+php8.4 conformance/php/page-injection-oracle.php > /tmp/oxwire-injection.json
+cmp conformance/native/page-effects/injection.json /tmp/oxwire-injection.json
 php8.4 conformance/php/page-assets-oracle.php > /tmp/oxwire-published.json
 cmp conformance/native/page-effects/published.json /tmp/oxwire-published.json
 ```
@@ -303,3 +305,10 @@ cmp conformance/native/page-effects/published.json /tmp/oxwire-published.json
 The publishing oracle runs Livewire's publish command into an isolated
 directory and records only digests. The Rust test checks publication
 against those digests, including stale-file refusal and forced replacement.
+
+The page injection oracle dispatches Laravel's `RequestHandled` event
+with the locked Livewire installation. It records exact placement of
+captured assets, a preload and normalized client tags, including
+matches inside comments. The Rust test checks that placement and the
+one existing Oxwire exception: head assets still reach an explicit
+`</head>` when the HTML end tag is omitted.

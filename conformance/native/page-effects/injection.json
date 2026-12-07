@@ -1,0 +1,51 @@
+{
+    "headAssets": "<style id=\"captured\"></style>\n<link rel=\"modulepreload\" href=\"/fixture.js\">\n",
+    "styles": "[client styles]",
+    "scripts": "[client script]",
+    "cases": {
+        "inline-svg": {
+            "html": "<html><head></head><body><main><svg><title/></svg></main></body></html>",
+            "native": "<html><head><style id=\"captured\"></style>\n<link rel=\"modulepreload\" href=\"/fixture.js\">\n[client styles]</head><body><main><svg><title/></svg></main>[client script]</body></html>"
+        },
+        "missing-html-end": {
+            "html": "<html><head></head><body><main>Page</main></body>",
+            "native": "<html><head></head><body><main>Page</main></body>"
+        },
+        "missing-head-end": {
+            "html": "<html><head><body><main>Page</main></body></html>",
+            "native": "<html><style id=\"captured\"></style>\n<link rel=\"modulepreload\" href=\"/fixture.js\">\n[client styles]<head><body><main>Page</main></body>[client script]</html>"
+        },
+        "headless": {
+            "html": "<html><main>Page</main></html>",
+            "native": "<html><style id=\"captured\"></style>\n<link rel=\"modulepreload\" href=\"/fixture.js\">\n[client styles]<main>Page</main>[client script]</html>"
+        },
+        "headless-quoted-attribute": {
+            "html": "<html title=\"greater > sign\"><main>Page</main></html>",
+            "native": "<html title=\"greater > sign\"><main>Page</main>[client script]</html>"
+        },
+        "comment-with-nonmatching-tag": {
+            "html": "<!-- <html-example> --><html><main>Page</main></html>",
+            "native": "<!-- <html-example> --><html><style id=\"captured\"></style>\n<link rel=\"modulepreload\" href=\"/fixture.js\">\n[client styles]<main>Page</main>[client script]</html>"
+        },
+        "comment-with-matching-tags": {
+            "html": "<!-- <html> </html> </head> </body> --><html><head></head><body>Page</body></html>",
+            "native": "<!-- <html> </html> <style id=\"captured\"></style>\n<link rel=\"modulepreload\" href=\"/fixture.js\">\n[client styles]</head> [client script]</body> --><html><head><style id=\"captured\"></style>\n<link rel=\"modulepreload\" href=\"/fixture.js\">\n[client styles]</head><body>Page[client script]</body></html>"
+        },
+        "headless-comment-with-matching-tags": {
+            "html": "<!-- <html> </html> --><html><main>Page</main></html>",
+            "native": "<!-- <html><style id=\"captured\"></style>\n<link rel=\"modulepreload\" href=\"/fixture.js\">\n[client styles] [client script]</html> --><html><style id=\"captured\"></style>\n<link rel=\"modulepreload\" href=\"/fixture.js\">\n[client styles]<main>Page</main>[client script]</html>"
+        },
+        "boundary-whitespace-and-case": {
+            "html": "<HTML><head><\u000b/ HEAD\t><body>Page< / BODY ></html>",
+            "native": "<HTML><head><style id=\"captured\"></style>\n<link rel=\"modulepreload\" href=\"/fixture.js\">\n[client styles]<\u000b/ HEAD\t><body>Page[client script]< / BODY ></html>"
+        },
+        "uppercase-html-end": {
+            "html": "<HTML><main>Page</main></HTML>",
+            "native": "<HTML><main>Page</main></HTML>"
+        },
+        "fragment": {
+            "html": "<main>Page</main>",
+            "native": "<main>Page</main>"
+        }
+    }
+}
