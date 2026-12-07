@@ -648,10 +648,21 @@ impl oxwire::Hooks for MutableIsland {
         EDIT_HYDRATES.fetch_add(1, Relaxed);
         Ok(())
     }
+
+    fn updated(&mut self, _: &oxwire::Path<'_>, _: &mut Cx) -> oxwire::Result<()> {
+        if self.probe.0 == 2 {
+            return Err(laravel::abort(422));
+        }
+        Ok(())
+    }
 }
 
 #[oxwire::actions]
 impl MutableIsland {
+    pub fn reject(&mut self) -> oxwire::Result<()> {
+        Err(laravel::abort(422))
+    }
+
     pub fn write(&mut self) {
         EDIT_WRITES.fetch_add(1, Relaxed);
     }
@@ -755,6 +766,12 @@ fn edited_defining_partial_expires_direct_and_parent_loads_before_callbacks() ->
             // Rejecting the edit didn't mint a replacement or spend the old
             // parent grant. On the original source the prefix is reused.
             fs::write(&file, original)?;
+            // A valid request reserves the grant before hooks, but rejecting a
+            // write before call dispatch must release it for another attempt.
+            panel
+                .commit_batch(json!({"probe": 2}), [target("__lazyLoadIsland", "parent")])
+                .await
+                .assert_status(422);
             panel
                 .commit_batch((), [target("__lazyLoadIsland", "parent")])
                 .await
@@ -766,22 +783,48 @@ fn edited_defining_partial_expires_direct_and_parent_loads_before_callbacks() ->
                 assert!(after["oxwireIslandLoads"].is_null());
             } else {
                 assert_eq!(after["oxwireIslandLoads"], json!([saved["oxwireIslandLoads"][1]]));
+
+                // At call dispatch the component commits all its reservations.
+                // A failed first action spends the grant for the later load.
+                let load = target("__lazyLoadIsland", "editable");
+                panel
+                    .commit_batch((), [json!({"method": "reject", "params": []}), load.clone()])
+                    .await
+                    .assert_status(422);
+                panel.commit_batch((), [load]).await.assert_status(419);
             }
         }
         Ok(())
     })
 }
 
-#[oxwire::component(template = r#"<div><span>{{ count }}</span>
-@island(name: 'step')<b>{{ count }}</b>@endisland
+#[oxwire::component(template = r#"<div><span>{{ view_count }}:{{ count }}</span>
+@island(name: 'step')<b>{{ view_count }}</b>@endisland
 </div>"#)]
 #[derive(Serialize, Deserialize, Default)]
 struct IslandActionOrder {
     count: u32,
+    #[wire(skip)]
+    last_view_count: std::sync::atomic::AtomicU32,
+}
+
+impl oxwire::Hooks for IslandActionOrder {
+    fn rendering(&mut self, _: &mut Cx) {
+        assert_eq!(
+            self.last_view_count.load(Relaxed),
+            self.count,
+            "with() must run before rendering"
+        );
+    }
 }
 
 #[oxwire::actions]
 impl IslandActionOrder {
+    fn with(&self) -> oxwire::Result<Value> {
+        self.last_view_count.store(self.count, Relaxed);
+        Ok(json!({"view_count": self.count}))
+    }
+
     pub fn first(&mut self, explicit: bool, #[cx] cx: &mut oxwire::Cx) {
         assert_eq!(self.count, 1, "the browser edit must precede the action");
         self.count += 1;
@@ -792,8 +835,9 @@ impl IslandActionOrder {
         self.count += 1;
     }
 
-    pub fn second(&mut self) {
+    pub fn second(&mut self, expected_view_count: u32) {
         assert_eq!(self.count, 3);
+        assert_eq!(self.last_view_count.load(Relaxed), expected_view_count);
         self.count += 1;
     }
 }
@@ -817,7 +861,10 @@ fn island_fragments_use_state_at_their_action_boundary_or_after_the_batch() -> o
             panel
                 .commit_batch(
                     json!({"count": 1}),
-                    [first, json!({"method": "second", "params": []})],
+                    [
+                        first,
+                        json!({"method": "second", "params": [if mode == Some("morph") { 0 } else { 3 }]}),
+                    ],
                 )
                 .await
                 .assert_status(200);
@@ -836,7 +883,7 @@ fn island_fragments_use_state_at_their_action_boundary_or_after_the_batch() -> o
                 assert!(
                     effects["html"]
                         .as_str()
-                        .is_some_and(|html| html.contains("<span>4</span>"))
+                        .is_some_and(|html| html.contains("<span>4:4</span>"))
                 );
             } else {
                 assert!(

@@ -91,8 +91,12 @@ struct RevealPanel {
 }
 
 static NESTING_CALLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static REPLACEMENT_MOUNTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-#[oxwire::component(template = "<main>@unless(hidden)<x-oxwire-bundle-child />@endunless</main>")]
+#[oxwire::component(template = r#"<main>
+@if(hidden)<x-oxwire-bundle-child wire:key="replacement" :replacement="true" />
+@else<x-oxwire-bundle-child />@endif
+</main>"#)]
 #[derive(Serialize, Deserialize, Default)]
 struct BundleParent {
     hidden: bool,
@@ -133,13 +137,28 @@ impl LazyPanel {
 
 #[oxwire::actions]
 impl BundleChild {
+    fn mount(&mut self, replacement: Option<bool>) {
+        if replacement == Some(true) {
+            REPLACEMENT_MOUNTS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            self.count = 10;
+        }
+    }
+
     pub fn increment(&mut self) {
-        NESTING_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        use std::sync::atomic::Ordering::Relaxed;
+
+        assert_eq!(
+            REPLACEMENT_MOUNTS.load(Relaxed),
+            1,
+            "the parent renders and mounts first"
+        );
+        NESTING_CALLS.fetch_add(1, Relaxed);
         self.count += 1;
     }
 }
 
-#[derive(Serialize, Deserialize, Default, Wire, oxwire::Rules)]
+#[oxwire::form]
+#[derive(Serialize, Deserialize, Default, oxwire::Rules)]
 struct ConfirmForm {
     email: String,
     #[rules(
@@ -534,12 +553,12 @@ fn child_bundle_checks_identity_before_calls_and_renders_parents_first() -> Test
         )?;
         assert_eq!(next_child["data"]["count"], 1);
         assert_eq!(NESTING_CALLS.load(Relaxed), 1);
-        assert!(
-            !result["components"][1]["effects"]["html"]
-                .as_str()
-                .ok_or("missing parent HTML")?
-                .contains("<aside")
-        );
+        let parent_html = result["components"][1]["effects"]["html"]
+            .as_str()
+            .ok_or("missing parent HTML")?;
+        let new_child: Value = serde_json::from_str(&attribute(parent_html, "wire:snapshot")?)?;
+        assert_ne!(new_child["memo"]["id"], next_child["memo"]["id"]);
+        assert_eq!(new_child["data"]["count"], 10);
         Ok(())
     })
 }
@@ -1155,7 +1174,7 @@ fn live_form_rules_see_siblings_and_keep_unrelated_errors() -> TestResult {
             &page,
             vec![component(
                 &page,
-                json!({"form.email":"same"}),
+                json!({"form":{"email":"same"}}),
                 json!([{"method":"seed_errors","params":[],"metadata":{}}]),
             )],
         )
@@ -2307,6 +2326,17 @@ struct NamespaceChild {
     #[modelable]
     value: String,
     note: String,
+}
+
+impl oxwire::Hooks for NamespaceChild {
+    fn updated(&mut self, path: &oxwire::Path<'_>, _: &mut Cx) -> Result<()> {
+        if path.segments() == ["value"] {
+            // Both writes have landed, but the modelable value is already restored.
+            assert_eq!(self.note, "edited");
+            assert_eq!(self.value, "parent");
+        }
+        Ok(())
+    }
 }
 
 #[oxwire::actions]

@@ -162,41 +162,70 @@ This is the update endpoint's check order, including application callbacks
 that can run before the first component guard.
 
 ```text
-Prepended application global middleware can enter before Oxwire ingress
+A candidate POST starts the response producer before the application middleware
+  ↓ Prepended application global middleware can enter before Oxwire ingress
   ↓ Ingress checks the matched update route, Livewire header, JSON media type and bounded body
   ↓ Web session and CSRF, then custom update middleware
   ↓ Snapshot rate limit, envelope validation and render admission
   ↓ Bundle preflight
       Authenticate every snapshot and strict POST route; check origin
-      Look up each registration (may invoke application component-name resolvers), check release
+      Look up each registration (may invoke application component-name resolvers)
+        Check release and binding-mode compatibility
       Check actual POST session binding for every snapshot (#50)
         Strict mode resolves the authenticated user and trusted tenant
       In bundle order: validate lazy component containers, authorize by replaying the original
         route middleware (prepended global middleware can reenter before the replay branch),
         then recheck strict binding against the replayed request
-      Validate bundle topology, then pin islands, check view revisions and validate/reserve lazy grants
+      Validate topology, then pin signed island occurrences and validate requested lazy grants
+        and their ancestry
+      Compute parent-first order → check defining view revisions
+        → remove intended grants from working memo copies → reserve those grants
       Check signed JSON action declarations and bound edit paths and depth
   ↓ Request hooks, once
       If rewritten: parse and repeat bundle preflight; reuse unchanged route authorization
   ↓ Callback-free integer range checks on the final authenticated bundle (#51)
   ↓ For each component to completion (parents before dependent children)
-      Guard under the authorized request context
-      Deferred shape, validator and codec checks (#51), then hydrate state
-      Unchanged reactive child with a parent seed, no bindings or browser edits,
-        and only $commit calls (or none): return a skip response without lifecycle hooks
-      Otherwise seed changed parent props before boot and hydrate hooks (or lazy mount)
-      After hydration hooks, for each changed reactive prop:
-        restore old value → updating → new value → updated
-      Ordinary browser edits: for each property, validate/decode → updating → write
-        Run browser updated hooks after all browser writes for this component
+      Default guard, then component guard, under the authorized request context
+      Deferred shape, validator and codec checks (#51), then decode state
+      Shortcut for a reactive child with a parent seed, no bindings or browser edits,
+        and only $commit calls (or none). Every reactive value must be unchanged and scalar or null.
+        → return a skip response without lifecycle hooks
+      Otherwise restore locale and errors; seed changed reactive props and the bound modelable field
+      If the parent removed this child, suppress its root and island renders, not its actions
+      Ordinary path: boot → initialize → hydrate → per-property hydrate → booted
+        Then for each changed reactive prop: restore old value → updating → new value → updated
+      Lazy resume: fold changed reactive props and the model seed into the mount arguments
+        → apply mount props → boot → initialize → mount → booted
+        Draining the pending reactive updates bypasses their reactive updating/updated hooks
+      Expand browser form replacements against the live state
+        For each browser edit: validate/decode → capture old parent-seeded modelable value if bound
+          → updating → write
+        After all browser writes, finish each write in order:
+          restore its captured modelable value if any → updated
+      Commit this component's reserved island grants immediately before dispatching calls
+        An early exit releases reservations that never reached this boundary
       Resolve and run actions in order, including any application writes
+        An ordinary stream can commit the response inside an action or hook
         After each action: flush explicit island renders/streams and implicit append/prepend
+          Each fragment body can call with() again → island Blade → deliver HTML or commit stream
         Defer implicit morphs, coalescing by island name
       Flush any remaining explicit island requests from earlier hooks
-      Unless skipped: rendering hook → its explicit islands → root Blade → rendered hook
-      Flush islands requested by the rendered hook and deferred implicit morphs
-      Dehydrate and sign the next snapshot
-  ↓ Return responses in the original bundle order, or finish a committed stream
+      Unless skipped: capture fields → await with() and take selected view → rendering
+        → its explicit islands → root Blade (inline islands can call with() again)
+        → apply captures and child map → rendered
+        Within root or island Blade, child tags seed retained children or synchronously resolve,
+          guard and mount new ones
+      Flush islands requested by rendered and deferred implicit morphs
+      Component and per-property dehydrate hooks → check reactive immutability → gather effects
+      Mark old children omitted or replaced by the root render as removed for later bundle entries
+      Serialize and sign the next snapshot
+  ↓ Clear newly flashed values if no component redirected
+  ↓ Assemble responses in original bundle order and collect assets
+      → application response hooks → cache headers as needed
+  ↓ Unwind update middleware and web session, ingress, then outer middleware
+      On ordinary ingress unwind, translate a 400 for invalid JSON to 404
+  ↓ Return the ordinary response, or send the final payload on a committed stream
+      A later error closes a committed stream without the final payload
 ```
 
 [Livewire 4.4.11's HandleRequests](https://github.com/livewire/livewire/blob/v4.4.11/src/Mechanisms/HandleRequests/HandleRequests.php)
@@ -226,7 +255,25 @@ A reactive updated hook reading a sibling field therefore still sees its
 pre-edit value in both implementations. Native checks for an unchanged
 reactive child in HandleRequests before invoking the component update.
 Oxwire deliberately runs bundle preflight, the child guard and state
-decoding before that shortcut.
+decoding before that shortcut. Oxwire excludes decoded arrays and objects.
+Native compares the encoded snapshot against the parent value, so a plain
+array usually differs from its synthesized snapshot tuple. Native also has
+a separate identity and freshness check for Eloquent models.
+
+Lazy resume differs from the ordinary reactive path in both timing and
+arguments. In [Livewire 4.4.11's lazy loader](https://github.com/livewire/livewire/blob/v4.4.11/src/Features/SupportLazyLoading/SupportLazyLoading.php),
+the lazy flag suppresses the component hydrate lifecycle, not
+`BaseReactive::hydrate`. A reactive attribute recorded in the placeholder
+snapshot can still seed from the parent and run its update hooks in an
+after-hydrate listener. Native replays the original captured mount
+arguments in the `__lazyLoad` call, after browser writes. Oxwire instead
+mounts before browser writes, passes the latest parent seeds as mount
+arguments, and does not fire reactive update hooks for those seeds.
+
+Both implementations run the response hooks on the assembled payload
+after snapshot signing. The first stream frame can precede that boundary.
+In Oxwire, the producer still unwinds middleware before sending the
+final payload.
 
 Native [SupportIslands](https://github.com/livewire/livewire/blob/v4.4.11/src/Features/SupportIslands/SupportIslands.php)
 renders implicit append/prepend in the action's call finisher and flushes
@@ -249,9 +296,14 @@ An error response is not a rollback.
 The `security` traces cover global middleware before ingress, component-name
 resolution before binding, replay versus island preflight, request hooks,
 sequential guards and writes, and mixed reactive/browser writes. They also
-pin rewrite replay and deferred application callbacks. The `islands` tests
-pin which action's state each fragment sees and cover revision expiry.
-The `domain_codecs` tests cover callback-free integer checks on a rewritten
+pin rewrite replay, deferred application callbacks, lazy reactive mount
+arguments, and the final payload after stream commitment. The `islands`
+tests pin when fragment view data is prepared and verify a grant can be
+retried after restoring the defining view or after a rejected edit before
+dispatch, but not after a rejected action. The
+`adapter` tests cover form replacement, modelable restoration before
+`updated`, and mounting or suppressing a child in a bundle. The
+`domain_codecs` tests cover callback-free integer checks on a rewritten
 bundle.
 
 For nested directive options, Livewire's

@@ -9,6 +9,7 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request as HttpRequest, header},
 };
+use futures_util::StreamExt as _;
 use laravel::{
     Application,
     auth::{Auth, Authenticatable, RememberToken, UserProvider},
@@ -1508,8 +1509,18 @@ impl Hooks for OrderedBundle {
     }
 }
 
+static STREAM_ACTION_CONTINUE: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
 #[oxwire::actions]
 impl OrderedBundle {
+    pub async fn stream_save(&mut self, #[cx] cx: &mut Cx) -> Result<()> {
+        cx.stream("status").append("first frame").await?;
+        STREAM_ACTION_CONTINUE.notified().await;
+        self.first = 7;
+        shape_event("stream action complete");
+        Ok(())
+    }
+
     pub fn save(&mut self) {
         assert_eq!((self.first, self.second), (1, 2));
         shape_event("save");
@@ -1534,7 +1545,11 @@ struct OrderUpdateMiddleware;
 impl Middleware for OrderUpdateMiddleware {
     async fn handle(&self, request: Request, next: Next) -> Result<Response> {
         shape_event("update middleware");
-        Ok(next.run(request).await)
+        let response = next.run(request).await;
+        if response.status().is_success() {
+            shape_event("update middleware unwind");
+        }
+        Ok(response)
     }
 }
 
@@ -1590,6 +1605,17 @@ fn bundle_checks_finish_before_request_hooks_then_components_run_sequentially() 
                         .persistent_middleware([PersistentMiddleware::native(OrderReplay)])
                         .on_request(|_, _| {
                             shape_event("request");
+                            Ok(())
+                        })
+                        .on_response(|payload| {
+                            let signed = payload["components"][0]["snapshot"]
+                                .as_str()
+                                .expect("signed snapshot");
+                            let snapshot: Value = serde_json::from_str(signed).expect("snapshot JSON");
+                            assert!(snapshot["checksum"].is_string());
+                            assert_eq!(snapshot["data"]["first"], 7);
+                            shape_event("response hook");
+                            payload["hook"] = json!("after signing");
                             Ok(())
                         }),
                 );
@@ -1728,6 +1754,54 @@ fn bundle_checks_finish_before_request_hooks_then_components_run_sequentially() 
             .concat()
         );
 
+        let request = HttpRequest::post(format!("{ORIGIN}/oxwire/update"))
+            .header(header::COOKIE, &cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .header("x-livewire", "1")
+            .body(Body::from(
+                json!({
+                    "_token": csrf,
+                    "components": [{"snapshot": first, "updates": {},
+                        "calls": [{"method": "stream_save", "params": []}]}]
+                })
+                .to_string(),
+            ))?;
+        let response =
+            tokio::time::timeout(std::time::Duration::from_secs(5), router.clone().oneshot(request))
+                .await??;
+        assert_eq!(response.headers()["x-livewire-stream"], "1");
+        let mut frames = response.into_body().into_data_stream();
+        let first_frame = tokio::time::timeout(std::time::Duration::from_secs(5), frames.next())
+            .await?
+            .ok_or("missing stream frame")??;
+        let frame: Value = serde_json::from_slice(&first_frame)?;
+        assert_eq!(frame["stream"], true);
+        assert!(String::from_utf8_lossy(&first_frame).contains("first frame"));
+        let events = take_shape_events();
+        assert_eq!(events.last(), Some(&"hydrate"));
+
+        STREAM_ACTION_CONTINUE.notify_one();
+        let tail = tokio::time::timeout(std::time::Duration::from_secs(5), frames.next())
+            .await?
+            .ok_or("missing stream tail")??;
+        assert_eq!(serde_json::from_slice::<Value>(&tail)?["hook"], "after signing");
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_secs(5), frames.next())
+                .await?
+                .is_none()
+        );
+        assert_eq!(
+            take_shape_events(),
+            [
+                "stream action complete",
+                "rendering",
+                "rendered",
+                "dehydrate",
+                "response hook",
+                "update middleware unwind"
+            ]
+        );
+
         // With both checks denying, the replay error wins over the island error.
         assert_eq!(get(&router, "/deny-replay", &cookie).await?.0, 200);
         assert_eq!(post(&second, json!({}), missing_load).await?, 404);
@@ -1736,10 +1810,24 @@ fn bundle_checks_finish_before_request_hooks_then_components_run_sequentially() 
     })
 }
 
-#[oxwire::component(template = r#"<div><oxwire:ordered-reactive-child :seed="seed" /></div>"#)]
-#[derive(Serialize, Deserialize, Default)]
+#[oxwire::component(template = r#"<div>
+    <oxwire:ordered-reactive-child :seed="seed" />
+    <oxwire:ordered-collection-child :items="items" />
+    <oxwire:ordered-lazy-child defer.bundle :seed="seed" />
+</div>"#)]
+#[derive(Serialize, Deserialize)]
 struct OrderedReactiveParent {
     seed: u32,
+    items: Vec<u32>,
+}
+
+impl Default for OrderedReactiveParent {
+    fn default() -> Self {
+        Self {
+            seed: 0,
+            items: vec![1, 2],
+        }
+    }
 }
 
 #[oxwire::component(guard = reactive_order_guard, template = "<span>{{ seed }}:{{ local }}</span>")]
@@ -1748,6 +1836,66 @@ struct OrderedReactiveChild {
     #[reactive]
     seed: u32,
     local: u32,
+}
+
+#[oxwire::component(template = "<p>Collection child</p>")]
+#[derive(Serialize, Deserialize, Default)]
+struct OrderedCollectionChild {
+    #[reactive]
+    items: Value,
+}
+
+impl Hooks for OrderedCollectionChild {
+    fn hydrate(&mut self, _: &mut Cx) -> Result<()> {
+        assert!(self.items.is_array() || self.items.is_object(), "{}", self.items);
+        shape_event("collection hydrate");
+        Ok(())
+    }
+
+    fn updating(&mut self, _: &oxwire::Path<'_>, _: &Value, _: &mut Cx) -> Result<()> {
+        panic!("an unchanged collection hydrates but does not fire update hooks");
+    }
+}
+
+#[oxwire::component(template = "<p>{{ seed }}:{{ mounted_with }}</p>")]
+#[derive(Serialize, Deserialize, Default)]
+struct OrderedLazyChild {
+    #[reactive]
+    seed: u32,
+    mounted_with: u32,
+}
+
+impl Hooks for OrderedLazyChild {
+    fn boot(&mut self, _: &mut Cx) -> Result<()> {
+        assert_eq!(self.seed, 3);
+        shape_event("lazy boot");
+        Ok(())
+    }
+
+    fn hydrate(&mut self, _: &mut Cx) -> Result<()> {
+        panic!("lazy resume must mount, not hydrate");
+    }
+
+    fn updating(&mut self, _: &oxwire::Path<'_>, _: &Value, _: &mut Cx) -> Result<()> {
+        panic!("the lazy reactive seed is a mount argument, not an update");
+    }
+
+    fn updated(&mut self, _: &oxwire::Path<'_>, _: &mut Cx) -> Result<()> {
+        panic!("the lazy reactive seed is a mount argument, not an update");
+    }
+}
+
+#[oxwire::actions]
+impl OrderedLazyChild {
+    fn placeholder() -> &'static str {
+        "<p>Loading</p>"
+    }
+
+    fn mount(&mut self, seed: u32) {
+        assert_eq!(seed, 3);
+        self.mounted_with = seed;
+        shape_event("lazy mount");
+    }
 }
 
 async fn reactive_order_guard(_: &mut GuardCx) -> Result<()> {
@@ -1808,44 +1956,65 @@ fn reactive_child_runs_parent_prop_hooks_before_browser_edits_or_skips_unchanged
         let (status, cookie, html) = get(&router, "/reactive-order", "").await?;
         assert_eq!(status, 200, "{html}");
         let parent = attribute(&html, "wire:snapshot")?;
-        let child = scraper::Html::parse_document(&html)
-            .tree
-            .nodes()
-            .filter_map(scraper::ElementRef::wrap)
-            .find(|el| el.attr("wire:name") == Some("ordered-reactive-child"))
-            .and_then(|el| el.attr("wire:snapshot"))
-            .ok_or("missing child snapshot")?
-            .to_owned();
+        let (child, collection, lazy, lazy_arg) = {
+            let page = scraper::Html::parse_document(&html);
+            let child_attr = |name, attr| -> TestResult<&str> {
+                page.tree
+                    .nodes()
+                    .filter_map(scraper::ElementRef::wrap)
+                    .find(|el| el.attr("wire:name") == Some(name))
+                    .and_then(|el| el.attr(attr))
+                    .ok_or_else(|| format!("missing {attr} on {name}").into())
+            };
+            let lazy_arg = child_attr("ordered-lazy-child", "x-init")?
+                .strip_prefix("$wire.__lazyLoad('")
+                .and_then(|value| value.strip_suffix("')"))
+                .ok_or("missing lazy load argument")?;
+            (
+                child_attr("ordered-reactive-child", "wire:snapshot")?.to_owned(),
+                child_attr("ordered-collection-child", "wire:snapshot")?.to_owned(),
+                child_attr("ordered-lazy-child", "wire:snapshot")?.to_owned(),
+                lazy_arg.to_owned(),
+            )
+        };
         let (_, cookie, csrf) = get(&router, "/seed", &cookie).await?;
         take_shape_events();
 
-        let commit = async |parent_edits: Value, child_edits: Value, calls: Value| -> TestResult<Value> {
-            let request = HttpRequest::post(format!("{ORIGIN}/oxwire/update"))
-                .header(header::COOKIE, &cookie)
-                .header(header::CONTENT_TYPE, "application/json")
-                .header("x-livewire", "1")
-                .body(Body::from(
-                    json!({
-                        "_token": csrf,
-                        "components": [
-                            {"snapshot": parent, "updates": parent_edits, "calls": []},
-                            {"snapshot": child, "updates": child_edits, "calls": calls},
-                        ]
-                    })
-                    .to_string(),
-                ))?;
-            let response = router.clone().oneshot(request).await?;
-            let status = response.status();
-            let body = to_bytes(response.into_body(), 2_000_000).await?;
-            assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
-            Ok(serde_json::from_slice::<Value>(&body)?["components"][1].clone())
-        };
+        let commit =
+            async |child: &str, parent_edits: Value, child_edits: Value, calls: Value| -> TestResult<Value> {
+                let request = HttpRequest::post(format!("{ORIGIN}/oxwire/update"))
+                    .header(header::COOKIE, &cookie)
+                    .header(header::CONTENT_TYPE, "application/json")
+                    .header("x-livewire", "1")
+                    .body(Body::from(
+                        json!({
+                            "_token": csrf,
+                            "components": [
+                                {"snapshot": parent, "updates": parent_edits, "calls": []},
+                                {"snapshot": child, "updates": child_edits, "calls": calls},
+                            ]
+                        })
+                        .to_string(),
+                    ))?;
+                let response = router.clone().oneshot(request).await?;
+                let status = response.status();
+                let body = to_bytes(response.into_body(), 2_000_000).await?;
+                assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+                Ok(serde_json::from_slice::<Value>(&body)?["components"][1].clone())
+            };
 
-        let unchanged = commit(json!({}), json!({}), json!([{"method": "$commit", "params": []}])).await?;
+        let unchanged = commit(
+            &child,
+            json!({}),
+            json!({}),
+            json!([{"method": "$commit", "params": []}]),
+        )
+        .await?;
         assert_eq!(unchanged["skip"], true);
         assert_eq!(take_shape_events(), ["child guard"]);
 
         let edited = commit(
+            &child,
             json!({"seed": 1}),
             json!({"local": 2}),
             json!([{"method": "save", "params": []}]),
@@ -1868,6 +2037,24 @@ fn reactive_child_runs_parent_prop_hooks_before_browser_edits_or_skips_unchanged
                 "child action",
             ]
         );
+
+        let collection_commit = commit(&collection, json!({}), json!({}), json!([])).await?;
+        assert!(collection_commit["snapshot"].is_string(), "{collection_commit}");
+        assert_eq!(take_shape_events(), ["collection hydrate"]);
+
+        let resumed = commit(
+            &lazy,
+            json!({"seed": 3}),
+            json!({}),
+            json!([{"method": "__lazyLoad", "params": [lazy_arg]}]),
+        )
+        .await?;
+        assert!(
+            resumed["effects"]["html"]
+                .as_str()
+                .is_some_and(|html| html.contains("3:3"))
+        );
+        assert_eq!(take_shape_events(), ["lazy boot", "lazy mount"]);
         Ok(())
     })
 }
