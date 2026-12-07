@@ -530,9 +530,9 @@ dependencies = [
 
 [[package]]
 name = "comrak"
-version = "0.57.0"
+version = "1.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b5ef59c72b988dfc7c73ec58ec0dc50f95dd87d7f1f39f428902bc379cea8507"
+checksum = "ac4aefd153647d94f9092ad84c36c0551355375d37ae16f9c1d744aa8b1c6972"
 dependencies = [
  "caseless",
  "entities",
@@ -1885,14 +1885,15 @@ dependencies = [
 
 [[package]]
 name = "laravel-rust-format-core"
-version = "0.1.1"
+version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c18a0acd4dabde6015e80a9539bc63971f553b1eed744146b27fdb01fccb6ca4"
+checksum = "dacc8ddc9c2d288f6ebff113732dd828c5dde9a910262d303e8ae0c5e4890d4e"
 dependencies = [
  "comrak",
  "getrandom 0.4.3",
  "jiff 1.1.0",
  "pcre2",
+ "regex",
 ]
 
 [[package]]
@@ -2417,9 +2418,9 @@ checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 
 [[package]]
 name = "oxblade"
-version = "0.3.4"
+version = "0.3.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "590ed3ba6cf1c711671e97674003f7b8d9e98b6c2dfd5634482955d90ca3a42b"
+checksum = "120a23dde36cbc4667e453676437c92a44801ba1237aa69e598a7a448196aecf"
 dependencies = [
  "blake3",
  "indexmap",
@@ -2433,9 +2434,9 @@ dependencies = [
 
 [[package]]
 name = "oxblade-laravel"
-version = "0.3.4"
+version = "0.3.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d6965131defb1e52affb55dad66e34fb43e432ce32b67a357fa2996f91a84c9f"
+checksum = "686190aea1848e2461154008da93c99ce8cfb7279578e552ed0d5ac86ea2b8f5"
 dependencies = [
  "axum",
  "blake3",
@@ -2450,9 +2451,9 @@ dependencies = [
 
 [[package]]
 name = "oxblade-macros"
-version = "0.3.4"
+version = "0.3.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8820361b5a67b589dadbcdd2bf95115fd49503507ae7f9b1b982e76faf76db5c"
+checksum = "edcb4cf1a7a5a558a13e049baf014c17388537b5f4bbcd9cc4bf85992844481c"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
