@@ -14,6 +14,8 @@ use crate::{__adapter::Props, Cx, Result};
 use self::literal::ParsedData;
 
 mod dependent;
+#[cfg(test)]
+mod issue_regressions;
 mod ordered;
 mod parameter;
 
@@ -392,7 +394,7 @@ impl ValidationRules {
                                 ConcreteRule::Ready(if let Some(message) = message {
                                     rule.clone().message(message)
                                 } else {
-                                    rule.clone()
+                                    laravel_array_message(rule.clone())
                                 })
                             }
                             DeclaredRule::Dependent(build) => {
@@ -418,6 +420,7 @@ impl ValidationRules {
                                     message: message.map(str::to_owned),
                                     tagged,
                                     build: build.clone(),
+                                    resolved: Default::default(),
                                 })
                             }
                         });
@@ -540,17 +543,11 @@ fn display_label(path: &str) -> String {
     label.to_lowercase()
 }
 
-fn conditional_template(rule: &Rule) -> Option<&'static str> {
-    // These are the Laravel replacers that read :value from parsed input at
-    // the restored dependency path, rather than from the original parameter.
-    match literal::rule_kind(rule).as_str() {
-        "RequiredIf" => Some("The :attribute field is required when :other is :value."),
-        "AcceptedIf" => Some("The :attribute field must be accepted when :other is :value."),
-        "DeclinedIf" => Some("The :attribute field must be declined when :other is :value."),
-        "PresentIf" => Some("The :attribute field must be present when :other is :value."),
-        "MissingIf" => Some("The :attribute field must be missing when :other is :value."),
-        "ProhibitedIf" => Some("The :attribute field is prohibited when :other is :value."),
-        _ => None,
+fn laravel_array_message(rule: Rule) -> Rule {
+    if literal::rule_kind(&rule) == "AllowedKeys" && literal::rule_message(&rule).is_none() {
+        rule.message("The :attribute field must be an array.")
+    } else {
+        rule
     }
 }
 
@@ -680,6 +677,7 @@ fn read_segments<'a>(input: &'a Props, path: &[String]) -> Option<&'a Value> {
 }
 
 mod literal;
+mod message_case;
 
 enum ConcreteRule {
     Ready(Rule),
@@ -699,46 +697,15 @@ impl ConcreteRule {
         }
     }
 
-    fn is_bail(&self) -> bool {
-        match self {
-            Self::Ready(rule) => literal::rule_kind(rule) == "Bail",
-            Self::Dependent(rule) => rule.name() == "bail",
-        }
-    }
-
-    fn declares_implicit(&self) -> bool {
-        match self {
-            Self::Ready(rule) => rule.implicit() && literal::rule_kind(rule) != "Custom",
-            // For a deferred declaration, use the rule's Laravel name.
-            // Invoking its factory here would expand an unreached parameter.
-            Self::Dependent(rule) => matches!(
-                rule.name(),
-                "accepted"
-                    | "accepted_if"
-                    | "declined"
-                    | "declined_if"
-                    | "filled"
-                    | "missing"
-                    | "missing_if"
-                    | "missing_unless"
-                    | "missing_with"
-                    | "missing_with_all"
-                    | "present"
-                    | "present_if"
-                    | "present_unless"
-                    | "present_with"
-                    | "present_with_all"
-                    | "required"
-                    | "required_if"
-                    | "required_if_accepted"
-                    | "required_if_declined"
-                    | "required_unless"
-                    | "required_with"
-                    | "required_with_all"
-                    | "required_without"
-                    | "required_without_all"
-            ),
-        }
+    fn traits(&self) -> (bool, bool) {
+        let rule = match self {
+            Self::Ready(rule) => rule,
+            // Inspect the resolved native rule, but report a parameter
+            // formatting error only if evaluation reaches that declaration.
+            Self::Dependent(pending) => pending.native_rule(),
+        };
+        let kind = literal::rule_kind(rule);
+        (kind == "Bail", rule.implicit() && kind != "Custom")
     }
 }
 
@@ -787,11 +754,12 @@ impl CompiledRules {
             let native = match (data, ledger) {
                 (Some(data), Some(ledger)) => {
                     let public = data.public(&key);
-                    if public_counts.get(&public).is_some_and(|&count| count > 1)
-                        || field
-                            .rules
-                            .iter()
-                            .any(|rule| matches!(rule, ConcreteRule::Dependent(_)))
+                    let collides = public_counts.get(&public).is_some_and(|&count| count > 1);
+                    if collides
+                        || field.rules.iter().any(|rule| match rule {
+                            ConcreteRule::Dependent(_) => true,
+                            ConcreteRule::Ready(rule) => message_case::needs_bridge(rule),
+                        })
                     {
                         let input = field.rules.iter().any(|rule| {
                             matches!(rule, ConcreteRule::Ready(rule) if literal::rule_kind(rule) == "StrongPassword")
@@ -814,6 +782,7 @@ impl CompiledRules {
                             public,
                             rules: ordered,
                             nullable,
+                            collides,
                             ledger: ledger.clone(),
                         })]
                     } else {

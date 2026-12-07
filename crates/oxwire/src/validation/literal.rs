@@ -96,10 +96,7 @@ impl<'a> ParsedData<'a> {
         let Some(input) = &self.original else { return };
         let mut identity = None;
         for rule in rules {
-            let kind = rule_kind(rule);
-            // The legacy allowlist behavior is tracked in #53. Leave it on
-            // the submitted value, without giving it a custom rule's Field.
-            if !matches!(kind.as_str(), "Custom" | "AllowedKeys") {
+            if rule_kind(rule) != "Custom" {
                 continue;
             }
             let (name, segments) = identity.get_or_insert_with(|| {
@@ -110,7 +107,7 @@ impl<'a> ParsedData<'a> {
             *rule = Rule::custom(PublicRule {
                 rule: rule.clone(),
                 input: input.clone(),
-                name: (kind == "Custom").then(|| name.clone()),
+                name: name.clone(),
                 segments: segments.clone(),
             });
         }
@@ -191,7 +188,7 @@ fn map_keys(object: Props, key: &impl Fn(String) -> String) -> Props {
 struct PublicRule {
     rule: Rule,
     input: Arc<InputObject>,
-    name: Option<Arc<str>>,
+    name: Arc<str>,
     segments: Arc<[String]>,
 }
 
@@ -202,10 +199,8 @@ impl ValidationRule for PublicRule {
 
     async fn validate(&self, field: &Field<'_>) -> Result<(), RuleError> {
         let mut public = *field;
-        if let Some(name) = &self.name {
-            public.name = name;
-            public.input = &self.input;
-        }
+        public.name = &self.name;
+        public.input = &self.input;
         if let Some((root, tail)) = self.segments.split_first() {
             public.value = self.input.get(root).and_then(|value| {
                 tail.iter().try_fold(value, |value, segment| match value {

@@ -1,5 +1,4 @@
 use std::{
-    borrow::Cow,
     cell::{OnceCell, RefCell},
     fmt::Write,
     sync::{Arc, OnceLock},
@@ -9,8 +8,8 @@ use laravel::validation::{Field, InputValue, Rule, RuleError, ValidationError, V
 use serde_json::Value;
 
 use super::{
-    FrameworkRules, ParsedData, PathRule, Props, conditional_template, display_label, display_value, literal,
-    lookup_pattern, parameter, validated_input,
+    FrameworkRules, ParsedData, PathRule, Props, display_label, display_value, literal, lookup_pattern,
+    message_case, parameter, validated_input,
 };
 
 pub(super) struct Context {
@@ -65,11 +64,20 @@ pub(super) struct Pending {
     pub(super) message: Option<String>,
     pub(super) tagged: bool,
     pub(super) build: PathRule,
+    pub(super) resolved: OnceLock<Box<Resolved>>,
+}
+
+pub(super) struct Resolved {
+    rule: Rule,
+    invalid_format: Option<&'static str>,
+    parameters: Vec<String>,
+    binary: Vec<(String, String)>,
 }
 
 impl Pending {
     pub(super) fn static_rule(self) -> Rule {
         let rule = (self.build)(&|path| self.context.data.rule_path(path));
+        let rule = super::laravel_array_message(rule);
         if let Some(message) = self.message {
             rule.message(message)
         } else {
@@ -77,26 +85,23 @@ impl Pending {
         }
     }
 
-    pub(super) async fn validate(
-        &self,
-        field: &Field<'_>,
-        nullable: bool,
-    ) -> Result<Outcome, laravel::Error> {
-        let Pending {
+    pub(super) fn native_rule(&self) -> &Rule {
+        &self.resolved.get_or_init(|| Box::new(self.resolve())).rule
+    }
+
+    fn resolve(&self) -> Resolved {
+        let Self {
             context,
-            path,
             captures,
-            name,
-            message,
             build,
-            tagged,
+            ..
         } = self;
         let data = &context.data;
         let captures: Vec<_> = captures.iter().collect();
         let invalid_format = OnceCell::new();
         let parameters = RefCell::new(Vec::new());
         let binary = RefCell::new(Vec::new());
-        let mut rule = build(&|parameter| {
+        let rule = build(&|parameter| {
             let bytes = match parameter::expand(data.rule_path(parameter), &captures) {
                 Ok(bytes) => bytes,
                 Err(reason) => {
@@ -122,7 +127,35 @@ impl Pending {
             parameters.borrow_mut().push(concrete.clone());
             concrete
         });
-        if let Some(reason) = invalid_format.into_inner() {
+        Resolved {
+            rule,
+            invalid_format: invalid_format.into_inner(),
+            parameters: parameters.into_inner(),
+            binary: binary.into_inner(),
+        }
+    }
+
+    pub(super) async fn validate(
+        &self,
+        field: &Field<'_>,
+        nullable: bool,
+    ) -> Result<Outcome, laravel::Error> {
+        let Self {
+            context,
+            path,
+            name,
+            message,
+            tagged,
+            ..
+        } = self;
+        let data = &context.data;
+        let Resolved {
+            rule,
+            invalid_format,
+            parameters,
+            binary,
+        } = self.resolved.get_or_init(|| Box::new(self.resolve())).as_ref();
+        if let Some(reason) = invalid_format {
             // PHP throws here. Reject the field without exposing the format
             // string or turning a submitted update into a server error.
             tracing::debug!(rule = %name, reason, "invalid dependent validation parameter format");
@@ -136,37 +169,29 @@ impl Pending {
             });
         }
 
-        if skips(&rule, field, nullable) {
+        if skips(rule, field, nullable) {
             return Ok(Outcome::default());
         }
 
-        let parameters = parameters.into_inner();
-        let binary = binary.into_inner();
         let display = parameters.first().and_then(|other| {
             let restored = data.restore_dots(other);
             (restored != *other).then_some(restored)
         });
-        let mut value_override = None;
-        if let Some(display) = display
-            && let Some(default) = conditional_template(&rule)
-        {
-            let template = message
-                .as_deref()
-                .map(Cow::Borrowed)
-                .or_else(|| literal::rule_message(&rule).map(Cow::Owned))
-                .unwrap_or(Cow::Borrowed(default));
-            if template.contains(":value") {
-                let marker = data.value_marker(0);
-                rule = rule.message(template.replace(":value", &marker));
-                value_override = Some((marker, display_value(&data.input, &display)));
-            } else if let Some(message) = message {
-                rule = rule.message(message);
-            }
-        } else if let Some(message) = message {
-            rule = rule.message(message);
-        }
-
-        let kind = literal::rule_kind(&rule);
+        let mut template = message.as_ref().cloned().or_else(|| literal::rule_message(rule));
+        let kind = literal::rule_kind(rule);
+        let value_override = display.and_then(|display| {
+            let default = message_case::conditional_template(&kind)?;
+            template.get_or_insert_with(|| default.to_owned());
+            Some(display_value(&data.input, &display))
+        });
+        let bridge = template
+            .as_deref()
+            .map(|template| message_case::Bridge::new(&kind, template, value_override.as_deref()));
+        let mut rule = if let Some(bridge) = &bridge {
+            rule.clone().message(&bridge.template)
+        } else {
+            super::laravel_array_message(rule.clone())
+        };
         data.public_rules(path, std::slice::from_mut(&mut rule));
 
         // Recreate the native schema only for compound messages or for
@@ -174,7 +199,7 @@ impl Pending {
         // Project just the field and references, never the whole form per row.
         let mut labels = Vec::new();
         if !matches!(kind.as_str(), "Custom" | "AllowedKeys" | "Database") {
-            for parameter in &parameters {
+            for parameter in parameters {
                 let public = data.public(parameter);
                 let label = binary
                     .iter()
@@ -191,29 +216,28 @@ impl Pending {
         }
         let stop = Stop::from_rule(&rule, &kind);
         let mut messages = if kind == "StrongPassword" {
-            native_messages(rule, field, &data.input, path, &parameters, labels).await?
+            native_messages(rule, field, &data.input, path, parameters, labels).await?
         } else {
             let messages = single_message(&rule, field).await?;
             if !messages.is_empty() && !labels.is_empty() {
-                let rendered = native_messages(rule, field, &data.input, path, &parameters, labels).await?;
+                let rendered = native_messages(rule, field, &data.input, path, parameters, labels).await?;
                 if !rendered.is_empty() { rendered } else { messages }
             } else {
                 messages
             }
         };
         for failure in &mut messages {
-            if let Some((marker, value)) = &value_override {
-                *failure = data.public(failure).replace(marker, value);
+            if value_override.is_some() {
+                *failure = data.public(failure);
             }
-            for (encoded, display) in &binary {
+            for (encoded, display) in binary {
                 *failure = failure.replace(encoded, display);
+            }
+            if let Some(bridge) = &bridge {
+                bridge.restore(failure);
             }
         }
         Ok(Outcome { messages, stop })
-    }
-
-    pub(super) fn name(&self) -> &str {
-        &self.name
     }
 }
 

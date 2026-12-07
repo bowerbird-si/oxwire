@@ -109,6 +109,7 @@ final class OracleServiceProvider extends ServiceProvider
         }
         Livewire::component('events', Events::class);
         Livewire::component('blade-effects', BladeEffects::class);
+        Livewire::component('island-effects', IslandEffects::class);
         Livewire::component('page-effects', PageEffects::class);
         if (getenv('OXWIRE_ORACLE_CASE') === 'page-effects') {
             config([

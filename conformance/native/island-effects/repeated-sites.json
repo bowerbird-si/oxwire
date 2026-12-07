@@ -1,0 +1,71 @@
+{
+    "mount": {
+        "memo": {
+            "scripts": [
+                0
+            ],
+            "assets": [
+                1
+            ]
+        },
+        "scripts": [
+            [
+                0,
+                "<script>document.querySelector('#script-runs').append('initial-right;')<\/script>"
+            ]
+        ],
+        "assets": [
+            [
+                1,
+                "<style id=\"fixture-initial-css\">#left { color: rgb(1, 2, 3) }<\/style>"
+            ]
+        ],
+        "fragments": []
+    },
+    "first": {
+        "memo": {
+            "scripts": [
+                0,
+                2
+            ],
+            "assets": [
+                1,
+                3
+            ]
+        },
+        "scripts": [
+            [
+                2,
+                "<script>document.querySelector('#script-runs').append('update-right-1;')<\/script>"
+            ]
+        ],
+        "assets": [
+            [
+                3,
+                "<style id=\"fixture-island-css\">#left { color: rgb(4, 5, 6) }<\/style>"
+            ]
+        ],
+        "fragments": [
+            "left:1",
+            "right:1"
+        ]
+    },
+    "repeat": {
+        "memo": {
+            "scripts": [
+                0,
+                2
+            ],
+            "assets": [
+                1,
+                3
+            ]
+        },
+        "scripts": [],
+        "assets": [],
+        "fragments": [
+            "left:2",
+            "right:2"
+        ]
+    }
+}

@@ -478,8 +478,8 @@ async fn process_update(
         break admitted;
     };
 
-    // Check built-in integer ranges for the final authenticated bundle
-    // without calling any Wire shape, validator or codec.
+    // Check built-in integer ranges and typed list indices for the final
+    // authenticated bundle without calling any Wire shape, validator or codec.
     for (entry, component) in registry.iter().zip(&input.components) {
         for (name, value) in &component.updates {
             let path = checked_path(name, runtime)?;

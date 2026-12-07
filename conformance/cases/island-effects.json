@@ -1,0 +1,27 @@
+{
+  "id": "island-effects",
+  "path": "/island-effects",
+  "steps": [
+    { "text": "#left", "equals": "left:0" },
+    { "text": "#right", "equals": "right:0" },
+    { "bundle": "normal", "text": "#script-runs", "equals": "initial-right;" },
+    { "bundle": "csp", "text": "#script-runs", "equals": "" },
+    { "css": "#left", "property": "color", "equals": "rgb(1, 2, 3)" },
+    { "css": "#right", "property": "color", "equals": "rgb(0, 0, 0)" },
+    { "click": "#advance" },
+    { "idle": true, "updates": 1 },
+    { "text": "#left", "equals": "left:1" },
+    { "text": "#right", "equals": "right:1" },
+    { "bundle": "normal", "text": "#script-runs", "equals": "initial-right;update-right-1;" },
+    { "bundle": "csp", "text": "#script-runs", "equals": "" },
+    { "css": "#left", "property": "color", "equals": "rgb(4, 5, 6)" },
+    { "css": "#right", "property": "color", "equals": "rgb(0, 0, 0)" },
+    { "click": "#advance" },
+    { "idle": true, "updates": 2 },
+    { "text": "#left", "equals": "left:2" },
+    { "text": "#right", "equals": "right:2" },
+    { "bundle": "normal", "text": "#script-runs", "equals": "initial-right;update-right-1;" },
+    { "bundle": "csp", "text": "#script-runs", "equals": "" },
+    { "css": "#left", "property": "color", "equals": "rgb(4, 5, 6)" }
+  ]
+}

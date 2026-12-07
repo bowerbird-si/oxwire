@@ -759,7 +759,9 @@ fn index(part: &str) -> Result<usize, PathError> {
     if !part.bytes().all(|b| b.is_ascii_digit()) || (part.len() > 1 && part.starts_with('0')) {
         return Err(PathError::Index);
     }
-    part.parse().map_err(|_| PathError::Index)
+    // A dotted list index must fit a signed PHP integer before any live edit.
+    let index: i64 = part.parse().map_err(|_| PathError::Index)?;
+    usize::try_from(index).map_err(|_| PathError::Index)
 }
 
 /// Read an opaque or primitive leaf.
@@ -1025,8 +1027,10 @@ impl StaticShape {
             }
             StaticKind::Entries { resolve, list, map } => {
                 let inner = resolve();
-                if let Some((_, tail)) = path.split_first() {
-                    return inner.in_range(tail, value);
+                if let Some((head, tail)) = path.split_first() {
+                    // Only list-only metadata describes a Vec index. PHP
+                    // arrays can accept the same segment as a string key.
+                    return (!list || map || index(head).is_ok()) && inner.in_range(tail, value);
                 }
                 match value {
                     Value::Array(values) if list => values.iter().all(|value| inner.in_range(&[], value)),

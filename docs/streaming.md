@@ -33,7 +33,8 @@ Once the first frame is sent, the HTTP status is already committed. On an
 error, Oxwire ends the body without sending a final update envelope. The
 client may have applied the frames it received, so do not treat streamed
 markup as proof that the action completed. The next valid request can
-still use its most recent complete snapshot.
+still use its most recent complete snapshot. A client disconnect also drops
+any pending final response body, including a body supplied by middleware.
 
 `max_output_bytes` also limits the total encoded stream frames in one
 update. A frame that exceeds the limit is not sent. If no frame has been

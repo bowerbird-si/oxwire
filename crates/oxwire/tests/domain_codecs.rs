@@ -1353,6 +1353,13 @@ mod adapter {
                     attempts += 1;
                 }
             }
+            for key in ["9223372036854775808", &wide] {
+                mounted
+                    .set(&format!("rows.{key}.text"), "42")
+                    .await
+                    .assert_status(419);
+                attempts += 1;
+            }
             // JSON object keys are always strings on the wire, even when
             // serde decodes them as Rust integers.
             for key in ["9223372036854775808", &wide, "-9223372036854775809"] {
@@ -1366,6 +1373,16 @@ mod adapter {
             assert_eq!(requests.load(SeqCst) - requests_before, attempts + 1);
             assert_eq!(guards.load(SeqCst), guards_before);
             assert_eq!(INTEGER_HOOKS.load(SeqCst), hooks);
+            mounted
+                .set(&format!("mapped.{wide}"), 42)
+                .await
+                .assert_status(200);
+            assert_eq!(mounted.instance().mapped.get(&wide), Some(&42));
+            mounted
+                .set(&format!("ordered.{wide}"), 42)
+                .await
+                .assert_status(200);
+            assert_eq!(mounted.instance().ordered.get(wide.as_str()), Some(&42));
             mounted
                 .set("opaque_keys", json!([{"7": true}]))
                 .await

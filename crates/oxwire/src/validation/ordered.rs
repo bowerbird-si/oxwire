@@ -5,7 +5,7 @@ use laravel::validation::{Field, RuleError, ValidationRule};
 use super::{
     ConcreteRule, ValidationErrors,
     dependent::{self, Outcome, Stop},
-    literal,
+    literal, message_case,
 };
 use crate::__adapter::Props;
 
@@ -24,6 +24,7 @@ pub(super) struct Ordered {
     pub(super) public: String,
     pub(super) rules: Vec<ConcreteRule>,
     pub(super) nullable: bool,
+    pub(super) collides: bool,
     pub(super) ledger: Arc<Mutex<Ledger>>,
 }
 
@@ -42,9 +43,17 @@ impl ValidationRule for Ordered {
                 ledger.implicit.contains(&self.public),
             )
         };
-        let bail = self.rules.iter().any(ConcreteRule::is_bail);
-        let inherited_stop = (bail && prior_error)
-            || (prior_implicit && self.rules.iter().any(ConcreteRule::declares_implicit));
+        let traits = std::sync::OnceLock::new();
+        let traits = || {
+            *traits.get_or_init(|| {
+                self.rules.iter().map(ConcreteRule::traits).fold(
+                    (false, false),
+                    |(bail, implicit), (next_bail, next_implicit)| {
+                        (bail || next_bail, implicit || next_implicit)
+                    },
+                )
+            })
+        };
         let mut errors = indexmap::IndexSet::new();
         let mut failed_implicit = false;
         for rule in &self.rules {
@@ -68,7 +77,7 @@ impl ValidationRule for Ordered {
                                 )
                                 .await?
                             } else {
-                                dependent::single_message(rule, field).await?
+                                message_case::validate_ready(rule, field, &kind).await?
                             };
                         Outcome {
                             messages,
@@ -84,7 +93,10 @@ impl ValidationRule for Ordered {
 
             // Laravel always runs the first rule of this encoded attribute.
             // Only afterwards can a failure on its restored path stop it.
-            if inherited_stop || (failed && (bail || outcome.stop != Stop::No)) {
+            if (prior_error && traits().0)
+                || (prior_implicit && traits().1)
+                || (failed && (outcome.stop != Stop::No || traits().0))
+            {
                 break;
             }
         }
@@ -93,10 +105,12 @@ impl ValidationRule for Ordered {
         }
         let report = errors.iter().map(String::as_str).collect::<String>();
         let mut ledger = self.ledger.lock().unwrap_or_else(|error| error.into_inner());
-        if failed_implicit {
-            ledger.implicit.insert(self.public.clone());
+        if self.collides {
+            if failed_implicit {
+                ledger.implicit.insert(self.public.clone());
+            }
+            ledger.failed.insert(self.public.clone());
         }
-        ledger.failed.insert(self.public.clone());
         if errors.len() > 1 {
             ledger
                 .compound

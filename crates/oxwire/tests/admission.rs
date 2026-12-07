@@ -127,7 +127,7 @@ fn app(config: OxwireConfig) -> Result<Application> {
         })
         .with_middleware(|middleware, _| {
             middleware.web(|web| {
-                web.prepend(Transaction);
+                web.prepend(Transaction).prepend(FinalBody);
             });
         })
         .with_views(|views, _| {
@@ -314,6 +314,10 @@ impl DeadlineProbe {
 
     pub async fn before_commit(&mut self) {
         std::future::pending::<()>().await;
+    }
+
+    pub async fn finish_after_frame(&mut self, #[cx] cx: &mut oxwire::Cx) -> Result<()> {
+        cx.stream("status").append("first").await
     }
 
     pub async fn after_commit(&mut self, #[cx] cx: &mut oxwire::Cx) -> Result<()> {
@@ -612,6 +616,71 @@ fn dropping_non_island_stream_releases_admission_before_the_deadline() -> Result
 
         drop(body);
         assert_eq!(request(router, "/probe").await.0, 200);
+        Ok(())
+    }))
+}
+
+#[derive(Clone, Default)]
+struct PendingBody {
+    polled: std::sync::Arc<tokio::sync::Notify>,
+    dropped: std::sync::Arc<tokio::sync::Notify>,
+}
+
+struct FinalBody;
+
+impl laravel::http::Middleware for FinalBody {
+    async fn handle(
+        &self,
+        request: laravel::http::Request,
+        next: laravel::http::Next,
+    ) -> Result<laravel::http::Response> {
+        let signal = request.extension::<PendingBody>().cloned();
+        let response = next.run(request).await;
+        let Some(signal) = signal else {
+            return Ok(response);
+        };
+        struct NotifyOnDrop(std::sync::Arc<tokio::sync::Notify>);
+        impl Drop for NotifyOnDrop {
+            fn drop(&mut self) {
+                self.0.notify_one();
+            }
+        }
+        let guard = NotifyOnDrop(signal.dropped);
+        let (parts, original) = response.into_http().into_parts();
+        let stream = futures_util::stream::once(async move {
+            let _retained = (guard, original);
+            signal.polled.notify_one();
+            std::future::pending::<std::result::Result<axum::body::Bytes, axum::Error>>().await
+        });
+        Ok(laravel::http::Response::from_http(
+            axum::http::Response::from_parts(parts, Body::from_stream(stream)),
+        ))
+    }
+}
+
+#[test]
+fn dropping_stream_cancels_pending_middleware_final_body() -> Result<()> {
+    let _scenario = SCENARIOS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    oxwire::test::run(bounded(async {
+        let router = OxwireServiceProvider::router(app(limited())?).await?;
+        let signal = PendingBody::default();
+        let mut update = update_request(router.clone(), "finish_after_frame").await;
+        update.extensions_mut().insert(signal.clone());
+        let response = send(router.clone(), update).await;
+        assert_eq!(response.headers()["x-livewire-stream"], "1");
+        let mut body = response.into_body().into_data_stream();
+        let first = body.next().await.expect("missing first frame")?;
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&first)?["body"]["content"],
+            "first"
+        );
+        signal.polled.notified().await;
+        // The middleware's body is still open, but the render permit is free.
+        assert_eq!(request(router, "/probe").await.0, 200);
+        drop(body);
+        signal.dropped.notified().await;
         Ok(())
     }))
 }

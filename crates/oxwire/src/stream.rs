@@ -116,7 +116,14 @@ where
                 let _ = choice.send(Some(response));
                 return Ok(());
             }
-            match finish(response, limit).await {
+            // The final body can be supplied by middleware and need not be
+            // finite. Its collection belongs to the same client lifetime.
+            let final_body = tokio::select! {
+                biased;
+                () = disconnected() => return Ok(()),
+                body = finish(response, limit) => body,
+            };
+            match final_body {
                 Ok(body) => writer.sender.send(body).await,
                 Err(error) => {
                     tracing::warn!(status = %error.status(), "Oxwire stream ended without a final update");

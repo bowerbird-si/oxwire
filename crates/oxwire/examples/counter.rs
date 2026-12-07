@@ -13,6 +13,8 @@ mod cart;
 mod checkout;
 #[path = "counter-fixtures/events.rs"]
 mod events;
+#[path = "counter-fixtures/island-effects.rs"]
+mod island_effects;
 #[path = "counter-fixtures/islands.rs"]
 mod islands;
 #[path = "counter-fixtures/layout-stack.rs"]
@@ -288,6 +290,7 @@ async fn serve() -> std::result::Result<(), Box<dyn std::error::Error>> {
                 for (path, template) in [
                     ("/events", "counter-fixture::events-page"),
                     ("/blade-effects", "counter-fixture::blade-effects-page"),
+                    ("/island-effects", "counter-fixture::island-effects-page"),
                     ("/layout-stacks", "counter-fixture::layout-stacks-page"),
                     ("/islands-inline", "counter-fixture::islands-inline-page"),
                     ("/islands-repeated", "counter-fixture::islands-repeated-page"),

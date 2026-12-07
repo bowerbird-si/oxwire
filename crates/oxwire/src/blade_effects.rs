@@ -65,12 +65,18 @@ impl EffectsBuffer {
         for capture in captures {
             match capture.kind {
                 Kind::Script => {
-                    if let Some((memo, _)) = &mut component
-                        && !memo.scripts.contains(&capture.key)
-                    {
-                        // PHP's keyed store retains the last rendered body in
-                        // the original insertion position for repeated sites.
-                        scripts.insert(capture.key, Value::String(capture.html));
+                    if let Some((memo, effects)) = &mut component {
+                        let sent_now = effects
+                            .extra
+                            .get("scripts")
+                            .and_then(Value::as_object)
+                            .is_some_and(|scripts| scripts.contains_key(&capture.key));
+                        // The last capture wins across every render of this
+                        // component in the request, including separate island
+                        // frames. Only keys from a previous request are skipped.
+                        if sent_now || !memo.scripts.contains(&capture.key) {
+                            scripts.insert(capture.key, Value::String(capture.html));
+                        }
                     }
                 }
                 Kind::Asset => {
@@ -87,12 +93,17 @@ impl EffectsBuffer {
         if let Some((memo, effects)) = component
             && !scripts.is_empty()
         {
-            memo.scripts.extend(scripts.keys().cloned());
             let accumulated = effects
                 .extra
                 .entry("scripts")
                 .or_insert_with(|| Value::Object(Map::new()));
             if let Some(accumulated) = accumulated.as_object_mut() {
+                memo.scripts.extend(
+                    scripts
+                        .keys()
+                        .filter(|key| !accumulated.contains_key(*key))
+                        .cloned(),
+                );
                 accumulated.extend(scripts);
             }
         }
@@ -112,6 +123,35 @@ fn error() -> Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn separate_island_captures_keep_last_script_in_its_original_position() -> Result<()> {
+        let buffer = EffectsBuffer::default();
+        let mut memo = Memo::default();
+        memo.scripts.push("old".into());
+        let mut effects = Effects::default();
+        buffer.component(
+            vec![
+                Capture::new(Kind::Script, "site".into(), "left"),
+                Capture::new(Kind::Script, "other".into(), "only"),
+            ],
+            &mut memo,
+            &mut effects,
+        )?;
+        buffer.component(
+            vec![
+                Capture::new(Kind::Script, "old".into(), "skip"),
+                Capture::new(Kind::Script, "site".into(), "right"),
+            ],
+            &mut memo,
+            &mut effects,
+        )?;
+        assert_eq!(memo.scripts, ["old", "site", "other"]);
+        let scripts = effects.extra["scripts"].as_object().expect("script effects");
+        assert_eq!(scripts.keys().collect::<Vec<_>>(), ["site", "other"]);
+        assert_eq!(scripts["site"], "right");
+        Ok(())
+    }
 
     #[test]
     fn native_capture_and_dehydrate_order() -> Result<()> {

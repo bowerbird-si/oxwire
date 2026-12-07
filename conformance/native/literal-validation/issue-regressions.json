@@ -1,0 +1,66 @@
+{
+    "literal-dot": {
+        "group": [
+            "The group field must be an array."
+        ]
+    },
+    "escaped-dot": {
+        "group": [
+            "The group field must be an array."
+        ]
+    },
+    "literal-star": {
+        "group": [
+            "The group field must be an array."
+        ]
+    },
+    "nested-dot": [],
+    "list": [],
+    "extra-key": {
+        "group": [
+            "The group field must be an array."
+        ]
+    },
+    "conditional-cases": {
+        "name": [
+            "\u00e9cran name \/ \u00c9cran name \/ \u00c9CRAN NAME | launch mode \/ Launch mode \/ LAUNCH MODE | go \/ Go \/ GO | gos \/ Gos \/ GOS"
+        ],
+        "accepted": [
+            "accepted \/ Accepted \/ ACCEPTED | second flag \/ Second flag \/ SECOND FLAG | :value \/ :Value \/ :VALUE | :values \/ :Values \/ :VALUES"
+        ],
+        "unless": [
+            "unless \/ Unless \/ UNLESS | launch mode \/ Launch mode \/ LAUNCH MODE | :value \/ :Value \/ :VALUE | stop \/ Stop \/ STOP"
+        ],
+        "with": [
+            "with \/ With \/ WITH | :other \/ :Other \/ :OTHER | :value \/ :Value \/ :VALUE | launch mode \/ second flag \/ Launch mode \/ Second flag \/ LAUNCH MODE \/ SECOND FLAG"
+        ],
+        "dotted": [
+            "dotted \/ Dotted \/ DOTTED | dotted.mode \/ Dotted.mode \/ DOTTED.MODE | empty \/ Empty \/ EMPTY | emptys \/ Emptys \/ EMPTYS"
+        ],
+        "present": [
+            "present \/ Present \/ PRESENT | launch mode \/ :Other \/ :OTHER | stop \/ :Value \/ :VALUE | stops \/ :Values \/ :VALUES"
+        ]
+    },
+    "native-bail": {
+        "a.b": [
+            "The a.b field must be at least 5 characters."
+        ]
+    },
+    "tag-bail": {
+        "a.b": [
+            "The a.b field must be at least 5 characters.",
+            "The a.b field must be at least 6 characters."
+        ]
+    },
+    "native-implicit": {
+        "a.b": [
+            "The a.b field is required when mode is go."
+        ]
+    },
+    "tag-implicit": {
+        "a.b": [
+            "The a.b field is required when mode is go.",
+            "The a.b field must be at least 6 characters."
+        ]
+    }
+}

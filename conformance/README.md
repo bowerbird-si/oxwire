@@ -163,6 +163,14 @@ component can update their own ranges without changing one another, even
 when they use the same declaration in a shared partial. Livewire 4.4.11
 gives repeated visits the same token, so these are not differential cases.
 
+The `island-effects` case renders a shared inclusion in two different named
+islands, both on mount and in a single update. The two rendered bodies differ,
+so the recordings can check that the last script body wins per component and
+that the first asset body wins per request. A second update still morphs both
+ranges, but neither previously delivered site is resent. The in-process
+`php conformance/php/island-effects-oracle.php` records the script and asset
+bodies, memo keys and fragment order independently of Chromium.
+
 The `layout-stacks` case checks two component instances contributing pushes
 and prepends to the same layout stack, with shared `@once` and `@pushOnce`
 keys. A component update changes its own HTML without changing the stack

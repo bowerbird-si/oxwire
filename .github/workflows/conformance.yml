@@ -79,7 +79,14 @@ jobs:
         run: |
           php conformance/php/literal-validation-oracle.php > "$RUNNER_TEMP/oxwire-literal-validation.json"
           cmp conformance/native/literal-validation/wildcards.json "$RUNNER_TEMP/oxwire-literal-validation.json"
+          php conformance/php/validation-issue-oracle.php > "$RUNNER_TEMP/oxwire-validation-issues.json"
+          cmp conformance/native/literal-validation/issue-regressions.json "$RUNNER_TEMP/oxwire-validation-issues.json"
           cargo test --locked -p oxwire --lib literal_wildcard_validation_matches_laravel
+          cargo test --locked -p oxwire --lib validation_issue_regressions_match_laravel
+      - name: Compare repeated island script and asset sites against Livewire
+        run: |
+          php conformance/php/island-effects-oracle.php > "$RUNNER_TEMP/oxwire-island-effects.json"
+          cmp conformance/native/island-effects/repeated-sites.json "$RUNNER_TEMP/oxwire-island-effects.json"
       - name: Record and compare native PHP view modules
         run: |
           php conformance/php/view-preparation-oracle.php > "$RUNNER_TEMP/oxwire-wp4-view-modules.json"

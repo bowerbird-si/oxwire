@@ -102,6 +102,13 @@ definitions. Types deriving `Rules` need no change. If an explicit check
 previously used plain JSON, pass a named struct deriving `Serialize` and
 `Rules`. The struct does not need to declare any rules for an explicit check.
 
+Keyed array rules made with `Rule::allowed_keys` follow Laravel's
+`array:a,b` behavior. Literal dots and asterisks in submitted keys are escaped
+internally by Laravel before checking the allowlist. For example, an
+allowlist of `["name.first"]` does not permit the literal key `name.first`.
+Conditional validation messages support the case variants used by Laravel,
+such as `:other`, `:Other`, and `:OTHER` in a `required_if` message.
+
 Validation builders borrow their input until you await or drop them. Bind
 temporary inputs to a local before storing a builder. If you need to modify
 state first, make the change before building the check, or await the check
