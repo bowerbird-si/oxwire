@@ -1,4 +1,6 @@
 use std::{
+    borrow::Cow,
+    collections::HashSet,
     error::Error,
     fmt::{self, Write as _},
 };
@@ -206,6 +208,67 @@ fn at<'a>(value: &'a Value, path: &str) -> Option<&'a Value> {
     })
 }
 
+// PHP leaves non-canonical index strings (such as "00" and "+0") as string keys.
+fn json_member<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
+    match value {
+        Value::Array(values) => {
+            if key != "0" && !matches!(key.as_bytes().first(), Some(b'1'..=b'9')) {
+                return None;
+            }
+            values.get(key.parse::<usize>().ok()?)
+        }
+        Value::Object(values) => values.get(key),
+        _ => None,
+    }
+}
+
+fn json_path<'a>(value: &'a Value, path: &str) -> Cow<'a, Value> {
+    fn lookup<'a>(mut value: &'a Value, mut path: &[&str]) -> Cow<'a, Value> {
+        while let Some((&segment, rest)) = path.split_first() {
+            if segment == "*" {
+                let children: Box<dyn Iterator<Item = &Value>> = match value {
+                    Value::Array(values) => Box::new(values.iter()),
+                    Value::Object(values) => Box::new(values.values()),
+                    _ => return Cow::Borrowed(&Value::Null),
+                };
+                let project = |child| lookup(child, rest).into_owned();
+                let results = if rest.contains(&"*") {
+                    // Laravel collapses projections if another wildcard follows.
+                    children
+                        .map(project)
+                        .filter_map(|value| match value {
+                            Value::Array(values) => Some(values),
+                            _ => None,
+                        })
+                        .flatten()
+                        .collect()
+                } else {
+                    children.map(project).collect()
+                };
+                return Cow::Owned(Value::Array(results));
+            }
+            let member = match (segment, value) {
+                ("{first}", Value::Array(values)) => values.first(),
+                ("{last}", Value::Array(values)) => values.last(),
+                ("{first}", Value::Object(values)) => values.values().next(),
+                ("{last}", Value::Object(values)) => values.values().next_back(),
+                ("{first}" | "{last}", _) => None,
+                (r"\*", _) => json_member(value, "*"),
+                (r"\{first}", _) => json_member(value, "{first}"),
+                (r"\{last}", _) => json_member(value, "{last}"),
+                _ => json_member(value, segment),
+            };
+            let Some(member) = member else {
+                return Cow::Borrowed(&Value::Null);
+            };
+            (value, path) = (member, rest);
+        }
+        Cow::Borrowed(value)
+    }
+
+    lookup(value, &path.split('.').collect::<Vec<_>>())
+}
+
 fn contains(actual: &Value, expected: &Value) -> bool {
     match (actual, expected) {
         (Value::Object(actual), Value::Object(expected)) => expected
@@ -255,6 +318,9 @@ fn structure(actual: &Value, expected: &Value, exact: bool) -> bool {
             for item in entries {
                 match item {
                     Value::String(key) => keys.push((key.clone(), Value::Null)),
+                    Value::Number(key) if key.is_i64() || key.is_u64() => {
+                        keys.push((key.to_string(), Value::Null));
+                    }
                     Value::Object(entries) => keys.extend(entries.clone()),
                     _ => panic!("a JSON structure must list keys or objects of keys"),
                 }
@@ -262,26 +328,34 @@ fn structure(actual: &Value, expected: &Value, exact: bool) -> bool {
         }
         _ => panic!("a JSON structure must be a list or object"),
     }
-    let matches = keys.iter().all(|(key, nested)| {
-        if key == "*" {
+    let wildcard = |key: &str, nested: &Value| key == "*" && !nested.is_null();
+    if exact {
+        let Some(count) = json_count(actual) else {
+            return false;
+        };
+        // A sole wildcard describes every child, not a literal key in the parent.
+        if !matches!(keys.as_slice(), [(key, nested)] if wildcard(key, nested)) {
+            let names: HashSet<_> = keys.iter().map(|(key, _)| key.as_str()).collect();
+            if count != keys.len()
+                || count != names.len()
+                || !names.iter().all(|key| json_member(actual, key).is_some())
+            {
+                return false;
+            }
+        }
+    }
+
+    keys.iter().all(|(key, nested)| {
+        if wildcard(key, nested) {
             match actual {
                 Value::Array(values) => values.iter().all(|value| structure(value, nested, exact)),
                 Value::Object(values) => values.values().all(|value| structure(value, nested, exact)),
                 _ => false,
             }
         } else {
-            actual
-                .as_object()
-                .and_then(|obj| obj.get(key))
-                .is_some_and(|value| structure(value, nested, exact))
+            json_member(actual, key).is_some_and(|value| structure(value, nested, exact))
         }
-    });
-    matches
-        && (!exact
-            || keys.iter().any(|(key, _)| key == "*")
-            || actual
-                .as_object()
-                .is_none_or(|obj| obj.keys().all(|key| keys.iter().any(|(named, _)| key == named))))
+    })
 }
 
 fn satisfies<T: DeserializeOwned>(value: Option<&Value>, check: impl FnOnce(T) -> bool) -> bool {
@@ -405,13 +479,13 @@ impl<T: Component> Testable<T> {
         /// Assert a JSON array or object's size at a path, e.g. `.assert_json_count_at("items", 2)`.
         fn assert_json_count_at(path: &str, count: usize) |r| {
             let json = r.json();
-            let actual = at(&json, path);
-            verify!(r, actual.and_then(json_count) == Some(count), "JSON path {path:?}: expected {count} entries, observed {}", brief(actual));
+            let actual = json_path(&json, path);
+            verify!(r, json_count(&actual) == Some(count), "JSON path {path:?}: expected {count} entries, observed {}", brief(actual));
         };
         /// Assert a value at a dot path, e.g. `.assert_json_path("items.0.id", 42)`.
         fn assert_json_path(path: &str, expected: impl Serialize) |r| {
             let json = r.json();
-            r.expect_value("JSON path", path, at(&json, path), expected);
+            r.expect_value("JSON path", path, Some(&json_path(&json, path)), expected);
         };
         /// Assert a path is absent, e.g. `.assert_json_missing_path("items.*.secret")`.
         fn assert_json_missing_path(path: &str) |r| {
@@ -575,10 +649,10 @@ impl<T: Component> Testable<T> {
     ) -> &mut Self {
         let response = self.response();
         let json = response.json();
-        let value = at(&json, path);
+        let value = json_path(&json, path);
         verify!(
             response,
-            satisfies(value, check),
+            satisfies(Some(&value), check),
             "JSON path {path:?}: expected predicate to pass, observed {}",
             brief(value)
         );

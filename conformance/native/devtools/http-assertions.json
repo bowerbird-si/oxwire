@@ -277,6 +277,139 @@
         "expected": "items.*.secret",
         "passed": true
     },
+    "path_rejects_noncanonical_index": {
+        "body": "{\"items\":[{\"id\":7}]}",
+        "method": "assertJsonPath",
+        "expected": {
+            "path": "items.00.id",
+            "value": 7
+        },
+        "passed": false
+    },
+    "path_accepts_canonical_index": {
+        "body": "{\"items\":[{\"id\":7}]}",
+        "method": "assertJsonPath",
+        "expected": {
+            "path": "items.0.id",
+            "value": 7
+        },
+        "passed": true
+    },
+    "path_accepts_noncanonical_object_key": {
+        "body": "{\"items\":{\"00\":{\"id\":7}}}",
+        "method": "assertJsonPath",
+        "expected": {
+            "path": "items.00.id",
+            "value": 7
+        },
+        "passed": true
+    },
+    "path_projects_wildcard": {
+        "body": "{\"items\":[{\"id\":7}]}",
+        "method": "assertJsonPath",
+        "expected": {
+            "path": "items.*.id",
+            "value": [
+                7
+            ]
+        },
+        "passed": true
+    },
+    "path_projects_object_in_order": {
+        "body": "{\"items\":{\"z\":{\"id\":7},\"a\":{}}}",
+        "method": "assertJsonPath",
+        "expected": {
+            "path": "items.*.id",
+            "value": [
+                7,
+                null
+            ]
+        },
+        "passed": true
+    },
+    "path_collapses_multiple_wildcards": {
+        "body": "{\"groups\":[{\"items\":[{\"id\":7},{\"id\":8}]},{},{\"items\":[{\"id\":9}]}]}",
+        "method": "assertJsonPath",
+        "expected": {
+            "path": "groups.*.items.*.id",
+            "value": [
+                7,
+                8,
+                9
+            ]
+        },
+        "passed": true
+    },
+    "path_projects_empty_list": {
+        "body": "{\"items\":[]}",
+        "method": "assertJsonPath",
+        "expected": {
+            "path": "items.*.id",
+            "value": []
+        },
+        "passed": true
+    },
+    "path_missing_defaults_to_null": {
+        "body": "{\"items\":[{\"id\":7}]}",
+        "method": "assertJsonPath",
+        "expected": {
+            "path": "items.00.id",
+            "value": null
+        },
+        "passed": true
+    },
+    "exact_empty_structure_accepts_empty_list": {
+        "body": "[]",
+        "method": "assertExactJsonStructure",
+        "expected": [],
+        "passed": true
+    },
+    "exact_empty_structure_accepts_empty_object": {
+        "body": "{}",
+        "method": "assertExactJsonStructure",
+        "expected": [],
+        "passed": true
+    },
+    "exact_empty_structure_rejects_list_with_entry": {
+        "body": "[42]",
+        "method": "assertExactJsonStructure",
+        "expected": [],
+        "passed": false
+    },
+    "exact_empty_structure_rejects_scalar": {
+        "body": "42",
+        "method": "assertExactJsonStructure",
+        "expected": [],
+        "passed": false
+    },
+    "exact_structure_accepts_list_with_expected_index": {
+        "body": "[42]",
+        "method": "assertExactJsonStructure",
+        "expected": [
+            0
+        ],
+        "passed": true
+    },
+    "exact_structure_rejects_additional_index": {
+        "body": "[42,43]",
+        "method": "assertExactJsonStructure",
+        "expected": [
+            0
+        ],
+        "passed": false
+    },
+    "exact_structure_checks_wildcard_children": {
+        "body": "{\"items\":[{\"id\":7,\"extra\":true}]}",
+        "method": "assertExactJsonStructure",
+        "expected": {
+            "items": {
+                "*": [
+                    "id"
+                ]
+            }
+        },
+        "passed": false
+    },
     "signed_minimum_trailing_space_fragment": {
         "body": "{\"ids\":[\"-9223372036854775808\",\"-9223372036854775808 \"]}",
         "method": "assertJsonFragment",

@@ -1,6 +1,6 @@
 //! PHP 8.4.27 regular sort's comparison schedule.
 //!
-//! Reference: https://github.com/php/php-src/blob/php-8.4.27/Zend/zend_sort.c
+//! Reference: <https://github.com/php/php-src/blob/php-8.4.27/Zend/zend_sort.c>
 //! The exact operand order and probe sequence matter. PHP can compare two
 //! different integer strings as equal to a third, rounded decimal string.
 

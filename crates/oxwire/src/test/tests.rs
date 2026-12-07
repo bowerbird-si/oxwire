@@ -941,7 +941,7 @@ fn island_preflight_pins_bindings_and_claims_loads_before_actions() -> Result<()
             let writes = ISLAND_WRITES.load(Relaxed);
             panel.commit_batch((), [select]).await.assert_status(200);
             assert_eq!(ISLAND_WRITES.load(Relaxed), writes + 1);
-            assert!(panel.response().body.contains("Selected eager"));
+            assert!(panel.response().body().contains("Selected eager"));
         }
         Ok(())
     })
@@ -961,7 +961,7 @@ fn first_request_on_fresh_worker_remints_and_resumes_a_lazy_island() -> Result<(
         panel.browser.router = OxwireServiceProvider::router(fresh_worker.clone()).await?;
         let load = json!({"method": "__lazyLoadIsland", "params": [], "metadata": {"island": {"name": "lazy", "mode": "morph"}}});
         panel.commit_batch((), [load.clone()]).await.assert_status(200);
-        assert!(panel.response().body.contains("Selected lazy"));
+        assert!(panel.response().body().contains("Selected lazy"));
 
         fresh_worker
             .resolve::<Arc<crate::provider::Runtime>>()
@@ -1694,6 +1694,8 @@ fn http_assertions_distinguish_validation_cookies_and_body_errors() {
             .assert_valid(&["other"])
             .assert_session_has_input("name", "Example")
             .assert_json_count(2)
+            .assert_json_count_at("items.*", 2)
+            .assert_json_path_where("items.*", |items: Vec<u32>| items == [2, 1])
             .assert_json(json!({"items": [2]}))
             .assert_json_fragment(json!({"name": ["Required"]}))
             .assert_json_missing(json!({"name": ["Different"]}))
@@ -1759,6 +1761,11 @@ fn http_json_assertions_match_the_pinned_laravel_verdicts() {
                     Some("assertJsonMissingPath") => {
                         visit.assert_json_missing_path(expected.as_str().expect("expected a JSON path"))
                     }
+                    Some("assertJsonPath") => visit.assert_json_path(
+                        expected["path"].as_str().expect("expected a JSON path"),
+                        &expected["value"],
+                    ),
+                    Some("assertExactJsonStructure") => visit.assert_exact_json_structure(expected),
                     _ => panic!("unknown oracle method in {name}"),
                 };
             }));

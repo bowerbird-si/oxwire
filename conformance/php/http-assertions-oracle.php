@@ -15,6 +15,29 @@ namespace PHPUnit\Framework {
         {
             if ($actual !== false) throw new ExpectationFailedException($message);
         }
+
+        public static function assertSame($expected, $actual): void
+        {
+            if ($expected !== $actual) throw new ExpectationFailedException();
+        }
+
+        public static function assertIsArray($actual): void
+        {
+            if (! is_array($actual)) throw new ExpectationFailedException();
+        }
+
+        public static function assertArrayHasKey($key, $actual): void
+        {
+            if (! is_array($actual) || ! array_key_exists($key, $actual)) {
+                throw new ExpectationFailedException();
+            }
+        }
+
+        // Used here only to compare sorted lists of array keys.
+        public static function assertEquals($expected, $actual): void
+        {
+            if ($expected != $actual) throw new ExpectationFailedException();
+        }
     }
 }
 
@@ -65,6 +88,21 @@ namespace {
         ['literal_star_inside_a_segment', '{"items":{"sec*ret":false}}', 'assertJsonMissingPath', 'items.sec*ret'],
         ['overlapping_literal_and_wildcard', '{"items":{"first":{"secret":0}}}', 'assertJsonMissingPath', 'items.*.sec*ret'],
         ['wildcard_requires_nonempty_segment', '{"items":{"":{"secret":true}}}', 'assertJsonMissingPath', 'items.*.secret'],
+        ['path_rejects_noncanonical_index', '{"items":[{"id":7}]}', 'assertJsonPath', ['path' => 'items.00.id', 'value' => 7]],
+        ['path_accepts_canonical_index', '{"items":[{"id":7}]}', 'assertJsonPath', ['path' => 'items.0.id', 'value' => 7]],
+        ['path_accepts_noncanonical_object_key', '{"items":{"00":{"id":7}}}', 'assertJsonPath', ['path' => 'items.00.id', 'value' => 7]],
+        ['path_projects_wildcard', '{"items":[{"id":7}]}', 'assertJsonPath', ['path' => 'items.*.id', 'value' => [7]]],
+        ['path_projects_object_in_order', '{"items":{"z":{"id":7},"a":{}}}', 'assertJsonPath', ['path' => 'items.*.id', 'value' => [7, null]]],
+        ['path_collapses_multiple_wildcards', '{"groups":[{"items":[{"id":7},{"id":8}]},{},{"items":[{"id":9}]}]}', 'assertJsonPath', ['path' => 'groups.*.items.*.id', 'value' => [7, 8, 9]]],
+        ['path_projects_empty_list', '{"items":[]}', 'assertJsonPath', ['path' => 'items.*.id', 'value' => []]],
+        ['path_missing_defaults_to_null', '{"items":[{"id":7}]}', 'assertJsonPath', ['path' => 'items.00.id', 'value' => null]],
+        ['exact_empty_structure_accepts_empty_list', '[]', 'assertExactJsonStructure', []],
+        ['exact_empty_structure_accepts_empty_object', '{}', 'assertExactJsonStructure', []],
+        ['exact_empty_structure_rejects_list_with_entry', '[42]', 'assertExactJsonStructure', []],
+        ['exact_empty_structure_rejects_scalar', '42', 'assertExactJsonStructure', []],
+        ['exact_structure_accepts_list_with_expected_index', '[42]', 'assertExactJsonStructure', [0]],
+        ['exact_structure_rejects_additional_index', '[42,43]', 'assertExactJsonStructure', [0]],
+        ['exact_structure_checks_wildcard_children', '{"items":[{"id":7,"extra":true}]}', 'assertExactJsonStructure', ['items' => ['*' => ['id']]]],
     ];
 
     // Reversing the pair exposes comparisons that tie incorrectly (or fail
@@ -121,7 +159,8 @@ namespace {
     foreach ($cases as [$name, $body, $method, $expected]) {
         $response = TestResponse::fromBaseResponse(new Response($body, 422));
         try {
-            $response->{$method}($expected);
+            $args = $method === 'assertJsonPath' ? [$expected['path'], $expected['value']] : [$expected];
+            $response->{$method}(...$args);
             $passed = true;
         } catch (\PHPUnit\Framework\ExpectationFailedException) {
             $passed = false;
