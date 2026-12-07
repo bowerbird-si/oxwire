@@ -15,8 +15,10 @@ use crate::{
 
 pub(crate) type MissingResolver = Arc<dyn Fn(&str) -> Option<&'static str> + Send + Sync>;
 
+pub(crate) const MAX_SOURCE_BYTES: usize = 8 * 1024 * 1024;
+
 const VIEW_SUFFIX: &str = ".blade.html";
-const DECORATORS: [&str; 4] = ["⚡", "⚡\u{fe0e}", "⚡\u{fe0f}", ""];
+pub(crate) const DECORATORS: [&str; 4] = ["⚡", "⚡\u{fe0e}", "⚡\u{fe0f}", ""];
 
 pub(crate) fn normalize(name: &str) -> Option<String> {
     let name = name
@@ -134,7 +136,6 @@ impl Catalogue {
         }
         // Keep source processing separate from the render/output limit. A small skeleton
         // or a large module may legitimately use very different budgets.
-        const MAX_SOURCE_BYTES: usize = 8 * 1024 * 1024;
         for (name, (_, source)) in &self.views {
             if !self.classes.contains_key(name) && !self.aliases.contains_key(name) {
                 let behavior = bindings.get(name).copied().unwrap_or(&VIEW_ONLY);
@@ -181,6 +182,58 @@ impl Catalogue {
         root: &Path,
         namespace: Option<&str>,
         root_index: usize,
+    ) -> Result<(), String> {
+        Self::scan(
+            base,
+            root,
+            namespace,
+            root_index,
+            |name, rank, source| match self.views.entry(name) {
+                std::collections::btree_map::Entry::Vacant(slot) => {
+                    slot.insert((rank, source));
+                }
+                std::collections::btree_map::Entry::Occupied(mut slot) if rank < slot.get().0 => {
+                    slot.insert((rank, source));
+                }
+                _ => {}
+            },
+        )
+    }
+
+    /// Keep all matching sources for the console, which must not convert just
+    /// the first of several runtime candidates. Return the original configured
+    /// path so the mutation layer can reject symlinked roots, not resolve them.
+    #[cfg(unix)]
+    pub(crate) fn source_paths(
+        base: &Path,
+        roots: &[PathBuf],
+        namespace: Option<&str>,
+        name: &str,
+    ) -> Result<Vec<(PathBuf, ViewKind, usize)>, String> {
+        let mut matches = Vec::new();
+        for (index, root) in roots.iter().enumerate() {
+            Self::scan(base, root, namespace, index, |candidate, rank, source| {
+                if candidate == name
+                    && let Ok(relative) = source.path.strip_prefix(&*source.root)
+                {
+                    matches.push((rank, base.join(root).join(relative)));
+                }
+            })?;
+        }
+        matches.sort_by_key(|(rank, _)| *rank);
+        let mut seen = std::collections::BTreeSet::new();
+        Ok(matches
+            .into_iter()
+            .filter_map(|(rank, path)| seen.insert(path.clone()).then_some((path, rank.0, rank.1)))
+            .collect())
+    }
+
+    fn scan(
+        base: &Path,
+        root: &Path,
+        namespace: Option<&str>,
+        root_index: usize,
+        mut register: impl FnMut(String, Rank, ViewSource),
     ) -> Result<(), String> {
         let configured_root = base.join(root);
         let canonical = match configured_root.canonicalize() {
@@ -254,7 +307,7 @@ impl Catalogue {
                     } else {
                         format!("{identity_root}/{relative_identity}")
                     };
-                    self.candidates(
+                    Self::candidates(
                         parents,
                         stem,
                         namespace,
@@ -263,11 +316,12 @@ impl Catalogue {
                         &path,
                         &root,
                         &identity,
+                        &mut register,
                     );
                     if let Some((folder, parents)) = parents.split_last()
                         && decorated(folder).is_some_and(|(stem_name, _)| stem_name == stem)
                     {
-                        self.candidates(
+                        Self::candidates(
                             parents,
                             folder,
                             namespace,
@@ -276,6 +330,7 @@ impl Catalogue {
                             &path,
                             &root,
                             &identity,
+                            &mut register,
                         );
                     }
                 }
@@ -286,7 +341,6 @@ impl Catalogue {
 
     #[allow(clippy::too_many_arguments)]
     fn candidates(
-        &mut self,
         parents: &[&str],
         leaf: &str,
         namespace: Option<&str>,
@@ -295,6 +349,7 @@ impl Catalogue {
         path: &Path,
         root: &Arc<Path>,
         identity: &str,
+        emit: &mut impl FnMut(String, Rank, ViewSource),
     ) {
         let Some((stem, decorator)) = decorated(leaf) else {
             return;
@@ -322,26 +377,16 @@ impl Catalogue {
                 return;
             }
             let rank = (kind, root_index, variant(shape));
-            let source = || {
-                (
-                    rank,
-                    ViewSource {
-                        path: path.to_owned(),
-                        root: Arc::clone(root),
-                        identity: identity.to_owned(),
-                        kind,
-                    },
-                )
-            };
-            match self.views.entry(name) {
-                std::collections::btree_map::Entry::Vacant(slot) => {
-                    slot.insert(source());
-                }
-                std::collections::btree_map::Entry::Occupied(mut slot) if rank < slot.get().0 => {
-                    slot.insert(source());
-                }
-                _ => {}
-            }
+            emit(
+                name,
+                rank,
+                ViewSource {
+                    path: path.to_owned(),
+                    root: Arc::clone(root),
+                    identity: identity.to_owned(),
+                    kind,
+                },
+            );
         };
         register(parents, stem, 0);
         if let Some((parent, leading)) = parents.split_last() {
@@ -362,6 +407,11 @@ fn valid_segment(segment: &str) -> bool {
                 .bytes()
                 .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit())
     })
+}
+
+#[cfg(unix)]
+pub(crate) fn decoration(name: &str) -> Option<&'static str> {
+    decorated(name).map(|(_, index)| DECORATORS[index])
 }
 
 fn decorated(name: &str) -> Option<(&str, usize)> {

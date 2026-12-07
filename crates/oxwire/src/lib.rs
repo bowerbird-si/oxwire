@@ -53,6 +53,7 @@ pub use oxwire_core::*;
 pub use oxwire_macros::{BackedEnum, Wire, form};
 
 mod binding;
+#[cfg(unix)]
 mod commands;
 mod component;
 mod computed;

@@ -323,10 +323,14 @@ scaffolds without translating their Rust logic.
   to select `stubs/oxwire/compact/layout.blade.html`.
 - `oxwire:stubs` exports the templates under `stubs/oxwire` for customization.
 - `oxwire:config` writes `config/oxwire.rs`. Include it as a module in your
-  application so Laravel registers its config section.
+  application, then pass its configuration function to the application builder.
+  For example, from `src/main.rs` use `#[path = "../config/oxwire.rs"] mod oxwire_config;`
+  and `Application::configure().with_config(oxwire_config::configure)`.
 - `oxwire:publish` writes the config and pagination views. Use `--config`,
   `--pagination` or `--assets` to publish only that group.
 
 Publishers, layout, form and feature generators preserve existing files unless
 you pass `--force`. Conversion refuses ambiguous source names and existing
-destinations. It never translates PHP classes into Rust.
+destinations. The console tools run on Unix and write only within the application
+directory, without following symlinks. You can still configure external catalogues
+for reading at runtime. Conversion never translates PHP classes into Rust.

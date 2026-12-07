@@ -512,6 +512,7 @@ impl ServiceProvider for OxwireServiceProvider {
             default_upload_throttle: self.upload_middleware.is_none(),
         });
         app.commands().add::<crate::upload::CleanUploads>();
+        #[cfg(unix)]
         crate::commands::register(app.commands());
         #[cfg(feature = "s3")]
         app.commands().add::<crate::upload::s3::ConfigureCleanup>();

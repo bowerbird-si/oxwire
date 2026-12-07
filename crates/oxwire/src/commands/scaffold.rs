@@ -2,7 +2,10 @@ use std::path::{Component, Path, PathBuf};
 
 use laravel::console::{Commands, Console, clap};
 
-use super::{Convert, LAYOUT, Name, PublishAssets, VIEW, base, generate, stub, write_new};
+use rustix::fs::AtFlags;
+
+use super::{Convert, LAYOUT, Name, Project, PublishAssets, VIEW, base, stub};
+use crate::finder::{Catalogue, ViewKind};
 use crate::{MakeFormat, OxwireConfig, Result};
 
 const COMPONENT: &str = r#"use oxwire::prelude::*;
@@ -85,7 +88,8 @@ pub(super) struct ComponentName {
 impl ComponentName {
     pub(super) fn parse(input: &str) -> Result<Self> {
         use heck::ToKebabCase as _;
-        let input = input.replace(['/', '\\'], ".");
+        let normalized = crate::finder::normalize(input);
+        let input = normalized.as_deref().unwrap_or(input).replace(['/', '\\'], ".");
         let normalize = |part: &str| {
             if part.is_empty()
                 || !part
@@ -155,16 +159,19 @@ impl ComponentName {
         }
     }
 
-    fn shapes(&self, base: &Path, config: &OxwireConfig) -> Result<Vec<ViewPaths>> {
-        let mut paths = Vec::new();
-        for root in self.roots(config)? {
-            let mut parent = base.join(root);
-            parent.extend(&self.parents);
-            for prefix in ["⚡", "⚡\u{fe0e}", "⚡\u{fe0f}", ""] {
-                paths.push(ViewPaths::new(&parent, &self.leaf.slug, prefix));
-            }
-        }
-        Ok(paths)
+    fn sources(&self, base: &Path, config: &OxwireConfig) -> Result<Vec<(PathBuf, ViewKind, usize)>> {
+        Catalogue::source_paths(base, self.roots(config)?, self.namespace.as_deref(), &self.public)
+            .map_err(laravel::Error::msg)
+    }
+
+    fn registered(&self, config: &OxwireConfig) -> bool {
+        inventory::iter::<crate::component::Registration>
+            .into_iter()
+            .any(|entry| entry.name == self.public)
+            || config
+                .component_aliases
+                .keys()
+                .any(|alias| crate::finder::normalize(alias).as_deref() == Some(&self.public))
     }
 
     fn test_path(&self, base: &Path) -> PathBuf {
@@ -201,9 +208,6 @@ impl ViewPaths {
     fn multi(&self, suffix: &str) -> PathBuf {
         self.decorated.join(format!("{}.{suffix}", self.stem))
     }
-    fn exists(&self) -> bool {
-        present(&self.single("blade.html")) || present(&self.multi("blade.html"))
-    }
 }
 
 fn present(path: &Path) -> bool {
@@ -219,77 +223,83 @@ pub(super) fn relative_string(base: &Path, path: &Path) -> Result<String> {
         .ok_or_else(|| laravel::Error::msg(format!("expected a path inside the project: {}", path.display())))
 }
 
-// Do not follow symlinked descendants of the selected project or source root.
-pub(super) fn check_path(path: &Path) -> Result<()> {
-    for parent in path.ancestors() {
-        match parent.symlink_metadata() {
-            Ok(meta) if meta.is_symlink() => {
-                return Err(laravel::Error::msg(format!(
-                    "symlink destination: {}",
-                    parent.display()
-                )));
-            }
-            Ok(_) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error.into()),
-        }
-    }
-    if path.components().any(|part| matches!(part, Component::ParentDir)) {
-        return Err(laravel::Error::msg("parent traversal in scaffold path"));
-    }
-    Ok(())
+pub(super) fn write_files(files: Vec<(PathBuf, String)>, force: bool, console: &mut Console) -> Result<()> {
+    write_project_files(&Project::open(&base())?, files, force, console)
 }
 
-pub(super) async fn write_files(
+fn write_project_files(
+    project: &Project,
     files: Vec<(PathBuf, String)>,
     force: bool,
     console: &mut Console,
 ) -> Result<()> {
-    for (path, _) in &files {
-        check_path(path)?;
-        if path.exists() && !path.is_file() {
-            return Err(laravel::Error::msg(format!(
-                "not a regular file: {}",
-                path.display()
-            )));
-        }
-    }
-    if !force {
-        return generate(files, console).await;
-    }
+    // Capture every parent before installing any file. Rollback uses the same
+    // descriptors, so swapping a directory for a symlink cannot redirect it.
+    let mut plan = Vec::new();
     for (path, contents) in files {
-        let stage = path.with_extension(format!("oxwire-{}", laravel::str::random(32)));
-        write_new(&stage, contents.as_bytes()).await?;
-        if let Err(error) = tokio::fs::rename(&stage, &path).await {
-            let _ = tokio::fs::remove_file(stage).await;
-            return Err(error.into());
+        let entry = project.entry(&path, true)?;
+        entry.check_write(force)?;
+        plan.push((entry, contents));
+    }
+
+    let mut created: Vec<super::project_fs::Entry> = Vec::new();
+    for (entry, contents) in plan {
+        if let Err(error) = entry.write(contents.as_bytes(), force) {
+            for entry in created {
+                let _ = entry.remove(AtFlags::empty());
+            }
+            return Err(error);
         }
-        console.info(format!("Published {}", path.display()));
+        console.info(format!(
+            "{} {}",
+            if force { "Published" } else { "Created" },
+            entry.path.display()
+        ));
+        if !force {
+            created.push(entry);
+        }
     }
     Ok(())
 }
 
-async fn class_test(base: &Path, name: &ComponentName, source: &Path) -> Result<(PathBuf, String)> {
+fn class_test(
+    project: &Project,
+    base: &Path,
+    name: &ComponentName,
+    source: &Path,
+) -> Result<(PathBuf, String)> {
     let relative = format!("../{}", relative_string(base, source)?);
-    let code = stub(base, "component-test.rs", CLASS_TEST)
-        .await?
+    let code = stub(project, "component-test.rs", CLASS_TEST)?
         .replace("__TYPE__", &name.leaf.type_name)
         .replace("__NAME__", &format!("{:?}", name.public))
         .replace("__SOURCE__", &format!("{relative:?}"));
     Ok((name.test_path(base), code))
 }
 
-async fn view_test(base: &Path, name: &ComponentName, paths: &[ViewPaths]) -> Result<(PathBuf, String)> {
-    let candidates = paths
-        .iter()
-        .flat_map(|shape| [shape.single("blade.html"), shape.multi("blade.html")])
-        .collect::<Vec<_>>();
-    let candidates = candidates
-        .iter()
-        .map(|path| relative_string(base, path))
-        .collect::<Result<Vec<_>>>()?;
-    let code = stub(base, "view-test.rs", VIEW_TEST)
-        .await?
+fn view_test(
+    project: &Project,
+    base: &Path,
+    config: &OxwireConfig,
+    name: &ComponentName,
+    view: &Path,
+) -> Result<(PathBuf, String)> {
+    let mut candidates = vec![relative_string(base, view)?];
+    // Include the direct targets for later format conversions.
+    for root in name.roots(config)? {
+        let mut parent = base.join(root);
+        parent.extend(&name.parents);
+        for prefix in crate::finder::DECORATORS {
+            let shape = ViewPaths::new(&parent, &name.leaf.slug, prefix);
+            for path in [shape.single("blade.html"), shape.multi("blade.html")] {
+                if let Ok(path) = relative_string(base, &path)
+                    && !candidates.contains(&path)
+                {
+                    candidates.push(path);
+                }
+            }
+        }
+    }
+    let code = stub(project, "view-test.rs", VIEW_TEST)?
         .replace("__NAME__", &format!("{:?}", name.public))
         .replace("__VIEWS__", &format!("&{candidates:?}"));
     Ok((name.test_path(base), code))
@@ -342,20 +352,32 @@ impl Make {
         } else {
             self.kind.unwrap_or(options.kind)
         };
-        let shapes = name.shapes(&base, config)?;
+        let project = Project::open(&base)?;
+        let sources = name.sources(&base, config)?;
         let source = name.class_source(&base, config);
         let has_class = present(&source);
-        let registered = inventory::iter::<crate::component::Registration>
-            .into_iter()
-            .any(|entry| entry.name == name.public)
-            || config.component_aliases.contains_key(&name.public);
-        let has_view = shapes.iter().any(ViewPaths::exists);
-        if has_class || registered || has_view {
+        let registered = name.registered(config);
+        if has_class || registered || !sources.is_empty() {
             if self.test && has_class {
-                return write_files(vec![class_test(&base, &name, &source).await?], false, console).await;
+                project.entry(&source, false)?.require_text()?;
+                return write_project_files(
+                    &project,
+                    vec![class_test(&project, &base, &name, &source)?],
+                    false,
+                    console,
+                );
             }
-            if self.test && has_view && !registered {
-                return write_files(vec![view_test(&base, &name, &shapes).await?], false, console).await;
+            if self.test
+                && !registered
+                && let Some((view, _, _)) = sources.first()
+            {
+                project.entry(view, false)?.require_text()?;
+                return write_project_files(
+                    &project,
+                    vec![view_test(&project, &base, config, &name, view)?],
+                    false,
+                    console,
+                );
             }
             return Err(laravel::Error::msg(
                 "component already exists; use oxwire:convert to change formats",
@@ -364,7 +386,7 @@ impl Make {
         let mut files = Vec::new();
         if kind == MakeFormat::Class {
             let view = name.class_view(&base, config);
-            let template = stub(&base, "view.blade.html", VIEW).await?;
+            let template = stub(&project, "view.blade.html", VIEW)?;
             let arg = if self.inline {
                 format!("template = {template:?}")
             } else {
@@ -372,13 +394,12 @@ impl Make {
                 files.push((view, template));
                 format!("template_file = {relative:?}")
             };
-            let code = stub(&base, "component.rs", COMPONENT)
-                .await?
+            let code = stub(&project, "component.rs", COMPONENT)?
                 .replace("__TYPE__", &name.leaf.type_name)
                 .replace("__NAME__", &format!("{:?}", name.public))
                 .replace("__TEMPLATE__", &arg);
             if self.test || options.with.test {
-                files.push(class_test(&base, &name, &source).await?);
+                files.push(class_test(&project, &base, &name, &source)?);
             }
             files.push((source, code));
         } else {
@@ -394,85 +415,118 @@ impl Make {
                 ""
             };
             let path = ViewPaths::new(&parent, &name.leaf.slug, prefix);
+            let view = if kind == MakeFormat::Mfc {
+                path.multi("blade.html")
+            } else {
+                path.single("blade.html")
+            };
+            if self.test || options.with.test {
+                files.push(view_test(&project, &base, config, &name, &view)?);
+            }
             if kind == MakeFormat::Mfc {
-                files.push((
-                    path.multi("blade.html"),
-                    stub(&base, "mfc.blade.html", STATIC_VIEW).await?,
-                ));
+                let directory = project.entry(&path.decorated, true)?;
+                directory.create_directory()?;
+                files.push((view, stub(&project, "mfc.blade.html", STATIC_VIEW)?));
                 if self.js || options.with.js {
-                    files.push((path.multi("js"), stub(&base, "component.js", JS).await?));
+                    files.push((path.multi("js"), stub(&project, "component.js", JS)?));
                 }
                 if self.css || options.with.css {
-                    files.push((path.multi("css"), stub(&base, "component.css", CSS).await?));
+                    files.push((path.multi("css"), stub(&project, "component.css", CSS)?));
                 }
             } else {
-                files.push((
-                    path.single("blade.html"),
-                    stub(&base, "sfc.blade.html", STATIC_VIEW).await?,
-                ));
-            }
-            if self.test || options.with.test {
-                files.push(view_test(&base, &name, &shapes).await?);
+                files.push((view, stub(&project, "sfc.blade.html", STATIC_VIEW)?));
             }
         }
-        write_files(files, false, console).await
+        write_project_files(&project, files, false, console)
     }
 }
 
-pub(super) async fn convert(command: Convert, console: &mut Console) -> Result<()> {
+pub(super) fn convert(command: Convert, console: &mut Console) -> Result<()> {
     let name = ComponentName::parse(&command.name)?;
     let base = base();
     let app_config = laravel::config();
     let config = app_config.section::<OxwireConfig>();
-    if present(&name.class_source(&base, config))
-        || inventory::iter::<crate::component::Registration>
-            .into_iter()
-            .any(|entry| entry.name == name.public)
-    {
+    if present(&name.class_source(&base, config)) || name.registered(config) {
         return Err(laravel::Error::msg(
             "compiled Rust components cannot be converted to view-first sources",
         ));
     }
-    let shapes = name.shapes(&base, config)?;
-    let mut existing = shapes.iter().flat_map(|shape| {
-        [shape.single("blade.html"), shape.multi("blade.html")]
-            .into_iter()
-            .enumerate()
-            .filter(|(_, file)| present(file))
-            .map(move |(kind, path)| (shape, kind == 0, path))
-    });
-    let (source, single, view) = existing
-        .next()
-        .ok_or_else(|| laravel::Error::msg("component source not found"))?;
-    if existing.next().is_some() {
-        return Err(laravel::Error::msg(
-            "ambiguous component sources; resolve duplicates before conversion",
-        ));
-    }
+    let project = Project::open(&base)?;
+    let sources = name.sources(&base, config)?;
+    let (view, kind, root) = match sources.as_slice() {
+        [] => return Err(laravel::Error::msg("component source not found")),
+        [source] => source,
+        _ => {
+            return Err(laravel::Error::msg(
+                "ambiguous component sources; resolve duplicates before conversion",
+            ));
+        }
+    };
+    let single = *kind == ViewKind::Single;
     if (single && command.sfc) || (!single && command.mfc) {
         return Err(laravel::Error::msg("component is already in the target format"));
     }
-    check_path(&view)?;
-    let destination = source
-        .decorated
+    let entry = project.entry(view, false)?;
+    let mut contents = entry.require_text()?;
+
+    // Use the logical name for the destination. For an index or repeated-leaf
+    // view the source is nested one level deeper; simply replacing its suffix
+    // would give the converted component a different public name.
+    let mut parent = base.join(&name.roots(config)?[*root]);
+    parent.extend(&name.parents);
+    let source_dir = view
         .parent()
-        .ok_or_else(|| laravel::Error::msg("missing component directory"))?;
-    let target = command.emoji.map_or_else(
-        || ViewPaths {
-            stem: source.stem.clone(),
-            decorated: source.decorated.clone(),
-        },
-        |emoji| ViewPaths::new(destination, &source.stem, if emoji { "⚡" } else { "" }),
+        .ok_or_else(|| laravel::Error::msg("missing source directory"))?;
+    let source_stem = view
+        .file_name()
+        .and_then(|file| file.to_str())
+        .and_then(|file| file.strip_suffix(".blade.html"))
+        .ok_or_else(|| laravel::Error::msg("invalid source filename"))?;
+    let decorated = if single {
+        source_stem
+    } else {
+        source_dir
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default()
+    };
+    let prefix = command.emoji.map_or_else(
+        || crate::finder::decoration(decorated).unwrap_or_default(),
+        |emoji| if emoji { "⚡" } else { "" },
     );
-    let mut contents = tokio::fs::read_to_string(&view).await?;
+    let target = ViewPaths::new(&parent, &name.leaf.slug, prefix);
+    let cleanup = if single {
+        None
+    } else {
+        Some(project.entry(source_dir, false)?)
+    };
+    let sibling = |extension: &str| entry.sibling(format!("{source_stem}.{extension}").into());
     let mut files = Vec::new();
-    let mut remove = vec![view];
+    let mut sidecars = Vec::new();
     let extensions = ["js", "css", "global.css"];
     let tags = [("script", ""), ("style", ""), ("style", " global")];
+    let target_view = if single {
+        target.multi("blade.html")
+    } else {
+        target.single("blade.html")
+    };
     if single {
+        let target_entry = project.entry(&target_view, true)?;
+        for extension in extensions.into_iter().chain(["test.rs"]) {
+            let sidecar = target.multi(extension);
+            let name = sidecar
+                .file_name()
+                .ok_or_else(|| laravel::Error::msg("invalid sidecar name"))?;
+            if target_entry.sibling(name.into()).kind()?.is_some() {
+                return Err(laravel::Error::msg(format!(
+                    "destination sidecar already exists: {}",
+                    sidecar.display()
+                )));
+            }
+        }
         let (body, modules) =
             crate::view_sources::split_for_conversion(&contents).map_err(laravel::Error::msg)?;
-        files.push((target.multi("blade.html"), body));
+        files.push((target_view.clone(), body));
         for (extension, module) in extensions.into_iter().zip(modules) {
             if let Some(module) = module {
                 files.push((target.multi(extension), module));
@@ -487,59 +541,54 @@ pub(super) async fn convert(command: Convert, console: &mut Console) -> Result<(
             ));
         }
         for (extension, (tag, attrs)) in extensions.into_iter().zip(tags) {
-            let path = source.multi(extension);
-            if present(&path) {
-                check_path(&path)?;
-                let body = tokio::fs::read_to_string(&path).await?;
+            let path = sibling(extension);
+            if let Some(body) = path.read_text()? {
                 if body.to_ascii_lowercase().contains(&format!("</{tag}>")) {
                     return Err(laravel::Error::msg(format!(
                         "cannot inline a literal closing {tag} tag"
                     )));
                 }
                 contents.push_str(&format!("\n<{tag}{attrs}>\n{body}\n</{tag}>\n"));
-                remove.push(path);
+                sidecars.push(path);
             }
         }
         // Confirm that the runtime would recognize each appended module.
         let (_, modules) =
             crate::view_sources::split_for_conversion(&contents).map_err(laravel::Error::msg)?;
-        if modules.iter().flatten().count() != remove.len() - 1 {
+        if modules.iter().flatten().count() != sidecars.len() {
             return Err(laravel::Error::msg(
                 "view contains ambiguous inline component modules",
             ));
         }
-        files.push((target.single("blade.html"), contents));
+        files.push((target_view.clone(), contents));
     }
-    let previous_test = if single {
-        source.single("test.rs")
-    } else {
-        source.multi("test.rs")
-    };
-    if present(&previous_test) {
-        check_path(&previous_test)?;
-        let test = tokio::fs::read_to_string(&previous_test).await?;
+    let previous_test = sibling("test.rs");
+    if let Some(test) = previous_test.read_text()? {
         let path = if single {
             target.multi("test.rs")
         } else {
             target.single("test.rs")
         };
         files.push((path, test));
-        remove.push(previous_test);
-    } else if command.test && !present(&name.test_path(&base)) {
-        files.push(view_test(&base, &name, &shapes).await?);
+        sidecars.push(previous_test);
     }
-    write_files(files, false, console).await?;
-    for path in remove {
-        tokio::fs::remove_file(path).await?;
+    let test_path = name.test_path(&base);
+    if command.test && !present(&test_path) {
+        files.push(view_test(&project, &base, config, &name, &target_view)?);
     }
-    if !single {
+    write_project_files(&project, files, false, console)?;
+    for sidecar in sidecars {
+        sidecar.remove(AtFlags::empty())?;
+    }
+    entry.remove(AtFlags::empty())?;
+    if let Some(directory) = cleanup {
         // Leave unrecognized files in place rather than deleting user work.
-        let _ = tokio::fs::remove_dir(&source.decorated).await;
+        let _ = directory.remove(AtFlags::REMOVEDIR);
     }
     Ok(())
 }
 
-async fn rust_item(
+fn rust_item(
     name: &str,
     directory: &str,
     template: (&str, &str),
@@ -548,13 +597,12 @@ async fn rust_item(
 ) -> Result<()> {
     let name = ComponentName::parse(name)?;
     let base = base();
+    let project = Project::open(&base)?;
     let path = name
         .class_dir(&base, Path::new(directory))
         .join(format!("{}.rs", name.leaf.module));
-    let source = stub(&base, template.0, template.1)
-        .await?
-        .replace("__TYPE__", &name.leaf.type_name);
-    write_files(vec![(path, source)], force, console).await
+    let source = stub(&project, template.0, template.1)?.replace("__TYPE__", &name.leaf.type_name);
+    write_project_files(&project, vec![(path, source)], force, console)
 }
 
 /// Generate a component form with an example validation rule.
@@ -569,7 +617,7 @@ struct Form {
 #[laravel::console::command]
 impl Form {
     async fn handle(self, console: &mut Console) -> Result<()> {
-        rust_item(&self.name, "src/forms", ("form.rs", FORM), self.force, console).await
+        rust_item(&self.name, "src/forms", ("form.rs", FORM), self.force, console)
     }
 }
 
@@ -592,7 +640,6 @@ impl Attribute {
             self.force,
             console,
         )
-        .await
     }
 }
 
@@ -628,6 +675,7 @@ impl Layout {
         };
         dir.extend(&name.parents);
         let path = dir.join(format!("{}.blade.html", name.leaf.slug));
+        let project = Project::open(&base)?;
         let layout_stub = match self.stub {
             Some(stub) => {
                 let stub_path = Path::new(&stub);
@@ -641,12 +689,11 @@ impl Layout {
                     .join("stubs/oxwire")
                     .join(stub_path)
                     .join("layout.blade.html");
-                check_path(&path)?;
-                tokio::fs::read_to_string(path).await?
+                project.entry(&path, false)?.require_text()?
             }
-            None => stub(&base, "layout.blade.html", LAYOUT).await?,
+            None => stub(&project, "layout.blade.html", LAYOUT)?,
         };
-        write_files(vec![(path, layout_stub)], self.force, console).await
+        write_project_files(&project, vec![(path, layout_stub)], self.force, console)
     }
 }
 
@@ -670,26 +717,10 @@ impl Stubs {
             self.force,
             console,
         )
-        .await
     }
 }
 
-const CONFIG: &str = r#"//! Application overrides for Oxwire. Unspecified fields keep their package defaults.
-
-use oxwire::{MakeCommand, MakeFormat, MakeWith, OxwireConfig};
-
-#[laravel::config::section]
-fn oxwire(env: &laravel::config::Env) -> OxwireConfig {
-    OxwireConfig {
-        make_command: MakeCommand {
-            kind: MakeFormat::Sfc,
-            emoji: true,
-            with: MakeWith { js: false, css: false, test: false },
-        },
-        ..OxwireConfig::from_env(env)
-    }
-}
-"#;
+pub(super) const CONFIG: &str = include_str!("oxwire_config.rs");
 
 /// Publish a native configuration section.
 #[derive(clap::Parser)]
@@ -707,7 +738,6 @@ impl Config {
             self.force,
             console,
         )
-        .await
     }
 }
 
@@ -738,6 +768,6 @@ impl Publish {
         if !self.pagination {
             files.push((base().join("config/oxwire.rs"), CONFIG.into()));
         }
-        write_files(files, self.force, console).await
+        write_files(files, self.force, console)
     }
 }

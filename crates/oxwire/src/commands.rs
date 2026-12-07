@@ -1,10 +1,13 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use laravel::console::{Commands, Console, clap};
 
 use crate::Result;
 
+mod project_fs;
 mod scaffold;
+
+use project_fs::Project;
 
 const VIEW: &str = "<div>\n    {{ title }}\n</div>\n";
 const LAYOUT: &str = "<!doctype html>\n<html lang=\"en\">\n<head>\n    <meta charset=\"utf-8\">\n    <title>Application</title>\n    @oxwireStyles\n</head>\n<body>\n    {!! slot !!}\n    @oxwireScripts\n</body>\n</html>\n";
@@ -54,50 +57,10 @@ fn base() -> PathBuf {
     laravel::config().app.base_path.clone()
 }
 
-async fn stub(base: &Path, name: &str, fallback: &str) -> Result<String> {
-    match tokio::fs::read_to_string(base.join("stubs/oxwire").join(name)).await {
-        Ok(contents) => Ok(contents),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(fallback.to_owned()),
-        Err(error) => Err(error.into()),
-    }
-}
-
-async fn write_new(path: &Path, contents: &[u8]) -> Result<()> {
-    use tokio::io::AsyncWriteExt as _;
-    if let Some(parent) = path.parent() {
-        tokio::fs::create_dir_all(parent).await?;
-    }
-    let mut file = tokio::fs::OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .open(path)
-        .await?;
-    if let Err(error) = file.write_all(contents).await {
-        drop(file);
-        let _ = tokio::fs::remove_file(path).await;
-        return Err(error.into());
-    }
-    Ok(())
-}
-
-async fn generate(files: Vec<(PathBuf, String)>, console: &mut Console) -> Result<()> {
-    for (path, _) in &files {
-        if tokio::fs::symlink_metadata(path).await.is_ok() {
-            return Err(laravel::Error::msg(format!("already exists: {}", path.display())));
-        }
-    }
-    let mut created = Vec::new();
-    for (path, contents) in files {
-        if let Err(error) = write_new(&path, contents.as_bytes()).await {
-            for file in created {
-                let _ = tokio::fs::remove_file(file).await;
-            }
-            return Err(error);
-        }
-        console.info(format!("Created {}", path.display()));
-        created.push(path);
-    }
-    Ok(())
+fn stub(project: &Project, name: &str, fallback: &str) -> Result<String> {
+    Ok(project
+        .read(&base().join("stubs/oxwire").join(name))?
+        .unwrap_or_else(|| fallback.to_owned()))
 }
 
 /// Publish the exact client bundles for an optional static server or CDN.
@@ -115,9 +78,10 @@ impl PublishAssets {
         #[cfg(unix)]
         {
             let root = laravel::config().app.public_path("");
+            let base = base();
             let paths = tokio::task::spawn_blocking(move || {
                 let files = crate::assets::published_files();
-                publish_assets::publish(&root, Path::new("vendor/oxwire"), files, self.force)
+                publish_assets::publish(&base, &root.join("vendor/oxwire"), files, self.force)
             })
             .await
             .map_err(|error| laravel::Error::new(500, error))??;
@@ -136,122 +100,44 @@ impl PublishAssets {
     }
 }
 
-#[cfg(unix)]
 mod publish_assets {
-    use std::{
-        fs::{File, create_dir_all},
-        io::{self, Read as _, Write as _},
-        path::{Component, Path, PathBuf},
-    };
+    use std::path::{Component, Path, PathBuf};
 
-    use rustix::fs::{
-        AtFlags, FileType, Mode, OFlags, fstat, linkat, mkdirat, open, openat, renameat, unlinkat,
-    };
-    use rustix::io::Errno;
-
-    use crate::Result;
-
-    const DIR: OFlags = OFlags::RDONLY
-        .union(OFlags::DIRECTORY)
-        .union(OFlags::NOFOLLOW)
-        .union(OFlags::CLOEXEC);
+    use super::{Project, Result};
 
     pub(super) fn publish<'a>(
-        root: &Path,
-        relative: &Path,
+        base: &Path,
+        directory: &Path,
         files: impl IntoIterator<Item = (&'a str, &'a [u8])>,
         force: bool,
     ) -> Result<Vec<PathBuf>> {
-        // The configured public root is trusted. Nothing below it can redirect
-        // us through a symlink, including after a directory was just created.
-        let files = files.into_iter().collect::<Vec<_>>();
-        if !relative
-            .components()
-            .all(|part| matches!(part, Component::Normal(_)))
-            || files.iter().any(|(name, _)| {
-                let mut parts = Path::new(name).components();
-                !matches!(parts.next(), Some(Component::Normal(part)) if part == *name)
-                    || parts.next().is_some()
-            })
-        {
-            return Err(laravel::Error::msg("invalid relative asset destination"));
-        }
-        create_dir_all(root)?;
-        let root = root.canonicalize()?;
-        let mut dir = open(&root, DIR, Mode::empty()).map_err(io::Error::from)?;
-        for part in relative.components() {
-            match mkdirat(&dir, part.as_os_str(), Mode::from_bits_truncate(0o777)) {
-                Ok(()) | Err(Errno::EXIST) => {}
-                Err(error) => return Err(io::Error::from(error).into()),
-            }
-            dir = openat(&dir, part.as_os_str(), DIR, Mode::empty()).map_err(io::Error::from)?;
-        }
-
+        let project = Project::open(base)?;
         let mut changes = Vec::new();
         for (name, bytes) in files {
-            let path = root.join(relative).join(name);
-            match openat(
-                &dir,
-                name,
-                OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
-                Mode::empty(),
-            ) {
-                Ok(fd) => {
-                    let stat = fstat(&fd).map_err(io::Error::from)?;
-                    if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
-                        return Err(laravel::Error::msg(format!(
-                            "not a regular file: {}",
-                            path.display()
-                        )));
-                    }
-                    let mut current = Vec::new();
-                    File::from(fd)
-                        .take(bytes.len() as u64 + 1)
-                        .read_to_end(&mut current)?;
-                    if current == bytes {
-                        continue;
-                    }
-                    if !force {
-                        return Err(laravel::Error::msg(format!(
-                            "{} differs; republish with --force",
-                            path.display()
-                        )));
-                    }
-                    changes.push((name, path, bytes, true));
-                }
-                Err(Errno::NOENT) => changes.push((name, path, bytes, false)),
-                Err(error) => return Err(io::Error::from(error).into()),
+            let mut parts = Path::new(name).components();
+            if !matches!(parts.next(), Some(Component::Normal(part)) if part == name)
+                || parts.next().is_some()
+            {
+                return Err(laravel::Error::msg("invalid relative asset destination"));
             }
+            let entry = project.entry(&directory.join(name), true)?;
+            let replace = match entry.read(bytes.len())? {
+                Some(current) if current == bytes => continue,
+                Some(_) if !force => {
+                    return Err(laravel::Error::msg(format!(
+                        "{} differs; republish with --force",
+                        entry.path.display()
+                    )));
+                }
+                Some(_) => true,
+                None => false,
+            };
+            changes.push((entry, bytes, replace));
         }
-
-        let mut published = Vec::with_capacity(changes.len());
-        for (name, path, bytes, replace) in changes {
-            let stage = format!(".oxwire-publish-{}", crate::page::random_id(20));
-            let fd = openat(
-                &dir,
-                &stage,
-                OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-                Mode::from_bits_truncate(0o666),
-            )
-            .map_err(io::Error::from)?;
-            let result = File::from(fd).write_all(bytes).and_then(|()| {
-                if replace {
-                    // Rename replaces the directory entry, not its target.
-                    renameat(&dir, &stage, &dir, name)
-                } else {
-                    // Install atomically without overwriting a concurrent publisher.
-                    linkat(&dir, &stage, &dir, name, AtFlags::empty())
-                }
-                .map_err(io::Error::from)
-            });
-            if !replace || result.is_err() {
-                let cleanup = unlinkat(&dir, &stage, AtFlags::empty());
-                result?;
-                cleanup.map_err(io::Error::from)?;
-            } else {
-                result?;
-            }
-            published.push(path);
+        let mut published = Vec::new();
+        for (entry, bytes, replace) in changes {
+            entry.write(bytes, replace)?;
+            published.push(entry.path);
         }
         Ok(published)
     }
@@ -265,7 +151,7 @@ struct PublishPagination;
 #[laravel::console::command]
 impl PublishPagination {
     async fn handle(self, console: &mut Console) -> Result<()> {
-        scaffold::write_files(pagination_files(), false, console).await
+        scaffold::write_files(pagination_files(), false, console)
     }
 }
 
@@ -324,7 +210,7 @@ struct Convert {
 impl Convert {
     async fn handle(self, console: &mut Console) -> Result<()> {
         let Some(to) = self.to else {
-            return scaffold::convert(self, console).await;
+            return scaffold::convert(self, console);
         };
         let name = scaffold::ComponentName::parse(&self.name)?;
         let base = base();
@@ -333,16 +219,21 @@ impl Convert {
         let source_file = name.class_source(&base, config);
         let view_file = name.class_view(&base, config);
         let view = scaffold::relative_string(&base, &view_file)?;
-        scaffold::check_path(&source_file)?;
-        scaffold::check_path(&view_file)?;
-        let source = tokio::fs::read_to_string(&source_file).await?;
+        let project = Project::open(&base)?;
+        let source_file = project.entry(&source_file, false)?;
+        let source = source_file.require_text()?;
         let argument = template_argument(&source, &name.leaf)?;
+        let view_entry;
         let (replacement, create_view) = match (to, argument.inline) {
             (Format::Inline, false) if argument.value == view => {
-                let template = tokio::fs::read_to_string(&view_file).await?;
+                view_entry = project.entry(&view_file, false)?;
+                let template = view_entry.require_text()?;
                 (format!("template = {template:?}"), None)
             }
-            (Format::Separate, true) => (format!("template_file = {view:?}"), Some(argument.value)),
+            (Format::Separate, true) => {
+                view_entry = project.entry(&view_file, true)?;
+                (format!("template_file = {view:?}"), Some(argument.value))
+            }
             _ => {
                 return Err(laravel::Error::msg(
                     "the component already uses this layout or has a custom file path",
@@ -351,23 +242,17 @@ impl Convert {
         };
         let mut next = source;
         next.replace_range(argument.range, &replacement);
-        let scratch = source_file.with_extension(laravel::str::random(32));
-        write_new(&scratch, next.as_bytes()).await?;
-        if let Some(template) = &create_view
-            && let Err(error) = write_new(&view_file, template.as_bytes()).await
-        {
-            let _ = tokio::fs::remove_file(&scratch).await;
+        if let Some(template) = &create_view {
+            view_entry.write(template.as_bytes(), false)?;
+        }
+        if let Err(error) = source_file.write(next.as_bytes(), true) {
+            if create_view.is_some() {
+                let _ = view_entry.remove(rustix::fs::AtFlags::empty());
+            }
             return Err(error);
         }
-        if let Err(error) = tokio::fs::rename(&scratch, &source_file).await {
-            let _ = tokio::fs::remove_file(&scratch).await;
-            if create_view.is_some() {
-                let _ = tokio::fs::remove_file(&view_file).await;
-            }
-            return Err(error.into());
-        }
         if matches!(to, Format::Inline) {
-            tokio::fs::remove_file(&view_file).await?;
+            view_entry.remove(rustix::fs::AtFlags::empty())?;
         }
         console.info(format!("Converted {}", name.public));
         Ok(())
@@ -434,10 +319,273 @@ fn source_range(start: proc_macro2::Span, end: proc_macro2::Span) -> std::ops::R
 }
 
 #[cfg(test)]
+#[path = "commands/oxwire_config.rs"]
+mod published_config;
+
+#[cfg(test)]
 mod tests {
     use laravel::{Application, config::Env, testing::MakesConsoleRequests as _};
 
     use super::*;
+
+    #[tokio::test]
+    async fn published_config_compiles_and_configures_an_application() -> Result<()> {
+        let directory = tempfile_path();
+        let base = directory.0.clone();
+        let app = Application::configure()
+            .replace_env(Env::default())
+            .with_env("APP_ENV", "testing")
+            .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+            .with_config(published_config::configure)
+            .with_config(move |config, _| {
+                config.app.base_path.clone_from(&base);
+                let mut published = config.section::<crate::OxwireConfig>().clone();
+                published.make_command.kind = crate::MakeFormat::Mfc;
+                config.set(published);
+            })
+            .with_providers(|providers| {
+                providers.add(crate::OxwireServiceProvider::default());
+            })
+            .create();
+
+        app.command("oxwire:config").await.assert_successful();
+        assert_eq!(
+            std::fs::read_to_string(directory.0.join("config/oxwire.rs"))?,
+            scaffold::CONFIG,
+        );
+        app.command("oxwire:make configured-card")
+            .await
+            .assert_successful();
+        assert!(
+            directory
+                .0
+                .join("resources/views/components/⚡configured-card/configured-card.blade.html")
+                .is_file()
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn configured_roots_can_be_read_but_commands_cannot_mutate_outside_the_app() -> Result<()> {
+        use std::{fs, os::unix::fs::symlink};
+
+        let directory = tempfile_path();
+        let base = directory.0.clone();
+        let outside = tempfile_path();
+        let root = outside.0.clone();
+        fs::create_dir_all(&base)?;
+        fs::create_dir_all(&root)?;
+        fs::write(
+            root.join("outside-view-review-card.blade.html"),
+            "<div>External</div>",
+        )?;
+        let class = r#"#[oxwire::component(name = "external-card", template = "<div>External</div>")]
+struct ExternalCard {}
+"#;
+        fs::write(root.join("external_card.rs"), class)?;
+        symlink(&root, base.join("linked"))?;
+        let app = Application::configure()
+            .replace_env(Env::default())
+            .with_env("APP_ENV", "testing")
+            .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+            .with_config(move |config, _| {
+                config.app.base_path.clone_from(&base);
+                let settings = config.section_mut::<crate::OxwireConfig>();
+                settings.component_locations = vec![root.clone()];
+                settings.class_path.clone_from(&root);
+                settings
+                    .component_namespaces
+                    .insert("layouts".into(), root.clone());
+                settings
+                    .component_namespaces
+                    .insert("local".into(), base.join("local"));
+                settings
+                    .component_namespaces
+                    .insert("linked".into(), base.join("linked"));
+            })
+            .with_providers(|providers| {
+                providers.add(crate::OxwireServiceProvider::default());
+            })
+            .create();
+
+        let config = app.config();
+        let settings = config.section::<crate::OxwireConfig>();
+        let sources = crate::finder::Catalogue::source_paths(
+            &directory.0,
+            &settings.component_locations,
+            None,
+            "outside-view-review-card",
+        )
+        .map_err(laravel::Error::msg)?;
+        assert_eq!(
+            sources[0].0,
+            outside.0.join("outside-view-review-card.blade.html")
+        );
+        for command in [
+            "oxwire:make new-card",
+            "oxwire:make new-class --class",
+            "oxwire:convert outside-view-review-card --mfc",
+            "oxwire:convert external-card --to separate",
+            "oxwire:convert linked::outside-view-review-card --mfc",
+            "oxwire:make linked::new-card",
+            "oxwire:layout --force",
+        ] {
+            app.command(command).await.assert_failed();
+        }
+        app.command("oxwire:make local::new-card")
+            .await
+            .assert_successful();
+        assert!(directory.0.join("local/⚡new-card.blade.html").is_file());
+        assert_eq!(
+            fs::read_to_string(outside.0.join("outside-view-review-card.blade.html"))?,
+            "<div>External</div>"
+        );
+        assert_eq!(fs::read_to_string(outside.0.join("external_card.rs"))?, class);
+        assert!(
+            !directory
+                .0
+                .join("resources/views/livewire/external-card.blade.html")
+                .exists()
+        );
+        assert_eq!(fs::read_dir(&outside.0)?.count(), 2);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn existing_index_views_and_mfc_sidecars_do_not_get_shadowed() -> Result<()> {
+        use std::fs;
+
+        let directory = tempfile_path();
+        let base = directory.0.clone();
+        let root = base.join("resources/views/components");
+        fs::create_dir_all(root.join("index-only-review-card"))?;
+        fs::write(
+            root.join("index-only-review-card/⚡index.blade.html"),
+            "<div>Panel</div>",
+        )?;
+        fs::create_dir_all(root.join("custom-card"))?;
+        fs::write(root.join("custom-card/custom-card.js"), "// existing module")?;
+        let app = Application::configure()
+            .replace_env(Env::default())
+            .with_env("APP_ENV", "testing")
+            .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+            .with_config(move |config, _| config.app.base_path.clone_from(&base))
+            .with_providers(|providers| {
+                providers.add(crate::OxwireServiceProvider::default());
+            })
+            .create();
+
+        app.command("oxwire:make index-only-review-card")
+            .await
+            .assert_failed();
+        app.command("oxwire:make index-only-review-card --test")
+            .await
+            .assert_successful();
+        assert!(!root.join("⚡index-only-review-card.blade.html").exists());
+        assert!(
+            fs::read_to_string(directory.0.join("tests/index_only_review_card.rs"))?
+                .contains("index-only-review-card/⚡index.blade.html")
+        );
+        app.command("oxwire:convert index-only-review-card --mfc --emoji=false")
+            .await
+            .assert_successful();
+        assert_eq!(
+            fs::read_to_string(root.join("index-only-review-card/index-only-review-card.blade.html"))?,
+            "<div>Panel</div>"
+        );
+        assert!(!root.join("index-only-review-card/⚡index.blade.html").exists());
+        app.command("oxwire:make custom-card --mfc --emoji=false")
+            .await
+            .assert_failed();
+        app.command("oxwire:make custom-card --emoji=false")
+            .await
+            .assert_successful();
+        app.command("oxwire:convert custom-card --mfc")
+            .await
+            .assert_failed();
+        assert!(root.join("custom-card.blade.html").is_file());
+        assert!(!root.join("custom-card/custom-card.blade.html").exists());
+        assert_eq!(
+            fs::read_to_string(root.join("custom-card/custom-card.js"))?,
+            "// existing module"
+        );
+        Ok(())
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn console_conversion_rejects_non_regular_sources_and_sidecars() -> Result<()> {
+        use rustix::fs::{CWD, Mode, mkfifoat};
+        use std::fs;
+
+        let directory = tempfile_path();
+        let base = directory.0.clone();
+        let root = base.join("resources/views/components");
+        fs::create_dir_all(root.join("example-card"))?;
+        fs::write(
+            root.join("example-card/example-card.blade.html"),
+            "<div>Example</div>",
+        )?;
+        for file in ["fifo-card.blade.html", "example-card/example-card.js"] {
+            mkfifoat(CWD, root.join(file), Mode::from_bits_truncate(0o600)).map_err(std::io::Error::from)?;
+        }
+        let app = Application::configure()
+            .replace_env(Env::default())
+            .with_env("APP_ENV", "testing")
+            .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+            .with_config(move |config, _| config.app.base_path.clone_from(&base))
+            .with_providers(|providers| {
+                providers.add(crate::OxwireServiceProvider::default());
+            })
+            .create();
+        app.command("oxwire:convert fifo-card --mfc")
+            .await
+            .assert_failed();
+        app.command("oxwire:convert example-card --sfc")
+            .await
+            .assert_failed();
+        assert!(root.join("example-card/example-card.blade.html").is_file());
+        assert!(!root.join("example-card.blade.html").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn opened_parents_cannot_be_redirected_by_a_symlink_swap() -> Result<()> {
+        use std::{fs, os::unix::fs::symlink};
+
+        let directory = tempfile_path();
+        let outside = tempfile_path();
+        assert!(Project::open(&directory.0.join("app")).is_err());
+        assert!(
+            !directory.0.exists(),
+            "must not create a parent of the project root"
+        );
+        let parent = directory.0.join("components");
+        fs::create_dir_all(&parent)?;
+        fs::create_dir_all(&outside.0)?;
+        for file in ["replace", "remove"] {
+            fs::write(parent.join(file), "original")?;
+            fs::write(outside.0.join(file), "outside")?;
+        }
+        let project = Project::open(&directory.0)?;
+        let create = project.entry(&parent.join("create"), false)?;
+        let replace = project.entry(&parent.join("replace"), false)?;
+        let remove = project.entry(&parent.join("remove"), false)?;
+        let moved = directory.0.join("moved");
+        fs::rename(&parent, &moved)?;
+        symlink(&outside.0, &parent)?;
+        assert!(project.entry(&parent.join("create"), true).is_err());
+        create.write(b"created", false)?;
+        replace.write(b"replaced", true)?;
+        remove.remove(rustix::fs::AtFlags::empty())?;
+        assert_eq!(fs::read(moved.join("replace"))?, b"replaced");
+        assert_eq!(fs::read(moved.join("create"))?, b"created");
+        assert!(!moved.join("remove").exists());
+        assert_eq!(fs::read(outside.0.join("replace"))?, b"outside");
+        assert_eq!(fs::read(outside.0.join("remove"))?, b"outside");
+        assert!(!outside.0.join("create").exists());
+        Ok(())
+    }
 
     #[cfg(unix)]
     #[test]
@@ -461,18 +609,20 @@ mod tests {
         symlink(&outside, public.join("vendor"))?;
         let files = [("asset.js", b"bundle".as_slice()), ("new.js", b"bundle")];
         for force in [false, true] {
-            assert!(publish_assets::publish(&public, Path::new("vendor/oxwire"), files, force).is_err());
+            assert!(publish_assets::publish(&public, &public.join("vendor/oxwire"), files, force).is_err());
         }
         fs::remove_file(public.join("vendor"))?;
         fs::create_dir(public.join("vendor"))?;
         symlink(outside.join("oxwire"), public.join("vendor/oxwire"))?;
         for force in [false, true] {
-            assert!(publish_assets::publish(&public, Path::new("vendor/oxwire"), files, force).is_err());
-            assert!(publish_assets::publish(&public, Path::new("../outside/oxwire"), files, force).is_err());
+            assert!(publish_assets::publish(&public, &public.join("vendor/oxwire"), files, force).is_err());
+            assert!(
+                publish_assets::publish(&public, &public.join("../outside/oxwire"), files, force).is_err()
+            );
             assert!(
                 publish_assets::publish(
                     &public,
-                    Path::new("vendor"),
+                    &public.join("vendor"),
                     [("../new.js", b"bundle".as_slice())],
                     force
                 )
@@ -634,7 +784,7 @@ body { color: black; }
 
         app.command("oxwire:publish").await.assert_successful();
         let config = directory.0.join("config/oxwire.rs");
-        assert!(syn::parse_file(&tokio::fs::read_to_string(&config).await?).is_ok());
+        assert_eq!(tokio::fs::read_to_string(&config).await?, scaffold::CONFIG);
         assert!(
             directory
                 .0
