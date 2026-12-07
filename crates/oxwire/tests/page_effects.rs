@@ -17,6 +17,7 @@ const INJECTION: &str = "\"'><img src=x onerror=alert(1)>&";
 #[derive(Serialize, Deserialize, Default)]
 struct GuardedBinding {
     visible: String,
+    profile: oxwire::PhpValue,
     #[locked]
     protected: String,
     #[wire(skip)]
@@ -27,10 +28,33 @@ struct GuardedBinding {
 
 #[oxwire::actions]
 impl GuardedBinding {
+    fn mount(&mut self) {
+        let mut profile = oxwire::StdObject::default();
+        profile
+            .fields_mut()
+            .insert("name", oxwire::PhpValue::String("Initial".into()));
+        self.profile = oxwire::PhpValue::Object(profile);
+    }
+
     fn with(&self, #[cx] cx: &mut Cx) -> Result<Value> {
         assert!(self.private.is_empty());
         let path = cx.page_url().rsplit('/').next().unwrap_or_default();
         let selection = match path {
+            "named-layout" => RenderView::inline(
+                "test/page-effects/named-layout",
+                "<article>Named slot component</article>",
+            )
+            .layout("page-tests::named-page-slot")
+            .title("First title")
+            .title("Ignored title"),
+            "malformed-directive" => RenderView::inline(
+                "test/page-effects/malformed-directive",
+                "<article>@entangle()</article>",
+            ),
+            "non-text-path" => RenderView::inline(
+                "test/page-effects/non-text-path",
+                "<article>@entangle(42)</article>",
+            ),
             "bag" => RenderView::inline(
                 "test/page-effects/bag",
                 r#"<x-page-tests::attribute-binding wire:model.live="visible" />"#,
@@ -79,7 +103,9 @@ fn directives_and_mutator_fail_closed() -> std::result::Result<(), Box<dyn std::
                 providers.add(OxwireServiceProvider::default());
             })
             .with_config(|config, _| {
-                config.section_mut::<OxwireConfig>().inject_assets = false;
+                let oxwire = config.section_mut::<OxwireConfig>();
+                oxwire.inject_assets = false;
+                oxwire.max_blade_expansions = 4;
             })
             .with_views(|views, _| {
                 views.namespace("page-tests", laravel::embed!("tests/views"));
@@ -92,6 +118,27 @@ fn directives_and_mutator_fail_closed() -> std::result::Result<(), Box<dyn std::
                             .layout("page-tests::wp4-view-layout")
                             .handler(),
                     );
+                    routes.get(
+                        "/named/{variant}",
+                        oxwire::page::<GuardedBinding>()
+                            .layout("page-tests::wp4-view-layout")
+                            .slot("body")
+                            .handler(),
+                    );
+                    routes.get("/vite/{variant}", |request: laravel::http::Request| async move {
+                        let count = if request.uri().path().ends_with("/over") {
+                            3
+                        } else {
+                            2
+                        };
+                        oxwire::view(
+                            "page-tests::vite-budget",
+                            json!({
+                                "entries": ["missing-a", "missing-b"],
+                                "more": vec!["missing"; count],
+                            }),
+                        )
+                    });
                     routes.get("/persist", || async {
                         oxwire::view("page-tests::persist-page", json!({"probe": INJECTION}))
                     });
@@ -135,11 +182,30 @@ fn directives_and_mutator_fail_closed() -> std::result::Result<(), Box<dyn std::
             "visible.constructor",
             "missing",
             "injection",
+            "profile.missing",
+            "profile.name.child",
+            "non-text-path",
         ] {
             let (status, html) = get(&format!("/binding/{rejected}")).await?;
-            assert_eq!(status, 500, "{rejected}");
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{rejected}");
             assert!(!html.contains("<img src=x"));
         }
+        assert_eq!(
+            get("/binding/malformed-directive").await?.0,
+            StatusCode::INTERNAL_SERVER_ERROR
+        );
+        let (status, html) = get("/binding/profile.name").await?;
+        assert_eq!(status, StatusCode::OK, "{html}");
+        assert!(html.contains(".entangle('profile.name')"), "{html}");
+        let (status, html) = get("/named/named-layout").await?;
+        assert_eq!(status, StatusCode::OK, "{html}");
+        assert!(html.contains("Named slot component"), "{html}");
+        assert!(html.contains("<title>First title</title>"), "{html}");
+        assert!(!html.contains("Ignored title"), "{html}");
+        let (status, html) = get("/vite/limit").await?;
+        assert_eq!(status, StatusCode::OK, "{html}");
+        let (status, html) = get("/vite/over").await?;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE, "{html}");
         let (status, html) = get("/binding/bag").await?;
         assert_eq!(status, 200, "{html}");
         assert!(html.contains(".entangle('visible').live"), "{html}");
@@ -166,7 +232,17 @@ fn directives_and_mutator_fail_closed() -> std::result::Result<(), Box<dyn std::
             "{html}"
         );
         assert!(html.contains("data-update-uri"));
-        assert!(html.contains("headless"));
+        let (comment, rest) = html.split_once("-->").ok_or("missing fixture comment")?;
+        assert!(comment.contains("<html-example>") && !comment.contains("headless"));
+        let (open, rest) = rest
+            .split_once(r#"<html title="greater > sign">"#)
+            .ok_or("missing html opening tag")?;
+        assert!(!open.contains("headless"));
+        assert!(rest.starts_with(r#"<style id="headless">"#), "{rest}");
+        assert!(
+            rest.find("data-update-uri").ok_or("missing client script")?
+                < rest.find("</html>").ok_or("missing html closing tag")?
+        );
         assert!(!html.contains("<img src=x"));
         let (status, html) = get("/force").await?;
         assert_eq!(status, 200);

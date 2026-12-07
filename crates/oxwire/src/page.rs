@@ -491,7 +491,7 @@ impl Middleware for PageRender {
                 html = read_html(body, runtime.config.max_output_bytes).await?;
             }
             if is_html(&head.headers, head.status)
-                && let Some(end) = closing_tag(&html, "</html>")
+                && let Some(points) = asset_insertion_points(&html)
             {
                 let mut head_markup = page_assets.values().filter_map(Value::as_str).collect::<String>();
                 let mut body_markup = String::new();
@@ -520,7 +520,10 @@ impl Middleware for PageRender {
                     ));
                 }
                 if !head_markup.is_empty() || !body_markup.is_empty() {
-                    inject_markup(&mut html, end, &head_markup, &body_markup);
+                    html.insert_str(points.body, &body_markup);
+                    if let Some(head) = points.head {
+                        html.insert_str(head, &head_markup);
+                    }
                     head.headers.remove(header::CONTENT_LENGTH);
                     head.headers.remove(header::ETAG);
                 }
@@ -611,46 +614,110 @@ async fn read_html(body: Body, max: usize) -> Result<String> {
     String::from_utf8(data.to_vec()).map_err(|_| laravel::abort(500))
 }
 
-fn inject_markup(html: &mut String, end: usize, head_markup: &str, body_markup: &str) {
-    if let (Some(head), Some(body)) = (closing_tag(html, "</head>"), closing_tag(html, "</body>"))
-        && head < body
-    {
-        html.insert_str(body, body_markup);
-        html.insert_str(head, head_markup);
-    } else {
-        // With an omitted head/body, Livewire wraps the document content
-        // instead. Scan past quoted attributes before inserting into <html>.
-        let open = html[..end].to_ascii_lowercase().find("<html").and_then(|start| {
-            let tail = &html[start + 5..end];
-            if !tail
-                .as_bytes()
-                .first()
-                .is_some_and(|b| b.is_ascii_whitespace() || *b == b'>')
-            {
-                return None;
-            }
-            let mut quote = None;
-            for (offset, b) in tail.bytes().enumerate() {
-                match (quote, b) {
-                    (None, b'>') => return Some(start + 6 + offset),
-                    (None, b'\'' | b'"') => quote = Some(b),
-                    (Some(q), b) if q == b => quote = None,
-                    _ => {}
-                }
-            }
-            None
-        });
-        if let Some(open) = open {
-            html.insert_str(end, body_markup);
-            html.insert_str(open, head_markup);
-        }
-    }
+struct AssetInsertion {
+    head: Option<usize>,
+    body: usize,
 }
 
-fn closing_tag(html: &str, tag: &str) -> Option<usize> {
-    html.as_bytes()
-        .windows(tag.len())
-        .rposition(|window| window.eq_ignore_ascii_case(tag.as_bytes()))
+fn asset_insertion_points(html: &str) -> Option<AssetInsertion> {
+    let (mut open, mut head, mut body, mut end) = (None, None, None, None);
+    let mut at = 0;
+    let mut raw = None::<&str>;
+    let mut templates = 0usize;
+
+    while let Some(next) = html[at..].find('<') {
+        let start = at + next;
+        let token = &html[start..];
+        if raw.is_none() && token.starts_with("<!--") {
+            let Some(end) = token.find("-->") else { break };
+            at = start + end + 3;
+            continue;
+        }
+        let closing = token.starts_with("</");
+        let offset = if closing { 2 } else { 1 };
+        let name_end = offset
+            + token.as_bytes()[offset..]
+                .iter()
+                .take_while(|b| !b.is_ascii_whitespace() && !b"/><".contains(b))
+                .count();
+        let name = &token[offset..name_end];
+        if let Some(raw_tag) = raw {
+            if !closing || !name.eq_ignore_ascii_case(raw_tag) {
+                at = start + 1;
+                continue;
+            }
+            raw = None;
+        } else if !name
+            .as_bytes()
+            .first()
+            .is_some_and(|b| b.is_ascii_alphabetic() || matches!(b, b'!' | b'?'))
+        {
+            at = start + 1;
+            continue;
+        }
+        let Some(tag_len) = tag_end(&token[name_end..]) else {
+            break;
+        };
+        at = start + name_end + tag_len;
+        if name.eq_ignore_ascii_case("template") {
+            if closing {
+                templates = templates.saturating_sub(1);
+            } else {
+                templates += 1;
+            }
+        } else if !closing
+            && [
+                "script", "style", "title", "textarea", "xmp", "iframe", "noembed", "noframes",
+            ]
+            .iter()
+            .any(|tag| name.eq_ignore_ascii_case(tag))
+        {
+            raw = Some(name);
+        } else if templates == 0 {
+            if name.eq_ignore_ascii_case("html") {
+                if closing {
+                    end = Some(start);
+                    break;
+                } else {
+                    open.get_or_insert(at);
+                }
+            } else if closing && name.eq_ignore_ascii_case("head") {
+                head = Some(start);
+            } else if closing && name.eq_ignore_ascii_case("body") {
+                body = Some(start);
+            }
+        }
+    }
+
+    let end = end?;
+    // Livewire falls back to the HTML boundaries when head/body tags are
+    // omitted. The closing boundary still works without an opening tag.
+    if let (Some(head), Some(body)) = (head, body)
+        && head < body
+        && body < end
+    {
+        return Some(AssetInsertion {
+            head: Some(head),
+            body,
+        });
+    }
+    Some(AssetInsertion {
+        head: open.filter(|at| *at <= end),
+        body: end,
+    })
+}
+
+fn tag_end(tail: &str) -> Option<usize> {
+    let mut quote = None;
+    for (offset, byte) in tail.bytes().enumerate() {
+        match (quote, byte) {
+            (None, b'>') => return Some(offset + 1),
+            (None, b'\'' | b'"') => quote = Some(byte),
+            (Some(q), byte) if q == byte => quote = None,
+            _ => {}
+        }
+    }
+    None
 }
 
 pub(crate) fn clone_parts(request: &axum::http::Request<Body>) -> Parts {
@@ -2594,7 +2661,7 @@ fn valid_mount_prop_name(name: &str) -> bool {
 }
 
 fn attribute_default_values(value: &BladeValue<'_>) -> oxblade::error::Result<Props> {
-    let invalid_shape = || inline::reject_attribute_input("Oxwire attribute defaults must be a map or list");
+    let invalid_shape = || inline::reject_render_input("Oxwire attribute defaults must be a map or list");
     match value {
         BladeValue::Map(map) => map
             .iter()

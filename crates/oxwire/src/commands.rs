@@ -139,47 +139,148 @@ struct PublishAssets {
 #[laravel::console::command]
 impl PublishAssets {
     async fn handle(self, console: &mut Console) -> Result<()> {
-        let directory = laravel::config().app.public_path("vendor/oxwire");
-        let files = crate::assets::published_files().collect::<Vec<_>>();
+        #[cfg(unix)]
+        {
+            let root = laravel::config().app.public_path("");
+            let paths = tokio::task::spawn_blocking(move || {
+                let files = crate::assets::published_files();
+                publish_assets::publish(&root, Path::new("vendor/oxwire"), files, self.force)
+            })
+            .await
+            .map_err(|error| laravel::Error::new(500, error))??;
+            for path in paths {
+                console.info(format!("Published {}", path.display()));
+            }
+            Ok(())
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = (self, console);
+            Err(laravel::Error::msg(
+                "safe asset publication is unavailable on this platform",
+            ))
+        }
+    }
+}
+
+#[cfg(unix)]
+mod publish_assets {
+    use std::{
+        fs::{File, create_dir_all},
+        io::{self, Read as _, Write as _},
+        path::{Component, Path, PathBuf},
+    };
+
+    use rustix::fs::{
+        AtFlags, FileType, Mode, OFlags, fstat, linkat, mkdirat, open, openat, renameat, unlinkat,
+    };
+    use rustix::io::Errno;
+
+    use crate::Result;
+
+    const DIR: OFlags = OFlags::RDONLY
+        .union(OFlags::DIRECTORY)
+        .union(OFlags::NOFOLLOW)
+        .union(OFlags::CLOEXEC);
+
+    pub(super) fn publish<'a>(
+        root: &Path,
+        relative: &Path,
+        files: impl IntoIterator<Item = (&'a str, &'a [u8])>,
+        force: bool,
+    ) -> Result<Vec<PathBuf>> {
+        // The configured public root is trusted. Nothing below it can redirect
+        // us through a symlink, including after a directory was just created.
+        let files = files.into_iter().collect::<Vec<_>>();
+        if !relative
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)))
+            || files.iter().any(|(name, _)| {
+                let mut parts = Path::new(name).components();
+                !matches!(parts.next(), Some(Component::Normal(part)) if part == *name)
+                    || parts.next().is_some()
+            })
+        {
+            return Err(laravel::Error::msg("invalid relative asset destination"));
+        }
+        create_dir_all(root)?;
+        let root = root.canonicalize()?;
+        let mut dir = open(&root, DIR, Mode::empty()).map_err(io::Error::from)?;
+        for part in relative.components() {
+            match mkdirat(&dir, part.as_os_str(), Mode::from_bits_truncate(0o777)) {
+                Ok(()) | Err(Errno::EXIST) => {}
+                Err(error) => return Err(io::Error::from(error).into()),
+            }
+            dir = openat(&dir, part.as_os_str(), DIR, Mode::empty()).map_err(io::Error::from)?;
+        }
+
         let mut changes = Vec::new();
         for (name, bytes) in files {
-            let path = directory.join(name);
-            match tokio::fs::symlink_metadata(&path).await {
-                Ok(metadata) if !metadata.is_file() => {
-                    return Err(laravel::Error::msg(format!(
-                        "not a regular file: {}",
-                        path.display()
-                    )));
+            let path = root.join(relative).join(name);
+            match openat(
+                &dir,
+                name,
+                OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+                Mode::empty(),
+            ) {
+                Ok(fd) => {
+                    let stat = fstat(&fd).map_err(io::Error::from)?;
+                    if FileType::from_raw_mode(stat.st_mode) != FileType::RegularFile {
+                        return Err(laravel::Error::msg(format!(
+                            "not a regular file: {}",
+                            path.display()
+                        )));
+                    }
+                    let mut current = Vec::new();
+                    File::from(fd)
+                        .take(bytes.len() as u64 + 1)
+                        .read_to_end(&mut current)?;
+                    if current == bytes {
+                        continue;
+                    }
+                    if !force {
+                        return Err(laravel::Error::msg(format!(
+                            "{} differs; republish with --force",
+                            path.display()
+                        )));
+                    }
+                    changes.push((name, path, bytes, true));
                 }
-                Ok(_) if tokio::fs::read(&path).await? == bytes => continue,
-                Ok(_) if self.force => changes.push((path, bytes, true)),
-                Ok(_) => {
-                    return Err(laravel::Error::msg(format!(
-                        "{} differs; republish with --force",
-                        path.display()
-                    )));
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                    changes.push((path, bytes, false))
-                }
-                Err(error) => return Err(error.into()),
+                Err(Errno::NOENT) => changes.push((name, path, bytes, false)),
+                Err(error) => return Err(io::Error::from(error).into()),
             }
         }
-        for (path, bytes, exists) in changes {
-            if exists {
-                // A republish replaces the file rather than following an existing link.
-                let staging = directory.join(format!(".oxwire-publish-{}", crate::page::random_id(20)));
-                write_new(&staging, bytes).await?;
-                if let Err(error) = tokio::fs::rename(&staging, &path).await {
-                    let _ = tokio::fs::remove_file(staging).await;
-                    return Err(error.into());
+
+        let mut published = Vec::with_capacity(changes.len());
+        for (name, path, bytes, replace) in changes {
+            let stage = format!(".oxwire-publish-{}", crate::page::random_id(20));
+            let fd = openat(
+                &dir,
+                &stage,
+                OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+                Mode::from_bits_truncate(0o666),
+            )
+            .map_err(io::Error::from)?;
+            let result = File::from(fd).write_all(bytes).and_then(|()| {
+                if replace {
+                    // Rename replaces the directory entry, not its target.
+                    renameat(&dir, &stage, &dir, name)
+                } else {
+                    // Install atomically without overwriting a concurrent publisher.
+                    linkat(&dir, &stage, &dir, name, AtFlags::empty())
                 }
+                .map_err(io::Error::from)
+            });
+            if !replace || result.is_err() {
+                let cleanup = unlinkat(&dir, &stage, AtFlags::empty());
+                result?;
+                cleanup.map_err(io::Error::from)?;
             } else {
-                write_new(&path, bytes).await?;
+                result?;
             }
-            console.info(format!("Published {}", path.display()));
+            published.push(path);
         }
-        Ok(())
+        Ok(published)
     }
 }
 
@@ -439,6 +540,52 @@ mod tests {
 
     use super::*;
 
+    #[cfg(unix)]
+    #[test]
+    fn asset_destinations_cannot_escape_the_public_root() -> Result<()> {
+        use std::{fs, os::unix::fs::symlink};
+
+        struct Directory(PathBuf);
+        impl Drop for Directory {
+            fn drop(&mut self) {
+                let _ = fs::remove_dir_all(&self.0);
+            }
+        }
+
+        let base =
+            Directory(std::env::temp_dir().join(format!("oxwire-assets-{}", laravel::str::random(32))));
+        let public = base.0.join("public");
+        let outside = base.0.join("outside");
+        fs::create_dir_all(&public)?;
+        fs::create_dir_all(outside.join("oxwire"))?;
+        fs::write(outside.join("oxwire/asset.js"), "untouched")?;
+        symlink(&outside, public.join("vendor"))?;
+        let files = [("asset.js", b"bundle".as_slice()), ("new.js", b"bundle")];
+        for force in [false, true] {
+            assert!(publish_assets::publish(&public, Path::new("vendor/oxwire"), files, force).is_err());
+        }
+        fs::remove_file(public.join("vendor"))?;
+        fs::create_dir(public.join("vendor"))?;
+        symlink(outside.join("oxwire"), public.join("vendor/oxwire"))?;
+        for force in [false, true] {
+            assert!(publish_assets::publish(&public, Path::new("vendor/oxwire"), files, force).is_err());
+            assert!(publish_assets::publish(&public, Path::new("../outside/oxwire"), files, force).is_err());
+            assert!(
+                publish_assets::publish(
+                    &public,
+                    Path::new("vendor"),
+                    [("../new.js", b"bundle".as_slice())],
+                    force
+                )
+                .is_err()
+            );
+        }
+        assert_eq!(fs::read(outside.join("oxwire/asset.js"))?, b"untouched");
+        assert_eq!(fs::read_dir(outside.join("oxwire"))?.count(), 1);
+        assert!(!public.join("new.js").exists());
+        Ok(())
+    }
+
     #[tokio::test]
     async fn scaffolds_and_converts_without_overwriting_other_files() -> Result<()> {
         struct Directory(PathBuf);
@@ -470,31 +617,34 @@ mod tests {
         app.command("oxwire:publish-pagination").await.assert_failed();
         assert_eq!(tokio::fs::read_to_string(edited).await?, "Customized");
 
-        app.command("oxwire:publish-assets").await.assert_successful();
-        app.command("oxwire:publish-assets").await.assert_successful();
-        let static_dir = base.0.join("public/vendor/oxwire");
-        for (name, bytes) in crate::assets::published_files() {
-            assert_eq!(tokio::fs::read(static_dir.join(name)).await?, bytes);
+        #[cfg(unix)]
+        {
+            app.command("oxwire:publish-assets").await.assert_successful();
+            app.command("oxwire:publish-assets").await.assert_successful();
+            let static_dir = base.0.join("public/vendor/oxwire");
+            for (name, bytes) in crate::assets::published_files() {
+                assert_eq!(tokio::fs::read(static_dir.join(name)).await?, bytes);
+            }
+            use sha2::{Digest as _, Sha384};
+            let native: std::collections::BTreeMap<String, String> = serde_json::from_str(include_str!(
+                "../../../conformance/native/page-effects/published.json"
+            ))?;
+            for (name, expected) in native {
+                let bytes = tokio::fs::read(static_dir.join(&name)).await?;
+                assert_eq!(format!("{:x}", Sha384::digest(bytes)), expected, "{name}");
+            }
+            let stale = static_dir.join("livewire.min.js");
+            tokio::fs::write(&stale, "stale").await?;
+            app.command("oxwire:publish-assets").await.assert_failed();
+            assert_eq!(tokio::fs::read(&stale).await?, b"stale");
+            app.command("oxwire:publish-assets --force")
+                .await
+                .assert_successful();
+            assert_eq!(
+                tokio::fs::read(&stale).await?,
+                include_bytes!("../assets/livewire/livewire.min.js")
+            );
         }
-        use sha2::{Digest as _, Sha384};
-        let native: std::collections::BTreeMap<String, String> = serde_json::from_str(include_str!(
-            "../../../conformance/native/page-effects/published.json"
-        ))?;
-        for (name, expected) in native {
-            let bytes = tokio::fs::read(static_dir.join(&name)).await?;
-            assert_eq!(format!("{:x}", Sha384::digest(bytes)), expected, "{name}");
-        }
-        let stale = static_dir.join("livewire.min.js");
-        tokio::fs::write(&stale, "stale").await?;
-        app.command("oxwire:publish-assets").await.assert_failed();
-        assert_eq!(tokio::fs::read(&stale).await?, b"stale");
-        app.command("oxwire:publish-assets --force")
-            .await
-            .assert_successful();
-        assert_eq!(
-            tokio::fs::read(&stale).await?,
-            include_bytes!("../assets/livewire/livewire.min.js")
-        );
 
         app.command("oxwire:stubs").await.assert_successful();
         app.command("oxwire:layout dashboard").await.assert_successful();

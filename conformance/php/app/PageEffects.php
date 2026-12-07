@@ -4,14 +4,19 @@ namespace OxwireOracle;
 
 final class PageEffects extends \Livewire\Component
 {
-    public string $message = 'First';
+    public \stdClass $profile;
+
+    public function mount(): void
+    {
+        $this->profile = (object) ['name' => 'First'];
+    }
 
     #[\Livewire\Attributes\Locked]
     public string $protected = 'Protected';
 
     public function change(): void
     {
-        $this->message = 'Second';
+        $this->profile->name = 'Second';
     }
 
     public function render()

@@ -10,7 +10,7 @@
 <main data-oxwire-case="page-effects">@yield('demo')</main>
 <div id="teleport-target"></div>
 <output id="script-effect"></output>
-@persist('fixture-counter')<p id="persisted">Original node</p>@endpersist
+@persist(42)<p id="persisted">Original node</p>@endpersist
 <a id="navigate-effects" href="/page-effects-next" wire:navigate>Next</a>
 @assets
 <style id="ordinary-asset">#persisted { color: rgb(5, 6, 7) }</style>

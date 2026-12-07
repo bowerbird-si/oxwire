@@ -75,14 +75,15 @@ impl RenderView {
         }
     }
 
-    /// Select the layout of an initial full-page mount.
+    /// Select the layout of an initial full-page mount. The route slot remains
+    /// the default unless a slot is selected after this call.
     ///
     /// ```
     /// let view = oxwire::RenderView::named("inbox").layout("layouts::account");
     /// ```
     pub fn layout(mut self, name: impl Into<String>) -> Self {
         self.presentation.layout = Some(name.into());
-        self.presentation.slot = Some("slot".into());
+        self.presentation.slot = None;
         self.presentation.extends = false;
         self
     }
@@ -144,7 +145,8 @@ impl RenderView {
         self
     }
 
-    /// Select the title supplied to an initial full-page layout.
+    /// Select the title supplied to an initial full-page layout. Earlier layout
+    /// data, including an earlier title, wins on duplicate keys.
     ///
     /// ```
     /// let view = oxwire::RenderView::named("inbox").title("Inbox");

@@ -182,16 +182,18 @@ async function fixturePage(bundle, inspect) {
       const observed = await page.locator('#client-expressions').evaluate(el => {
         const id = el.closest('[wire\\:id]').getAttribute('wire:id');
         return [el.dataset.lookup === `window.Livewire.find('${id}')`,
-          el.dataset.binding === `window.Livewire.find('${id}').entangle('message').live`];
+          el.dataset.binding === `window.Livewire.find('${id}').entangle('profile.name').live`];
       });
       assert.deepEqual(observed, [true, true]);
       const styles = await page.locator('head style[id]').evaluateAll(els => els.map(el => el.id));
       assert.deepEqual(styles, ['loop-asset', 'ordinary-asset']);
+      assert.equal(await page.locator('[x-persist]').getAttribute('x-persist'), '42');
       const next = await page.request.get(new URL('/page-effects-next?bundle=' + bundle, base).href);
       assert.equal(next.status(), 200);
       const html = await next.text();
       assert.match(html, /<html>\s*<!-- Livewire Styles -->|<html>\s*<style/);
       assert.match(html, /<script[^>]+data-update-uri=/);
+      assert.match(html, /x-persist="42"/);
     }
     const idle = async expected => {
       const deadline = performance.now() + 10_000;

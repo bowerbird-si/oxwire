@@ -31,7 +31,7 @@ test('page effects record actual entanglement and rejected writes', () => {
   assert.deepEqual(compare(page, page), []);
   assert.equal(page.bundles.normal.updates.length, 2);
   assert.deepEqual(page.bundles.normal.updates[1].request.body.components[0].updates, {
-    message: 'Bound from Alpine',
+    'profile.name': 'Bound from Alpine',
   });
   assert.equal(page.bundles.csp.updates.length, 1);
   for (const bundle of Object.values(page.bundles)) {

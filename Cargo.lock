@@ -3452,6 +3452,7 @@ dependencies = [
  "proc-macro2",
  "rand 0.9.5",
  "scraper",
+ "rustix",
  "serde",
  "serde_json",
  "sha2 0.10.9",

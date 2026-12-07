@@ -40,7 +40,16 @@ active component ID and resolves the existing client proxy. `@entangle`
 checks the declared write policy before writing a path into JavaScript.
 The update endpoint still verifies the snapshot and authorizes edits and
 actions. `@persist` keys and `@teleport` selectors are escaped as HTML
-attribute values. Their bodies are trusted templates, not raw client input.
+attribute values. Escaping protects the HTML syntax, not the destination.
+The stock client resolves teleport selectors against the whole document with
+`document.querySelector`, so a client-derived selector can move trusted
+template markup into another component's DOM. Persist keys share a
+document-wide namespace and can collide across components and navigation
+destinations. Livewire does not scope either argument, and Oxwire preserves
+that behavior. Apps that need component or tenant isolation must select or
+allowlist teleport targets and namespace persist keys on the server. These
+operations do not change the update endpoint's authorization, and persisted
+DOM is not an authority for access to private data.
 
 ## Trust boundaries
 

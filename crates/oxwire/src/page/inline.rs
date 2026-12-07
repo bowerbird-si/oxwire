@@ -120,7 +120,7 @@ impl FrameState {
         }
     }
 
-    fn reject_attribute_input(&mut self, message: &'static str) -> BladeError {
+    fn reject_render_input(&mut self, message: &'static str) -> BladeError {
         // Blade's diagnostic crosses the view adapter. Preserve the HTTP
         // response on this frame, just like an error from a nested child.
         self.error
@@ -132,17 +132,17 @@ impl FrameState {
 const INVALID_ATTRIBUTE_NAME: &str = "invalid Oxwire mount or default attribute name";
 
 pub(super) fn reject_attribute_name() -> BladeError {
-    reject_attribute_input(INVALID_ATTRIBUTE_NAME)
+    reject_render_input(INVALID_ATTRIBUTE_NAME)
 }
 
-pub(super) fn reject_attribute_input(message: &'static str) -> BladeError {
+pub(super) fn reject_render_input(message: &'static str) -> BladeError {
     FRAME
         .try_with(|frame| {
             frame
                 .borrow_mut()
                 .dispatch
                 .as_mut()
-                .map(|dispatch| dispatch.reject_attribute_input(message))
+                .map(|dispatch| dispatch.reject_render_input(message))
         })
         .ok()
         .flatten()

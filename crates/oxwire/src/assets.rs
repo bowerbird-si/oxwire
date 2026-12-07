@@ -176,6 +176,7 @@ pub(crate) fn scripts_with_options(
 
 // These are the only files referenced by the embedded frontend. Do not
 // publish debug sources, source maps, or internal stylesheet templates.
+#[cfg(unix)]
 pub(crate) fn published_files() -> impl Iterator<Item = (&'static str, &'static [u8])> {
     [
         NORMAL,
