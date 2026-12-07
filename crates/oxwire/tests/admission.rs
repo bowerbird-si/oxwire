@@ -919,17 +919,16 @@ impl ReviewHookChild {
             "styles" | "scripts" | "config" => {
                 let view =
                     laravel::view::view("admission::review-asset-hook", serde_json::json!({"mode": mode}));
-                let Err(error) = view.render() else {
-                    return Err(laravel::abort_with(500, "hook unexpectedly claimed page assets"));
+                let html = oxwire::render_hook_view(&view)?.to_string();
+                let marker = match mode.as_str() {
+                    "styles" => "<style",
+                    "scripts" => "data-update-uri=",
+                    _ => "window.livewireScriptConfig =",
                 };
-                assert!(
-                    error
-                        .to_string()
-                        .contains("Oxwire page assets cannot render inside a lifecycle hook"),
-                    "{error}"
-                );
+                assert_eq!(html.matches(marker).count(), 1, "{html}");
                 return Ok(());
             }
+            "layout" => return Ok(()),
             _ => return Err(laravel::abort_with(422, "first child failed")),
         };
         let _ = laravel::view::view(view, ()).render()?;
@@ -992,14 +991,23 @@ fn hook_views_reject_tags_and_effects_before_reentering_the_renderer() -> Result
 }
 
 #[test]
-fn hook_views_cannot_claim_page_assets() -> Result<()> {
+fn hook_views_claim_page_assets_even_when_discarded() -> Result<()> {
     oxwire::test::run(bounded(async {
         let router = OxwireServiceProvider::router(app(config())?).await?;
-        for mode in ["styles", "scripts", "config"] {
+        for mode in ["layout", "styles", "scripts", "config"] {
             let (status, body) = request(router.clone(), &format!("/review-assets/{mode}")).await;
             assert_eq!(status, 200, "{body}");
-            assert_eq!(body.matches("<style").count(), 1, "{body}");
-            assert_eq!(body.matches("data-update-uri=").count(), 1, "{body}");
+            assert_eq!(
+                body.matches("<style").count(),
+                usize::from(mode != "styles"),
+                "{body}"
+            );
+            assert_eq!(
+                body.matches("data-update-uri=").count(),
+                usize::from(matches!(mode, "layout" | "styles")),
+                "{body}"
+            );
+            assert!(!body.contains("window.livewireScriptConfig ="), "{body}");
             assert!(body.contains("<i wire:"), "{body}");
         }
         Ok(())

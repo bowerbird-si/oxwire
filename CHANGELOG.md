@@ -174,7 +174,6 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 - Reject non-object `@oxwire` options with HTTP 422 instead of 500.
 - Release suspended streamed updates when the client disconnects, including
   updates with no islands. Synchronous Blade rendering is not interrupted.
-- Prevent hook views from claiming the containing page's Oxwire styles or scripts.
 
 - Strict snapshots bind to the resolved update path, preventing cross-tenant
   updates even when the same user has access to both tenants.

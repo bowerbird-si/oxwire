@@ -201,7 +201,8 @@ fn blade_failure(error: laravel::Error) -> laravel::Error {
 /// Use this instead of Laravel's ordinary `View::render` to spend from the
 /// same output, iteration, expansion and work allowance as the component views.
 /// The hook view has its own stacks and once keys. It cannot mount Oxwire tags
-/// or render Oxwire page asset directives or capture Oxwire effects.
+/// or capture Oxwire effects. Page asset directives still claim their slots
+/// in the enclosing page, even if the caller discards the returned HTML.
 ///
 /// ```no_run
 /// fn render_receipt() -> oxwire::Result<laravel::view::Html> {

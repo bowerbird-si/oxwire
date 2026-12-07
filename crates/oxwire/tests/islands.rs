@@ -771,3 +771,80 @@ fn edited_defining_partial_expires_direct_and_parent_loads_before_callbacks() ->
         Ok(())
     })
 }
+
+#[oxwire::component(template = r#"<div><span>{{ count }}</span>
+@island(name: 'step')<b>{{ count }}</b>@endisland
+</div>"#)]
+#[derive(Serialize, Deserialize, Default)]
+struct IslandActionOrder {
+    count: u32,
+}
+
+#[oxwire::actions]
+impl IslandActionOrder {
+    pub fn first(&mut self, explicit: bool, #[cx] cx: &mut oxwire::Cx) {
+        assert_eq!(self.count, 1, "the browser edit must precede the action");
+        self.count += 1;
+        if explicit {
+            cx.render_island(oxwire::Island::new("step"));
+        }
+        // Oxwire queues explicit renders until the action returns.
+        self.count += 1;
+    }
+
+    pub fn second(&mut self) {
+        assert_eq!(self.count, 3);
+        self.count += 1;
+    }
+}
+
+#[test]
+fn island_fragments_use_state_at_their_action_boundary_or_after_the_batch() -> oxwire::Result<()> {
+    oxwire::test::run(async {
+        let app = app()?;
+        for (explicit, mode, fragment_count) in [
+            (true, None, 3),
+            (false, Some("append"), 3),
+            (false, Some("prepend"), 3),
+            (false, Some("morph"), 4),
+        ] {
+            let mut panel = oxwire::test::<IslandActionOrder>(&app).mount(()).await;
+            panel.assert_status(200);
+            let mut first = json!({"method": "first", "params": [explicit]});
+            if let Some(mode) = mode {
+                first["metadata"] = json!({"island": {"name": "step", "mode": mode}});
+            }
+            panel
+                .commit_batch(
+                    json!({"count": 1}),
+                    [first, json!({"method": "second", "params": []})],
+                )
+                .await
+                .assert_status(200);
+            assert_eq!(panel.get("count"), Some(json!(4)));
+
+            let response = response_component(panel.response().body());
+            let effects = &response["effects"];
+            let fragments = effects["islandFragments"].as_array().expect("island fragments");
+            assert_eq!(fragments.len(), 1);
+            let fragment = fragments[0].as_str().expect("island HTML");
+            assert!(
+                fragment.contains(&format!("<b>{fragment_count}</b>")),
+                "{fragment}"
+            );
+            if explicit {
+                assert!(
+                    effects["html"]
+                        .as_str()
+                        .is_some_and(|html| html.contains("<span>4</span>"))
+                );
+            } else {
+                assert!(
+                    effects["html"].is_null(),
+                    "implicit island target suppresses the root"
+                );
+            }
+        }
+        Ok(())
+    })
+}

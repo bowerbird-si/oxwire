@@ -411,6 +411,12 @@ async fn router(
                             .handler(),
                     )
                     .middleware(IntegerRoute);
+                routes.get(
+                    "/reactive-order",
+                    oxwire::page::<OrderedReactiveParent>()
+                        .layout("security::guard-layout")
+                        .handler(),
+                );
                 routes.get("/login", login_form);
                 routes.get("/as-one", login_one);
                 routes.get("/as-two", login_two);
@@ -1511,6 +1517,18 @@ impl OrderedBundle {
 }
 
 #[derive(Clone, Copy)]
+struct OrderGlobalMiddleware;
+
+impl Middleware for OrderGlobalMiddleware {
+    async fn handle(&self, request: Request, next: Next) -> Result<Response> {
+        if request.method() == "POST" {
+            shape_event("global middleware");
+        }
+        Ok(next.run(request).await)
+    }
+}
+
+#[derive(Clone, Copy)]
 struct OrderUpdateMiddleware;
 
 impl Middleware for OrderUpdateMiddleware {
@@ -1546,10 +1564,19 @@ fn bundle_checks_finish_before_request_hooks_then_components_run_sequentially() 
             .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
             .with_env("SESSION_DRIVER", "memory")
             .with_env("SESSION_COOKIE", "oxwire_security")
+            .with_middleware(|global, _| {
+                global.prepend(OrderGlobalMiddleware);
+            })
             .with_providers(|providers| {
                 providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
                 providers.add(
                     OxwireServiceProvider::default()
+                        .resolve_missing_component(|name| {
+                            (name == "resolved-ordered-bundle").then(|| {
+                                shape_event("component resolver");
+                                "ordered-bundle"
+                            })
+                        })
                         .binding_user::<Member>()
                         .binding_tenant(|request| {
                             shape_event(if request.method() == "POST" {
@@ -1579,16 +1606,22 @@ fn bundle_checks_finish_before_request_hooks_then_components_run_sequentially() 
             })
             .with_routing(|routing, _| {
                 routing.web(|routes| {
-                    for path in ["/order/first", "/order/second"] {
-                        routes
-                            .get(
-                                path,
-                                oxwire::page::<OrderedBundle>()
-                                    .layout("security::guard-layout")
-                                    .handler(),
-                            )
-                            .middleware(OrderReplay);
-                    }
+                    routes
+                        .get(
+                            "/order/first",
+                            oxwire::page::<OrderedBundle>()
+                                .layout("security::guard-layout")
+                                .handler(),
+                        )
+                        .middleware(OrderReplay);
+                    routes
+                        .get(
+                            "/order/second",
+                            oxwire::page_named("resolved-ordered-bundle")
+                                .layout("security::guard-layout")
+                                .handler(),
+                        )
+                        .middleware(OrderReplay);
                     routes.get("/deny-second", |session: Session| async move {
                         session.put("deny_second", true);
                         session.token()
@@ -1610,8 +1643,19 @@ fn bundle_checks_finish_before_request_hooks_then_components_run_sequentially() 
         let (cookie, first) = mount("/order/first", "").await?;
         let (cookie, second) = mount("/order/second", &cookie).await?;
         let (_, other) = mount("/order/second", "").await?;
+        assert_eq!(
+            serde_json::from_str::<Value>(&other)?["memo"]["name"],
+            "resolved-ordered-bundle"
+        );
         let (_, cookie, csrf) = get(&router, "/deny-second", &cookie).await?;
         take_shape_events();
+
+        // A matched update rejected at ingress still enters prepended global middleware.
+        let missing_header = HttpRequest::post(format!("{ORIGIN}/oxwire/update"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from("{}"))?;
+        assert_eq!(router.clone().oneshot(missing_header).await?.status(), 404);
+        assert_eq!(take_shape_events(), ["global middleware"]);
 
         let post = async |second: &str, updates: Value, calls: Value| -> TestResult<u16> {
             let request = HttpRequest::post(format!("{ORIGIN}/oxwire/update"))
@@ -1628,11 +1672,15 @@ fn bundle_checks_finish_before_request_hooks_then_components_run_sequentially() 
             Ok(router.clone().oneshot(request).await?.status().as_u16())
         };
         let preflight = [
+            "global middleware",
             "update middleware",
+            "component resolver",
             "bind update",
             "bind update",
+            "global middleware",
             "replay first",
             "bind page",
+            "global middleware",
             "replay second",
             "bind page",
         ];
@@ -1642,9 +1690,10 @@ fn bundle_checks_finish_before_request_hooks_then_components_run_sequentially() 
             "metadata": {"island": {"name": "shape", "mode": "morph"}}
         }]);
 
-        // #50 checks the whole bundle's POST binding before any page replay.
+        // Resolution of the authenticated name precedes POST binding. #50
+        // still checks the entire bundle's binding before any page replay.
         assert_eq!(post(&other, json!({}), json!([])).await?, 419);
-        assert_eq!(take_shape_events(), preflight[..3]);
+        assert_eq!(take_shape_events(), preflight[..5]);
         // The eager island has no lazy grant. Both routes were already replayed,
         // but the request hook and all component callbacks are still untouched.
         assert_eq!(post(&second, json!({}), missing_load.clone()).await?, 419);
@@ -1682,7 +1731,143 @@ fn bundle_checks_finish_before_request_hooks_then_components_run_sequentially() 
         // With both checks denying, the replay error wins over the island error.
         assert_eq!(get(&router, "/deny-replay", &cookie).await?.0, 200);
         assert_eq!(post(&second, json!({}), missing_load).await?, 404);
-        assert_eq!(take_shape_events(), preflight[..6]);
+        assert_eq!(take_shape_events(), preflight[..10]);
+        Ok(())
+    })
+}
+
+#[oxwire::component(template = r#"<div><oxwire:ordered-reactive-child :seed="seed" /></div>"#)]
+#[derive(Serialize, Deserialize, Default)]
+struct OrderedReactiveParent {
+    seed: u32,
+}
+
+#[oxwire::component(guard = reactive_order_guard, template = "<span>{{ seed }}:{{ local }}</span>")]
+#[derive(Serialize, Deserialize, Default)]
+struct OrderedReactiveChild {
+    #[reactive]
+    seed: u32,
+    local: u32,
+}
+
+async fn reactive_order_guard(_: &mut GuardCx) -> Result<()> {
+    shape_event("child guard");
+    Ok(())
+}
+
+impl Hooks for OrderedReactiveChild {
+    fn hydrate(&mut self, _: &mut Cx) -> Result<()> {
+        assert_eq!((self.seed, self.local), (1, 0));
+        shape_event("child hydrate");
+        Ok(())
+    }
+
+    fn updating(&mut self, path: &oxwire::Path<'_>, _: &Value, _: &mut Cx) -> Result<()> {
+        if path.segments() == ["seed"] {
+            assert_eq!((self.seed, self.local), (0, 0));
+            shape_event("reactive updating");
+        } else {
+            assert_eq!(path.segments(), ["local"]);
+            assert_eq!((self.seed, self.local), (1, 0));
+            shape_event("browser updating");
+        }
+        Ok(())
+    }
+
+    fn updated(&mut self, path: &oxwire::Path<'_>, _: &mut Cx) -> Result<()> {
+        if path.segments() == ["seed"] {
+            assert_eq!((self.seed, self.local), (1, 0));
+            shape_event("reactive updated");
+        } else {
+            assert_eq!(path.segments(), ["local"]);
+            assert_eq!((self.seed, self.local), (1, 2));
+            shape_event("browser updated");
+        }
+        Ok(())
+    }
+}
+
+#[oxwire::actions]
+impl OrderedReactiveChild {
+    pub fn save(&mut self) {
+        assert_eq!((self.seed, self.local), (1, 2));
+        shape_event("child action");
+    }
+}
+
+#[test]
+fn reactive_child_runs_parent_prop_hooks_before_browser_edits_or_skips_unchanged() -> TestResult {
+    oxwire::test::run(async {
+        let router = router(
+            BindMode::Session,
+            "memory",
+            Arc::new(tokio::sync::Barrier::new(2)),
+        )
+        .await?;
+        let _recording = SHAPE_RECORDING.lock().await;
+        let (status, cookie, html) = get(&router, "/reactive-order", "").await?;
+        assert_eq!(status, 200, "{html}");
+        let parent = attribute(&html, "wire:snapshot")?;
+        let child = scraper::Html::parse_document(&html)
+            .tree
+            .nodes()
+            .filter_map(scraper::ElementRef::wrap)
+            .find(|el| el.attr("wire:name") == Some("ordered-reactive-child"))
+            .and_then(|el| el.attr("wire:snapshot"))
+            .ok_or("missing child snapshot")?
+            .to_owned();
+        let (_, cookie, csrf) = get(&router, "/seed", &cookie).await?;
+        take_shape_events();
+
+        let commit = async |parent_edits: Value, child_edits: Value, calls: Value| -> TestResult<Value> {
+            let request = HttpRequest::post(format!("{ORIGIN}/oxwire/update"))
+                .header(header::COOKIE, &cookie)
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("x-livewire", "1")
+                .body(Body::from(
+                    json!({
+                        "_token": csrf,
+                        "components": [
+                            {"snapshot": parent, "updates": parent_edits, "calls": []},
+                            {"snapshot": child, "updates": child_edits, "calls": calls},
+                        ]
+                    })
+                    .to_string(),
+                ))?;
+            let response = router.clone().oneshot(request).await?;
+            let status = response.status();
+            let body = to_bytes(response.into_body(), 2_000_000).await?;
+            assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+            Ok(serde_json::from_slice::<Value>(&body)?["components"][1].clone())
+        };
+
+        let unchanged = commit(json!({}), json!({}), json!([{"method": "$commit", "params": []}])).await?;
+        assert_eq!(unchanged["skip"], true);
+        assert_eq!(take_shape_events(), ["child guard"]);
+
+        let edited = commit(
+            json!({"seed": 1}),
+            json!({"local": 2}),
+            json!([{"method": "save", "params": []}]),
+        )
+        .await?;
+        assert!(
+            edited["effects"]["html"]
+                .as_str()
+                .is_some_and(|html| html.contains("1:2"))
+        );
+        assert_eq!(
+            take_shape_events(),
+            [
+                "child guard",
+                "child hydrate",
+                "reactive updating",
+                "reactive updated",
+                "browser updating",
+                "browser updated",
+                "child action",
+            ]
+        );
         Ok(())
     })
 }

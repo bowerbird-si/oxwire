@@ -54,6 +54,7 @@ Laravel's `assert_redirect_to(destination)`.
 | Behaviour | Upstream | Oxwire |
 | --- | --- | --- |
 | A child tag with both `wire:ref` and `wire:model` renders its root without the generated `wire:model` and `x-modelable` attributes, although the snapshot still records the binding | [livewire/livewire#10937](https://github.com/livewire/livewire/issues/10937) | Matched for parity. A re-pin to a Livewire release that fixes it changes this row. |
+| Page assets in a view rendered by a lifecycle hook | [FrontendAssets](https://github.com/livewire/livewire/blob/v4.4.11/src/Mechanisms/FrontendAssets/FrontendAssets.php) sets request-wide rendered flags when the directives run. | As in Livewire, `@oxwireStyles` and `@oxwireScripts` in a hook view claim the page's styles or scripts, even if the hook discards its HTML. Keep the directives in the layout if the hook view is not included in the page. |
 
 ## Accepted differences
 
@@ -161,15 +162,18 @@ This is the update endpoint's check order, including application callbacks
 that can run before the first component guard.
 
 ```text
-Matched update route, Livewire header, JSON media type and bounded body
+Prepended application global middleware can enter before Oxwire ingress
+  ↓ Ingress checks the matched update route, Livewire header, JSON media type and bounded body
   ↓ Web session and CSRF, then custom update middleware
   ↓ Snapshot rate limit, envelope validation and render admission
   ↓ Bundle preflight
-      Authenticate every snapshot and strict POST route; check origin, registration and release
+      Authenticate every snapshot and strict POST route; check origin
+      Look up each registration (may invoke application component-name resolvers), check release
       Check actual POST session binding for every snapshot (#50)
         Strict mode resolves the authenticated user and trusted tenant
-      In bundle order: validate lazy component containers, replay original route middleware
-        for authorization, then recheck strict binding against the replayed request
+      In bundle order: validate lazy component containers, authorize by replaying the original
+        route middleware (prepended global middleware can reenter before the replay branch),
+        then recheck strict binding against the replayed request
       Validate bundle topology, then pin islands, check view revisions and validate/reserve lazy grants
       Check signed JSON action declarations and bound edit paths and depth
   ↓ Request hooks, once
@@ -178,11 +182,20 @@ Matched update route, Livewire header, JSON media type and bounded body
   ↓ For each component to completion (parents before dependent children)
       Guard under the authorized request context
       Deferred shape, validator and codec checks (#51), then hydrate state
-      Boot and hydrate hooks (or lazy mount)
-      For each property: validate/decode, run updating, write
-      Run updated hooks after that component's property writes
-      Resolve and run actions, including any application writes
-      Render and run render/dehydrate hooks, then sign the next snapshot
+      Unchanged reactive child with a parent seed, no bindings or browser edits,
+        and only $commit calls (or none): return a skip response without lifecycle hooks
+      Otherwise seed changed parent props before boot and hydrate hooks (or lazy mount)
+      After hydration hooks, for each changed reactive prop:
+        restore old value → updating → new value → updated
+      Ordinary browser edits: for each property, validate/decode → updating → write
+        Run browser updated hooks after all browser writes for this component
+      Resolve and run actions in order, including any application writes
+        After each action: flush explicit island renders/streams and implicit append/prepend
+        Defer implicit morphs, coalescing by island name
+      Flush any remaining explicit island requests from earlier hooks
+      Unless skipped: rendering hook → its explicit islands → root Blade → rendered hook
+      Flush islands requested by the rendered hook and deferred implicit morphs
+      Dehydrate and sign the next snapshot
   ↓ Return responses in the original bundle order, or finish a committed stream
 ```
 
@@ -201,6 +214,29 @@ bundle so callbacks do not receive unauthenticated, denied or stale
 snapshots. Consecutive snapshots with the same signed replay identity
 share its authorization, as in native.
 
+Missing-component resolvers receive an authenticated component name, not an
+authorized request. They run synchronously before actual POST binding and
+original-route authorization. Each lookup tries at most the registered
+callbacks, and a request-hook rewrite can repeat the lookup.
+
+In Livewire 4.4.11, [BaseReactive](https://github.com/livewire/livewire/blob/v4.4.11/src/Features/SupportReactiveProps/BaseReactive.php)
+seeds changed props during hydration. [SupportReactiveProps](https://github.com/livewire/livewire/blob/v4.4.11/src/Features/SupportReactiveProps/SupportReactiveProps.php)
+fires their updating/updated hooks after hydration, before browser edits.
+A reactive updated hook reading a sibling field therefore still sees its
+pre-edit value in both implementations. Native checks for an unchanged
+reactive child in HandleRequests before invoking the component update.
+Oxwire deliberately runs bundle preflight, the child guard and state
+decoding before that shortcut.
+
+Native [SupportIslands](https://github.com/livewire/livewire/blob/v4.4.11/src/Features/SupportIslands/SupportIslands.php)
+renders implicit append/prepend in the action's call finisher and flushes
+coalesced implicit morphs before dehydrate. Oxwire follows those boundaries.
+Native [explicit renders and streams](https://github.com/livewire/livewire/blob/v4.4.11/src/Features/SupportIslands/HandlesIslands.php)
+render at the call site. Oxwire queues them until the current action or
+render hook returns, so a change later in that action is visible to the
+fragment. Explicit requests do not suppress the root render. An eligible
+implicit island target does.
+
 Typed values decode at their individual write after hydration. A plain
 scalar assignment can fail after its updating hook, while a value that
 fails a custom decoder never reaches it. Oxwire checks locks against the
@@ -210,12 +246,13 @@ component can write before a later guard denies. An earlier property or
 action can also complete before a later failure in the same component.
 An error response is not a rollback.
 
-The `security` bundle ordering trace covers middleware and binding
-resolvers, guard denial, replay versus island preflight, the request hook
-and the per-component write sequence. The same binary pins rewrite replay
-and deferred application callbacks. The `islands` and `domain_codecs`
-binaries cover revision expiry and callback-free integer checks on a
-rewritten bundle.
+The `security` traces cover global middleware before ingress, component-name
+resolution before binding, replay versus island preflight, request hooks,
+sequential guards and writes, and mixed reactive/browser writes. They also
+pin rewrite replay and deferred application callbacks. The `islands` tests
+pin which action's state each fragment sees and cover revision expiry.
+The `domain_codecs` tests cover callback-free integer checks on a rewritten
+bundle.
 
 For nested directive options, Livewire's
 [HandleComponents::mount](https://github.com/livewire/livewire/blob/v4.4.11/src/Mechanisms/HandleComponents/HandleComponents.php)

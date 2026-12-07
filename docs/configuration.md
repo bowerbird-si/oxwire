@@ -261,7 +261,11 @@ disabling the other limits. Tighter limits set on the Blade engine still apply.
 For a Blade view rendered in a lifecycle hook or action, call
 `oxwire::render_hook_view(&view)` so it spends from the same allowance.
 Laravel's ordinary `View::render()` does not accept a request budget. Hook views
-cannot mount Oxwire tags, render page asset directives, or capture Oxwire effects.
+cannot mount Oxwire tags or capture Oxwire effects. During a page render,
+`@oxwireStyles` or `@oxwireScripts` in a hook view claims that asset for the
+page, as in Livewire. This happens even if you discard the returned HTML.
+Keep these directives in the layout when the hook view is not part of the
+final page.
 
 Blade budget exhaustion returns 413 before the response is committed. Oxblade
 0.3.3 does not yet tell budget limits apart from template limits (span size,
