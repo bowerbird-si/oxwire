@@ -1,9 +1,9 @@
-use std::sync::OnceLock;
+use std::{fmt::Write as _, sync::OnceLock};
 
 use axum::{body::Body, http::header};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use laravel::http::{Request, Response, StatusCode};
-use serde_json::json;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha384};
 
 use crate::{OxwireConfig, escape_attribute};
@@ -16,6 +16,10 @@ const EMBEDDED: laravel::embed::Embedded = laravel::embed!("assets/livewire");
 const STYLE: &str = include_str!("../assets/livewire/styles.html");
 
 pub(crate) fn styles(config: &OxwireConfig) -> String {
+    styles_with_nonce(config, None)
+}
+
+pub(crate) fn styles_with_nonce(config: &OxwireConfig, nonce: Option<&str>) -> String {
     let color = config.progress_bar_color.as_str();
     let color = if matches!(color.len(), 4 | 5 | 7 | 9)
         && color
@@ -26,9 +30,13 @@ pub(crate) fn styles(config: &OxwireConfig) -> String {
     } else {
         "#2299dd"
     };
-    let nonce = laravel::view::csp_nonce().map_or_else(String::new, |nonce| {
-        format!("nonce=\"{}\" data-livewire-style", escape_attribute(&nonce))
-    });
+    let nonce = nonce
+        .map(str::to_owned)
+        .or_else(laravel::view::csp_nonce)
+        .filter(|nonce| !nonce.is_empty())
+        .map_or_else(String::new, |nonce| {
+            format!("nonce=\"{}\" data-livewire-style", escape_attribute(&nonce))
+        });
     STYLE
         .replace("{$progressBarColor}", color)
         .replace("{$nonce}", &nonce)
@@ -47,9 +55,54 @@ pub(crate) fn scripts(
     csrf: &str,
     mode: Scripts,
 ) -> String {
+    scripts_with_options(config, origin, update_path, csrf, mode, &ScriptOptions::default())
+}
+
+#[derive(Default)]
+pub(crate) struct ScriptOptions<'a> {
+    pub(crate) nonce: Option<&'a str>,
+    pub(crate) url: Option<&'a str>,
+}
+
+pub(crate) fn valid_script_url(url: &str) -> bool {
+    !url.is_empty()
+        && !url.starts_with("//")
+        && !url.contains(['\\', '#'])
+        && !url.chars().any(|c| c.is_control() || c.is_whitespace())
+        && (url.starts_with('/') || !url.split('/').next().unwrap_or_default().contains(':'))
+}
+
+pub(crate) fn valid_script_attribute(name: &str, value: &Value) -> bool {
+    (matches!(
+        name,
+        "id" | "class" | "async" | "defer" | "crossorigin" | "referrerpolicy" | "fetchpriority"
+    ) || (name.starts_with("data-")
+        && name.len() > 5
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+        && !matches!(
+            name,
+            "data-csrf" | "data-update-uri" | "data-module-url" | "data-no-progress-bar"
+        )))
+        && (value.is_string() || value.is_boolean())
+}
+
+pub(crate) fn scripts_with_options(
+    config: &OxwireConfig,
+    origin: &str,
+    update_path: &str,
+    csrf: &str,
+    mode: Scripts,
+    options: &ScriptOptions<'_>,
+) -> String {
     let uri = format!("{origin}{update_path}");
     let modules = format!("{origin}{}", config.path);
-    let nonce = laravel::view::csp_nonce().unwrap_or_default();
+    let nonce = options
+        .nonce
+        .map(str::to_owned)
+        .or_else(laravel::view::csp_nonce)
+        .unwrap_or_default();
     let nonce_attribute = if nonce.is_empty() {
         String::new()
     } else {
@@ -64,35 +117,39 @@ pub(crate) fn scripts(
     match mode {
         Scripts::Tag => {
             let filename = if config.csp { CSP } else { NORMAL };
-            let (src, integrity) = if let Some(path) = &config.script_uri {
-                let (_, digest) = bundle(config.csp);
-                (format!("{origin}{path}?id={digest:x}"), STANDARD.encode(digest))
+            let (_, digest) = bundle(config.csp);
+            let integrity = STANDARD.encode(digest);
+            let src = if let Some(path) = options.url {
+                let slash = if path.starts_with('/') { "" } else { "/" };
+                let separator = if path.contains('?') { '&' } else { '?' };
+                format!("{origin}{slash}{path}{separator}id={digest:x}")
+            } else if let Some(path) = &config.script_uri {
+                format!("{origin}{path}?id={digest:x}")
             } else {
-                let src = laravel::url::vendor_asset("oxwire", filename);
-                // Hash the exact bytes that the framework serves, including app overrides.
-                let app = &laravel::config().app;
-                let published = app.public_path("vendor/oxwire").join(filename);
-                let source = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/livewire"));
-                let on_disk = std::fs::read(published).ok().or_else(|| {
-                    app.debug
-                        .then(|| std::fs::read(source.join(filename)).ok())
-                        .flatten()
-                });
-                let integrity = STANDARD.encode(Sha384::digest(
-                    on_disk
-                        .as_deref()
-                        .or_else(|| EMBEDDED.get(filename))
-                        .unwrap_or_default(),
-                ));
-                (src, integrity)
+                // In production the framework serves the embedded bytes. A static
+                // copy must match them, not gain authority to change the SRI.
+                laravel::url::vendor_asset("oxwire", filename)
             };
+            let mut attributes = String::new();
+            if !config.script_tag_attributes.contains_key("data-navigate-once") {
+                attributes.push_str(" data-navigate-once=\"true\"");
+            }
+            for (name, value) in &config.script_tag_attributes {
+                if valid_script_attribute(name, value) {
+                    if let Some(text) = value.as_str() {
+                        let _ = write!(attributes, " {name}=\"{}\"", escape_attribute(text));
+                    } else if value.as_bool() == Some(true) {
+                        let _ = write!(attributes, " {name}=\"true\"");
+                    }
+                }
+            }
             let progress = if progress.is_empty() {
                 ""
             } else {
                 " data-no-progress-bar"
             };
             format!(
-                "<script src=\"{}\" data-csrf=\"{}\" data-update-uri=\"{}\" data-module-url=\"{}\" data-navigate-once=\"true\" integrity=\"sha384-{integrity}\"{nonce_attribute}{progress}></script>",
+                "<script src=\"{}\" data-csrf=\"{}\" data-update-uri=\"{}\" data-module-url=\"{}\" integrity=\"sha384-{integrity}\"{nonce_attribute}{progress}{attributes}></script>",
                 escape_attribute(&src),
                 escape_attribute(csrf),
                 escape_attribute(&uri),
@@ -115,6 +172,40 @@ pub(crate) fn scripts(
             )
         }
     }
+}
+
+// These are the only files referenced by the embedded frontend. Do not
+// publish debug sources, source maps, or internal stylesheet templates.
+pub(crate) fn published_files() -> impl Iterator<Item = (&'static str, &'static [u8])> {
+    [
+        NORMAL,
+        CSP,
+        "manifest.json",
+        "LICENSE-livewire.md",
+        "THIRD-PARTY-NOTICES.txt",
+    ]
+    .into_iter()
+    .filter_map(|name| Some((name, EMBEDDED.get(name)?)))
+}
+
+pub(crate) fn tracked_vite(entries: Vec<String>) -> String {
+    let markup = laravel::view::vite(entries).into_string();
+    let mut result = String::new();
+    for line in markup.split_inclusive('\n') {
+        // Only tag forms emitted by Laravel's Vite helper. Do not modify its
+        // internal dev-mode reload script or the manifest's module preloads.
+        if (line.starts_with("<script type=\"module\" src=")
+            || line.starts_with("<link rel=\"stylesheet\" href="))
+            && let Some(at) = line.find(' ')
+        {
+            result.push_str(&line[..at]);
+            result.push_str(" data-navigate-track=\"reload\"");
+            result.push_str(&line[at..]);
+        } else {
+            result.push_str(line);
+        }
+    }
+    result
 }
 
 // Unlike a published static file, the custom route always runs the app's

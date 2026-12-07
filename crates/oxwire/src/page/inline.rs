@@ -231,7 +231,7 @@ pub(super) fn page(
     memo: &Memo,
     document: Document,
     mut frame: Frame,
-) -> Result<(String, Frame, bool)> {
+) -> Result<(String, Frame, bool, Option<crate::component::PageResponse>)> {
     in_place(|| {
         let state = Arc::new(RequestState {
             runtime: runtime.clone(),
@@ -240,9 +240,9 @@ pub(super) fn page(
             security_context: None,
         });
         let request = blade_request()?;
-        let view = match document {
-            Document::View(view, _) => *view,
-            Document::Full(mut options) => {
+        let (view, mutator) = match document {
+            Document::View(view, _) => (*view, None),
+            Document::Full(options) => {
                 let memo = frame.mount_memo(memo.clone())?;
                 budget.next_mount().ok_or_else(|| protocol(Error::Limit))?;
                 let (markup, _, slots, presentation) = mount(
@@ -263,9 +263,11 @@ pub(super) fn page(
                     1,
                     &request,
                 )?;
-                options.layout = presentation.layout.or(options.layout);
-                options.title = presentation.title.or(options.title);
-                layout_view(&options, &runtime.config, markup, slots)
+                let mutator = presentation.response.clone();
+                (
+                    layout_view(&options, &runtime.config, presentation, markup, slots)?,
+                    mutator,
+                )
             }
             #[cfg(feature = "testing")]
             Document::Test(name, props) => {
@@ -289,19 +291,14 @@ pub(super) fn page(
                     1,
                     &request,
                 )?;
-                return Ok((html, frame, true));
+                return Ok((html, frame, true, None));
             }
         };
         frame.dispatch = Some(FrameState::new(state, memo, 1, None));
         let (rendered, mut frame) = render_view(&view, &request, frame);
-        let mut html = rendered?.into_string();
-        budget.effects.stage(
-            &budget.nonce,
-            &mut html,
-            std::mem::take(&mut frame.captures),
-            None,
-        )?;
-        Ok((html, frame, budget.count.load(Ordering::Relaxed) != 0))
+        let html = rendered?.into_string();
+        budget.effects.stage(std::mem::take(&mut frame.captures), None)?;
+        Ok((html, frame, budget.count.load(Ordering::Relaxed) != 0, mutator))
     })
 }
 
@@ -362,7 +359,7 @@ pub(super) fn tag(
                 })
         })
         .flatten();
-    let (state, budget, memo, depth, parent, encoded, mut slots) = FRAME
+    let (state, budget, memo, depth, parent, encoded, slots) = FRAME
         .try_with(|frame| {
             let mut frame = frame.borrow_mut();
             let budget = frame.budget.clone();
@@ -421,10 +418,6 @@ pub(super) fn tag(
         budget.next_mount().ok_or_else(|| protocol(Error::Limit))?;
         if depth > state.runtime.config.max_mount_depth {
             return Err(protocol(Error::Limit));
-        }
-        let mut anchors = String::new();
-        for slot in slots.values_mut() {
-            blade_effects::lift(&budget.nonce, slot, &mut anchors);
         }
         let mut fragments = Vec::new();
         let (markup, child) = if let Some((parent, child)) = parent
@@ -508,8 +501,7 @@ pub(super) fn tag(
                 Ok(())
             })?;
         }
-        anchors.push_str(&markup);
-        Ok(anchors)
+        Ok(markup)
     })();
     result.map_err(|error| {
         FRAME.with(|frame| {
@@ -799,6 +791,7 @@ impl Render<'_> {
                     frame.attributes = component_attributes(memo);
                     frame.island_markup = component_markup(memo, &frame.attributes)?;
                     frame.computed = Some(Self::render_values(instance, cx, memo, fields)?);
+                    frame.binding = Some(directives::BindingPolicy::new(registration, cx));
                     self.park_island_cx(&mut frame, cx, memo, registration);
                     frame.islands.component_id.clone_from(&memo.id);
                     frame.islands.mounting = island.mounts.contains(id);
@@ -824,18 +817,14 @@ impl Render<'_> {
                     if let Some(error) = values.error.take() {
                         return Err(error);
                     }
-                    let mut rendered = rendered?.into_string();
+                    let rendered = rendered?.into_string();
                     frame
                         .islands
                         .finish(memo, self.runtime.keys()?, &self.runtime.islands, Some(resolved))
                         .map_err(protocol)?;
-                    self.budget.effects.component(
-                        &self.budget.nonce,
-                        &mut rendered,
-                        frame.captures,
-                        memo,
-                        &mut cx.effects,
-                    )?;
+                    self.budget
+                        .effects
+                        .component(frame.captures, memo, &mut cx.effects)?;
                     if let Some(state) = frame.dispatch.take() {
                         let fragments = state.children.extend_kids(memo, retained);
                         finish_slots(memo, cx, fragments);
@@ -845,13 +834,12 @@ impl Render<'_> {
                     wait(cx.computed_state.flush())?;
                     rendered
                 };
-                let mut fragment = crate::islands::wrapped(&island.name, token, island.mode, &html);
+                let fragment = crate::islands::wrapped(&island.name, token, island.mode, &html);
                 self.budget.charge(fragment.len())?;
                 if island.stream {
                     let writer = cx.stream_writer.as_ref().ok_or_else(|| {
                         laravel::abort_with(500, "Oxwire streaming requires an update request")
                     })?;
-                    self.budget.keep_stream_assets(&mut fragment)?;
                     wait(writer.island(&memo.id, &fragment))?;
                 } else {
                     let fragments = cx

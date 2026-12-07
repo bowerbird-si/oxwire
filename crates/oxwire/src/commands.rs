@@ -14,6 +14,7 @@ pub(crate) fn register(commands: &mut Commands) {
     commands.add::<Stubs>();
     commands.add::<Convert>();
     commands.add::<PublishPagination>();
+    commands.add::<PublishAssets>();
 }
 
 struct Name {
@@ -92,7 +93,7 @@ fn test(name: &Name) -> String {
     )
 }
 
-async fn write_new(path: &Path, contents: &str) -> Result<()> {
+async fn write_new(path: &Path, contents: &[u8]) -> Result<()> {
     use tokio::io::AsyncWriteExt as _;
     if let Some(parent) = path.parent() {
         tokio::fs::create_dir_all(parent).await?;
@@ -102,7 +103,7 @@ async fn write_new(path: &Path, contents: &str) -> Result<()> {
         .write(true)
         .open(path)
         .await?;
-    file.write_all(contents.as_bytes()).await?;
+    file.write_all(contents).await?;
     Ok(())
 }
 
@@ -114,7 +115,7 @@ async fn generate(files: Vec<(PathBuf, String)>, console: &mut Console) -> Resul
     }
     let mut created = Vec::new();
     for (path, contents) in files {
-        if let Err(error) = write_new(&path, &contents).await {
+        if let Err(error) = write_new(&path, contents.as_bytes()).await {
             for file in created {
                 let _ = tokio::fs::remove_file(file).await;
             }
@@ -124,6 +125,62 @@ async fn generate(files: Vec<(PathBuf, String)>, console: &mut Console) -> Resul
         created.push(path);
     }
     Ok(())
+}
+
+/// Publish the exact client bundles for an optional static server or CDN.
+#[derive(clap::Parser)]
+#[command(name = "oxwire:publish-assets")]
+struct PublishAssets {
+    /// Replace different copies from an earlier Oxwire release.
+    #[arg(long)]
+    force: bool,
+}
+
+#[laravel::console::command]
+impl PublishAssets {
+    async fn handle(self, console: &mut Console) -> Result<()> {
+        let directory = laravel::config().app.public_path("vendor/oxwire");
+        let files = crate::assets::published_files().collect::<Vec<_>>();
+        let mut changes = Vec::new();
+        for (name, bytes) in files {
+            let path = directory.join(name);
+            match tokio::fs::symlink_metadata(&path).await {
+                Ok(metadata) if !metadata.is_file() => {
+                    return Err(laravel::Error::msg(format!(
+                        "not a regular file: {}",
+                        path.display()
+                    )));
+                }
+                Ok(_) if tokio::fs::read(&path).await? == bytes => continue,
+                Ok(_) if self.force => changes.push((path, bytes, true)),
+                Ok(_) => {
+                    return Err(laravel::Error::msg(format!(
+                        "{} differs; republish with --force",
+                        path.display()
+                    )));
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    changes.push((path, bytes, false))
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+        for (path, bytes, exists) in changes {
+            if exists {
+                // A republish replaces the file rather than following an existing link.
+                let staging = directory.join(format!(".oxwire-publish-{}", crate::page::random_id(20)));
+                write_new(&staging, bytes).await?;
+                if let Err(error) = tokio::fs::rename(&staging, &path).await {
+                    let _ = tokio::fs::remove_file(staging).await;
+                    return Err(error.into());
+                }
+            } else {
+                write_new(&path, bytes).await?;
+            }
+            console.info(format!("Published {}", path.display()));
+        }
+        Ok(())
+    }
 }
 
 /// Copy the four pagination views into the application's vendor view directory.
@@ -292,7 +349,7 @@ impl Convert {
                 format!("template = {template:?}")
             }
             (Format::Separate, true) => {
-                write_new(&view_file, &argument.value).await?;
+                write_new(&view_file, argument.value.as_bytes()).await?;
                 format!("template_file = {view:?}")
             }
             _ => {
@@ -304,7 +361,7 @@ impl Convert {
         let mut next = source;
         next.replace_range(argument.range, &replacement);
         let scratch = source_file.with_extension(laravel::str::random(32));
-        write_new(&scratch, &next).await?;
+        write_new(&scratch, next.as_bytes()).await?;
         if let Err(error) = tokio::fs::rename(&scratch, &source_file).await {
             let _ = tokio::fs::remove_file(&scratch).await;
             return Err(error.into());
@@ -412,6 +469,32 @@ mod tests {
         tokio::fs::write(&edited, "Customized").await?;
         app.command("oxwire:publish-pagination").await.assert_failed();
         assert_eq!(tokio::fs::read_to_string(edited).await?, "Customized");
+
+        app.command("oxwire:publish-assets").await.assert_successful();
+        app.command("oxwire:publish-assets").await.assert_successful();
+        let static_dir = base.0.join("public/vendor/oxwire");
+        for (name, bytes) in crate::assets::published_files() {
+            assert_eq!(tokio::fs::read(static_dir.join(name)).await?, bytes);
+        }
+        use sha2::{Digest as _, Sha384};
+        let native: std::collections::BTreeMap<String, String> = serde_json::from_str(include_str!(
+            "../../../conformance/native/page-effects/published.json"
+        ))?;
+        for (name, expected) in native {
+            let bytes = tokio::fs::read(static_dir.join(&name)).await?;
+            assert_eq!(format!("{:x}", Sha384::digest(bytes)), expected, "{name}");
+        }
+        let stale = static_dir.join("livewire.min.js");
+        tokio::fs::write(&stale, "stale").await?;
+        app.command("oxwire:publish-assets").await.assert_failed();
+        assert_eq!(tokio::fs::read(&stale).await?, b"stale");
+        app.command("oxwire:publish-assets --force")
+            .await
+            .assert_successful();
+        assert_eq!(
+            tokio::fs::read(&stale).await?,
+            include_bytes!("../assets/livewire/livewire.min.js")
+        );
 
         app.command("oxwire:stubs").await.assert_successful();
         app.command("oxwire:layout dashboard").await.assert_successful();

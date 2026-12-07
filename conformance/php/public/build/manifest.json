@@ -1,0 +1,4 @@
+{
+  "resources/page-effects.js": {"file": "page-effects.js", "src": "resources/page-effects.js", "isEntry": true},
+  "resources/page-effects.css": {"file": "page-effects.css", "src": "resources/page-effects.css", "isEntry": true}
+}

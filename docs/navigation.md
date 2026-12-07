@@ -13,17 +13,22 @@ a Livewire navigate redirect. Use `show_progress_bar` and
 `progress_bar_color` in [configuration](configuration.md) to change
 navigation feedback.
 
-PHP Livewire's `@persist('player')` emits an element with
-`x-persist="player"`. In Oxwire, write that wrapper
-directly. The `@persist` Blade directive is not registered.
+Use `@persist('player')` to keep a DOM node across navigations.
+The directive also requests client injection on component-free pages,
+even when automatic injection is disabled.
 
 ```blade
 <a href="/about" wire:navigate>About</a>
 
-<div x-persist="player">
+@persist('player')
     <audio controls src="/media/intro.ogg"></audio>
-</div>
+@endpersist
 ```
+
+Use `@oxwireVite(["resources/js/app.ts", "resources/css/app.css"])`
+instead of `@vite` to put `data-navigate-track="reload"` on Vite's
+scripts and stylesheets. The pinned Livewire client reloads when a
+tracked asset keeps its URL path but changes its query string.
 
 Put the same key on both pages, outside the component's morphing root.
 The client reuses the original DOM node. Do not put user-specific

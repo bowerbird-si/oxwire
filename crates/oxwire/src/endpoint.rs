@@ -866,31 +866,13 @@ async fn process_update(
         }
         session.forget("_flash.new");
     }
-    let mut components = responses
+    let components = responses
         .into_iter()
         .collect::<Option<Vec<_>>>()
         .ok_or_else(|| protocol(Error::Child))?;
-    let mut assets = render.budget.take_stream_assets()?;
-    for component in &mut components {
-        if let ComponentResponse::Updated { effects, .. } = component {
-            if let Some(html) = &mut effects.html {
-                render.budget.drain_assets(html, &mut assets)?;
-            }
-            if let Some(fragments) = effects
-                .extra
-                .get_mut("islandFragments")
-                .and_then(Value::as_array_mut)
-            {
-                for fragment in fragments {
-                    if let Value::String(html) = fragment {
-                        render.budget.drain_assets(html, &mut assets)?;
-                    }
-                }
-            }
-        }
-    }
-    // serde_json's ordered map preserves the order in which the assets were
-    // encountered in the rendered HTML. Livewire uses [] when it has none.
+    let assets = render.budget.take_assets()?;
+    // The ordered map follows component dehydrate order. Livewire uses []
+    // when it has no assets.
     let assets = if assets.is_empty() {
         Value::Array(Vec::new())
     } else {

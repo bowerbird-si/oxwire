@@ -12,6 +12,7 @@ The dotted names below describe fields, not environment variable names.
 | --- | --- | --- |
 | `oxwire.path` | `"/oxwire"` | Default update, upload, preview and component module endpoint prefix. |
 | `oxwire.update_uri` | `None` | Update route override, for example `/{tenant}/actions`. |
+| `oxwire.script_tag_attributes` | Empty | Additional data attributes and safe script metadata. |
 | `oxwire.script_uri` | `None` | Literal path for the pinned Livewire JavaScript, for example `/assets/wire.js`. |
 | `oxwire.view_path` | `"oxwire"` | Default component view prefix. |
 | `oxwire.component_locations` | `resources/views/components`, `resources/views/livewire` | Ordered roots for the view-first component catalogue. |

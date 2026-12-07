@@ -1997,7 +1997,7 @@ fn blade_effect_keys_follow_template_sites_not_rendered_bodies() -> TestResult {
                     format!("<script>first({count})</script>"),
                     "<script>same()</script>".into(),
                     "<script>same()</script>".into(),
-                    format!("<script>explicit({count})</script>"),
+                    "<script>duplicate()</script>".into(),
                 ]
             );
             let explicit = "key-a7937b64b8caa58f03721bb6bacf5c78cb235febe0e70b1b84cd99541461a08e";
@@ -2293,7 +2293,7 @@ impl NamespaceChild {
 }
 
 #[test]
-fn namespace_tags_share_props_slots_keys_and_model_binding_and_finalize_document_order() -> TestResult {
+fn namespace_tags_share_props_slots_keys_and_model_binding_and_finalize_in_dehydrate_order() -> TestResult {
     oxwire::test::run(async {
         let router = router(None, false, false).await?;
         let router = &router;
@@ -2313,7 +2313,7 @@ fn namespace_tags_share_props_slots_keys_and_model_binding_and_finalize_document
                     .unwrap_or_else(|| panic!("missing asset-{part}"))
             };
             assert!(
-                asset_at("first") < asset_at("child") && asset_at("child") < asset_at("last"),
+                asset_at("child") < asset_at("first") && asset_at("first") < asset_at("last"),
                 "{html}"
             );
             assert_eq!(html.matches(r#"name="asset-child""#).count(), 1);

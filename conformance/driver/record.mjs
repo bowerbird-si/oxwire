@@ -132,7 +132,10 @@ async function fixturePage(bundle, inspect) {
     assert.equal(new URL(response.url()).origin, base.origin, 'fixture navigated to a different origin');
     assert.equal(response.status(), 200, `${scenario.id} (${bundle}): initial page`);
     if (scenario.cacheHeaders) assertCacheHeaders(await response.allHeaders());
-    const markup = initialMarkup(await response.text(), scenario.id);
+    const region = initialMarkup(await response.text(), scenario.id);
+    // Blade's synthetic @extends wrapper adds padding around the only slot.
+    // Keep component HTML and every update byte intact.
+    const markup = scenario.pageEffects ? region.trim() : region;
     assert.ok(protocolMarkup(markup).components.some(component => component.snapshot), 'initial snapshot missing');
     const script = page.locator('script[src][data-update-uri]');
     if (scenario.customUpdate) {
@@ -167,6 +170,29 @@ async function fixturePage(bundle, inspect) {
       }
     }
     await page.waitForFunction(() => window.Livewire?.all().length > 0);
+    if (scenario.pageEffects) {
+      assert.equal(response.headers()['x-fixture-page'], 'mutated');
+      assert.equal(await script.getAttribute('data-fixture-script'), 'fixture');
+      assert.ok(await script.evaluate(el => el.hasAttribute('data-no-progress-bar')));
+      assert.equal(await script.evaluate(el => el.nonce), 'fixture-page-effects');
+      assert.equal(await page.locator('style[data-livewire-style]').evaluate(el => el.nonce), 'fixture-page-effects');
+      for (const selector of [
+        'script[src$="/build/page-effects.js"]', 'link[rel="stylesheet"][href$="/build/page-effects.css"]',
+      ]) assert.equal(await page.locator(selector).getAttribute('data-navigate-track'), 'reload');
+      const observed = await page.locator('#client-expressions').evaluate(el => {
+        const id = el.closest('[wire\\:id]').getAttribute('wire:id');
+        return [el.dataset.lookup === `window.Livewire.find('${id}')`,
+          el.dataset.binding === `window.Livewire.find('${id}').entangle('message').live`];
+      });
+      assert.deepEqual(observed, [true, true]);
+      const styles = await page.locator('head style[id]').evaluateAll(els => els.map(el => el.id));
+      assert.deepEqual(styles, ['loop-asset', 'ordinary-asset']);
+      const next = await page.request.get(new URL('/page-effects-next?bundle=' + bundle, base).href);
+      assert.equal(next.status(), 200);
+      const html = await next.text();
+      assert.match(html, /<html>\s*<!-- Livewire Styles -->|<html>\s*<style/);
+      assert.match(html, /<script[^>]+data-update-uri=/);
+    }
     const idle = async expected => {
       const deadline = performance.now() + 10_000;
       do {
@@ -393,6 +419,28 @@ async function record(bundle) {
         await page.evaluate(({ name, filename }) => new Promise(resolve => {
           window.Livewire.first().$removeUpload(name, filename, resolve);
         }), { name: step.removeUpload, filename: dispatched.params.tmpFilenames[0] });
+      } else if ('entangle' in step) {
+        await page.evaluate(() => {
+          const host = document.querySelector('#client-expressions');
+          const node = document.createElement('div');
+          node.setAttribute('x-data', `{ value: ${host.dataset.binding} }`);
+          const input = document.createElement('input');
+          input.id = 'entangled';
+          input.setAttribute('x-model', 'value');
+          node.append(input);
+          host.append(node);
+        });
+        const input = page.locator('#entangled');
+        await page.waitForFunction(() => document.querySelector('#entangled')?.value === 'Second');
+        await input.fill(step.entangle);
+      } else if (step.navigatePersist) {
+        await idle();
+        await page.evaluate(() => { window.fixturePersisted = document.querySelector('#persisted'); });
+        await page.locator('#navigate-effects').click();
+        await page.waitForURL(url => url.pathname === '/page-effects-next');
+        await page.waitForFunction(() => document.querySelector('h1')?.textContent === 'Next page');
+        assert.equal(await page.locator('#persisted').innerText(), 'Original node');
+        assert.ok(await page.evaluate(() => document.querySelector('#persisted') === window.fixturePersisted));
       } else if ('scroll' in step) {
         await page.locator(step.scroll).scrollIntoViewIfNeeded();
       } else if ('click' in step) {

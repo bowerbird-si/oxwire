@@ -77,7 +77,11 @@ and change any remaining former `$this->x` accesses to `this.x`.
 | `{{ $this->total }}` | `{{ this.total }}` |
 | `@livewireStyles` and `@livewireScripts` | `@oxwireStyles` and `@oxwireScripts`, or auto-injection |
 | `@livewireScriptConfig` | `@oxwireScriptConfig` for a bundle you load and start yourself |
-| `@persist('player') … @endpersist` | `<div x-persist="player">…</div>` |
+| `@persist('player') … @endpersist` | Unchanged |
+| `@this`, `@teleport('body') … @endteleport` | Unchanged |
+| `@entangle($attributes->wire('model'))` | `@entangle(attributes, 'model')` |
+| `@vite([...])` with Livewire navigation tracking | `@oxwireVite([...])` |
+| `php artisan livewire:publish --assets` | `oxwire:publish-assets` |
 | `wire:click="increment"`, `wire:model="title"`, `$wire.increment()` | Unchanged |
 
 ## Move the rest of the server behavior

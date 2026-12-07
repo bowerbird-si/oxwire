@@ -282,3 +282,24 @@ checks the pinned client's recovery from a late error. It checks the response
 headers, delivered frames, final envelope (or its absence), and exact status
 for oversized frames and downloads under each backend's policy. Error bodies
 and the large payloads used for the limits are not saved.
+
+## Pages and asset effects
+
+The `page-effects` case checks selected layout data and a Blade inheritance
+section, the initial response mutator, teleport, tracked Vite output,
+explicit nonce and tag attributes, repeated script and asset sites, and a
+component-free navigation destination with forced asset injection. Both
+bundles render the same client expressions. The standard bundle also
+evaluates the captured script and sends an Alpine entanglement update.
+
+```sh
+PHP_BIN=php8.4 node conformance/driver/record-php.mjs conformance/fixtures/page-effects.json page-effects
+node conformance/driver/record-rust.mjs /tmp/oxwire-rust-page-effects.json target/debug/examples/counter page-effects
+node conformance/driver/compare.mjs conformance/fixtures/page-effects.json /tmp/oxwire-rust-page-effects.json
+php8.4 conformance/php/page-assets-oracle.php > /tmp/oxwire-published.json
+cmp conformance/native/page-effects/published.json /tmp/oxwire-published.json
+```
+
+The publishing oracle runs Livewire's publish command into an isolated
+directory and records only digests. The Rust test checks publication
+against those digests, including stale-file refusal and forced replacement.

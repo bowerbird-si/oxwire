@@ -556,6 +556,14 @@ impl ServiceProvider for OxwireServiceProvider {
 
     async fn boot(&self, app: &Container) -> Result<()> {
         let runtime = app.resolve::<Arc<Runtime>>().await?;
+        if runtime
+            .config
+            .script_tag_attributes
+            .iter()
+            .any(|(name, value)| !crate::assets::valid_script_attribute(name, value))
+        {
+            return Err(laravel::Error::msg("invalid Oxwire script tag attribute"));
+        }
         if !crate::config::valid_endpoint(&runtime.config.update_path(), true) {
             return Err(laravel::abort_with(
                 500,

@@ -27,16 +27,18 @@ use oxblade::{
 };
 use oxblade_laravel::BladeExtensions;
 
+mod directives;
 mod inline;
 pub use inline::render_hook_view;
+
 use rand::distr::{Alphanumeric, SampleString as _};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use crate::{
     ChildDescriptor, ChildHint, Component, Cx, Effects, Error, Lifecycle, Memo, OxwireConfig, ParentLink,
     Result,
-    assets::{self, Scripts},
-    blade_effects::{self, Capture, Captures, EffectsBuffer, Kind},
+    assets::{self, ScriptOptions, Scripts},
+    blade_effects::{Capture, Captures, EffectsBuffer, Kind},
     component::{Instance, Props, Registration, protocol},
     computed::{ComputedState, RenderValues},
     escape_attribute,
@@ -48,6 +50,25 @@ use crate::{
 };
 
 tokio::task_local! { static FRAME: RefCell<Frame>; }
+
+/// Force client injection into this request's successful full HTML document.
+///
+/// This overrides `inject_assets = false` but respects explicit asset directives.
+///
+/// ```no_run
+/// # fn dashboard() -> oxwire::Result<oxwire::PageView> {
+/// oxwire::force_assets()?;
+/// Ok(oxwire::view("dashboard", ()))
+/// # }
+/// ```
+pub fn force_assets() -> Result<()> {
+    if crate::runtime::in_lifecycle() {
+        return Err(laravel::abort_with(500, "only Oxwire web pages can force assets"));
+    }
+    FRAME
+        .try_with(|frame| frame.borrow().budget.force_assets.store(true, Ordering::Relaxed))
+        .map_err(|_| laravel::abort_with(500, "Oxwire assets require its web middleware"))
+}
 
 /// Return a Blade page that embeds Oxwire tags.
 ///
@@ -394,7 +415,10 @@ impl Middleware for PageRender {
         }
         frame.check_update_url()?;
         let document = response.extensions_mut().remove::<Document>();
-        if document.is_none() && (frame.captures.is_empty() || !is_html_page(&response)) {
+        if document.is_none()
+            && ((frame.captures.is_empty() && !budget.force_assets.load(Ordering::Relaxed))
+                || !is_html_page(&response))
+        {
             return Ok(response);
         }
         if response.headers().contains_key(header::CONTENT_ENCODING) {
@@ -424,20 +448,12 @@ impl Middleware for PageRender {
                 }
                 inline::page(runtime, budget, parts, &memo, document, frame)
             } else {
-                let data = to_bytes(body, runtime.config.max_output_bytes)
-                    .await
-                    .map_err(|_| protocol(Error::Limit))?;
-                let mut html = String::from_utf8(data.to_vec()).map_err(|_| laravel::abort(500))?;
-                budget.effects.stage(
-                    &budget.nonce,
-                    &mut html,
-                    std::mem::take(&mut frame.captures),
-                    None,
-                )?;
-                Ok((html, frame, false))
+                let html = read_html(body, runtime.config.max_output_bytes).await?;
+                budget.effects.stage(std::mem::take(&mut frame.captures), None)?;
+                Ok((html, frame, false, None))
             };
             let history_cache = &budget.disable_history_cache;
-            let (mut html, frame, rendered_component) = match rendered {
+            let (html, frame, rendered_component, mutator) = match rendered {
                 Err(error) if error.downcast_ref::<MountRedirect>().is_some() => {
                     let target = &error
                         .downcast_ref::<MountRedirect>()
@@ -453,48 +469,65 @@ impl Middleware for PageRender {
                 }
                 result => result?,
             };
-            let mut page_assets = Map::new();
-            budget.drain_assets(&mut html, &mut page_assets)?;
-            if let Some(head) = closing_tag(&html, "</head>") {
-                let markup = page_assets.values().filter_map(Value::as_str).collect::<String>();
-                html.insert_str(head, &markup);
-            }
-            if runtime.config.inject_assets && rendered_component && closing_tag(&html, "</html>").is_some() {
-                if !frame.styles
-                    && let Some(index) = closing_tag(&html, "</head>")
-                {
-                    html.insert_str(index, &assets::styles(&runtime.config));
-                }
-                if !frame.scripts
-                    && let Some(index) = closing_tag(&html, "</body>")
-                {
-                    html.insert_str(
-                        index,
-                        &assets::scripts(
-                            &runtime.config,
-                            &memo.origin,
-                            frame.update_path()?,
-                            &frame.token,
-                            Scripts::Tag,
-                        ),
-                    );
-                }
-            }
-            if let Some(head) = closing_tag(&html, "</head>") {
-                let links = budget
-                    .take_modules()?
-                    .into_iter()
-                    .map(|(name, hash)| {
-                        crate::modules::preload(&runtime.config.path, &memo.origin, &name, hash)
-                    })
-                    .collect::<String>();
-                html.insert_str(head, &links);
-            }
+            let page_assets = budget.take_assets()?;
             if html.len() > runtime.config.max_output_bytes {
                 return Err(protocol(Error::Limit));
             }
             head.headers.remove(header::CONTENT_LENGTH);
             head.headers.remove(header::ETAG);
+            let mut html = html;
+            if let Some(mutate) = mutator {
+                let mut response =
+                    Response::from_http(axum::http::Response::from_parts(head, Body::from(html)));
+                mutate(&mut response);
+                if !is_html_page(&response) || response.headers().contains_key(header::CONTENT_ENCODING) {
+                    if history_cache.load(Ordering::Relaxed) {
+                        cache_headers(&mut response);
+                    }
+                    return Ok(response);
+                }
+                let (modified, body) = response.into_http().into_parts();
+                head = modified;
+                html = read_html(body, runtime.config.max_output_bytes).await?;
+            }
+            if is_html(&head.headers, head.status)
+                && let Some(end) = closing_tag(&html, "</html>")
+            {
+                let mut head_markup = page_assets.values().filter_map(Value::as_str).collect::<String>();
+                let mut body_markup = String::new();
+                let inject_client = budget.force_assets.load(Ordering::Relaxed)
+                    || (runtime.config.inject_assets && rendered_component);
+                if inject_client {
+                    if !frame.styles {
+                        head_markup.push_str(&assets::styles(&runtime.config));
+                    }
+                    if !frame.scripts {
+                        body_markup = assets::scripts(
+                            &runtime.config,
+                            &memo.origin,
+                            frame.update_path()?,
+                            &frame.token,
+                            Scripts::Tag,
+                        );
+                    }
+                }
+                for (name, hash) in budget.take_modules()? {
+                    head_markup.push_str(&crate::modules::preload(
+                        &runtime.config.path,
+                        &memo.origin,
+                        &name,
+                        hash,
+                    ));
+                }
+                if !head_markup.is_empty() || !body_markup.is_empty() {
+                    inject_markup(&mut html, end, &head_markup, &body_markup);
+                    head.headers.remove(header::CONTENT_LENGTH);
+                    head.headers.remove(header::ETAG);
+                }
+                if html.len() > runtime.config.max_output_bytes {
+                    return Err(protocol(Error::Limit));
+                }
+            }
             let mut response = Response::from_http(axum::http::Response::from_parts(head, Body::from(html)));
             if history_cache.load(Ordering::Relaxed) {
                 cache_headers(&mut response);
@@ -558,9 +591,12 @@ pub(crate) fn restore_locale(locale: &str) -> Result<()> {
 }
 
 fn is_html_page(response: &Response) -> bool {
-    response.status() == StatusCode::OK
-        && response
-            .headers()
+    is_html(response.headers(), response.status())
+}
+
+fn is_html(headers: &header::HeaderMap, status: StatusCode) -> bool {
+    status == StatusCode::OK
+        && headers
             .get(header::CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
             .is_some_and(|s| {
@@ -568,6 +604,47 @@ fn is_html_page(response: &Response) -> bool {
                     .next()
                     .is_some_and(|p| p.trim().eq_ignore_ascii_case("text/html"))
             })
+}
+
+async fn read_html(body: Body, max: usize) -> Result<String> {
+    let data = to_bytes(body, max).await.map_err(|_| protocol(Error::Limit))?;
+    String::from_utf8(data.to_vec()).map_err(|_| laravel::abort(500))
+}
+
+fn inject_markup(html: &mut String, end: usize, head_markup: &str, body_markup: &str) {
+    if let (Some(head), Some(body)) = (closing_tag(html, "</head>"), closing_tag(html, "</body>"))
+        && head < body
+    {
+        html.insert_str(body, body_markup);
+        html.insert_str(head, head_markup);
+    } else {
+        // With an omitted head/body, Livewire wraps the document content
+        // instead. Scan past quoted attributes before inserting into <html>.
+        let open = html[..end].to_ascii_lowercase().find("<html").and_then(|start| {
+            let tail = &html[start + 5..end];
+            if !tail
+                .as_bytes()
+                .first()
+                .is_some_and(|b| b.is_ascii_whitespace() || *b == b'>')
+            {
+                return None;
+            }
+            let mut quote = None;
+            for (offset, b) in tail.bytes().enumerate() {
+                match (quote, b) {
+                    (None, b'>') => return Some(start + 6 + offset),
+                    (None, b'\'' | b'"') => quote = Some(b),
+                    (Some(q), b) if q == b => quote = None,
+                    _ => {}
+                }
+            }
+            None
+        });
+        if let Some(open) = open {
+            html.insert_str(end, body_markup);
+            html.insert_str(open, head_markup);
+        }
+    }
 }
 
 fn closing_tag(html: &str, tag: &str) -> Option<usize> {
@@ -620,8 +697,8 @@ impl PageFacts {
 
 pub(crate) struct Budget {
     nonce: String,
-    stream_assets: std::sync::Mutex<Props>,
     effects: EffectsBuffer,
+    force_assets: AtomicBool,
     modules: std::sync::Mutex<BTreeMap<String, u32>>,
     count: AtomicUsize,
     pub(crate) disable_history_cache: AtomicBool,
@@ -641,8 +718,8 @@ impl Budget {
     pub(crate) fn new(config: &OxwireConfig) -> Self {
         Self {
             nonce: random_id(32),
-            stream_assets: Default::default(),
             effects: EffectsBuffer::default(),
+            force_assets: AtomicBool::new(false),
             limit: config.max_mounts,
             max_output: config.max_output_bytes,
             count: AtomicUsize::new(0),
@@ -675,24 +752,8 @@ impl Budget {
         Ok(std::mem::take(&mut *modules))
     }
 
-    pub(crate) fn drain_assets(&self, html: &mut String, output: &mut Map<String, Value>) -> Result<()> {
-        self.effects.drain(&self.nonce, html, output)?;
-        Ok(())
-    }
-
-    fn keep_stream_assets(&self, html: &mut String) -> Result<()> {
-        let mut assets = self
-            .stream_assets
-            .lock()
-            .map_err(|_| protocol(Error::Dehydrate))?;
-        self.drain_assets(html, &mut assets)
-    }
-
-    pub(crate) fn take_stream_assets(&self) -> Result<Props> {
-        self.stream_assets
-            .lock()
-            .map(|mut assets| std::mem::take(&mut *assets))
-            .map_err(|_| protocol(Error::Dehydrate))
+    pub(crate) fn take_assets(&self) -> Result<Props> {
+        self.effects.take_assets().map_err(Into::into)
     }
 
     pub(crate) fn take_seed(&self, id: &str) -> Result<Option<ChildSeed>> {
@@ -753,6 +814,7 @@ struct Frame {
     security_request: Option<Parts>,
     layout_slots: Option<LayoutSlots>,
     computed: Option<RenderValues>,
+    binding: Option<directives::BindingPolicy>,
     islands: crate::islands::Inline,
     island_cx: Option<Box<Cx>>,
     checking_island: bool,
@@ -786,6 +848,7 @@ impl Frame {
             security_request: None,
             layout_slots: None,
             computed: None,
+            binding: None,
             islands: Default::default(),
             island_cx: None,
             checking_island: false,
@@ -1266,6 +1329,7 @@ fn try_extensions(
             })
             .unwrap_or_else(|_| source.to_owned())
     });
+    builder = directives::register(builder)?;
     builder = crate::islands::register(builder)?.directive_fn("oxwireSelectedRegion", |_, _, cx| {
         inline::selected_region(cx.request())
     })?;
@@ -1473,28 +1537,38 @@ fn try_extensions(
                 context.request(),
             )?)
         })?
-        .directive_fn("oxwireStyles", move |_, output, _| {
+        .directive_fn("oxwireStyles", move |args, output, _| {
+            let options = parse_script_options(args, false)?;
+
             FRAME
                 .try_with(|frame| {
                     let mut frame = frame.borrow_mut();
                     if frame.page && !std::mem::replace(&mut frame.styles, true) {
-                        output.raw(&assets::styles(&style_options))?;
+                        output.raw(&assets::styles_with_nonce(&style_options, options.nonce))?;
                     }
                     Ok(())
                 })
                 .map_err(|_| blade_error("Oxwire assets must render inside the web middleware"))?
         })?
-        .directive_fn("oxwireScripts", move |_, output, _| {
-            output.raw(&script_directive(&script_options, Scripts::Tag)?)
+        .directive_fn("oxwireScripts", move |args, output, _| {
+            output.raw(&script_directive(
+                &script_options,
+                Scripts::Tag,
+                parse_script_options(args, true)?,
+            )?)
         })?
-        .directive_fn("oxwireScriptConfig", move |_, output, _| {
-            output.raw(&script_directive(&script_config_options, Scripts::Config)?)
+        .directive_fn("oxwireScriptConfig", move |args, output, _| {
+            output.raw(&script_directive(
+                &script_config_options,
+                Scripts::Config,
+                parse_script_options(args, false)?,
+            )?)
         })?
-        .block_directive_fn_lazy("script", "endscript", |args, body, out, context| {
-            out.raw(&capture(Kind::Script, args, body, context)?)
+        .block_directive_fn_lazy("script", "endscript", |args, body, _, context| {
+            capture(Kind::Script, args, body, context)
         })?
-        .block_directive_fn_lazy("assets", "endassets", |args, body, out, context| {
-            out.raw(&capture(Kind::Asset, args, body, context)?)
+        .block_directive_fn_lazy("assets", "endassets", |args, body, _, context| {
+            capture(Kind::Asset, args, body, context)
         })
 }
 
@@ -1503,7 +1577,7 @@ fn capture(
     args: DirectiveArgs<'_, '_>,
     body: oxblade::extend::Body<'_>,
     context: &DirectiveContext<'_, '_>,
-) -> oxblade::error::Result<String> {
+) -> oxblade::error::Result<()> {
     if crate::runtime::in_lifecycle() {
         return Err(blade_error(
             "Oxwire effects cannot render inside a lifecycle hook",
@@ -1544,23 +1618,60 @@ fn capture(
                     frame.budget.exceeded.store(true, Ordering::Relaxed);
                     blade_error("Oxwire request output limit exceeded")
                 })?;
-            let (id, marker) = frame.budget.effects.marker(&frame.budget.nonce);
             // The component memo scopes scripts to an instance. A site key
             // stays the same across instances so assets can be shared.
             let key = key.map_or_else(|| context.site().key().to_owned(), Capture::explicit_key);
-            frame.captures.insert(id, Capture::new(kind, key, html));
-            Ok(marker)
+            if matches!(kind, Kind::Script) || frame.budget.effects.claim_asset(&key)? {
+                frame.captures.push(Capture::new(kind, key, html));
+            }
+            Ok(())
         })
         .map_err(|_| blade_error("Oxwire effects must render in its web middleware"))?
 }
 
-fn script_directive(config: &OxwireConfig, mode: Scripts) -> oxblade::error::Result<String> {
+fn parse_script_options<'r>(
+    args: DirectiveArgs<'r, '_>,
+    script: bool,
+) -> oxblade::error::Result<ScriptOptions<'r>> {
+    let mut options = ScriptOptions::default();
+    let mut legacy_url = None;
+    for (name, value) in args.iter_labeled() {
+        let value = value
+            .as_str()
+            .ok_or_else(|| blade_error("Oxwire asset options must be text"))?;
+        match name {
+            Some("nonce") if options.nonce.is_none() => options.nonce = Some(value),
+            Some("url") if script && options.url.is_none() && assets::valid_script_url(value) => {
+                options.url = Some(value)
+            }
+            Some("asset_url") if script && legacy_url.is_none() && assets::valid_script_url(value) => {
+                legacy_url = Some(value)
+            }
+            _ => return Err(blade_error("invalid Oxwire asset directive option")),
+        }
+    }
+    options.url = options.url.or(legacy_url);
+    Ok(options)
+}
+
+fn script_directive(
+    config: &OxwireConfig,
+    mode: Scripts,
+    options: ScriptOptions<'_>,
+) -> oxblade::error::Result<String> {
     FRAME
         .try_with(|frame| {
             let mut frame = frame.borrow_mut();
             if frame.page && !std::mem::replace(&mut frame.scripts, true) {
                 let path = frame.update_path().map_err(|_| blade_error(NO_UPDATE_URL))?;
-                Ok(assets::scripts(config, &frame.origin, path, &frame.token, mode))
+                Ok(assets::scripts_with_options(
+                    config,
+                    &frame.origin,
+                    path,
+                    &frame.token,
+                    mode,
+                    &options,
+                ))
             } else {
                 Ok(String::new())
             }
@@ -1787,23 +1898,16 @@ impl Render<'_> {
             ..
         } = mounted;
         let lazy = placeholder.is_some();
-        let html = &mut view.html;
-        self.budget.effects.component(
-            &self.budget.nonce,
-            html,
-            view.captures,
-            &mut memo,
-            &mut cx.effects,
-        )?;
+        let html = &view.html;
+        self.budget
+            .effects
+            .component(view.captures, &mut memo, &mut cx.effects)?;
         children.replace_kids(&mut memo);
         finish_slots(&mut memo, &mut cx, children.fragments);
         let tag = root_tag(html).map_err(protocol)?.to_owned();
         let mut html = update_html(html, &memo.id, &memo.name).map_err(protocol)?;
         if view.ran_view {
-            let for_hook = blade_effects::clean(&self.budget.nonce, &html);
-            view.instance
-                .hook(Lifecycle::Rendered(&for_hook), &mut cx)
-                .await?;
+            view.instance.hook(Lifecycle::Rendered(&html), &mut cx).await?;
             html = generated_attributes(html, &memo)?;
         }
         dehydrate(registration, view.instance.as_mut(), &mut cx, &mut memo, !lazy).await?;
@@ -1857,18 +1961,13 @@ impl Render<'_> {
         memo: &mut Memo,
         mut children: inline::Children,
     ) -> Result<(Option<String>, Hints, Box<dyn Instance>)> {
-        self.budget.effects.component(
-            &self.budget.nonce,
-            &mut view.html,
-            view.captures,
-            memo,
-            &mut cx.effects,
-        )?;
+        self.budget
+            .effects
+            .component(view.captures, memo, &mut cx.effects)?;
         children.replace_kids(memo);
         finish_slots(memo, cx, children.fragments);
         let html = update_html(&view.html, &memo.id, &memo.name).map_err(protocol)?;
-        let for_hook = blade_effects::clean(&self.budget.nonce, &html);
-        view.instance.hook(Lifecycle::Rendered(&for_hook), cx).await?;
+        view.instance.hook(Lifecycle::Rendered(&html), cx).await?;
         let html = generated_attributes(html, memo)?;
         self.budget.charge(html.len())?;
         Ok((Some(html), children.hints, view.instance))
@@ -2085,6 +2184,7 @@ impl Render<'_> {
         frame.island_markup = markup;
         frame.attributes = attributes;
         frame.computed = Some(values);
+        frame.binding = Some(directives::BindingPolicy::new(registration, cx));
         frame.layout_slots = (cx.page_mount).then(LayoutSlots::new);
         self.park_island_cx(&mut frame, cx, memo, registration);
         let (rendered, mut frame) = render(&view, frame, memo);
@@ -2190,16 +2290,43 @@ fn component_markup(memo: &Memo, attributes: &AttributeBag) -> Result<LayoutSlot
     Ok(markup)
 }
 
-fn layout_view(options: &FullPage, config: &OxwireConfig, markup: String, slots: LayoutSlots) -> View {
-    let layout = options.layout.as_deref().unwrap_or(&config.component_layout);
-    let mut view = laravel::view::view(
-        layout,
-        json!({"title": options.title.as_deref().unwrap_or_default()}),
-    );
+fn layout_view(
+    options: &FullPage,
+    config: &OxwireConfig,
+    presentation: crate::component::PagePresentation,
+    markup: String,
+    slots: LayoutSlots,
+) -> Result<View> {
+    let layout = presentation
+        .layout
+        .or_else(|| options.layout.clone())
+        .unwrap_or_else(|| config.component_layout.clone());
+    let slot = presentation.slot.as_deref().unwrap_or(&options.slot);
+    let mut data = Props::new();
+    for layer in presentation.data {
+        let layer = serde_json::to_value(layer).map_err(|error| laravel::Error::new(500, error))?;
+        let Value::Object(layer) = layer else {
+            return Err(laravel::abort(500));
+        };
+        for (key, value) in layer {
+            data.entry(key).or_insert(value);
+        }
+    }
+    data.entry("title")
+        .or_insert_with(|| json!(options.title.as_deref().unwrap_or_default()));
+    let markup = Html::raw(markup.trim().to_owned());
+    if presentation.extends {
+        data.insert("oxwire_page_layout".into(), json!(layout));
+        data.insert("oxwire_page_section".into(), json!(slot));
+        return Ok(
+            laravel::view::view("oxwire-inline::page-section", data).with_html("oxwire_page_markup", markup)
+        );
+    }
+    let mut view = laravel::view::view(layout, data);
     for (name, content) in slots {
         view = view.with_html(name, Html::raw(content));
     }
-    view.with_html(options.slot.clone(), Html::raw(markup.trim().to_owned()))
+    Ok(view.with_html(slot, markup))
 }
 
 fn set_slots(memo: &mut Memo, slots: &LayoutSlots) {

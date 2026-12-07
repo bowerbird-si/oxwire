@@ -109,6 +109,14 @@ final class OracleServiceProvider extends ServiceProvider
         }
         Livewire::component('events', Events::class);
         Livewire::component('blade-effects', BladeEffects::class);
+        Livewire::component('page-effects', PageEffects::class);
+        if (getenv('OXWIRE_ORACLE_CASE') === 'page-effects') {
+            config([
+                'livewire.inject_assets' => false,
+                'livewire.navigate.show_progress_bar' => false,
+            ]);
+            Livewire::useScriptTagAttributes(['data-fixture-script' => 'fixture']);
+        }
         Livewire::component('layout-stack', LayoutStack::class);
         Livewire::component('islands-inline', IslandsInline::class);
         Livewire::component('nesting', Nesting::class);

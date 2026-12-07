@@ -14,7 +14,8 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   Replace `#[tokio::test]` and `#[laravel::test]` with plain `#[test]`
   and wrap the test body in `oxwire::test::run`.
 - **Breaking:** Exhaustive `OxwireConfig` literals must set `script_uri: None`
-  to keep the default asset route, or use `..Default::default()`.
+  and `script_tag_attributes: Default::default()` for the default asset behavior,
+  or use `..Default::default()`.
 
 - Evaluated mount maps and attribute spreads accept declared props only.
   Move forwarded HTML attributes, keys and mount directives onto the
@@ -22,6 +23,14 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   attributes admitted by the previous policy.
 
 ### Added
+
+- Select full-page layouts and sections with `RenderView`, pass layout-only
+  data, and mutate the initial response after the layout.
+- Render `@persist`, `@teleport`, `@entangle` and `@this`; track Vite tags
+  with `@oxwireVite` and export the pinned bundles with `oxwire:publish-assets`.
+- Evaluate captured script and asset blocks once per visit. Deliver the last
+  script body at a repeated site and the first asset body, in component
+  dehydrate order followed by ordinary view assets.
 
 - Resolve required segments in a custom update route from request-local defaults.
   Choose a custom path and middleware for the pinned client bundle.

@@ -1297,7 +1297,7 @@ the optional app-wide and component guards → child and parent descriptors (419
   locking and saves the session after every request, so overlapping requests can lose flash or session writes,
   as with Livewire on a non-locking session driver. The docs say so.
 - Within one request, child mounts, model loads and independent components run concurrently, bounded by the
-  caps above. Effects, `@script`, `@assets` and headers are finalized once, in document order.
+  caps above. Each effect body evaluates at its directive visit. Component assets finalize in dehydrate order, followed by ordinary view assets.
 - Replaying an older snapshot from the same session is possible in every binding mode. Actions must authorize
   the current principal and make one-shot side effects idempotent ([threat model](threat-model.md)).
 
@@ -1354,8 +1354,9 @@ Details:
 - A nonce authenticates a placeholder but doesn't bound fan-out, and the adapter gives each render a fresh
   output budget. So Oxwire enforces request-wide caps on child count, nesting depth, concurrent mounts and total
   output bytes.
-- `@script`, `@assets` and response headers are finalized once, after every child has rendered, in
-  document order.
+- `@script` and `@assets` evaluate at each visited site. Script delivery is last capture per
+  component and site, and asset delivery is first claim per request, in component dehydrate
+  order followed by ordinary view assets.
 
 For initial pages, the splice is discovery only when the controller returns `oxwire::view()` or uses
 an Oxwire full-page route. The final body uses the prepared tree and shared render state as described in

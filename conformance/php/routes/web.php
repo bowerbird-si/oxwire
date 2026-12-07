@@ -53,6 +53,14 @@ if (getenv('OXWIRE_ORACLE_CASE') === 'request-followups') {
     });
 }
 
+if (getenv('OXWIRE_ORACLE_CASE') === 'page-effects') {
+    Route::livewire('/page-effects', 'page-effects')->middleware(\OxwireOracle\PageEffectsBundle::class);
+    Route::get('/page-effects-next', static fn () => view('page-effects-next'))
+        ->middleware(\OxwireOracle\PageEffectsBundle::class);
+    Route::get('/build/page-effects.js', static fn () => response('/* fixture module */', 200, ['Content-Type' => 'text/javascript']));
+    Route::get('/build/page-effects.css', static fn () => response('/* fixture stylesheet */', 200, ['Content-Type' => 'text/css']));
+}
+
 Route::livewire('/page-context/{entry}/{amount}', 'page-context')
     ->middleware([
         \OxwireOracle\PageLocale::class,

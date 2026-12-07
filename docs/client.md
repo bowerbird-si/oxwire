@@ -6,8 +6,8 @@ Oxwire bundles both the standard and CSP builds from
 [livewire/livewire](https://github.com/livewire/livewire) under the MIT
 licence. Keep existing `wire:` markup, Alpine interactions and
 `$wire` calls when they target an implemented server feature.
-Livewire's PHP component classes and server-side Blade directives do
-not run on Oxwire.
+Livewire's PHP component classes do not run on Oxwire. The migration
+guide lists the supported Blade directives and their Rust equivalents.
 
 Use Livewire's own documentation for client syntax, modifiers and API
 details.
@@ -25,6 +25,23 @@ start the pinned bundle yourself, use `@oxwireScriptConfig` instead of
 `@oxwireScripts`. Do not start a second Livewire or Alpine instance.
 The script includes the update URI, module URL and CSRF token.
 Use `OxwireConfig::csp` to select the CSP build.
+
+Pass `nonce: "value"` to any of the three placement directives to
+override the framework nonce. `@oxwireScripts(url: "/assets/wire.js")`
+can point at a same-origin copy of the exact selected minified bundle.
+For manual ESM startup, supply Livewire's matching ESM build separately.
+The `oxwire:publish-assets` command copies the pinned classic bundles,
+manifest and notices to `public/vendor/oxwire` for static serving. No
+publish step is required for embedded delivery. Use `--force` when an
+upgrade replaces existing bundles.
+
+Use `@entangle('message')` or `@entangle('message').live` in a
+double-quoted Alpine expression. For a Blade attribute bag, use
+`@entangle(attributes, 'model')` to read `wire:model` or
+`wire:model.live`. Oxwire rejects ambiguous or non-writable bindings.
+`@this` resolves the current component's existing JavaScript proxy.
+Neither directive grants new access to server state. Use `@teleport('body')`
+and `@endteleport` to wrap content in Alpine's teleport template.
 
 The client being unchanged does not mean server parity is complete.
 See [migration differences](migrating-from-livewire.md#accepted-differences)

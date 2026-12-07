@@ -19,6 +19,14 @@ pub struct OxwireConfig {
     pub update_uri: Option<String>,
     /// Serve the pinned script at a custom literal path, e.g. `Some("/assets/wire.js".into())`.
     pub script_uri: Option<String>,
+    /// Additional script tag attributes, e.g. `data-navigate-once` or `defer`.
+    /// Only scalar data attributes and safe script metadata are accepted.
+    ///
+    /// ```
+    /// let mut config = oxwire::OxwireConfig::default();
+    /// config.script_tag_attributes.insert("defer".into(), serde_json::json!(true));
+    /// ```
+    pub script_tag_attributes: BTreeMap<String, serde_json::Value>,
     /// Dot-delimited prefix for component views, e.g. `"oxwire"`.
     pub view_path: String,
     /// Ordered view-first component roots, relative to the app base path unless absolute.
@@ -103,6 +111,7 @@ impl Default for OxwireConfig {
             path: "/oxwire".into(),
             update_uri: None,
             script_uri: None,
+            script_tag_attributes: BTreeMap::new(),
             view_path: "oxwire".into(),
             component_locations: ["resources/views/components", "resources/views/livewire"]
                 .into_iter()

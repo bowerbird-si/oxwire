@@ -31,6 +31,8 @@ mod modules;
 mod nesting;
 #[path = "counter-fixtures/page-context.rs"]
 mod page_context;
+#[path = "counter-fixtures/page-effects.rs"]
+mod page_effects;
 #[cfg(feature = "database-sqlite")]
 #[path = "counter-fixtures/pagination-fixture.rs"]
 mod pagination_fixture;
@@ -101,6 +103,7 @@ async fn serve() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let pagination = fixture.as_deref() == Ok("pagination");
     let request_followups = fixture.as_deref() == Ok("request-followups");
     let lifecycle = fixture.as_deref() == Ok("lifecycle");
+    let page_effects = fixture.as_deref() == Ok("page-effects");
     let app = Application::configure()
         .replace_env(Env::default())
         .with_env("APP_ENV", "production")
@@ -190,11 +193,18 @@ async fn serve() -> std::result::Result<(), Box<dyn std::error::Error>> {
             connection.max_connections = 1;
             config.database.default = "fixture".into();
             config.database.add_connection("fixture", connection);
-            if pagination {
+            if pagination || page_effects {
                 config.app.base_path = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/counter-app").into();
             }
             let oxwire = config.section_mut::<OxwireConfig>();
             oxwire.csp = csp;
+            if page_effects {
+                oxwire.inject_assets = false;
+                oxwire.show_progress_bar = false;
+                oxwire
+                    .script_tag_attributes
+                    .insert("data-fixture-script".into(), serde_json::json!("fixture"));
+            }
             if streaming {
                 oxwire.max_output_bytes = 65_536;
                 oxwire.max_download_bytes = 6;
@@ -247,6 +257,21 @@ async fn serve() -> std::result::Result<(), Box<dyn std::error::Error>> {
         })
         .with_routing(move |routing, _| {
             routing.web(move |routes| {
+                if page_effects {
+                    routes.get(
+                        "/page-effects",
+                        oxwire::page::<page_effects::PageEffects>().handler(),
+                    );
+                    routes.get("/page-effects-next", || async {
+                        oxwire::view("counter-fixture::page-effects-next", ())
+                    });
+                    routes.get("/build/page-effects.js", || async {
+                        Response::new("/* fixture module */").with_header("content-type", "text/javascript")
+                    });
+                    routes.get("/build/page-effects.css", || async {
+                        Response::new("/* fixture stylesheet */").with_header("content-type", "text/css")
+                    });
+                }
                 if request_followups {
                     routes.get("/{tenant}/request-followups", request_followups::page);
                 }

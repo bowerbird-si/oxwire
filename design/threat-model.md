@@ -35,6 +35,13 @@ release candidate.
   expressions.
 - **Availability.** Server CPU, memory and output for each request.
 
+Page directives are not an authorization surface. `@this` contains only the
+active component ID and resolves the existing client proxy. `@entangle`
+checks the declared write policy before writing a path into JavaScript.
+The update endpoint still verifies the snapshot and authorizes edits and
+actions. `@persist` keys and `@teleport` selectors are escaped as HTML
+attribute values. Their bodies are trusted templates, not raw client input.
+
 ## Trust boundaries
 
 | Boundary | What crosses it | Authority on the far side |

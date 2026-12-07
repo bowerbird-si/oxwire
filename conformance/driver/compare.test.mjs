@@ -26,6 +26,19 @@ test('both pinned browser recordings compare against themselves', () => {
   assert.notEqual(fixture.bundles.normal.assetSha384, fixture.bundles.csp.assetSha384);
 });
 
+test('page effects record actual entanglement and rejected writes', () => {
+  const page = JSON.parse(readFileSync(new URL('../fixtures/page-effects.json', import.meta.url)));
+  assert.deepEqual(compare(page, page), []);
+  assert.equal(page.bundles.normal.updates.length, 2);
+  assert.deepEqual(page.bundles.normal.updates[1].request.body.components[0].updates, {
+    message: 'Bound from Alpine',
+  });
+  assert.equal(page.bundles.csp.updates.length, 1);
+  for (const bundle of Object.values(page.bundles)) {
+    assert.deepEqual(bundle.negative, { 'locked-path': 419, 'unknown-property': 500 });
+  }
+});
+
 test('unwrap only snapshot data tuples, recursively', () => {
   assert.deepEqual(extractData([{ nested: [[null, { s: 'mdl', key: 42 }], [1, null]] }, { s: 'arr' }]),
     { nested: [null, [1, null]] });

@@ -32,10 +32,15 @@ pub(crate) enum RenderSource {
     Inline { identity: String, blade: String },
 }
 
+pub(crate) type PageResponse = std::sync::Arc<dyn Fn(&mut laravel::http::Response) + Send + Sync>;
+
 #[derive(Default)]
 pub(crate) struct PagePresentation {
     pub(crate) layout: Option<String>,
-    pub(crate) title: Option<String>,
+    pub(crate) data: Vec<laravel::view::ViewData>,
+    pub(crate) slot: Option<String>,
+    pub(crate) extends: bool,
+    pub(crate) response: Option<PageResponse>,
 }
 
 impl RenderView {
@@ -77,6 +82,65 @@ impl RenderView {
     /// ```
     pub fn layout(mut self, name: impl Into<String>) -> Self {
         self.presentation.layout = Some(name.into());
+        self.presentation.slot = Some("slot".into());
+        self.presentation.extends = false;
+        self
+    }
+
+    /// Supply data to the full-page layout only. Earlier layout data wins on duplicate keys.
+    ///
+    /// ```
+    /// let view = oxwire::RenderView::named("inbox").layout_data(serde_json::json!({"heading": "Mail"}));
+    /// ```
+    pub fn layout_data(mut self, data: impl laravel::view::IntoViewData) -> Self {
+        self.presentation.data.push(data.into_view_data());
+        self
+    }
+
+    /// Send the component markup to a different variable in a component layout.
+    ///
+    /// ```
+    /// let view = oxwire::RenderView::named("inbox").layout("layouts.app").slot("body");
+    /// ```
+    pub fn slot(mut self, name: impl Into<String>) -> Self {
+        self.presentation.slot = Some(name.into());
+        self
+    }
+
+    /// Use a Blade inheritance layout. The default section is `content`.
+    ///
+    /// ```
+    /// let view = oxwire::RenderView::named("inbox").extends("layouts.app").section("main");
+    /// ```
+    pub fn extends(mut self, name: impl Into<String>) -> Self {
+        self.presentation.layout = Some(name.into());
+        self.presentation.slot = Some("content".into());
+        self.presentation.extends = true;
+        self
+    }
+
+    /// Select a section in an inheritance layout.
+    ///
+    /// ```
+    /// let view = oxwire::RenderView::named("inbox").extends("layouts.app").section("main");
+    /// ```
+    pub fn section(self, name: impl Into<String>) -> Self {
+        self.slot(name)
+    }
+
+    /// Mutate the initial full-page response after the layout renders and before automatic asset injection.
+    ///
+    /// ```
+    /// use laravel::http::StatusCode;
+    /// let view = oxwire::RenderView::named("inbox").response(|response| {
+    ///     *response.status_mut() = StatusCode::CREATED;
+    /// });
+    /// ```
+    pub fn response(
+        mut self,
+        mutator: impl Fn(&mut laravel::http::Response) + Send + Sync + 'static,
+    ) -> Self {
+        self.presentation.response = Some(std::sync::Arc::new(mutator));
         self
     }
 
@@ -85,9 +149,8 @@ impl RenderView {
     /// ```
     /// let view = oxwire::RenderView::named("inbox").title("Inbox");
     /// ```
-    pub fn title(mut self, title: impl Into<String>) -> Self {
-        self.presentation.title = Some(title.into());
-        self
+    pub fn title(self, title: impl Into<String>) -> Self {
+        self.layout_data(serde_json::json!({"title": title.into()}))
     }
 
     /// Supply data to the selected view. Component fields and `with()` take precedence.

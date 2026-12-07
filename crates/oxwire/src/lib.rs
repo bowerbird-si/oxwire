@@ -162,7 +162,7 @@ pub use config::{BindMode, OxwireConfig};
 /// };
 /// ```
 pub use oxblade::engine::RECOMMENDED_WORK_LIMIT;
-pub use page::{Page, PageView, page, page_named, render_hook_view, view};
+pub use page::{Page, PageView, force_assets, page, page_named, render_hook_view, view};
 pub use pagination::{PaginationTheme, Paginators};
 pub use provider::OxwireServiceProvider;
 pub use routes::{BindingScope, PersistentMiddleware, PersistentPolicy};
