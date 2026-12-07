@@ -96,6 +96,10 @@ namespace {
         ['path_collapses_multiple_wildcards', '{"groups":[{"items":[{"id":7},{"id":8}]},{},{"items":[{"id":9}]}]}', 'assertJsonPath', ['path' => 'groups.*.items.*.id', 'value' => [7, 8, 9]]],
         ['path_projects_empty_list', '{"items":[]}', 'assertJsonPath', ['path' => 'items.*.id', 'value' => []]],
         ['path_missing_defaults_to_null', '{"items":[{"id":7}]}', 'assertJsonPath', ['path' => 'items.00.id', 'value' => null]],
+        ['path_first_rejects_scalar', '{"key":42}', 'assertJsonPath', ['path' => 'key.{first}', 'value' => null]],
+        ['path_last_rejects_scalar', '{"key":42}', 'assertJsonPath', ['path' => 'key.{last}', 'value' => null]],
+        ['path_projection_propagates_invalid_selector', '{"items":[42]}', 'assertJsonPath', ['path' => 'items.*.{first}.*', 'value' => []]],
+        ['path_first_on_empty_list_defaults_to_null', '{"items":[]}', 'assertJsonPath', ['path' => 'items.{first}', 'value' => null]],
         ['exact_empty_structure_accepts_empty_list', '[]', 'assertExactJsonStructure', []],
         ['exact_empty_structure_accepts_empty_object', '{}', 'assertExactJsonStructure', []],
         ['exact_empty_structure_rejects_list_with_entry', '[42]', 'assertExactJsonStructure', []],
@@ -103,6 +107,8 @@ namespace {
         ['exact_structure_accepts_list_with_expected_index', '[42]', 'assertExactJsonStructure', [0]],
         ['exact_structure_rejects_additional_index', '[42,43]', 'assertExactJsonStructure', [0]],
         ['exact_structure_checks_wildcard_children', '{"items":[{"id":7,"extra":true}]}', 'assertExactJsonStructure', ['items' => ['*' => ['id']]]],
+        ['exact_structure_allows_extra_keys_with_sole_literal_star', '{"*":1,"other":2}', 'assertExactJsonStructure', ['*']],
+        ['exact_structure_requires_sole_literal_star', '{"other":2}', 'assertExactJsonStructure', ['*']],
     ];
 
     // Reversing the pair exposes comparisons that tie incorrectly (or fail
@@ -162,7 +168,7 @@ namespace {
             $args = $method === 'assertJsonPath' ? [$expected['path'], $expected['value']] : [$expected];
             $response->{$method}(...$args);
             $passed = true;
-        } catch (\PHPUnit\Framework\ExpectationFailedException) {
+        } catch (\PHPUnit\Framework\ExpectationFailedException | \InvalidArgumentException) {
             $passed = false;
         }
         $observed[$name] = compact('body', 'method', 'expected', 'passed');

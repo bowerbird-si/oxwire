@@ -100,6 +100,16 @@ impl Response {
         }
     }
 
+    #[track_caller]
+    fn json_path<'a>(&self, json: &'a Value, path: &str) -> Cow<'a, Value> {
+        match json_path(json, path) {
+            Ok(value) => value,
+            Err(selector) => self.fail(format_args!(
+                "JSON path {path:?}: selector {selector} requires an array or object"
+            )),
+        }
+    }
+
     /// Read a value saved in the web session, e.g. `response.session("cart.0.id")`.
     pub fn session(&self, path: &str) -> Option<&Value> {
         at(self.session.as_ref()?, path)
@@ -222,48 +232,45 @@ fn json_member<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
     }
 }
 
-fn json_path<'a>(value: &'a Value, path: &str) -> Cow<'a, Value> {
-    fn lookup<'a>(mut value: &'a Value, mut path: &[&str]) -> Cow<'a, Value> {
+fn json_path<'a, 'p>(value: &'a Value, path: &'p str) -> Result<Cow<'a, Value>, &'p str> {
+    fn lookup<'a, 'p>(mut value: &'a Value, mut path: &[&'p str]) -> Result<Cow<'a, Value>, &'p str> {
         while let Some((&segment, rest)) = path.split_first() {
             if segment == "*" {
                 let children: Box<dyn Iterator<Item = &Value>> = match value {
                     Value::Array(values) => Box::new(values.iter()),
                     Value::Object(values) => Box::new(values.values()),
-                    _ => return Cow::Borrowed(&Value::Null),
+                    _ => return Ok(Cow::Borrowed(&Value::Null)),
                 };
-                let project = |child| lookup(child, rest).into_owned();
-                let results = if rest.contains(&"*") {
-                    // Laravel collapses projections if another wildcard follows.
-                    children
-                        .map(project)
-                        .filter_map(|value| match value {
-                            Value::Array(values) => Some(values),
-                            _ => None,
-                        })
-                        .flatten()
-                        .collect()
-                } else {
-                    children.map(project).collect()
-                };
-                return Cow::Owned(Value::Array(results));
+                // Laravel collapses projections if another wildcard follows.
+                let collapse = rest.contains(&"*");
+                let mut results = Vec::new();
+                for child in children {
+                    let projected = lookup(child, rest)?.into_owned();
+                    if !collapse {
+                        results.push(projected);
+                    } else if let Value::Array(values) = projected {
+                        results.extend(values);
+                    }
+                }
+                return Ok(Cow::Owned(Value::Array(results)));
             }
             let member = match (segment, value) {
                 ("{first}", Value::Array(values)) => values.first(),
                 ("{last}", Value::Array(values)) => values.last(),
                 ("{first}", Value::Object(values)) => values.values().next(),
                 ("{last}", Value::Object(values)) => values.values().next_back(),
-                ("{first}" | "{last}", _) => None,
+                ("{first}" | "{last}", _) => return Err(segment),
                 (r"\*", _) => json_member(value, "*"),
                 (r"\{first}", _) => json_member(value, "{first}"),
                 (r"\{last}", _) => json_member(value, "{last}"),
                 _ => json_member(value, segment),
             };
             let Some(member) = member else {
-                return Cow::Borrowed(&Value::Null);
+                return Ok(Cow::Borrowed(&Value::Null));
             };
             (value, path) = (member, rest);
         }
-        Cow::Borrowed(value)
+        Ok(Cow::Borrowed(value))
     }
 
     lookup(value, &path.split('.').collect::<Vec<_>>())
@@ -333,8 +340,9 @@ fn structure(actual: &Value, expected: &Value, exact: bool) -> bool {
         let Some(count) = json_count(actual) else {
             return false;
         };
-        // A sole wildcard describes every child, not a literal key in the parent.
-        if !matches!(keys.as_slice(), [(key, nested)] if wildcard(key, nested)) {
+        // Laravel skips the exact key comparison for a sole star. Below, only
+        // a star with a nested structure is a wildcard.
+        if !matches!(keys.as_slice(), [(key, _)] if key == "*") {
             let names: HashSet<_> = keys.iter().map(|(key, _)| key.as_str()).collect();
             if count != keys.len()
                 || count != names.len()
@@ -479,13 +487,13 @@ impl<T: Component> Testable<T> {
         /// Assert a JSON array or object's size at a path, e.g. `.assert_json_count_at("items", 2)`.
         fn assert_json_count_at(path: &str, count: usize) |r| {
             let json = r.json();
-            let actual = json_path(&json, path);
+            let actual = r.json_path(&json, path);
             verify!(r, json_count(&actual) == Some(count), "JSON path {path:?}: expected {count} entries, observed {}", brief(actual));
         };
         /// Assert a value at a dot path, e.g. `.assert_json_path("items.0.id", 42)`.
         fn assert_json_path(path: &str, expected: impl Serialize) |r| {
             let json = r.json();
-            r.expect_value("JSON path", path, Some(&json_path(&json, path)), expected);
+            r.expect_value("JSON path", path, Some(&r.json_path(&json, path)), expected);
         };
         /// Assert a path is absent, e.g. `.assert_json_missing_path("items.*.secret")`.
         fn assert_json_missing_path(path: &str) |r| {
@@ -649,7 +657,7 @@ impl<T: Component> Testable<T> {
     ) -> &mut Self {
         let response = self.response();
         let json = response.json();
-        let value = json_path(&json, path);
+        let value = response.json_path(&json, path);
         verify!(
             response,
             satisfies(Some(&value), check),

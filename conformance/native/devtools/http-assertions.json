@@ -358,6 +358,42 @@
         },
         "passed": true
     },
+    "path_first_rejects_scalar": {
+        "body": "{\"key\":42}",
+        "method": "assertJsonPath",
+        "expected": {
+            "path": "key.{first}",
+            "value": null
+        },
+        "passed": false
+    },
+    "path_last_rejects_scalar": {
+        "body": "{\"key\":42}",
+        "method": "assertJsonPath",
+        "expected": {
+            "path": "key.{last}",
+            "value": null
+        },
+        "passed": false
+    },
+    "path_projection_propagates_invalid_selector": {
+        "body": "{\"items\":[42]}",
+        "method": "assertJsonPath",
+        "expected": {
+            "path": "items.*.{first}.*",
+            "value": []
+        },
+        "passed": false
+    },
+    "path_first_on_empty_list_defaults_to_null": {
+        "body": "{\"items\":[]}",
+        "method": "assertJsonPath",
+        "expected": {
+            "path": "items.{first}",
+            "value": null
+        },
+        "passed": true
+    },
     "exact_empty_structure_accepts_empty_list": {
         "body": "[]",
         "method": "assertExactJsonStructure",
@@ -408,6 +444,22 @@
                 ]
             }
         },
+        "passed": false
+    },
+    "exact_structure_allows_extra_keys_with_sole_literal_star": {
+        "body": "{\"*\":1,\"other\":2}",
+        "method": "assertExactJsonStructure",
+        "expected": [
+            "*"
+        ],
+        "passed": true
+    },
+    "exact_structure_requires_sole_literal_star": {
+        "body": "{\"other\":2}",
+        "method": "assertExactJsonStructure",
+        "expected": [
+            "*"
+        ],
         "passed": false
     },
     "signed_minimum_trailing_space_fragment": {
