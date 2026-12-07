@@ -188,6 +188,7 @@ fn child_hints_select_only_signed_descriptors_and_bundles_validate_before_use() 
                 id: "x".into(),
                 name: "item".into(),
                 tag: "li".into(),
+                registration: Some("registered-item".into()),
             },
         )]),
         ..Memo::default()
@@ -208,6 +209,7 @@ fn child_hints_select_only_signed_descriptors_and_bundles_validate_before_use() 
     let retained = parent_ok.retained_children().collect::<Vec<_>>();
     assert_eq!(retained.len(), 1);
     assert_eq!(retained[0].1.tag, "li");
+    assert_eq!(retained[0].1.registration.as_deref(), Some("registered-item"));
     let child_ok = keys.verify(&snapshot(&child)).unwrap();
     assert!(validate_bundle(&[child_ok, parent_ok]).is_ok());
     let mismatch = Memo {

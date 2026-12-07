@@ -322,18 +322,6 @@ pub(super) fn tag(
             if state.error.is_some() {
                 return Err(blade_error("Oxwire cannot mount after an earlier child failed"));
             }
-            if !template_attributes || !forwarded.is_empty() {
-                let registration = state
-                    .request
-                    .runtime
-                    .component(&name)
-                    .ok_or_else(|| blade_error("unknown Oxwire component"))?;
-                let layout = state.request.runtime.mount_layout(registration);
-                let declared = |key: &String| layout.is_some_and(|layout| layout.declares(key));
-                if !forwarded.iter().all(declared) || (!template_attributes && !props.keys().all(declared)) {
-                    return Err(state.reject_attribute_name());
-                }
-            }
             let key = key.clone().unwrap_or_else(|| {
                 let index = state
                     .children
@@ -385,6 +373,18 @@ pub(super) fn tag(
             .and_then(|p| p.retained.get(&encoded).map(|child| (p, child)))
             .filter(|(_, c)| c.name == name)
         {
+            // Validate evaluated values against the signed child's original
+            // registration, never by calling a missing-component resolver again.
+            let registration = state
+                .runtime
+                .static_component(child.registration.as_deref().unwrap_or(&child.name));
+            validate_mount_props(
+                &state.runtime,
+                registration,
+                &props,
+                template_attributes,
+                &forwarded,
+            )?;
             for (slot, content) in slots {
                 let fragment = slot_fragment(&slot, &child.id, Some(&parent.id), Some(&content));
                 budget.charge(fragment.len())?;
@@ -451,6 +451,22 @@ pub(super) fn tag(
         });
         blade_error("Oxwire inline child failed")
     })
+}
+
+pub(super) fn validate_mount_props(
+    runtime: &Runtime,
+    registration: Option<&Registration>,
+    props: &Props,
+    template_attributes: bool,
+    forwarded: &BTreeSet<String>,
+) -> Result<()> {
+    let layout = registration.and_then(|entry| runtime.mount_layout(entry));
+    let declared = |key: &String| layout.is_some_and(|layout| layout.declares(key));
+    if forwarded.iter().all(declared) && (template_attributes || props.keys().all(declared)) {
+        Ok(())
+    } else {
+        Err(laravel::abort_with(422, INVALID_ATTRIBUTE_NAME))
+    }
 }
 
 #[allow(clippy::too_many_arguments)]

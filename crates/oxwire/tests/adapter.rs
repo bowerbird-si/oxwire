@@ -2185,6 +2185,42 @@ fn mount_attribute_names_cannot_come_from_hydrated_props() -> TestResult {
     })
 }
 
+#[test]
+fn attribute_defaults_handle_non_maps_and_nested_values_after_hydration() -> TestResult {
+    oxwire::test::run(async {
+        let router = router(None, false, false).await?;
+        let initial = page(&router, "/attribute-parent", None).await?;
+        for (options, expected) in [
+            (Value::Null, "<span >defaults</span>"),
+            (json!({}), "<span >defaults</span>"),
+            (json!(["marker"]), "<span >defaults</span>"),
+            (json!(42), "<span >defaults</span>"),
+            (json!("marker"), "<span >defaults</span>"),
+            (
+                json!({"class":{"onClick":"marker"},"title":"safe"}),
+                r#"<span title="safe">defaults</span>"#,
+            ),
+        ] {
+            let mut hydrated = initial.clone();
+            if !options.is_null() {
+                let input = component(&initial, json!({"options":options}), json!([]));
+                let result = update(&router, &initial, vec![input]).await?;
+                hydrated.snapshot = result["components"][0]["snapshot"]
+                    .as_str()
+                    .ok_or("missing snapshot")?
+                    .into();
+            }
+            let input = component(&hydrated, json!({"mode":"defaults"}), json!([]));
+            let result = update(&router, &hydrated, vec![input]).await?;
+            let html = result["components"][0]["effects"]["html"]
+                .as_str()
+                .ok_or("missing HTML")?;
+            assert!(html.contains(expected), "{options}: {html}");
+        }
+        Ok(())
+    })
+}
+
 #[oxwire::component(template = r#"<main>
 @assets('first')<meta name="asset-first">@endassets
 @if(modern)<oxwire:namespace-child :amount="5" class="wide" wire:model="text" wire:key="child">

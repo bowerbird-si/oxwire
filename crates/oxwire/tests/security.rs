@@ -219,6 +219,11 @@ struct IntegerShapeProbe {
 @elseif(mode == 'spread')
 @component('security::guard-child-spread', {attributes: {value: 7}})
 @endcomponent
+@elseif(mode == 'resolver-directive')
+@oxwire('resolved-shape-probe', {value: 7})
+@elseif(mode == 'resolver-spread')
+@component('security::guard-child-spread', {attributes: {value: 7}, resolved: true})
+@endcomponent
 @endif
 </main>"#)]
 #[derive(Deserialize, Serialize, Default)]
@@ -315,6 +320,12 @@ async fn router(
             PersistentMiddleware::native(ResolveTenant),
             PersistentMiddleware::native(IntegerRoute),
         ])
+        .resolve_missing_component(|name| {
+            (name == "resolved-shape-probe").then(|| {
+                shape_event("resolver");
+                "integer-shape-probe"
+            })
+        })
         .binding_user::<Member>()
         .binding_tenant(|request| Ok(request.extension::<Tenant>().map(|t| t.0.clone())))
         .default_guard(|cx| {
@@ -562,7 +573,13 @@ fn child_prop_discovery_waits_for_the_child_guard_before_calling_wire() -> TestR
         .await?;
         let _recording = SHAPE_RECORDING.lock().await;
 
-        for mode in ["directive", "spread"] {
+        for mode in ["directive", "spread", "resolver-directive", "resolver-spread"] {
+            let resolver_backed = mode.starts_with("resolver-");
+            let fresh_prefix: &[_] = if resolver_backed {
+                &["route", "resolver", "guard"]
+            } else {
+                &["route", "guard"]
+            };
             let (status, owner, html) = get(&router, "/child-shape", "").await?;
             assert_eq!(status, 200, "{html}");
             let initial = attribute(&html, "wire:snapshot")?;
@@ -579,11 +596,33 @@ fn child_prop_discovery_waits_for_the_child_guard_before_calling_wire() -> TestR
                 .as_str()
                 .ok_or("parent snapshot")?;
             let events = take_shape_events();
-            assert!(events.starts_with(&["route", "guard"]), "{mode}: {events:?}");
+            assert!(events.starts_with(fresh_prefix), "{mode}: {events:?}");
+            assert_eq!(
+                events.iter().filter(|event| **event == "resolver").count(),
+                usize::from(resolver_backed),
+                "{mode}: {events:?}"
+            );
             assert!(events.contains(&"shape"), "{mode}: {events:?}");
 
+            let signed: Value = serde_json::from_str(retained)?;
+            let (key, child) = signed["memo"]["kids"]
+                .as_object()
+                .and_then(|kids| kids.iter().next())
+                .ok_or("signed child descriptor")?;
+            let id = child["id"].as_str().ok_or("child id")?;
+            let name = child["name"].as_str().ok_or("child name")?;
+            let tag = child["tag"].as_str().ok_or("child tag")?;
+            let stub = format!(r#"<{tag} wire:id="{id}" wire:name="{name}" wire:key="{key}"></{tag}>"#);
+
             let (_, owner, token) = get(&router, "/revoke", &owner).await?;
-            assert_eq!(commit(&router, &owner, &token, retained).await?, 200, "{mode}");
+            let response = send_updates(&router, &owner, &token, retained, json!({})).await?;
+            assert_eq!(response.status(), 200, "{mode}");
+            let body = to_bytes(response.into_body(), 2_000_000).await?;
+            let result: Value = serde_json::from_slice(&body)?;
+            let html = result["components"][0]["effects"]["html"]
+                .as_str()
+                .ok_or("retained HTML")?;
+            assert!(html.contains(&stub), "{mode}: {html}");
             assert_eq!(take_shape_events(), ["route"], "{mode}: retained");
 
             assert_eq!(
@@ -591,7 +630,7 @@ fn child_prop_discovery_waits_for_the_child_guard_before_calling_wire() -> TestR
                 403,
                 "{mode}"
             );
-            assert_eq!(take_shape_events(), ["route", "guard"], "{mode}: fresh");
+            assert_eq!(take_shape_events(), fresh_prefix, "{mode}: fresh");
         }
         Ok(())
     })

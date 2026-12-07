@@ -1,1 +1,5 @@
+@if(resolved ?? false)
+<oxwire:resolved-shape-probe :attributes="attributes" />
+@else
 <oxwire:integer-shape-probe :attributes="attributes" />
+@endif

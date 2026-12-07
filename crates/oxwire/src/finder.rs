@@ -157,19 +157,22 @@ impl Catalogue {
     }
 
     pub(crate) fn find(&self, name: &str) -> Option<Found<'_>> {
+        self.find_static(name).or_else(|| {
+            self.resolvers
+                .iter()
+                .filter_map(|resolve| resolve(name))
+                .find_map(|registered| self.classes.get(registered).copied())
+                .map(Found::Class)
+        })
+    }
+
+    pub(crate) fn find_static(&self, name: &str) -> Option<Found<'_>> {
         debug_assert!(valid_name(name));
         let target = self.aliases.get(name).map_or(name, String::as_str);
-        if let Some(entry) = self.classes.get(target) {
-            return Some(Found::Class(entry));
-        }
-        if let Some(source) = self.prepared.get(name) {
-            return Some(Found::View(source));
-        }
-        self.resolvers
-            .iter()
-            .filter_map(|resolve| resolve(name))
-            .find_map(|registered| self.classes.get(registered).copied())
-            .map(Found::Class)
+        self.classes
+            .get(target)
+            .map(|&entry| Found::Class(entry))
+            .or_else(|| self.prepared.get(name).map(Found::View))
     }
 
     fn discover(

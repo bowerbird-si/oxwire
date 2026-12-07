@@ -397,6 +397,9 @@ pub struct ChildDescriptor {
     pub name: String,
     /// Trusted root tag.
     pub tag: String,
+    /// The registered target for a name supplied by a missing-component resolver.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub registration: Option<String>,
 }
 
 /// A server-signed parent link, represented as `[parentId, key]`.

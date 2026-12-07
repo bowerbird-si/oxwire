@@ -386,9 +386,20 @@ impl Runtime {
 
     pub(crate) fn component(&self, name: &str) -> Option<&'static Registration> {
         let name = crate::finder::normalize(name)?;
-        match self.find_component(&name)? {
-            Found::Class(entry) => Some(entry),
-            Found::View(source) => Some(source.behavior),
+        Some(Self::registration(self.find_component(&name)?))
+    }
+
+    pub(crate) fn static_component(&self, name: &str) -> Option<&'static Registration> {
+        let name = crate::finder::normalize(name)?;
+        Some(Self::registration(
+            self.catalogue.as_ref().ok()?.find_static(&name)?,
+        ))
+    }
+
+    fn registration(found: Found<'_>) -> &'static Registration {
+        match found {
+            Found::Class(entry) => entry,
+            Found::View(source) => source.behavior,
         }
     }
 

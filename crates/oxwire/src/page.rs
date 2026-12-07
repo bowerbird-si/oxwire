@@ -1318,10 +1318,13 @@ fn try_extensions(
             Arc::new(|args| {
                 let defaults = match args {
                     [] => Props::new(),
-                    [value] => match blade_value(value)? {
+                    [BladeValue::Json(value)] => value.as_object().cloned().unwrap_or_default(),
+                    [value @ BladeValue::Map(_)] => match blade_value(value)? {
                         Value::Object(object) => object,
-                        _ => return Err(blade_error("expected a map of attribute defaults")),
+                        _ => Props::new(),
                     },
+                    // Non-map values supply no attribute defaults.
+                    [_] => Props::new(),
                     _ => return Err(blade_error("expected at most one map of attribute defaults")),
                 };
                 let defaults = attribute_defaults(&defaults)?;
@@ -1632,6 +1635,13 @@ impl Render<'_> {
             .runtime
             .component(&item.name)
             .ok_or_else(|| laravel::abort_with(500, format!("unknown Oxwire component {}", item.name)))?;
+        inline::validate_mount_props(
+            self.runtime,
+            Some(registration),
+            &item.props,
+            item.template_attributes,
+            &item.forwarded,
+        )?;
         let mut memo = Memo {
             id: random_id(20),
             release: self.runtime.release(&item.name, registration),
@@ -1830,6 +1840,11 @@ impl Render<'_> {
         Ok((
             markup,
             ChildDescriptor {
+                registration: self
+                    .runtime
+                    .static_component(&memo.name)
+                    .is_none()
+                    .then(|| registration.name.to_owned()),
                 id: memo.id,
                 name: memo.name,
                 tag,
