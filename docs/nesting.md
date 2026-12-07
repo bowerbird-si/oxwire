@@ -44,5 +44,7 @@ element type to the final component. See the demo's lazy tile.
 
 Livewire 4.4.11 omits generated root model attributes when a child tag
 has both `wire:ref` and `wire:model`. Oxwire matches this behavior.
-Use one or the other for a modelable child. Islands are not implemented.
+Use one or the other for a modelable child.
 See [livewire/livewire#10937](https://github.com/livewire/livewire/issues/10937).
+
+Use [islands](islands.md) for separately updated parts of a component view.

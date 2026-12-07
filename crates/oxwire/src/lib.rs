@@ -184,3 +184,26 @@ pub mod test {
 
 #[cfg(feature = "testing")]
 pub use test::test;
+
+// Compile the Rust examples directly from the user guides without publishing
+// those pages a second time in the API docs.
+#[cfg(doctest)]
+mod guide_examples {
+    #[doc = include_str!("../../../docs/configuration.md")]
+    mod configuration {}
+    #[doc = include_str!("../../../docs/getting-started.md")]
+    mod getting_started {}
+    #[doc = include_str!("../../../docs/islands.md")]
+    mod islands {}
+    #[doc = include_str!("../../../docs/migrating-from-livewire.md")]
+    mod migrating {}
+    #[doc = include_str!("../../../docs/pages.md")]
+    mod pages {}
+    #[cfg(feature = "testing")]
+    #[doc = include_str!("../../../docs/testing.md")]
+    mod testing {}
+    #[doc = include_str!("../../../docs/uploads.md")]
+    mod uploads {}
+    #[doc = include_str!("../../../docs/validation.md")]
+    mod validation {}
+}

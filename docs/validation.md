@@ -45,11 +45,9 @@ form keep their component prefix. Use
 <form wire:submit="add">
     <label>New task <input wire:model.live="form.title"></label>
     <button>Add</button>
-    <!--[if BLOCK]><![endif]-->
     @error('form.title')
         <p>{{ message }}</p>
     @enderror
-    <!--[if ENDBLOCK]><![endif]-->
 </form>
 ```
 
@@ -86,20 +84,63 @@ Like Laravel, Oxwire expands dependent rule parameters only when it reaches
 the rule. If a wildcard parameter has an invalid format, Oxwire rejects the
 field instead of raising Laravel's formatting exception.
 
-When you register a deferred rule with `field_with_paths`, supply its
-`DeferredRuleKind` after the message name. Use `Bail` for `Rule::bail()`,
-`Implicit` for native implicit rules such as `Rule::required_with`, and
-`Ordinary` for others such as `Rule::same`. The kind must stay in the same
-category across wildcard expansions. The validator uses it to check when to
-stop without running factories for rules it has not reached. The message name
-only selects or tags an error. Rules declared with attributes already supply
-this metadata from the native constructor.
-
 Use `cx.add_error` to add an error, `cx.get_error_bag()` to inspect the bag,
 `cx.set_error_bag(bag)` to replace it, and `cx.reset_validation()` to clear
 it. Pass specific paths or wildcard patterns to `cx.reset_error_bag` or
 `cx.reset_validation_fields` to preserve unrelated messages. The client
 exposes persisted property errors through `$wire.$errors`.
+
+## Deferred rule factories
+
+Use `field_with_paths` when a rule depends on another field in the same
+wildcard row. The resolver turns `items.*.mode` into the corresponding
+concrete path. Oxwire builds the rule only if validation reaches it.
+The name selects the message or error tag. It does not determine when
+validation stops.
+
+Pass the factory's `DeferredRuleKind` after the name.
+
+| Kind | What changes |
+| --- | --- |
+| `Ordinary` | Adds no stop behavior. A failure alone does not skip later rules. Use this for `Rule::same` and `Rule::custom`. |
+| `Bail` | Declares `Rule::bail()`. A failure stops the field's checks even if the factory for the bail rule is later in the list. |
+| `Implicit` | Declares a native implicit rule, such as `Rule::required_with` or `Rule::required_if`. A failure of a native implicit rule stops further checks. This declaration also matters if a literal dotted field and a nested field share an error key and an implicit rule has already failed there. |
+
+The kind lets Oxwire check for those stops without running unreached factories.
+It must match the returned rule for every wildcard expansion. Derived rules
+already declare the kind for their native constructors.
+
+A custom rule may opt in to checking missing input with
+`ValidationRule::implicit()`. That controls **when the check runs**, not
+whether a failure acts like a native implicit failure. Declare it as
+`DeferredRuleKind::Ordinary` even when it opts in.
+
+```rust
+use laravel::validation::{Field, RuleError, ValidationRule};
+use oxwire::{DeferredRuleKind, Rule, ValidationRules};
+
+struct RequireCode;
+
+impl ValidationRule for RequireCode {
+    fn implicit(&self) -> bool {
+        true
+    }
+
+    async fn validate(&self, field: &Field<'_>) -> Result<(), RuleError> {
+        if field.value.is_none() {
+            return Err(field.reject("Enter a code."));
+        }
+        Ok(())
+    }
+}
+
+let rules = ValidationRules::new().field_with_paths(
+    "items.*.code",
+    "require_code",
+    DeferredRuleKind::Ordinary,
+    |_| Rule::custom(RequireCode),
+);
+```
 
 ## Migrate manual rules and stored builders
 
@@ -122,9 +163,3 @@ Validation builders borrow their input until you await or drop them. Bind
 temporary inputs to a local before storing a builder. If you need to modify
 state first, make the change before building the check, or await the check
 before mutating the borrowed value.
-
-```rust,ignore
-let input = make_form();
-let check = cx.validate(&input).prefix("form");
-let validated = check.await?;
-```

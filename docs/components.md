@@ -92,7 +92,8 @@ sibling runs. Templates, creators, and composers run once per view render.
 `wire:name`. It sees completed children and reused children as empty stubs.
 The component's own snapshot, effects, key, and render decorations such as
 `wire:ref` are not in the hook argument. Stacks and once keys are shared across
-components, but sections captured in a child cannot be yielded by its parent.
+components on initial pages. An enclosing view or layout can yield a
+section captured by a child if it yields after the child has rendered.
 
 The demo's counter shows an inline view. Its book table uses a named
 view and an async `with` query. See [getting started](getting-started.md).

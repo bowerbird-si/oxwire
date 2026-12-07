@@ -82,23 +82,12 @@ Use a component guard to deny access before component models load or any
 component hook or render runs. A guard runs on initial mount, including
 lazy placeholders, and on every update after persistent middleware.
 
-```rust
-use oxwire::{GuardCx, Model, Result};
+Set `guard = can_view_project` in the component attribute to call an async
+function taking `&mut GuardCx` and returning `oxwire::Result<()>`.
+For example, the [component guard fixture](../crates/oxwire/tests/security.rs)
+authenticates the user and passes the signed project key to a policy.
 
-#[oxwire::component(guard = can_view_project)]
-#[derive(serde::Serialize, serde::Deserialize, Default)]
-struct ProjectBoard {
-    project: Option<Model<Project>>,
-}
-
-async fn can_view_project(cx: &mut GuardCx) -> Result<()> {
-    cx.require_auth::<User>().await?;
-    cx.authorize(ProjectPolicy::view, cx.key_of("project")?).await
-}
-```
-
-This example assumes the app's `User`, `Project`, and `ProjectPolicy`
-types and a policy accepting the project key as JSON. `key_of` reads a
+`key_of` reads a
 top-level model field without loading it. On update the key is signed.
 On mount, supply the key in an explicit server-selected prop if the guard
 needs it. A guard cannot read an identity that the component's mount hook
@@ -146,6 +135,50 @@ Two tabs that already share a session cookie can initialize the binding
 concurrently. Requests sent before any session cookie is issued cannot be
 identified as the same session.
 
+## Update endpoint
+
+The order matters when more than one check could reject an update.
+
+1. Once the update route matches, Oxwire requires the Livewire header and
+   a JSON media type (404). It reads the body within the byte limit (413)
+   before Laravel's web CSRF check (419).
+2. The handler checks the client's snapshot failure quota (429), then parses
+   the update envelope. Malformed input normally returns 404. Exceeding a
+   decoded value budget returns 413. The Livewire component count, per-component
+   call count and path depth limits return 500.
+3. Oxwire authenticates the signed snapshots before replaying any page route.
+   A bad signature returns 419 and counts against the client's failure quota.
+   Strict mode also checks the actual update path and its parameters. A
+   different origin returns 404. An unknown component or mismatched release
+   or snapshot binding returns 419. Binding checks use the actual POST
+   before any original page middleware is replayed.
+4. Oxwire checks pending lazy resume arguments, replays the original page
+   middleware and checks the replayed identity in strict mode. A missing or
+   changed route returns 404. Middleware can return its own response.
+   Bundle relationships and [island selections](islands.md#view-registration-and-worker-restarts)
+   must also pass preflight. An expired selection returns 419 even on an
+   ordinary update.
+5. Request hooks run after preflight. If a hook rewrites the envelope, Oxwire
+   checks it again. Oxwire then checks built-in integer ranges without
+   calling application code. It processes each component in order, with
+   parents before dependent children. The default guard and component guard
+   run before that component's custom decoding, model loading and hydration.
+   After hydration, Oxwire runs hooks, applies browser writes, dispatches
+   calls and renders. A later error does not roll back earlier writes.
+
+The stock client prompts for a reload on 419. Other failures use its normal
+error dialog. An ordinary action denied by policy usually returns 403, a
+missing model returns 404, and a direct lifecycle method call returns 500.
+An action's validation errors normally return 200 with the component error
+bag. A `#[json]` action can return a call-local error status or validation
+errors inside a successful HTTP response.
+
+Request-wide render budget exhaustion returns 413 before the response is
+committed. Admission timeout returns 503 and render timeout returns 504.
+Once streaming has started, a late failure cannot change the status. The
+stream ends without a final update. See [render capacity](configuration.md#tokio-runtime-and-render-capacity)
+and [streaming](streaming.md).
+
 ## Uploads
 
 Use private temporary storage, limited upload rules and a dedicated
@@ -155,3 +188,5 @@ browser filename, declared content type or supplied object path.
 Restrict previews to the types you need. Treat a signed preview URL
 as a temporary credential, and store accepted files under names chosen
 by the server. Keep temporary-file cleanup enabled.
+
+To report a vulnerability, follow the [security policy](../SECURITY.md).

@@ -22,9 +22,8 @@ a later render, keep the final value in state or derive it in the view.
 The response headers are sent before the action finishes. Session writes
 from a streaming action cannot be persisted with Laravel's cookie session
 driver. Use a server-side session driver if the action must save session
-data. Check that your proxy does not buffer the stream. Island streams
-are not implemented.
-
+data. Check that your proxy does not buffer the stream. Use
+[`cx.stream_island`](islands.md#target-an-island) to stream an island.
 
 ## Errors and limits
 
@@ -34,7 +33,8 @@ error, Oxwire ends the body without sending a final update envelope. The
 client may have applied the frames it received, so do not treat streamed
 markup as proof that the action completed. The next valid request can
 still use its most recent complete snapshot. A client disconnect also drops
-any pending final response body, including a body supplied by middleware.
+the suspended update and releases its render permit. Synchronous Blade
+work cannot be interrupted. A disconnect does not undo work already done.
 
 `max_output_bytes` also limits the total encoded stream frames in one
 update. A frame that exceeds the limit is not sent. If no frame has been

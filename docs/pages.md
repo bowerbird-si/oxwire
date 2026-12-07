@@ -33,25 +33,28 @@ To select a layout from the component, call `cx.select_view` from
 Use `.layout(name).slot(name)` for a layout that reads a variable, or
 `.extends(name).section(name)` for one that uses Blade's `@yield`.
 
-```rust,ignore
-cx.select_view(
-    oxwire::RenderView::named("books.index")
-        .extends("layouts.library")
-        .section("main")
-        .layout_data(serde_json::json!({"heading": "Books"}))
-        .response(|response| {
-            response.headers_mut().insert(
-                "x-section",
-                laravel::http::HeaderValue::from_static("books"),
-            );
-        }),
-);
+```rust
+fn select_layout(cx: &mut oxwire::Cx) {
+    cx.select_view(
+        oxwire::RenderView::named("books.index")
+            .extends("layouts.library")
+            .section("main")
+            .layout_data(serde_json::json!({"heading": "Books"}))
+            .response(|response| {
+                response.headers_mut().insert(
+                    "x-section",
+                    laravel::http::HeaderValue::from_static("books"),
+                );
+            }),
+    );
+}
 ```
 
 The response callback runs only on an initial full-page render, after
 the layout and before automatic asset injection. Updates render only the
 component. Inheritance fills the selected section with the component
-root. It does not import sections declared inside the component.
+root. An enclosing view or layout can yield a child section captured
+earlier in the same initial render.
 
 Use `page::<T>().lazy()` or `.defer()` before `.handler()` for a
 lazy or deferred page component. Use `cx.redirect_page::<T>(params)`

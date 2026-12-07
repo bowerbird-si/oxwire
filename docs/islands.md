@@ -12,7 +12,7 @@ An island is a named part of an Oxwire component view that can be preserved when
 </div>
 ```
 
-On mount, Oxwire renders the island in place. On ordinary component updates,
+On an eager mount, Oxwire renders the island in place. On ordinary component updates,
 the browser preserves the island's existing contents. Set `always: true` to
 render it again on every component update. An island can contain other islands.
 
@@ -32,9 +32,18 @@ placeholder block is not evaluated.
 Use `lazy: true` to load on intersection or `defer: true` to load on
 initialization. `skip` takes precedence over both, and `lazy` takes precedence
 over `defer`. The client sends the island's name, and the server checks its
-mount grant before rendering. Each occurrence can redeem its grant once per
-worker. A different worker or a restarted worker can still accept the grant
-from the older signed snapshot. See [idempotency across workers](#view-registration-and-worker-restarts).
+signed grant for that occurrence before rendering. Sharing a name does
+not let an eager island redeem a lazy grant. When a lazy parent resumes,
+previously visited descendants do not get new grants.
+
+The grant is spent when the update reaches call dispatch. If a guard
+rejects the request before that point, the grant is still available.
+A successful update removes the redeemed grant from the returned snapshot.
+A worker rejects reuse of the grant from an older snapshot, even after its
+cached selection is evicted. If the worker fills its retired-grant history,
+it also rejects grants it can no longer account for. A different or restarted
+worker may still accept the older signed grant. For side effects that must
+run only once, record the operation in shared application storage.
 
 ## Target an island
 
@@ -55,7 +64,11 @@ fn publish(cx: &mut Cx) {
 }
 ```
 
-Server-requested fragments render after the action returns. Pass
+Oxwire queues server-requested fragments until the action or render hook
+returns. They see the state at that point. A fragment does not suppress the
+root render by itself. Use `cx.skip_render()` if you want to send only the
+fragment. Do not queue island work from `dehydrate`, which runs after the
+fragment queue is processed. Pass
 `.with("heading", serde_json::json!("Latest results"))` for runtime data
 or `.content(oxblade::Html::new("…"))` to supply trusted markup and bypass
 the Blade body. Supplied markup does not change preflight, which runs before
@@ -71,23 +84,35 @@ Use the directly registered Blade engine from `BladeServiceProvider`.
 An island without a registered defining view fails at mount, before a trigger
 can reach the browser.
 
-Oxwire checks and pins every island listed in each signed snapshot before
-component code runs. On a fresh worker it can reopen registered views and
-static component templates without first rendering a page. An edited or
-missing defining view returns HTTP 419, even when the update does not name
-an island. Reload the page to mount it again.
+After checking the snapshot and replaying page authorization, Oxwire
+compares the defining source and compiled view revision for **every** island
+in the snapshot. It does this even if the request does not target an island.
+If the defining view changed or cannot be reopened, the client gets HTTP 419
+before request hooks, component guards, hydration or actions. Reload the page
+to mount the current view.
 
-Use a named view for runtime-selected templates that must resume on another
-worker. If an island is defined inside a string passed to
-`RenderView::inline`, Oxwire can only reopen that string while the worker
-still has the original source cached. Oxwire never puts the template source
-in a snapshot or runs a component hook to recover it.
+Oxwire holds the checked selections for the rest of the bundle. This is
+called pinning. An action can choose its target later, even if the worker has
+since evicted that selection from its cache. A pin does not freeze files on
+disk. Rendering checks freshness again, and an include used only by the
+island body may not be opened until render time. Keep deployed view files
+immutable and change the [release setting](configuration.md#adapter) when
+deploying new views.
 
-The returned snapshot no longer carries the redeemed grant. If a worker's
-retired-grant history fills, it rejects any uncached lazy grant, even on its
-first presentation to that worker. Use application-level idempotency backed
-by shared storage for side effects that must not run twice across workers or
-restarts.
+A fresh worker can reopen registered views and static component templates
+without rendering a page first. A runtime string passed to
+`RenderView::inline` can only be reopened on a worker that still has the
+source cached. Use a named view if the island must resume on another worker.
+Oxwire does not send source in the snapshot or run component code to recover it.
+
+## Streaming and disconnects
+
+If a client disconnects during a streamed update, Oxwire cancels suspended
+work and releases the render permit and island pins. It does not interrupt
+synchronous Blade rendering or roll back work already done. If an island
+stream write fails, the update stops at that write. Once a stream has
+started, a render error ends the stream without a final update, as described
+in [streaming](streaming.md).
 
 Oxwire emits `@island` inside `@verbatim` literally. Livewire rewrites the
 directive's text before protecting the verbatim block.

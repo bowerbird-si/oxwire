@@ -94,7 +94,8 @@ Oxwire is not affiliated with Livewire.
 
 ## Status and licence
 
-Pre-release and actively maintained. Islands are not implemented.
+Pre-release and actively maintained. See [islands](docs/islands.md) for
+lazy fragments, targeted rendering and how updates resume on another worker.
 [Layout stacks](docs/components.md#scripts-assets-and-layout-stacks) work across initial component renders.
 
 Community package, not affiliated with Laravel. Licensed under the [MIT licence](LICENSE).

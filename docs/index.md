@@ -8,6 +8,7 @@ Oxwire is not affiliated with Livewire. Community package, not affiliated with L
 
 - [Getting started](getting-started.md)
 - [Components](components.md)
+- [Console commands](console.md)
 - [Properties](properties.md)
 - [Actions](actions.md)
 - [Lifecycle](lifecycle.md)

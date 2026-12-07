@@ -51,9 +51,11 @@ A custom update route accepts required, whole-segment parameters such as
 `/{tenant}/actions`. Supply a value for each name when rendering a page.
 Like Laravel URL defaults, this is explicit. Livewire's JavaScript reads
 the rendered URL as-is and does not infer a tenant from the browser's
-location. To copy same-named parameters from the page route, register:
+location. To copy same-named parameters from the page route, register it on the provider.
 
 ```rust
+use oxwire::OxwireServiceProvider;
+
 let provider = OxwireServiceProvider::default()
     .update_route_parameter(|request, name| request.route(name).map(str::to_owned));
 ```
@@ -144,9 +146,12 @@ Binding is opt-in. Set the typed configuration field in the application's
 configuration hook.
 
 ```rust
-.with_config(|config, _| {
+use laravel::Application;
+use oxwire::{BindMode, OxwireConfig};
+
+let app = Application::configure().with_config(|config, _| {
     config.section_mut::<OxwireConfig>().bind = BindMode::Session;
-})
+});
 ```
 
 For `BindMode::Strict`, use `OxwireServiceProvider::binding_user::<User>()`
@@ -181,9 +186,10 @@ both have to allow the request.
 The body, component count, calls and path depth limits are independent
 `Option<usize>` settings. Defaults are wrapped in `Some`. Set an individual
 limit to `None` to disable it, not to zero. Oxwire still checks decoded
-value sizes, JSON recursion and render budgets. Above the byte budget,
-Oxwire stops reading and returns 413. Other Livewire limit violations
-return 500.
+value sizes, JSON recursion and render budgets. Body and decoding budget
+violations return 413. The Livewire component count, call count and path
+depth limits return 500. See the
+[update endpoint](security.md#update-endpoint) for the order of checks.
 
 `OxwireServiceProvider::on_request` can observe the raw request or transform
 the decoded envelope. Oxwire first verifies the incoming bundle, including
@@ -214,7 +220,8 @@ also sets `max_direct_bytes` to 12 MiB by default, an independent cap on
 the bytes it reads back from a staging object when validating a direct upload.
 
 Livewire's `navigate` table is flat here. Legacy model binding is an explicit
-wrapper. Automatic morph markers and compiler-generated smart wire keys are not available in the pinned Oxblade version. Use explicit keys and markers where required.
+wrapper. Oxwire does not generate smart wire keys. Use explicit keys for
+child components.
 
 ## Tokio runtime and render capacity
 
@@ -248,9 +255,12 @@ To opt in, start with 1,073,741,824 work units, available as
 `oxwire::RECOMMENDED_WORK_LIMIT`.
 
 ```rust
-.with_config(|config, _| {
+use laravel::Application;
+use oxwire::OxwireConfig;
+
+let app = Application::configure().with_config(|config, _| {
     config.section_mut::<OxwireConfig>().work_limit = Some(oxwire::RECOMMENDED_WORK_LIMIT);
-})
+});
 ```
 
 Evaluation work measures engine operations, not elapsed time or the cost of
@@ -284,23 +294,7 @@ supported runtime and drives the test from a spawned request task.
 
 ## Console scaffolds
 
-Run the following through your app's Laravel console. Here `cargo run --`
-passes each command to the app.
-
-```shellscript
-cargo run -- make:oxwire status-card
-cargo run -- oxwire:make pages::reports.summary --mfc --js --css --test
-cargo run -- oxwire:convert pages::reports.summary --sfc
-cargo run -- make:oxwire summary-total --class --test
-```
-
-By default, the generator makes a single-file Blade component under the first
-configured component location. For namespaced components it uses that
-namespace's root. `--emoji=false` drops the lightning prefix. `--mfc` creates a
-same-stem view directory and can add JS and CSS sidecars. Use `--test` on an
-existing scaffold to add its smoke test without rewriting it. For
-`--class` include the generated Rust module in the app. Use `--inline`
-to embed a compiled component's view rather than creating a separate file.
+These settings control the defaults for [console commands](console.md).
 
 | Field | Default | Use |
 | --- | --- | --- |
@@ -309,44 +303,3 @@ to embed a compiled component's view rather than creating a separate file.
 | `oxwire.make_command.with.js`, `.css`, `.test` | All `false` | Optional JS and CSS sidecars for multi-file components and optional Cargo test. |
 | `oxwire.class_path` | `src/components` | Root for compiled Rust component scaffolds. |
 | `oxwire.class_view_path` | `resources/views/livewire` | Filesystem path for compiled component view scaffolds. Separate from the `view_path` lookup prefix. |
-
-`oxwire:convert` toggles between view-first formats unless you pass `--sfc` or
-`--mfc`. It keeps the lightning prefix unless you override it, moves component
-modules and adjacent test files, and leaves unrelated files alone.
-`--to inline` and `--to separate` switch the view declaration of native Rust
-scaffolds without translating their Rust logic.
-
-Run generators and conversion only in a trusted project directory. Keep
-source, destination and staging entries stable until the command finishes.
-Cleanup relies on exclusive access to the staging directory and a stable
-parent. A concurrent rename can make a recovery path stale or cause cleanup
-to remove a different empty directory.
-
-Conversion stages an old view or sidecar in a private directory and checks its
-identity there before deleting it. If a replacement is already visible,
-cleanup leaves it in place and warns. If it detects a replacement after the
-move, it reports the recovery path instead of overwriting the original name.
-Conversion installs the new files before cleaning up the old ones. If an
-install fails and rollback retains a file, the command prints the recovery path
-along with the install error. Component discovery ignores the reserved
-`.oxwire-cleanup-*` entries, so a private recovery directory does not hide
-other components.
-
-- `oxwire:form signup` writes a Rust form. `oxwire:attribute track-updates`
-  writes a native lifecycle feature that you can attach with
-  `#[oxwire::component(features(TrackUpdates))]`.
-- `oxwire:layout` writes the configured component layout. Pass `--stub compact`
-  to select `stubs/oxwire/compact/layout.blade.html`.
-- `oxwire:stubs` exports the templates under `stubs/oxwire` for customization.
-- `oxwire:config` writes `config/oxwire.rs`. Include it as a module in your
-  application, then pass its configuration function to the application builder.
-  For example, from `src/main.rs` use `#[path = "../config/oxwire.rs"] mod oxwire_config;`
-  and `Application::configure().with_config(oxwire_config::configure)`.
-- `oxwire:publish` writes the config and pagination views. Use `--config`,
-  `--pagination` or `--assets` to publish only that group.
-
-Publishers, layout, form and feature generators preserve existing files unless
-you pass `--force`. Conversion refuses ambiguous source names and existing
-destinations. The console tools run on Unix and write only within the application
-directory, without following symlinks. You can still configure external catalogues
-for reading at runtime. Conversion never translates PHP classes into Rust.

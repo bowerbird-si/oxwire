@@ -3,8 +3,8 @@
 Actions are the component methods a browser may call through a wire attribute or the Livewire JavaScript API.
 
 Put actions in a `#[oxwire::actions]` implementation block. Public
-methods are exposed unless reserved as hooks or marked for a separate role
-such as a listener. Keep internal methods private. A browser can call an
+methods are exposed unless reserved as hooks or marked for a separate role.
+Public event listeners are callable too. Keep internal methods private. A browser can call an
 exposed action even if there is no button for it.
 
 Use `wire:click="increment"` for no arguments or
@@ -47,23 +47,10 @@ must still resolve. A `#[json]` action reports a missing row as a call-local
 
 **Loading is not authorization.** A browser can supply any key, including
 a key for someone else's record (IDOR). Authorize the current user against
-the loaded record before reading or mutating it on their behalf. In this
-example `User` and `Post` are app types and the deletion policy checks the
-post's owner.
-
-```rust
-#[oxwire::actions]
-impl Posts {
-    pub async fn delete(&mut self, post: Model<Post>, #[cx] cx: &mut Cx) -> Result<()> {
-        let post = post.get()?;
-        cx.authorize(|user: &User, owner_id: i64| user.id == owner_id, post.owner_id)
-            .await?;
-        // The framework's delete method consumes the model.
-        (*post).clone().delete().await?;
-        Ok(())
-    }
-}
-```
+the loaded record before reading or mutating it on their behalf. The
+[model action fixture](../crates/oxwire/tests/request_followups.rs) shows
+a `delete` action that loads a post, checks its owner with
+`cx.authorize`, and only then deletes it.
 
 Model parameters use the declared `WireModel::Key` and loader, not the
 snapshot's model metadata or the page route's binding key. The browser

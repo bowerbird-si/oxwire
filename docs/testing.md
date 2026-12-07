@@ -11,16 +11,8 @@ The stock `#[tokio::test]` and `#[laravel::test]` runtimes are unsupported
 and get a configuration error on the first render. The helper builds a
 supported runtime and drives the test from a spawned request task.
 
-```rust
-#[test]
-fn increments() {
-    oxwire::test::run(async {
-        let app = make_test_app();
-        oxwire::test::<Counter>(&app).mount(()).await
-            .call("increment", ()).await.assert_set("count", 1);
-    });
-}
-```
+For a complete example that mounts a component and checks an update, see
+[JSON response assertions](#json-response-assertions).
 
 Start with `oxwire::test::<Counter>(&app)`, configure the test browser,
 then call `.mount(()).await` or pass serializable props. Call
@@ -83,16 +75,80 @@ navigation and JavaScript handlers.
 | Server errors | `assert_internal_server_error` (500), `assert_service_unavailable` (503) |
 
 The last HTTP response also supports `assert_header`, `assert_cookie` and
-the related presence and expiry assertions. Use `assert_json_path`,
-`assert_json_structure` or `assert_json_matches(|body| ...)` on a JSON response.
-The predicate receives a `serde_json::Value`, not Laravel's fluent JSON builder.
+the related presence and expiry assertions.
+
+## JSON response assertions
+
+`assert_json_path` compares the value at a dot path without coercing types.
+Use `assert_json_path_where` to decode the result for a typed predicate.
+Array indices are zero-based. A `*` segment collects values in response
+order. `{first}` and `{last}` select the first or last item of an array
+or the first or last value of an object in response order. Escape a
+special segment with a backslash for a literal key, as in
+`r"items.\{first}"` or `r"items.\*"`.
+
+`assert_json_structure` checks that the named keys exist. Use
+`assert_exact_json_structure` to reject extra keys at each level where
+you describe the structure. Both take key lists or nested objects.
+A `"*"` with a nested structure checks every item. A key listed
+without a nested structure checks presence, not the value.
+
+```rust,standalone_crate
+use laravel::{Application, config::Env};
+use oxblade_laravel::{BladeEngine, BladeServiceProvider};
+use oxwire::{OxwireServiceProvider, prelude::*};
+use serde_json::json;
+
+#[oxwire::component(template = "<div>{{ count }}</div>")]
+#[derive(Default, Serialize, Deserialize)]
+struct Counter {
+    count: u32,
+}
+
+#[oxwire::actions]
+impl Counter {
+    pub fn increment(&mut self) {
+        self.count += 1;
+    }
+}
+
+oxwire::test::run(async {
+    let app = Application::configure()
+        .replace_env(Env::default())
+        .with_env("APP_ENV", "testing")
+        .with_env("SESSION_DRIVER", "memory")
+        .with_env("APP_URL", "https://test.example")
+        .with_env("APP_KEY", laravel::str::random(32))
+        .with_providers(|providers| {
+            providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+            providers.add(OxwireServiceProvider::default());
+        })
+        .create();
+
+    oxwire::test::<Counter>(&app)
+        .mount(()).await
+        .call("increment", ()).await
+        .assert_set("count", 1)
+        .assert_json_path_where("components.{first}.snapshot", |snapshot: String| !snapshot.is_empty())
+        .assert_json_path_where("components.{last}.effects.html", |html: String| html.contains('1'))
+        .assert_exact_json_structure(json!({
+            "components": {"*": ["snapshot", "effects"]},
+            "assets": null
+        }));
+});
+```
 
 JSON assertions use the original response bytes and reject malformed UTF-8
-or JSON. In `assert_json_missing_path("items.*.secret")`, any matching item
-makes the assertion fail, even if its value is null. Fragment assertions work
-one member at a time. `assert_json_fragment` requires every supplied member
-somewhere in the response, even across different objects.
-`assert_json_missing` requires every supplied member to be absent.
+or JSON. An absent value can compare equal to null with `assert_json_path`.
+To test absence, use `assert_json_missing_path`. In
+`assert_json_missing_path("items.*.secret")`, any matching item makes the
+assertion fail, even if its value is null. The missing-path matcher uses
+dot paths and wildcards, not the `{first}` and `{last}` selectors.
+
+`assert_json_fragment` requires each supplied member somewhere in the
+response, even across different objects. `assert_json_missing` requires
+each supplied member to be absent. Use `assert_json_matches(|body| ...)`
+for a predicate over a `serde_json::Value`, not Laravel's fluent JSON builder.
 
 Use `assert_view_has` for data in the last rendered view and `assert_see_in_order`
 for ordered text in the HTTP body. Use the component HTML assertions when
@@ -131,9 +187,10 @@ impl CounterProbe {
     }
 }
 
-// Inside the fixture application's with_routing callback:
-routes.web(|web| {
-    web.get("/test/counter", || async { oxwire::view("counter-probe", ()) });
+let app = laravel::Application::configure().with_routing(|routes, _| {
+    routes.web(|web| {
+        web.get("/test/counter", || async { oxwire::view("counter-probe", ()) });
+    });
 });
 ```
 

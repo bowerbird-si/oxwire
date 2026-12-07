@@ -57,18 +57,18 @@ The mount changes from `<livewire:counter />` to
 
 ## Convert the Blade views
 
-Use the [oxblade migration command](https://github.com/bowerbird-si/oxblade/blob/main/docs/cli.md)
+Use the [oxblade migration command](https://github.com/bowerbird-si/oxblade/blob/v0.3.5/docs/cli.md)
 to convert the view expressions and write a report of what needs review.
 
 ```sh
-cargo install --locked oxblade-cli --version 0.2.0
-oxblade migrate resources/views --out next/resources/views --report migrate-report.json
+cargo install --locked oxblade-cli --version 0.3.5
+oxblade migrate resources/views --out next/resources/views --preset livewire --report migrate-report.json
 ```
 
-Review the report and the output. The 0.2 converter is a Blade/PHP
-converter, not a Livewire class converter. Make the Oxwire-specific tag
-and directive changes by hand. Check component receiver expressions
-and change any remaining former `$this->x` accesses to `this.x`.
+The preset renames Livewire tags and supported directives. It does not
+rewrite PHP classes or change the JavaScript in wire attributes.
+Review the report and the output before swapping views. Check receiver
+expressions and change any remaining `$this->x` accesses to `this.x`.
 
 | PHP Blade | oxblade with Oxwire |
 | --- | --- |
@@ -79,9 +79,8 @@ and change any remaining former `$this->x` accesses to `this.x`.
 | `@livewireScriptConfig` | `@oxwireScriptConfig` for a bundle you load and start yourself |
 | `@persist('player') … @endpersist` | Unchanged |
 | `@this`, `@teleport('body') … @endteleport` | Unchanged |
-| `@entangle($attributes->wire('model'))` | `@entangle(attributes, 'model')` |
 | `@vite([...])` with Livewire navigation tracking | `@oxwireVite([...])` |
-| `php artisan livewire:publish --assets` | `oxwire:publish-assets` |
+| `php artisan livewire:publish --assets` | `oxwire:publish-assets`. See [console commands](console.md) for make, convert and publish. |
 | `wire:click="increment"`, `wire:model="title"`, `$wire.increment()` | Unchanged |
 
 ## Move the rest of the server behavior
@@ -107,6 +106,7 @@ repository's demo and conformance fixtures compile the Rust patterns.
 | Pages | `Route::livewire('/books', BookTable::class);`, `#[Layout('layouts::app')]` | Add `oxwire::page::<BookTable>().handler()` to the web GET route and put `layout = "layouts::app"` in the component attribute. See [pages](pages.md). |
 | Uploads | `use WithFileUploads;`, `$this->photo->store('avatars');`, `$this->photo->temporaryUrl()` | Declare a `#[upload(...)]` field, then use `photo.store("avatars").await?` and `oxwire::temporary_url(photo)?`. See [uploads](uploads.md). |
 | Pagination | `use WithPagination;`, `Post::query()->orderBy('id')->paginate(10)` | Use a `Paginators` field and `cx.paginate` with the ordered query in `with`. See [pagination](pagination.md). |
+| Islands | `@island(name: 'summary')`, `wire:island="summary"` | Keep the directive and wire attribute in the converted view. Use `cx.render_island` or `cx.stream_island` to target the island from Rust. See [islands](islands.md). |
 | Navigation | `$this->redirect('/books', navigate: true);` | `cx.redirect("/books").navigate()`. Keep `wire:navigate` on links. See [navigation](navigation.md). |
 | Streaming | `$this->stream(content: e($text), name: 'answer');` | `cx.stream("answer").append(text).await?` escapes text. See [streaming](streaming.md). |
 | Testing | `Livewire::test(Counter::class)->call('increment')->assertSet('count', 1);` | Mount `oxwire::test::<Counter>(&app)`, then call `call("increment", ()).await.assert_set("count", 1)`. See [testing](testing.md). |
@@ -114,46 +114,125 @@ repository's demo and conformance fixtures compile the Rust patterns.
 
 ## Accepted differences
 
+### Component views and lifecycle
+
+- For ordinary Blade routes with Oxwire tags, return `oxwire::view(name, data)`
+  instead of Laravel's ordinary view response. Full-page `oxwire::page()`
+  routes already do this. Move middleware that must cover rendering to the
+  web group before the renderer. Route-level middleware finishes before
+  a deferred view renders. See [components](components.md).
+- Use Rust lifecycle hooks and features in place of PHP trait hooks and
+  attribute objects. Generic `Hooks::updated` gets the path and context,
+  but not the incoming value. Attributed write hooks can also take the value
+  and relative key. `rendered` sees the original markup before the
+  component's own snapshot, effects and render decorations are inserted.
+- Use explicit child keys. Put keys and slots on component tags rather
+  than passing them to `@oxwire(name, props)`. Evaluated props maps and
+  spreads can set declared props only. Forward scalar HTML attributes
+  on the tag and put passive defaults in `oxwireAttributes`. The latter
+  accepts only the names listed in [nesting](nesting.md).
+- With both `wire:ref` and `wire:model` on a child mount, Oxwire
+  intentionally matches Livewire 4.4.11's missing generated root
+  model attributes. Use one or the other for a modelable child.
+- Run a pending lazy component's resume on its own call. Oxwire rejects
+  edits or other calls on that same pending component, but can still
+  resume multiple components in one bundle. A lazy child mounts with
+  the latest reactive parent values. Applying those mount arguments does
+  not call the child's reactive update hooks.
+- Use [named layouts and `RenderView`](pages.md) instead of PHP layout
+  classes and view macros. On the initial page, Blade stacks and once
+  keys are shared across components, and a later yield can see a section
+  captured by a child. Updates do not render the outer
+  layout again. Do not mount component tags or capture effects from a
+  view rendered inside a lifecycle hook.
+- Oxwire evaluates an [effect capture](components.md#scripts-assets-and-layout-stacks)
+  when it reaches the block. The default script and asset keys identify
+  the directive's position, so interpolation does not rerun an already
+  delivered block. Avoid nested captures, component mounts inside a
+  capture, and effect captures in placeholder views.
+- [Islands](islands.md) queue explicit server requests until the action
+  or render hook returns. They do not capture surrounding Blade locals
+  or framework-shared view data in standalone renders. Use explicit
+  view data. Register the defining views, keep them current across workers,
+  and remount on expiry. Lazy grants are per occurrence and single-use
+  per worker. Selected updates do not track removal of nested component
+  IDs per region yet.
+
+### State, calls and validation
+
 - A PHP snapshot is not an Oxwire snapshot. Signatures, release identifiers
   and some server metadata differ. Lazy mount and upload handles are
   backend-specific too. Reload open pages on cutover. Do not send an
   in-flight commit from one backend to the other.
-- An oversized update returns HTTP 413 and a call to a lifecycle hook
-  returns 404, where Livewire returns 500 for both. The pinned client
-  opens its error dialog in each case.
-- Oxwire serves signed previews through the application even for direct S3
-  uploads. This lets Oxwire set preview-specific headers, including
-  attachment disposition for active types. The temporary prefix defaults
-  to `oxwire-tmp`.
 - A nullable Rust property retains a signed `None` on hydration. Livewire
   can fall back to a non-null default when it hydrates a null into a typed
-  PHP property.
-- Cursor ordering keys can differ if you use qualified Rust model columns.
+  PHP property. Rust writes use declared types and paths. Use `Option<T>`
+  where a value can be cleared. Unsigned action arguments use plain JSON
+  rather than client-selected synthesizer metadata.
+- Computed cache tags are not available. Session values are bound to their
+  component instance and session ID. An untouched entry from before session
+  ID regeneration expires, and persisted data cannot replace an approved
+  model identity. Legacy model binding is opt-in per field and constrained
+  by its declared policy. See [properties](properties.md).
+- Models passed to actions load by the declared typed key, not an implicit
+  secondary route key or a PHP scalar conversion. Rust also binds them in
+  JSON calls, which report a missing model as call-local 404. Inject service
+  arguments explicitly with `#[inject]`.
+- Use named, typed rules and an explicit `ValidationHooks` implementation
+  instead of PHP string rules or an Illuminate validator callback. Forms
+  use Rust defaults or explicit optional values and keep errors under the
+  component's qualified field names. Declare the descendant fields you
+  want to persist. Read [validation](validation.md) for how parent values
+  are projected and how deferred rule kinds control when checks stop.
+- Use explicit event/action pairs for runtime listeners. There is no PHP
+  numeric shorthand or arbitrary magic method dispatch. An explicit
+  `#[on]` can bind a private listener without exposing it as an action.
+
+### HTTP, storage and browser assets
+
+- Oversized update bodies return 413 instead of Livewire's 500. Oxwire also
+  enforces decoding and per-request render budgets. A snapshot signature
+  failure returns 419 and counts against an IP quota. Component guards
+  and session or strict snapshot binding are Oxwire opt-ins.
+  See [update endpoint checks](security.md#update-endpoint).
+- Custom script paths are literal. A custom update path can use required
+  whole-segment parameters, resolved by an explicit callback. The router
+  rejects update URLs that resolve to another handler. Persistent middleware
+  replays by registered type, not a PHP middleware string or the original
+  route handler. See [configuration](configuration.md).
+- Published assets do not replace the pinned embedded script response.
+  A script URL override stays same-origin with matching bundle bytes.
+  Use `@oxwireVite` for tracked assets. It does not change ordinary
+  `@vite`. Captured assets and module preloads can render before a
+  closing head tag even without a closing HTML tag.
+- Temporary uploads default to `oxwire-tmp` and use typed rules. Local
+  cleanup sweeps managed entries after a successful finish. Direct S3
+  multiple-file uploads return 422 instead of 500. Signed previews go
+  through the app for authorization and response headers, unless an app
+  signer redirects an allowed preview. See [uploads](uploads.md).
+- Downloads require an explicit bounded `Download`, including when
+  adapting a file or streamed response. A committed update stream ends
+  without a final update on a late failure. Both backends lose writes made
+  during a streamed action with a cookie session driver. Use a server-side
+  driver for those actions. See [streaming](streaming.md).
+- Pass `oxwirePaginationView()` or an explicit view to `links()` to use
+  an Oxwire pagination theme. Bare `links()` still uses Oxblade's default.
+  Cursor keys may differ with qualified Rust columns or tagged key types.
   See [cursor pagination](pagination.md#cursor-urls-shared-with-php).
-- The test client mounts eagerly and does not forward all specialized
-  Laravel response assertions.
-- With both `wire:ref` and `wire:model` on a child mount, Oxwire
-  intentionally matches Livewire 4.4.11's missing generated root
-  model attributes. See [nesting](nesting.md).
 
-Both backends lose writes made during a streamed action if they use the
-cookie session driver. Use a server-side driver for those actions.
+### Development and tests
 
-## Features to replace or defer
-
-Islands and automatic morph markers are not implemented.
-See [scripts, assets and layout stacks](components.md#scripts-assets-and-layout-stacks)
-for `@script` and `@assets`. Their default keys identify the directive's
-position in the template, so interpolation does not rerun an already
-loaded block.
-For ordinary Blade routes with Oxwire tags, return `oxwire::view(name, data)`
-instead of Laravel's `view(name, data)`. Full-page `oxwire::page()` routes
-need no change. Native stacks and once keys are shared on the initial page
-load. As in Livewire, updates don't rerender outer layout stacks. Use `@assets`
-for head markup on updates. The `rendered` hook sees its original markup
-before render finishers like `wire:ref` and mount attributes are applied.
-Add explicit markers around conditional
-blocks where the client needs them, as in the demo's [form](validation.md).
+- Use the standard Laravel for Rust Tokio launcher or `oxwire::build_runtime`.
+  Render admission and deadlines apply to pages and update bundles. Use
+  a plain `#[test]` and `oxwire::test::run` for in-process component tests.
+- The [console](console.md) generates Rust behavior separately from Blade
+  files. Published stubs, configuration and Cargo tests are native files.
+  Conversion lays out existing view files but does not translate PHP classes.
+- The [test client](testing.md) does not run JavaScript. Lazy mounts show
+  their placeholder until you call `load_lazy`, unless you opt out with
+  `without_lazy_loading`. Laravel-specific helpers such as Inertia assertions
+  and the fluent JSON builder are not forwarded. Use Playwright for browser
+  behavior rather than Dusk's Livewire-specific facade.
 
 Read the [conformance guide](https://github.com/bowerbird-si/oxwire/tree/main/conformance)
 for what the browser comparisons check. After porting a page, compare
