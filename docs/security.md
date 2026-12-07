@@ -137,34 +137,74 @@ identified as the same session.
 
 ## Update endpoint
 
+The update response producer starts before the application middleware.
 The order matters when more than one check could reject an update.
 
-1. Once the update route matches, Oxwire requires the Livewire header and
-   a JSON media type (404). It reads the body within the byte limit (413)
-   before Laravel's web CSRF check (419).
+1. Prepended application global middleware can run before Oxwire ingress
+   and return its own response. A matched update needs the provider's
+   router (500 if missing). Ingress requires
+   the Livewire header and a JSON media type (404). It reads the body within
+   the byte limit (413) before the web session and CSRF check (419).
+   Custom update middleware runs after CSRF and can return its own response.
 2. The handler checks the client's snapshot failure quota (429), then parses
-   the update envelope. Malformed input normally returns 404. Exceeding a
-   decoded value budget returns 413. The Livewire component count, per-component
-   call count and path depth limits return 500.
-3. Oxwire authenticates the signed snapshots before replaying any page route.
-   A bad signature returns 419 and counts against the client's failure quota.
-   Strict mode also checks the actual update path and its parameters. A
-   different origin returns 404. An unknown component or mismatched release
-   or snapshot binding returns 419. Binding checks use the actual POST
-   before any original page middleware is replayed.
-4. Oxwire checks pending lazy resume arguments, replays the original page
-   middleware and checks the replayed identity in strict mode. A missing or
-   changed route returns 404. Middleware can return its own response.
-   Bundle relationships and [island selections](islands.md#view-registration-and-worker-restarts)
-   must also pass preflight. An expired selection returns 419 even on an
-   ordinary update.
-5. Request hooks run after preflight. If a hook rewrites the envelope, Oxwire
-   checks it again. Oxwire then checks built-in integer ranges without
-   calling application code. It processes each component in order, with
-   parents before dependent children. The default guard and component guard
-   run before that component's custom decoding, model loading and hydration.
-   After hydration, Oxwire runs hooks, applies browser writes, dispatches
-   calls and renders. A later error does not roll back earlier writes.
+   the envelope. Malformed input returns 404, or 500 for a bad call shape in
+   debug mode. Decoding budgets return 413. The configurable component
+   count, per-component call count and path depth limits return 500.
+   Ingress turns a 400 for invalid JSON into 404 on the way out.
+3. The handler waits for render admission (503 on timeout). This is before
+   signature verification. Once admitted, the render deadline applies
+   (504 on timeout before the response is committed). Missing admission
+   setup or the wrong Tokio runtime returns 500.
+4. Oxwire authenticates each snapshot and, in strict mode, checks its
+   signed update path and route parameters against the actual POST (419).
+   Bad signature framing or a bad signature returns 419 and counts against
+   the failure quota. A malformed signed snapshot also returns 419.
+   Once those checks pass for the bundle, Oxwire checks the signed origin
+   (404 on mismatch). It then resolves each component name and checks
+   release and binding-mode compatibility (419 for an unknown component
+   or mismatch). Application name resolvers can run here, before binding
+   or page authorization. They get an authenticated name, not an
+   authorized request.
+5. Oxwire checks the actual POST binding for every snapshot (419 on
+   mismatch). Strict mode resolves the user and trusted tenant. Then, in
+   bundle order, Oxwire checks each pending lazy resume (419 if invalid),
+   rematches and authorizes the original page route, and checks strict
+   binding again against the replayed request (419). A missing or changed
+   route returns 404. Prepended global middleware can run again before the
+   replay branch. Replayed route middleware can return its own response.
+6. Oxwire validates bundle relationships (419), pins every signed island
+   occurrence and checks lazy island grants and their ancestry (419 if
+   invalid). It computes parent-first order (419 for a cycle), checks
+   [island selections](islands.md#view-registration-and-worker-restarts)
+   (419 if stale), removes intended grants from working memo copies, and
+   reserves those grants (419 if no longer available).
+7. Oxwire checks that each JSON action being called is in both the
+   snapshot's signed JSON and async action lists (419 if missing). It
+   checks browser edit paths (404 for bad syntax)
+   and the depth of each path and value together (500 if too deep).
+8. Request hooks run once and can return an application error. If they
+   rewrite the envelope, Oxwire parses it again and repeats preflight.
+   It can reuse unchanged route authorization. A 419 error from repeated
+   preflight becomes 500. An original 419 stays 419.
+   Middleware responses and other errors keep their status.
+9. Oxwire checks built-in integer ranges and typed list indices for the
+   final bundle without calling application code (419 on failure).
+   It then processes each component in order, with parents before dependent
+   children. The default guard runs before the component guard under the
+   authorized request context. A denial normally returns 403. Both guards
+   run before deferred shape and value checks, state decoding and model
+   loading. A missing model returns 404. After decoding it can skip an
+   unchanged reactive child. Otherwise it runs lifecycle hooks, applies
+   browser edits, spends reserved island grants before dispatching calls,
+   renders and signs the next snapshot. A later error does not roll back
+   earlier writes.
+10. Oxwire clears newly flashed values if no component redirected. It
+    assembles the response in the original bundle order, runs response
+    hooks and applies cache headers. The middleware unwinds before the
+    final payload is sent. A response hook can return an application error.
+
+See the [full update sequence](../design/parity.md#bundle-admission-and-component-order)
+for the lifecycle, rendering and response steps.
 
 The stock client prompts for a reload on 419. Other failures use its normal
 error dialog. An ordinary action denied by policy usually returns 403, a
@@ -174,9 +214,8 @@ bag. A `#[json]` action can return a call-local error status or validation
 errors inside a successful HTTP response.
 
 Request-wide render budget exhaustion returns 413 before the response is
-committed. Admission timeout returns 503 and render timeout returns 504.
-Once streaming has started, a late failure cannot change the status. The
-stream ends without a final update. See [render capacity](configuration.md#tokio-runtime-and-render-capacity)
+committed. Once streaming has started, a late failure cannot change the
+status. The stream ends without a final update. See [render capacity](configuration.md#tokio-runtime-and-render-capacity)
 and [streaming](streaming.md).
 
 ## Uploads

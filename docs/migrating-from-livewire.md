@@ -114,6 +114,11 @@ repository's demo and conformance fixtures compile the Rust patterns.
 
 ## Accepted differences
 
+See the [full parity record](../design/parity.md#accepted-differences),
+including the notes on [hydration](../design/parity.md#hydration-boundary-differences),
+[persistence](../design/parity.md#persistence-boundary-differences), and
+[hooks](../design/parity.md#hook-arguments-and-collection-ownership).
+
 ### Component views and lifecycle
 
 - For ordinary Blade routes with Oxwire tags, return `oxwire::view(name, data)`
@@ -126,6 +131,10 @@ repository's demo and conformance fixtures compile the Rust patterns.
   but not the incoming value. Attributed write hooks can also take the value
   and relative key. `rendered` sees the original markup before the
   component's own snapshot, effects and render decorations are inserted.
+- Livewire can skip an unchanged reactive child before its component update.
+  Oxwire runs the child's guard and decodes its state first. A skipped child
+  still does not run lifecycle hooks. Keep guards and decoders cheap even
+  when a parent update leaves the child unchanged.
 - Use explicit child keys. Put keys and slots on component tags rather
   than passing them to `@oxwire(name, props)`. Evaluated props maps and
   spreads can set declared props only. Forward scalar HTML attributes
@@ -195,6 +204,14 @@ repository's demo and conformance fixtures compile the Rust patterns.
   failure returns 419 and counts against an IP quota. Component guards
   and session or strict snapshot binding are Oxwire opt-ins.
   See [update endpoint checks](security.md#update-endpoint).
+- Turning off the body limit does not remove the fixed framing limits.
+  The envelope and call metadata still have a budget of 65,536 values
+  and 16 MiB of encoded keys, strings and number tokens. Exceeding either
+  returns 413. Keep large payloads out of hook or call metadata.
+- If any component disables history caching, Oxwire sends `no-store` for
+  the whole update bundle. A sibling cannot turn caching back on for that
+  response. In Livewire, the last component can change the request-wide
+  setting.
 - Custom script paths are literal. A custom update path can use required
   whole-segment parameters, resolved by an explicit callback. The router
   rejects update URLs that resolve to another handler. Persistent middleware
@@ -217,7 +234,10 @@ repository's demo and conformance fixtures compile the Rust patterns.
   driver for those actions. See [streaming](streaming.md).
 - Pass `oxwirePaginationView()` or an explicit view to `links()` to use
   an Oxwire pagination theme. Bare `links()` still uses Oxblade's default.
-  Cursor keys may differ with qualified Rust columns or tagged key types.
+  Use the same ordering keys and directions on both backends. Ordering by
+  `posts.id` on both keeps the cursor key `posts.id`. Ordering by `id` on one
+  and `posts.id` on the other does not. Even with matching keys, Rust-specific
+  encodings for values such as timestamps can make a cursor non-portable.
   See [cursor pagination](pagination.md#cursor-urls-shared-with-php).
 
 ### Development and tests

@@ -78,9 +78,17 @@ the action chooses how to render its fragment.
 
 Oxwire registers declared component views and its inline-template view for
 selected rendering. If an island is defined in a partial, Blade component
-view, or runtime-selected named view, also register that defining loader key
-with `BladeEngine::extend(|builder| builder.region_view("reports.summary"))`.
-Use the directly registered Blade engine from `BladeServiceProvider`.
+view, or runtime-selected named view, register that loader key on the engine
+you give to `BladeServiceProvider`.
+
+```rust
+use oxblade_laravel::{BladeEngine, BladeServiceProvider};
+
+let provider = BladeServiceProvider::new(|_| {
+    BladeEngine::new().extend(|builder| builder.region_view("reports.summary"))
+});
+```
+
 An island without a registered defining view fails at mount, before a trigger
 can reach the browser.
 
