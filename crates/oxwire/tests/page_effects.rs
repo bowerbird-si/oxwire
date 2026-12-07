@@ -42,7 +42,7 @@ impl GuardedBinding {
         let selection = match path {
             "named-layout" => RenderView::inline(
                 "test/page-effects/named-layout",
-                r#"<article>@section("page-heading")Section from the component@endsection Named slot component</article>"#,
+                r#"<article>@section("page-heading", "Section from the component") Named slot component</article>"#,
             )
             .layout("page-tests::named-page-slot")
             .title("First title")
