@@ -21,7 +21,7 @@ workspace = true
 serde.workspace = true
 serde_json.workspace = true
 indexmap = { version = "2", features = ["serde"] }
-hmac = "0.12"
-hkdf = "0.12"
-sha2 = "0.10"
-jiff = "0.2"
+hmac = "0.13"
+hkdf = "0.13"
+sha2 = "0.11"
+jiff = "1"

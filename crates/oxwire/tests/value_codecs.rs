@@ -63,7 +63,7 @@ fn state() -> CodecState {
     // Browser local inputs are second precision. The mounted server date can
     // retain microseconds and its named zone until it goes onto the wire.
     assert!(matches!(date, Err(PathError::Date)));
-    let date: jiff::Zoned = "2026-07-12T10:20:30.654321+02:00[Europe/Brussels]"
+    let date: jiff::ZonedDateTime = "2026-07-12T10:20:30.654321+02:00[Europe/Brussels]"
         .parse()
         .unwrap();
     let mut object = StdObject::default();

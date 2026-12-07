@@ -71,10 +71,10 @@ impl Inline {
             .visits
             .entry((parent.to_owned(), site.to_owned()))
             .or_default();
-        let digest = format!(
-            "{:x}",
-            Sha256::digest(format!("{}:{parent}:{site}:{visit}", self.component_id))
-        );
+        let digest = hex::encode(Sha256::digest(format!(
+            "{}:{parent}:{site}:{visit}",
+            self.component_id
+        )));
         *visit += 1;
         // The site prefix commits to the source revision and preserves the
         // default name shared by visits. The suffix addresses one DOM range.

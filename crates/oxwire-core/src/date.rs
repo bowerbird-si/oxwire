@@ -1,6 +1,6 @@
 use std::{cell::RefCell, marker::PhantomData};
 
-use jiff::{Timestamp, Zoned, civil, tz::TimeZone};
+use jiff::{Timestamp, ZonedDateTime, civil, tz::TimeZone};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
 use serde_json::Value;
 
@@ -74,11 +74,11 @@ kind!(
 /// # Ok::<(), oxwire_core::PathError>(())
 /// ~~~
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct Date<K: DateKind = IlluminateDate>(Zoned, PhantomData<K>);
+pub struct Date<K: DateKind = IlluminateDate>(ZonedDateTime, PhantomData<K>);
 
 impl Date<IlluminateDate> {
     /// Construct a date of the default Illuminate flavor.
-    pub fn new(value: Zoned) -> Self {
+    pub fn new(value: ZonedDateTime) -> Self {
         Self::with_kind(value)
     }
 
@@ -90,7 +90,7 @@ impl Date<IlluminateDate> {
 
 impl<K: DateKind> Date<K> {
     /// Construct a date with this field's declared flavor.
-    pub fn with_kind(value: Zoned) -> Self {
+    pub fn with_kind(value: ZonedDateTime) -> Self {
         Self(value, PhantomData)
     }
 
@@ -100,7 +100,7 @@ impl<K: DateKind> Date<K> {
     }
 
     /// Borrow the Rust date/time value.
-    pub fn zoned(&self) -> &Zoned {
+    pub fn zoned(&self) -> &ZonedDateTime {
         &self.0
     }
 
@@ -120,7 +120,7 @@ impl<'de, K: DateKind> Deserialize<'de> for Date<K> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let value = String::deserialize(deserializer)?;
         let parsed = value
-            .parse::<Zoned>()
+            .parse::<ZonedDateTime>()
             .ok()
             .or_else(|| absolute(&value))
             .ok_or_else(|| D::Error::custom("expected an offset or zoned datetime"))?;
@@ -146,11 +146,11 @@ impl<K: DateKind> Wire for Date<K> {
     }
 }
 
-fn atom(value: &Zoned) -> String {
+fn atom(value: &ZonedDateTime) -> String {
     value.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string()
 }
 
-fn absolute(value: &str) -> Option<Zoned> {
+fn absolute(value: &str) -> Option<ZonedDateTime> {
     let (date, time) = value.split_once('T')?;
     if !date_shape(date)
         || !time
@@ -166,7 +166,7 @@ fn absolute(value: &str) -> Option<Zoned> {
         let offset_start = time.find(['+', '-'])?;
         TimeZone::fixed(parse_offset(&time[offset_start..])?)
     };
-    Some(dt.to_zoned(zone))
+    Some(dt.to_zoned_datetime(zone))
 }
 
 fn parse_offset(text: &str) -> Option<jiff::tz::Offset> {
@@ -184,9 +184,9 @@ fn parse_offset(text: &str) -> Option<jiff::tz::Offset> {
     jiff::tz::Offset::from_seconds(sign * (hours * 3600 + minutes * 60)).ok()
 }
 
-fn local(dt: civil::DateTime, zone: &TimeZone) -> Result<Zoned, jiff::Error> {
+fn local(dt: civil::DateTime, zone: &TimeZone) -> Result<ZonedDateTime, jiff::Error> {
     use jiff::tz::{AmbiguousOffset, Offset};
-    let zoned = zone.to_ambiguous_zoned(dt);
+    let zoned = zone.to_ambiguous_zoned_datetime(dt);
     match zoned.offset() {
         AmbiguousOffset::Fold { before, .. } => {
             // PHP tries the offset at the wall clock interpreted as UTC.
@@ -207,7 +207,7 @@ fn date_shape(value: &str) -> bool {
     value.len() == 10 && value.as_bytes().get(4) == Some(&b'-') && value.as_bytes().get(7) == Some(&b'-')
 }
 
-fn parse(value: &str, zone: &TimeZone) -> Result<Zoned, PathError> {
+fn parse(value: &str, zone: &TimeZone) -> Result<ZonedDateTime, PathError> {
     if let Some(value) = absolute(value) {
         return Ok(value);
     }

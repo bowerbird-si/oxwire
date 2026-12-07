@@ -102,15 +102,15 @@ fn release_identity(identity: &str, kind: ViewKind, behavior: &Registration) -> 
     hash.update((identity.len() as u64).to_le_bytes());
     hash.update(identity.as_bytes());
     hash.update(behavior.name.as_bytes());
-    format!("{:x}", hash.finalize())
+    hex::encode(hash.finalize())
 }
 
 /// Keep separately identified inline sources distinct in Blade's prepared-source
 /// cache even though the Laravel adapter enters them through one embedded view.
 pub(crate) fn inline(identity: &str, part: &str, source: &str) -> Arc<str> {
     use sha2::{Digest, Sha256};
-    let identity = Sha256::digest(identity.as_bytes());
-    Arc::from(format!("{{{{--oxwire:{part}:{identity:x}--}}}}{source}"))
+    let identity = hex::encode(Sha256::digest(identity.as_bytes()));
+    Arc::from(format!("{{{{--oxwire:{part}:{identity}--}}}}{source}"))
 }
 
 fn read(path: &Path, root: &Path, limit: usize) -> Result<Option<String>, String> {

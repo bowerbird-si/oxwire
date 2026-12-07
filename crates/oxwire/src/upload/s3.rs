@@ -215,7 +215,10 @@ async fn configure_cleanup(client: &aws_sdk_s3::Client, bucket: &str, prefix: &s
         LifecycleRule, LifecycleRuleFilter, NoncurrentVersionExpiration,
     };
     use sha2::Digest as _;
-    let id = format!("oxwire-uploads-{:x}", sha2::Sha256::digest(prefix.as_bytes()));
+    let id = format!(
+        "oxwire-uploads-{}",
+        hex::encode(sha2::Sha256::digest(prefix.as_bytes()))
+    );
     let mut rules = match client
         .get_bucket_lifecycle_configuration()
         .bucket(bucket)

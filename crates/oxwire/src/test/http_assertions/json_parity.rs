@@ -382,7 +382,7 @@ mod tests {
             let input = (0..size).map(|i| (i / 7 + (i % 5) * (i % 11)) % 4).collect();
             let sorted = sort_regular(input, |&a, &b| compare_text(NUMBERS[a], NUMBERS[b]));
             let labels: Vec<_> = sorted.into_iter().map(|i| b"HLED"[i]).collect();
-            assert_eq!(format!("{:x}", Sha256::digest(labels)), expected, "size {size}");
+            assert_eq!(hex::encode(Sha256::digest(labels)), expected, "size {size}");
         }
     }
 

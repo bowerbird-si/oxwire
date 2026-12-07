@@ -1159,7 +1159,7 @@ body { color: black; }
             ))?;
             for (name, expected) in native {
                 let bytes = tokio::fs::read(static_dir.join(&name)).await?;
-                assert_eq!(format!("{:x}", Sha384::digest(bytes)), expected, "{name}");
+                assert_eq!(hex::encode(Sha384::digest(bytes)), expected, "{name}");
             }
             let stale = static_dir.join("livewire.min.js");
             tokio::fs::write(&stale, "stale").await?;

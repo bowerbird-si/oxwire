@@ -153,7 +153,7 @@ mod adapter {
 
         #[computed(cache, key = "domain-rich")]
         fn rich(&self) -> oxwire::Date {
-            let when: jiff::Zoned = "2026-07-12T10:20:30.654321+02:00[Europe/Brussels]"
+            let when: jiff::ZonedDateTime = "2026-07-12T10:20:30.654321+02:00[Europe/Brussels]"
                 .parse()
                 .unwrap();
             oxwire::Date::new(when)

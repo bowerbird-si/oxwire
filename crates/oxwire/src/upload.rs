@@ -390,7 +390,7 @@ fn forbidden() -> laravel::Error {
 }
 
 fn random_name() -> String {
-    use rand::Rng as _;
+    use rand::RngExt as _;
     rand::rng()
         .sample_iter(rand::distr::Alphanumeric)
         .take(40)
@@ -520,7 +520,7 @@ fn validation_policy(rules: impl IntoIterator<Item = UploadRule>) -> String {
     for rule in rules {
         hash.update(format!("{rule:?}\n").as_bytes());
     }
-    format!("{:x}", hash.finalize())
+    hex::encode(hash.finalize())
 }
 
 async fn metadata(file: &UploadedFile, rules: &[UploadRule]) -> Result<Metadata> {

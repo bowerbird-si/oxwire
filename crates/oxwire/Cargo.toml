@@ -33,15 +33,16 @@ laravel-http = { package = "laravel-rust-http", version = "0.2", default-feature
 oxblade = "0.3.5"
 oxblade-laravel = "0.3.5"
 inventory = "0.3"
-jiff = "0.2"
+jiff = "1"
 axum = "0.8"
 tokio = { version = "1.49", features = ["macros", "rt-multi-thread", "sync", "time"] }
 tower = { version = "0.5", features = ["util"] }
 futures-util = "0.3"
 indexmap = { version = "2", features = ["serde"] }
-rand = "0.9"
+rand = "0.10"
 regex = "1"
-sha2 = "0.10"
+sha2 = "0.11"
+hex = "0.4"
 base64 = "0.22"
 mime = "0.3"
 matchit = "0.8.4"

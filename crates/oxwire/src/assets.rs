@@ -122,9 +122,9 @@ pub(crate) fn scripts_with_options(
             let src = if let Some(path) = options.url {
                 let slash = if path.starts_with('/') { "" } else { "/" };
                 let separator = if path.contains('?') { '&' } else { '?' };
-                format!("{origin}{slash}{path}{separator}id={digest:x}")
+                format!("{origin}{slash}{path}{separator}id={}", hex::encode(digest))
             } else if let Some(path) = &config.script_uri {
-                format!("{origin}{path}?id={digest:x}")
+                format!("{origin}{path}?id={}", hex::encode(digest))
             } else {
                 // In production the framework serves the embedded bytes. A static
                 // copy must match them, not gain authority to change the SRI.
@@ -213,7 +213,7 @@ pub(crate) fn tracked_vite(entries: Vec<String>) -> String {
 // middleware. Serve the pinned bytes and revalidate privately.
 pub(crate) async fn script(request: Request) -> crate::Result<Response> {
     let (bytes, digest) = bundle(laravel::config().section::<OxwireConfig>().csp);
-    let etag = format!("\"{digest:x}\"");
+    let etag = format!("\"{}\"", hex::encode(digest));
     let fresh = request
         .headers()
         .get_all(header::IF_NONE_MATCH)

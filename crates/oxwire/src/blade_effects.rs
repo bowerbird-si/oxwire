@@ -21,7 +21,7 @@ pub(super) struct Capture {
 impl Capture {
     pub(super) fn explicit_key(key: &str) -> String {
         let digest = Sha256::digest(key.as_bytes());
-        format!("key-{digest:x}")
+        format!("key-{}", hex::encode(digest))
     }
 
     pub(super) fn new(kind: Kind, key: String, html: &str) -> Self {

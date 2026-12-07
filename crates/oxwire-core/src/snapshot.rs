@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use hkdf::Hkdf;
-use hmac::{Hmac, Mac as _};
+use hmac::{Hmac, KeyInit as _, Mac as _};
 use serde_json::{Map, Value};
 use sha2::{Digest as _, Sha256};
 
@@ -422,6 +422,27 @@ impl VerifiedSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn snapshot_and_child_key_keep_their_signatures() -> Result<(), Error> {
+        // The pre-upgrade wire bytes, including the HKDF-SHA-256 derived HMAC.
+        let expected = concat!(
+            r#"{"memo":{"children":{},"id":"","name":"","path":"","method":"","origin":"","route":null,"#,
+            r#""release":"","locale":"","scripts":[],"assets":[],"errors":[],"islands":[]},"data":{},"#,
+            r#""checksum":"24460c9022aed724bbcca641438de65b28f7c751435ae7112a39854f9aa59590"}"#,
+        );
+        let keys = SnapshotKeys::new(&[7; 32], &[])?;
+        assert_eq!(
+            keys.sign(&Memo::default(), &BTreeMap::new(), &Map::new())?,
+            expected
+        );
+        assert!(keys.verify(expected).is_ok());
+        assert_eq!(
+            encode_child_key("}$"),
+            "k-fb14183a8f74406751a627125cb78b085db2b3c54d613366207ac812119499d8",
+        );
+        Ok(())
+    }
 
     fn uppercase_tag(signed: &str, tag: std::ops::Range<usize>) -> String {
         let mut changed = signed.to_owned();

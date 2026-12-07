@@ -108,6 +108,9 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ### Changed
 
+- **Breaking:** The date APIs now use `jiff` 1 types. This affects `Date`
+  construction, parsing and `zoned()`, `WireTime::civil()`, and
+  `with_date_timezone`. Snapshot signatures and value formats are unchanged.
 - **Breaking:** **Security.** Public `#[on]` listeners are client-callable
   actions, matching Livewire 4.4.11. A caller can invoke the method without
   dispatching its event, so authorize inside the listener or attach
@@ -205,3 +208,22 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   does. Interpolated blocks no longer rerun when their content changes, and
   identical blocks at different positions have distinct keys. Explicit
   keys are unchanged.
+
+### Migration for date APIs
+
+If you pass or receive `jiff` types through Oxwire, update your application's
+`Cargo.toml`. Calls such as `Date::new(zoned)` and `Date::parse(input, &zone)`
+still have the same form, but the arguments must come from `jiff` 1.
+Rename explicit `jiff::Zoned` annotations to `jiff::ZonedDateTime`.
+
+Before:
+
+```toml
+jiff = "0.2"
+```
+
+After:
+
+```toml
+jiff = "1"
+```

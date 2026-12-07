@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 use std::sync::LazyLock;
 
 use arbitrary::{Arbitrary, Unstructured};
-use hmac::{Hmac, Mac as _};
+use hmac::{Hmac, KeyInit as _, Mac as _};
 use oxwire::{DerivedKeys, KeyPurpose, ModelKey, SnapshotKeys, UploadHandle, Wire};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value};
