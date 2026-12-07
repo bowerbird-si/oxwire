@@ -148,8 +148,10 @@ The order matters when more than one check could reject an update.
    Custom update middleware runs after CSRF and can return its own response.
 2. The handler checks the client's snapshot failure quota (429), then parses
    the envelope. Malformed input returns 404, or 500 for a bad call shape in
-   debug mode. Decoding budgets return 413. The configurable component
-   count, per-component call count and path depth limits return 500.
+   debug mode. This includes edit-path syntax: a malformed browser edit
+   path returns 404 here, before signature verification. Decoding budgets
+   return 413. The configurable component count, per-component call count
+   and path depth limits return 500.
    Ingress turns a 400 for invalid JSON into 404 on the way out.
 3. The handler waits for render admission (503 on timeout). This is before
    signature verification. Once admitted, the render deadline applies
@@ -180,8 +182,8 @@ The order matters when more than one check could reject an update.
    reserves those grants (419 if no longer available).
 7. Oxwire checks that each JSON action being called is in both the
    snapshot's signed JSON and async action lists (419 if missing). It
-   checks browser edit paths (404 for bad syntax)
-   and the depth of each path and value together (500 if too deep).
+   checks each browser edit path again and the depth of each path and
+   value together (500 if too deep).
 8. Request hooks run once and can return an application error. If they
    rewrite the envelope, Oxwire parses it again and repeats preflight.
    It can reuse unchanged route authorization. A 419 error from repeated
