@@ -51,6 +51,26 @@ foreach ([
     );
 }
 
+// The strings supply Laravel's native kinds before validation starts. A
+// successful probe just before the last rule records whether it is reached.
+foreach ([
+    'deferred-native-bail' => ['abc', 'min:5', 'bail'],
+    'deferred-tag-bail' => ['abc', 'min:5', 'max:2'],
+    'deferred-native-implicit' => ['', 'required', 'required_if:mode,go'],
+    'deferred-tag-implicit' => ['', 'required', 'max:2'],
+] as $id => [$nested, $first, $last]) {
+    $reached = 0;
+    $probe = function ($attribute, $value, $fail) use (&$reached) {
+        $reached++;
+    };
+    $errors = errors(
+        ['mode' => 'go', 'a' => ['b' => $nested], 'a.b' => 'abc'],
+        ['a.b' => [$first], 'a\.b' => ['string', $probe, $last]],
+        ['max' => 'Deferred maximum failed.'],
+    );
+    $output[$id] = ['errors' => $errors, 'reached_last' => $reached];
+}
+
 $output['label-case'] = errors(
     ['mode' => 'go', 'locale' => 'es', 'greek' => 'el', 'georgian' => 'ka', 'ligature' => 'fr', 'rows' => [['mode' => 'go']]],
     [

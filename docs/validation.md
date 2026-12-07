@@ -86,6 +86,15 @@ Like Laravel, Oxwire expands dependent rule parameters only when it reaches
 the rule. If a wildcard parameter has an invalid format, Oxwire rejects the
 field instead of raising Laravel's formatting exception.
 
+When you register a deferred rule with `field_with_paths`, supply its
+`DeferredRuleKind` after the message name. Use `Bail` for `Rule::bail()`,
+`Implicit` for native implicit rules such as `Rule::required_with`, and
+`Ordinary` for others such as `Rule::same`. The kind must stay in the same
+category across wildcard expansions. The validator uses it to check when to
+stop without running factories for rules it has not reached. The message name
+only selects or tags an error. Rules declared with attributes already supply
+this metadata from the native constructor.
+
 Use `cx.add_error` to add an error, `cx.get_error_bag()` to inspect the bag,
 `cx.set_error_bag(bag)` to replace it, and `cx.reset_validation()` to clear
 it. Pass specific paths or wildcard patterns to `cx.reset_error_bag` or

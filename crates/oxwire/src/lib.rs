@@ -88,7 +88,9 @@ pub use model::{Model, ModelState, Models, WireModel};
 pub use oxwire_macros::WireModel;
 pub use oxwire_macros::{Rules, actions, component};
 pub use properties::Properties;
-pub use validation::{Rules, Validate, ValidationErrors, ValidationHooks, ValidationRules, Validator};
+pub use validation::{
+    DeferredRuleKind, Rules, Validate, ValidationErrors, ValidationHooks, ValidationRules, Validator,
+};
 
 /// Common imports for declaring Oxwire components and actions.
 ///

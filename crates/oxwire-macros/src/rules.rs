@@ -102,8 +102,8 @@ pub(super) fn expand(input: DeriveInput) -> Result<Tokens> {
             let nullable = nullable.then(|| quote!(rules = rules.nullable(#field_name);));
             let live = live.then(|| quote!(rules = rules.live(#owner);));
             let rules_clause = rules.into_iter().map(|(tag, (rule, dependent))| {
-                if dependent {
-                    quote!(rules = rules.field_with_paths(#field_name, #tag, |__oxwire_resolve| #rule);)
+                if let Some(kind) = dependent {
+                    quote!(rules = rules.field_with_paths(#field_name, #tag, #kind, |__oxwire_resolve| #rule);)
                 } else {
                     quote!(rules = rules.field(#field_name, [(#tag, #rule)]);)
                 }
@@ -151,7 +151,7 @@ pub(super) fn expand(input: DeriveInput) -> Result<Tokens> {
     })
 }
 
-fn constructor(input: ParseStream<'_>, ident: syn::Ident, core: &Tokens) -> Result<(Tokens, bool)> {
+fn constructor(input: ParseStream<'_>, ident: syn::Ident, core: &Tokens) -> Result<(Tokens, Option<Tokens>)> {
     let key = ident.to_string();
     let arity = match key.as_str() {
         "required" | "filled" | "present" | "missing" | "accepted" | "declined" | "bail" | "email"
@@ -189,25 +189,16 @@ fn constructor(input: ParseStream<'_>, ident: syn::Ident, core: &Tokens) -> Resu
     }
     // Illuminate's dependent-rule list omits date_equals, even when its
     // argument looks like a field path.
-    let dependent = matches!(
-        key.as_str(),
-        "same"
-            | "different"
-            | "lt"
-            | "lte"
-            | "gt"
-            | "gte"
-            | "after"
-            | "after_or_equal"
-            | "before"
-            | "before_or_equal"
-            | "required_if"
-            | "required_unless"
-            | "required_with"
-            | "required_without"
-    );
+    let dependent = match key.as_str() {
+        "same" | "different" | "lt" | "lte" | "gt" | "gte" | "after" | "after_or_equal" | "before"
+        | "before_or_equal" => Some(quote!(#core::DeferredRuleKind::Ordinary)),
+        "required_if" | "required_unless" | "required_with" | "required_without" => {
+            Some(quote!(#core::DeferredRuleKind::Implicit))
+        }
+        _ => None,
+    };
     let args = args.iter().enumerate().map(|(i, arg)| {
-        if !dependent {
+        if dependent.is_none() {
             quote!(#arg)
         } else if i == 1 && matches!(key.as_str(), "required_if" | "required_unless") {
             quote!(#core::__adapter::resolve_dependent_value(#arg, __oxwire_resolve))

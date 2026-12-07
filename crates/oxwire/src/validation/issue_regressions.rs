@@ -42,19 +42,22 @@ async fn validation_issue_regressions_match_laravel() -> Result<()> {
     let template = ":attribute / :Attribute / :ATTRIBUTE | :other / :Other / :OTHER | :value / :Value / :VALUE | :values / :Values / :VALUES";
     let rules = ValidationRules::new()
         .field("name", [("required_if", Rule::required_if("mode", "go"))])
-        .field_with_paths("accepted", "required_if_accepted", |p| {
-            Rule::required_if_accepted(p("second"))
-        })
-        .field_with_paths("unless", "required_unless", |p| {
+        .field_with_paths(
+            "accepted",
+            "required_if_accepted",
+            DeferredRuleKind::Implicit,
+            |p| Rule::required_if_accepted(p("second")),
+        )
+        .field_with_paths("unless", "required_unless", DeferredRuleKind::Implicit, |p| {
             Rule::required_unless(p("mode"), "stop")
         })
-        .field_with_paths("with", "required_with", |p| {
+        .field_with_paths("with", "required_with", DeferredRuleKind::Implicit, |p| {
             Rule::required_with([p("mode"), p("second")])
         })
-        .field_with_paths("dotted", "required_if", |p| {
+        .field_with_paths("dotted", "required_if", DeferredRuleKind::Implicit, |p| {
             Rule::required_if(p(r"dotted\.mode"), "Go")
         })
-        .field_with_paths("present", "present_unless", |p| {
+        .field_with_paths("present", "present_unless", DeferredRuleKind::Implicit, |p| {
             Rule::present_unless(p("mode"), "stop")
         })
         .attribute("name", "écran name")
@@ -76,10 +79,19 @@ async fn validation_issue_regressions_match_laravel() -> Result<()> {
     )
     .await?;
 
+    #[derive(Serialize, crate::Rules)]
+    struct Collision {
+        #[rules(path("a.b"), required_if("mode", "go"))]
+        #[rules(path(r"a\.b"), string, min_length(6), required_if("mode", "go"))]
+        a: Value,
+    }
+
     for id in ["native-bail", "tag-bail", "native-implicit", "tag-implicit"] {
         let implicit = id.ends_with("implicit");
         let rules = if implicit {
-            ValidationRules::new().field_with_paths("a.b", "first", |p| Rule::required_if(p("mode"), "go"))
+            ValidationRules::new().field_with_paths("a.b", "first", DeferredRuleKind::Implicit, |p| {
+                Rule::required_if(p("mode"), "go")
+            })
         } else {
             ValidationRules::new().field("a.b", [("min", Rule::min_length(5))])
         }
@@ -89,9 +101,7 @@ async fn validation_issue_regressions_match_laravel() -> Result<()> {
                 .field(r"a\.b", [("different", Rule::bail())])
                 .field(r"a\.b", [("min", Rule::min_length(6))]),
             "tag-bail" => rules.field(r"a\.b", [("bail", Rule::min_length(6))]),
-            "native-implicit" => rules
-                .field(r"a\.b", [("min", Rule::min_length(6))])
-                .field_with_paths(r"a\.b", "required_if", |p| Rule::required_if(p("mode"), "go")),
+            "native-implicit" => Collision::definitions(),
             _ => rules.field(r"a\.b", [("required_if", Rule::min_length(6))]),
         };
         check(
@@ -101,19 +111,73 @@ async fn validation_issue_regressions_match_laravel() -> Result<()> {
         )
         .await?;
     }
+    for (id, tag, kind, build) in [
+        (
+            "deferred-native-bail",
+            "different",
+            DeferredRuleKind::Bail,
+            Rule::bail as fn() -> Rule,
+        ),
+        ("deferred-tag-bail", "bail", DeferredRuleKind::Ordinary, || {
+            Rule::max_length(2)
+        }),
+        (
+            "deferred-native-implicit",
+            "different",
+            DeferredRuleKind::Implicit,
+            || Rule::required_if("mode", "go"),
+        ),
+        (
+            "deferred-tag-implicit",
+            "required_if",
+            DeferredRuleKind::Ordinary,
+            || Rule::max_length(2),
+        ),
+    ] {
+        let implicit = id.ends_with("implicit");
+        let (nested, first) = if implicit {
+            ("", Rule::required())
+        } else {
+            ("abc", Rule::min_length(5))
+        };
+        let expanded = Arc::new(AtomicUsize::new(0));
+        let rules = ValidationRules::new()
+            .field("a.b", [("first", first)])
+            .field(r"a\.b", [("string", Rule::string())])
+            .field_with_paths(r"a\.b", tag, kind, {
+                let expanded = expanded.clone();
+                move |_| {
+                    expanded.fetch_add(1, Ordering::Relaxed);
+                    build()
+                }
+            })
+            .message(tag, "Deferred maximum failed.");
+        check(
+            json!({"mode": "go", "a": {"b": nested}, "a.b": "abc"}),
+            rules,
+            &oracle[id]["errors"],
+        )
+        .await?;
+        assert_eq!(
+            json!(expanded.load(Ordering::Relaxed)),
+            oracle[id]["reached_last"],
+            "{id}"
+        );
+    }
+
     check(
         json!({"mode": "go", "locale": "es", "greek": "el", "georgian": "ka", "ligature": "fr", "rows": [{"mode": "go"}]}),
         ValidationRules::new()
             .field("single", [("required_with", Rule::required_with(["mode"]))])
-            .field_with_paths("multiple", "required_with", |p| Rule::required_with([p("mode"), p("locale")]))
-            .field_with_paths("rows.*.name", "required_with", |p| {
+            .field_with_paths("multiple", "required_with", DeferredRuleKind::Implicit, |p| Rule::required_with([p("mode"), p("locale")]))
+            .field_with_paths("rows.*.name", "required_with", DeferredRuleKind::Implicit, |p| {
                 Rule::required_with([p("rows.*.mode"), p("locale")])
             })
             .field(
                 "unicode",
                 [("required_with", Rule::required_with(["locale", "greek", "georgian", "ligature"]))],
             )
-            .field_with_paths("confirm", "required_if", |p| Rule::required_if(p("locale"), "es"))
+            .field_with_paths("confirm", "required_if", DeferredRuleKind::Implicit, |p| Rule::required_if(p("locale"), "es"))
             .message("required_with", ":values | :Values | :VALUES")
             .message("required_if", ":other | :Other | :OTHER")
             .attribute("mode", "shipping / billing")
@@ -131,7 +195,7 @@ async fn validation_issue_regressions_match_laravel() -> Result<()> {
         json!({"name": "abc"}),
         ValidationRules::new()
             .field("name", [("min", Rule::min_length(5)), ("bail", Rule::bail())])
-            .field_with_paths("name", "late", {
+            .field_with_paths("name", "late", DeferredRuleKind::Ordinary, {
                 let calls = calls.clone();
                 move |p| {
                     calls.fetch_add(1, Ordering::Relaxed);
@@ -176,10 +240,10 @@ async fn validation_issue_regressions_match_laravel() -> Result<()> {
         let rules = if id == "after-accepted" {
             rules
                 .field(path, [("accepted", Rule::accepted())])
-                .field_with_paths(path, "same", probe)
+                .field_with_paths(path, "same", DeferredRuleKind::Ordinary, probe)
         } else {
             rules
-                .field_with_paths(path, "same", probe)
+                .field_with_paths(path, "same", DeferredRuleKind::Ordinary, probe)
                 .field(path, [("accepted", Rule::accepted())])
         };
         check(input, rules, &oracle[id]["errors"]).await?;
@@ -224,7 +288,7 @@ async fn wildcard_expansions_keep_only_one_rows_parameters_alive() -> Result<()>
     const WIDTH: usize = 16_384;
     let input = Props::from_iter([("rows".into(), json!(vec!["valid"; ROWS]))]);
     let allocations = Arc::new(Allocations::default());
-    let rules = ValidationRules::new().field_with_paths("rows.*", "expanded", {
+    let rules = ValidationRules::new().field_with_paths("rows.*", "expanded", DeferredRuleKind::Ordinary, {
         let allocations = allocations.clone();
         let parameter = format!("%{WIDTH}s");
         move |path| {

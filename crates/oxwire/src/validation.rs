@@ -175,11 +175,33 @@ pub fn resolve_dependent_value(value: impl Into<RuleValue>, resolve: &dyn Fn(&st
     value
 }
 
-type PathRule = std::sync::Arc<dyn Fn(&dyn Fn(&str) -> String) -> Rule + Send + Sync>;
+/// The native rule's stopping behavior, declared before its parameters are expanded.
+///
+/// ```
+/// use oxwire::{DeferredRuleKind, Rule, ValidationRules};
+/// let rules = ValidationRules::new().field_with_paths(
+///     "items.*.name",
+///     "needs_name",
+///     DeferredRuleKind::Implicit,
+///     |path| Rule::required_with([path("items.*.flag")]),
+/// );
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum DeferredRuleKind {
+    /// Any rule other than native bail or a native implicit rule.
+    Ordinary,
+    /// The native `Rule::bail()`.
+    Bail,
+    /// A native implicit rule such as `Rule::required_if`.
+    Implicit,
+}
+
+type PathRule = Arc<dyn Fn(&dyn Fn(&str) -> String) -> Rule + Send + Sync>;
 
 enum DeclaredRule {
     Ready(Rule),
-    Dependent(PathRule),
+    Dependent(DeferredRuleKind, PathRule),
 }
 
 #[derive(Default)]
@@ -235,15 +257,18 @@ impl ValidationRules {
     /// rule parameter. Pass the field parameter first and then any string
     /// comparison parameters that use Laravel's wildcard syntax. Plain root
     /// and nested paths can still be passed directly to [`Self::field`].
-    /// Use the canonical Laravel name for `bail` and implicit rules such as
-    /// `required_if`. The validator checks those declarations without running
-    /// factories for rules it has not reached.
+    /// `name` selects the message or error tag. Declare the returned rule's
+    /// stopping behavior in `kind`, which must agree with the rule for every
+    /// wildcard expansion. The validator can then inspect the declaration for
+    /// bail or implicit rules without running the factory early.
+    ///
     /// ```
-    /// use oxwire::{Rule, ValidationRules};
+    /// use oxwire::{DeferredRuleKind, Rule, ValidationRules};
     /// let rules = ValidationRules::new().field_with_paths(
-    ///     "items.*.name",
-    ///     "required_with",
-    ///     |path| Rule::required_with([path("items.*.flag")]),
+    ///     "items.*.code",
+    ///     "matching_code",
+    ///     DeferredRuleKind::Ordinary,
+    ///     |path| Rule::same(path("items.*.confirmation")),
     /// );
     /// ```
     #[must_use]
@@ -251,11 +276,12 @@ impl ValidationRules {
         mut self,
         path: impl Into<String>,
         name: impl Into<String>,
+        kind: DeferredRuleKind,
         build: impl Fn(&dyn Fn(&str) -> String) -> Rule + Send + Sync + 'static,
     ) -> Self {
         self.field_mut(path.into())
             .rules
-            .push((name.into(), DeclaredRule::Dependent(std::sync::Arc::new(build))));
+            .push((name.into(), DeclaredRule::Dependent(kind, Arc::new(build))));
         self
     }
 
@@ -400,7 +426,7 @@ impl ValidationRules {
                                     laravel_array_message(rule.clone())
                                 })
                             }
-                            DeclaredRule::Dependent(build) => {
+                            DeclaredRule::Dependent(kind, build) => {
                                 let context = context
                                     .get_or_init(|| dependent::Context::shared(data, &self.attributes))
                                     .clone();
@@ -422,6 +448,7 @@ impl ValidationRules {
                                     name: name.clone(),
                                     message: message.map(str::to_owned),
                                     tagged,
+                                    kind: *kind,
                                     build: build.clone(),
                                 })
                             }
@@ -702,7 +729,7 @@ impl ConcreteRule {
     fn is_bail(&self) -> bool {
         match self {
             Self::Ready(rule) => literal::rule_kind(rule) == "Bail",
-            Self::Dependent(rule) => rule.name.as_str() == "bail",
+            Self::Dependent(rule) => rule.kind == DeferredRuleKind::Bail,
         }
     }
 
@@ -711,35 +738,7 @@ impl ConcreteRule {
             Self::Ready(rule) => {
                 dependent::Stop::from_rule(rule, &literal::rule_kind(rule)) == dependent::Stop::Implicit
             }
-            // For a deferred declaration, use the rule's Laravel name.
-            // Invoking its factory here would expand an unreached parameter.
-            Self::Dependent(rule) => matches!(
-                rule.name.as_str(),
-                "accepted"
-                    | "accepted_if"
-                    | "declined"
-                    | "declined_if"
-                    | "filled"
-                    | "missing"
-                    | "missing_if"
-                    | "missing_unless"
-                    | "missing_with"
-                    | "missing_with_all"
-                    | "present"
-                    | "present_if"
-                    | "present_unless"
-                    | "present_with"
-                    | "present_with_all"
-                    | "required"
-                    | "required_if"
-                    | "required_if_accepted"
-                    | "required_if_declined"
-                    | "required_unless"
-                    | "required_with"
-                    | "required_with_all"
-                    | "required_without"
-                    | "required_without_all"
-            ),
+            Self::Dependent(rule) => rule.kind == DeferredRuleKind::Implicit,
         }
     }
 }
@@ -1788,12 +1787,18 @@ mod tests {
                 ],
             )
             .field("items.a.b.name", [("max", Rule::max_length(0))])
-            .field_with_paths("items.a.b.name", "required_with", |path| {
-                Rule::required_with([path(r"items.a\.b.flag")])
-            })
-            .field_with_paths("items.a.b.literal_required", "required_if", |path| {
-                Rule::required_if(path(r"items.a\.b.flag"), "go")
-            })
+            .field_with_paths(
+                "items.a.b.name",
+                "required_with",
+                DeferredRuleKind::Implicit,
+                |path| Rule::required_with([path(r"items.a\.b.flag")]),
+            )
+            .field_with_paths(
+                "items.a.b.literal_required",
+                "required_if",
+                DeferredRuleKind::Implicit,
+                |path| Rule::required_if(path(r"items.a\.b.flag"), "go"),
+            )
             .field(
                 r"items.a\.b.nested_required",
                 [("required_with", Rule::required_with(["items.a.b.flag"]))],
@@ -1803,9 +1808,12 @@ mod tests {
                 "groups.*.items.*.name",
                 [("required_if", Rule::required_if("account", "main"))],
             )
-            .field_with_paths("groups.*.items.*.details", "required_with", |path| {
-                Rule::required_with([path("groups.*.items.*.flag")])
-            })
+            .field_with_paths(
+                "groups.*.items.*.details",
+                "required_with",
+                DeferredRuleKind::Implicit,
+                |path| Rule::required_with([path("groups.*.items.*.flag")]),
+            )
             .field(
                 "groups.*.items.*.flag",
                 [("observe", Rule::custom(Observe(lookups.clone())))],

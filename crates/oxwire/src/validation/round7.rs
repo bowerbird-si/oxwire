@@ -136,7 +136,7 @@ async fn literal_wildcard_validation_matches_laravel_for_rule_dispatch_and_prese
         (
             "value",
             ValidationRules::new()
-                .field_with_paths("items.*.name", "required_if", |p| {
+                .field_with_paths("items.*.name", "required_if", DeferredRuleKind::Implicit, |p| {
                     Rule::required_if(p("items.*.flag"), "go")
                 })
                 .message("required_if", ":attribute depends on :other being :value."),
@@ -277,14 +277,19 @@ async fn literal_wildcard_validation_matches_laravel_for_conditional_value_templ
             mode: "blue",
         };
         for rule_template in [false, true] {
-            let rules = ValidationRules::new().field_with_paths("items.*.name", "required_if", move |p| {
-                let rule = Rule::required_if(p("items.*.flag"), "go");
-                if rule_template {
-                    rule.message(template)
-                } else {
-                    rule
-                }
-            });
+            let rules = ValidationRules::new().field_with_paths(
+                "items.*.name",
+                "required_if",
+                DeferredRuleKind::Implicit,
+                move |p| {
+                    let rule = Rule::required_if(p("items.*.flag"), "go");
+                    if rule_template {
+                        rule.message(template)
+                    } else {
+                        rule
+                    }
+                },
+            );
             let rules = if rule_template {
                 rules
             } else {
@@ -745,13 +750,18 @@ async fn literal_wildcard_validation_matches_laravel_for_factory_passwords() {
     let make_rules = || {
         ValidationRules::new()
             .field("items.*.password", [("bail", Rule::bail())])
-            .field_with_paths("items.*.password", "password", |resolve| {
-                if resolve("*") == "strong" {
-                    PasswordRule::min(8).numbers().symbols().into()
-                } else {
-                    Rule::string()
-                }
-            })
+            .field_with_paths(
+                "items.*.password",
+                "password",
+                DeferredRuleKind::Ordinary,
+                |resolve| {
+                    if resolve("*") == "strong" {
+                        PasswordRule::min(8).numbers().symbols().into()
+                    } else {
+                        Rule::string()
+                    }
+                },
+            )
     };
     let input = Account {
         items: json!({"strong": {"password": "abc"}, "plain": {"password": "abc"}}),

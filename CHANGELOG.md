@@ -22,6 +22,9 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   Generated class views now default to `resources/views/livewire`. Use
   `..Default::default()` for the new fields in exhaustive config literals.
 
+- **Breaking:** Pass a `DeferredRuleKind` after the message name in manual
+  `field_with_paths` declarations. Derived rules need no change.
+
 - Evaluated mount maps and attribute spreads accept declared props only.
   Move forwarded HTML attributes, keys and mount directives onto the
   component tag. Existing signed snapshots expire so they cannot replay
@@ -181,6 +184,10 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   framework cache has no tag support.
 
 ### Fixed
+
+- Match Laravel's bail and implicit-stop order when a literal dotted field
+  and a nested field share an error key, even if a deferred rule's message
+  name differs from its native kind.
 
 - Reject non-object `@oxwire` options with HTTP 422 instead of 500.
 - Release suspended streamed updates when the client disconnects, including

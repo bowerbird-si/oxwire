@@ -8,8 +8,8 @@ use laravel::validation::{Field, InputValue, Rule, RuleError, ValidationError, V
 use serde_json::Value;
 
 use super::{
-    FrameworkRules, ParsedData, PathRule, Props, display_label, display_value, literal, lookup_pattern,
-    message_case, parameter, validated_input,
+    DeferredRuleKind, FrameworkRules, ParsedData, PathRule, Props, display_label, display_value, literal,
+    lookup_pattern, message_case, parameter, validated_input,
 };
 
 pub(super) struct Context {
@@ -63,6 +63,7 @@ pub(super) struct Pending {
     pub(super) name: String,
     pub(super) message: Option<String>,
     pub(super) tagged: bool,
+    pub(super) kind: DeferredRuleKind,
     pub(super) build: PathRule,
 }
 

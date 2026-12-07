@@ -63,6 +63,40 @@
             "The a.b field must be at least 6 characters."
         ]
     },
+    "deferred-native-bail": {
+        "errors": {
+            "a.b": [
+                "The a.b field must be at least 5 characters."
+            ]
+        },
+        "reached_last": 0
+    },
+    "deferred-tag-bail": {
+        "errors": {
+            "a.b": [
+                "The a.b field must be at least 5 characters.",
+                "Deferred maximum failed."
+            ]
+        },
+        "reached_last": 1
+    },
+    "deferred-native-implicit": {
+        "errors": {
+            "a.b": [
+                "The a.b field is required."
+            ]
+        },
+        "reached_last": 0
+    },
+    "deferred-tag-implicit": {
+        "errors": {
+            "a.b": [
+                "The a.b field is required.",
+                "Deferred maximum failed."
+            ]
+        },
+        "reached_last": 1
+    },
     "label-case": {
         "single": [
             "shipping \/ billing | Shipping \/ billing | SHIPPING \/ BILLING"
