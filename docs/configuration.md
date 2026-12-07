@@ -316,14 +316,21 @@ modules and adjacent test files, and leaves unrelated files alone.
 `--to inline` and `--to separate` switch the view declaration of native Rust
 scaffolds without translating their Rust logic.
 
-To remove an old view or sidecar, conversion first moves it into a private
-staging directory and checks its identity there. It deletes only the file it read.
-If a replacement is already visible when cleanup starts, conversion warns and
-leaves it in place. If a replacement arrives during the move, conversion reports
-an error with the retained file's recovery path instead of overwriting anything
-at the original name. The new files are already installed when cleanup runs.
-Avoid concurrent edits by processes running as your user, which can also access
-the staging directory.
+Run generators and conversion only in a trusted project directory. Keep
+source, destination and staging entries stable until the command finishes.
+Cleanup relies on exclusive access to the staging directory and a stable
+parent. A concurrent rename can make a recovery path stale or cause cleanup
+to remove a different empty directory.
+
+Conversion stages an old view or sidecar in a private directory and checks its
+identity there before deleting it. If a replacement is already visible,
+cleanup leaves it in place and warns. If it detects a replacement after the
+move, it reports the recovery path instead of overwriting the original name.
+Conversion installs the new files before cleaning up the old ones. If an
+install fails and rollback retains a file, the command prints the recovery path
+along with the install error. Component discovery ignores the reserved
+`.oxwire-cleanup-*` entries, so a private recovery directory does not hide
+other components.
 
 - `oxwire:form signup` writes a Rust form. `oxwire:attribute track-updates`
   writes a native lifecycle feature that you can attach with

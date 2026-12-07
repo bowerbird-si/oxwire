@@ -58,6 +58,14 @@ Directory-relative operations and atomic installation do not stop a
 concurrent writer with filesystem permissions from moving the destination
 or replacing the staging entry.
 
+Console generators and conversion are developer tools for a trusted project
+directory. Concurrent adversarial renames within that tree are out of scope.
+Rollback and source deletion rely on exclusive access to staging contents and
+stable parent directory entries. A concurrent writer with filesystem permissions
+can invalidate a reported recovery path or replace an empty staging directory
+before it is removed. Cleanup does not recursively remove directories or follow
+symlinks.
+
 ## Trust boundaries
 
 | Boundary | What crosses it | Authority on the far side |

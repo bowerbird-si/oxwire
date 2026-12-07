@@ -17,6 +17,8 @@ pub(crate) type MissingResolver = Arc<dyn Fn(&str) -> Option<&'static str> + Sen
 
 pub(crate) const MAX_SOURCE_BYTES: usize = 8 * 1024 * 1024;
 
+pub(crate) const RECOVERY_DIRECTORY_PREFIX: &str = ".oxwire-cleanup-";
+
 const VIEW_SUFFIX: &str = ".blade.html";
 pub(crate) const DECORATORS: [&str; 4] = ["⚡", "⚡\u{fe0e}", "⚡\u{fe0f}", ""];
 
@@ -278,6 +280,14 @@ impl Catalogue {
                 .map_err(|error| format!("cannot list Oxwire component root {}: {error}", root.display()))?;
             for entry in entries {
                 let entry = entry.map_err(|error| format!("cannot read Oxwire component entry: {error}"))?;
+                // Console cleanup keeps private staging and recovery entries out of the catalogue.
+                if entry
+                    .file_name()
+                    .as_encoded_bytes()
+                    .starts_with(RECOVERY_DIRECTORY_PREFIX.as_bytes())
+                {
+                    continue;
+                }
                 let kind = entry
                     .file_type()
                     .map_err(|error| format!("cannot inspect Oxwire component entry: {error}"))?;
@@ -518,6 +528,28 @@ mod tests {
         other.put("first/panel/⚡index.blade.html")?;
         let other_catalogue = Catalogue::build(&config, &other.0, [], vec![])?;
         assert_eq!(identity(&catalogue, "panel"), identity(&other_catalogue, "panel"));
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn finder_ignores_inaccessible_console_recovery_directories()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let tree = Tree::new()?;
+        tree.put("first/nested/card.blade.html")?;
+        let recovery = format!("first/nested/{RECOVERY_DIRECTORY_PREFIX}test");
+        tree.put(&format!("{recovery}/old.blade.html"))?;
+        let recovery = tree.0.join(recovery);
+        // Model a mode-0700 recovery directory owned by a different runtime UID.
+        fs::set_permissions(&recovery, fs::Permissions::from_mode(0o000))?;
+        let catalogue = Catalogue::build(&config(), &tree.0, [], vec![]);
+        fs::set_permissions(&recovery, fs::Permissions::from_mode(0o700))?;
+        assert_eq!(
+            identity(&catalogue?, "nested.card"),
+            Some("first/nested/card.blade.html")
+        );
         Ok(())
     }
 

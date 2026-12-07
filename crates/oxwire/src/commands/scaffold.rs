@@ -257,7 +257,7 @@ fn write_entries(plan: Vec<(Entry, String)>, force: bool, console: &mut Console)
             Ok(_) => {}
             Err(error) => {
                 for snapshot in created {
-                    let _ = snapshot.remove_if_current();
+                    snapshot.rollback(console);
                 }
                 return Err(error);
             }

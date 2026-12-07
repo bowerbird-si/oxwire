@@ -14,7 +14,7 @@ use rustix::fs::{
 };
 use rustix::{fd::OwnedFd, io::Errno};
 
-use crate::Result;
+use crate::{Result, finder::RECOVERY_DIRECTORY_PREFIX};
 
 const DIR: OFlags = OFlags::RDONLY
     .union(OFlags::DIRECTORY)
@@ -303,7 +303,7 @@ impl Snapshot {
         // at any time, so first move the entry, then verify it inside this directory.
         let stage = self
             .entry
-            .sibling(format!(".oxwire-cleanup-{}", crate::page::random_id(20)).into());
+            .sibling(format!("{RECOVERY_DIRECTORY_PREFIX}{}", crate::page::random_id(20)).into());
         mkdirat(&*stage.dir, &stage.name, Mode::from_bits_truncate(0o700)).map_err(io::Error::from)?;
         let dir = stage.open_directory(false)?;
         let stat = fstat(&*dir.dir).map_err(io::Error::from)?;
@@ -348,6 +348,12 @@ impl Snapshot {
             .map_err(|error| retained(&io::Error::from(error).to_string()))?;
         dir.remove_if_empty()?;
         Ok(true)
+    }
+
+    pub(super) fn rollback(&self, console: &mut laravel::console::Console) {
+        if let Err(error) = self.cleanup(console) {
+            console.error(format!("Rollback could not finish: {error}"));
+        }
     }
 
     pub(super) fn cleanup(&self, console: &mut laravel::console::Console) -> Result<()> {

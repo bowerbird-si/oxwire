@@ -252,7 +252,7 @@ impl Convert {
             .transpose()?;
         if let Err(error) = snapshot.replace(source.as_bytes()) {
             if let Some(created) = created {
-                let _ = created.remove_if_current();
+                created.rollback(console);
             }
             return Err(error);
         }
@@ -684,6 +684,52 @@ struct ExternalCard {}
             .assert_error_output_contains("source changed");
         assert_eq!(fs::read_to_string(&source)?, "// replacement");
         assert!(!view.exists());
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn class_conversion_rollback_reports_the_retained_replacement() -> Result<()> {
+        use project_fs::test_hook::{BEFORE_CLEANUP_RENAME, BEFORE_INSTALL};
+        use std::fs;
+
+        let base = tempfile_path();
+        let app = race_test_app(base.0.clone());
+        app.command("oxwire:make card --class").await.assert_successful();
+        app.command("oxwire:convert card --to inline")
+            .await
+            .assert_successful();
+        let source = base.0.join("src/components/card.rs");
+        let view = base.0.join("resources/views/livewire/card.blade.html");
+        let hook_source = source.clone();
+        BEFORE_INSTALL.set(Some(Box::new(move || {
+            fs::remove_file(&hook_source).unwrap();
+            fs::write(hook_source, "// replacement class").unwrap();
+        })));
+        let hook_view = view.clone();
+        BEFORE_CLEANUP_RENAME.set(Some(Box::new(move || {
+            fs::remove_file(&hook_view).unwrap();
+            fs::write(hook_view, "<div>Replacement view</div>").unwrap();
+        })));
+        let command = app.command("oxwire:convert card --to separate --quiet").await;
+        command
+            .assert_failed()
+            .assert_error_output_contains("source changed: ")
+            .assert_error_output_contains("Rollback could not finish");
+        let recovery = fs::read_dir(view.parent().unwrap())?
+            .collect::<std::io::Result<Vec<_>>>()?
+            .into_iter()
+            .find(|entry| {
+                entry
+                    .file_name()
+                    .as_encoded_bytes()
+                    .starts_with(crate::finder::RECOVERY_DIRECTORY_PREFIX.as_bytes())
+            })
+            .expect("replacement retained for recovery")
+            .path()
+            .join(view.file_name().unwrap());
+        command.assert_error_output_contains(&recovery.to_string_lossy());
+        assert_eq!(fs::read_to_string(recovery)?, "<div>Replacement view</div>");
+        assert_eq!(fs::read_to_string(source)?, "// replacement class");
         Ok(())
     }
 
