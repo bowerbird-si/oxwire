@@ -84,6 +84,8 @@ fn app(config: OxwireConfig) -> Result<Application> {
             providers.add(BladeServiceProvider::new(|_| {
                 BladeEngine::new().extend(|builder| {
                     builder
+                        .directive("repeatDirective", "@repeatDirective")
+                        .unwrap_or_else(|error| panic!("{error}"))
                         .creator(["admission::fragment"], |_| {
                             CREATED.fetch_add(1, SeqCst);
                             serde_json::json!({})
@@ -137,6 +139,7 @@ fn app(config: OxwireConfig) -> Result<Application> {
             routes.web(|routes| {
                 routes.get("/", oxwire::page::<AdmissionPage>().handler());
                 routes.get("/probe", oxwire::page::<DeadlineProbe>().handler());
+                routes.get("/authoring-limit", || async { oxwire::view("admission::authoring-limit", ()) });
                 routes.get("/fragment", || async {
                     oxwire::view(
                         "admission::fragment",
@@ -304,6 +307,11 @@ impl DeadlineProbe {
     pub async fn render_hook(&mut self) -> Result<()> {
         self.proof =
             oxwire::render_hook_view(&laravel::view::view("admission::budget-hook", ()))?.to_string();
+        Ok(())
+    }
+
+    pub fn render_authoring_limit(&mut self) -> Result<()> {
+        oxwire::render_hook_view(&laravel::view::view("admission::authoring-limit", ()))?;
         Ok(())
     }
 
@@ -1388,6 +1396,22 @@ fn lazy_placeholders_share_the_page_blade_allowance() -> Result<()> {
                 .and_then(|title| title.split("</title>").next())
                 .unwrap_or("")
         );
+        Ok(())
+    }))
+}
+
+#[test]
+fn blade_authoring_limits_are_server_errors_on_pages_and_updates() -> Result<()> {
+    oxwire::test::run(bounded(async {
+        let router = OxwireServiceProvider::router(app(config())?).await?;
+        let (status, body) = request(router.clone(), "/authoring-limit").await;
+        assert_eq!(status, 500);
+        assert!(body.contains("template directive expansion depth exceeded"));
+        let update = update_request(router.clone(), "render_authoring_limit").await;
+        let response = send(router, update).await;
+        assert_eq!(response.status(), 500);
+        let body = to_bytes(response.into_body(), 2_000_000).await?;
+        assert!(String::from_utf8_lossy(&body).contains("template directive expansion depth exceeded"));
         Ok(())
     }))
 }

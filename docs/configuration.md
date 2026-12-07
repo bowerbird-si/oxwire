@@ -267,11 +267,11 @@ page, as in Livewire. This happens even if you discard the returned HTML.
 Keep these directives in the layout when the hook view is not part of the
 final page.
 
-Blade budget exhaustion returns 413 before the response is committed. Oxblade
-0.3.3 does not yet tell budget limits apart from template limits (span size,
-nesting depth), so a template that hits one of those also returns 413. A
-committed stream ends with a clean EOF and no final update. A deadline still
-returns 504 before commitment.
+Blade budget exhaustion returns 413 before the response is committed. Template
+limits such as source size, directive expansion and structural nesting are
+logged as server errors and return 500 before commitment. A committed stream
+ends with a clean EOF and no final update. A deadline still returns 504 before
+commitment.
 
 Current-thread runtimes fail at the first render. `LocalSet` hosts cannot be
 detected and may panic inside Tokio. Serving from a blocking job, sharing the

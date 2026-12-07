@@ -176,7 +176,13 @@ fn blade_failure(error: laravel::Error) -> laravel::Error {
             continue;
         };
         let status = match blade.kind {
-            ErrorKind::Limit => Error::Limit.status(),
+            ErrorKind::Limit if blade.limit_kind().is_some_and(|kind| kind.is_budget()) => {
+                Error::Limit.status()
+            }
+            ErrorKind::Limit => {
+                tracing::error!(kind = ?blade.limit_kind(), diagnostic = %blade, "Oxwire Blade template limit exceeded");
+                500
+            }
             // Oxblade validates names when building an attribute bag,
             // before a spread reaches the Oxwire helper. Its Render
             // diagnostic carries the message and optional source location.
