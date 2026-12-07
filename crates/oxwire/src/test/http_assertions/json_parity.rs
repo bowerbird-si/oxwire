@@ -1,0 +1,310 @@
+//! JSON matching rules observed in Laravel 13.39.0 (MIT), AssertableJsonString.
+
+use std::{cmp::Ordering, fmt::Write as _};
+
+use serde_json::{Number, Value};
+
+/// Laravel checks literal top-level keys first without a wildcard. With a
+/// wildcard it tests the flattened keys, including empty containers as
+/// leaves. A wildcard covers one nonempty segment, not a dot.
+pub(super) fn missing_path_match<'a>(value: &'a Value, path: &str) -> Option<(String, &'a Value)> {
+    if !path.contains('*') {
+        return index(value, path)
+            .or_else(|| path.split('.').try_fold(value, index))
+            .map(|value| (path.to_owned(), value));
+    }
+
+    let pattern = path
+        .split('.')
+        .map(|segment| {
+            if segment == "*" {
+                "[^.]+".to_owned()
+            } else {
+                regex::escape(segment)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(r"\.");
+    let pattern = regex::Regex::new(&format!(r"\A{pattern}(?:\.|\n?\z)"))
+        .unwrap_or_else(|error| panic!("invalid JSON path {path:?}: {error}"));
+    match value {
+        Value::Array(_) | Value::Object(_) => scan_leaves(value, &mut String::new(), &pattern, false),
+        _ => pattern.is_match("0").then(|| ("0".to_owned(), value)),
+    }
+}
+
+fn index<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
+    match value {
+        Value::Array(values) => values.get(usize::try_from(integer_key(key)?).ok()?),
+        Value::Object(values) => values.get(key),
+        _ => None,
+    }
+}
+
+fn scan_leaves<'a>(
+    value: &'a Value,
+    path: &mut String,
+    pattern: &regex::Regex,
+    nested: bool,
+) -> Option<(String, &'a Value)> {
+    let len = path.len();
+    let mut visit = |key: &str, value: &'a Value| {
+        if nested {
+            path.push('.');
+        }
+        path.push_str(key);
+        let found = match value {
+            Value::Object(values) if !values.is_empty() => scan_leaves(value, path, pattern, true),
+            Value::Array(values) if !values.is_empty() => scan_leaves(value, path, pattern, true),
+            _ => pattern.is_match(path).then(|| (path.clone(), value)),
+        };
+        path.truncate(len);
+        found
+    };
+    match value {
+        Value::Object(values) => values.iter().find_map(|(key, value)| visit(key, value)),
+        Value::Array(values) => values
+            .iter()
+            .enumerate()
+            .find_map(|(i, value)| visit(&i.to_string(), value)),
+        _ => None,
+    }
+}
+
+/// Return the first expected member whose presence differs from the requested
+/// verdict. Laravel searches independently for each member in the recursively
+/// sorted encoding. A nested value must match as a whole; members need not be
+/// in the same object. The three terminators prevent a prefix match on a value.
+pub(super) fn fragment_mismatch(actual: &Value, expected: Value, present: bool) -> Option<String> {
+    let actual = match actual {
+        Value::Array(_) | Value::Object(_) => actual.clone(),
+        value => Value::Array(vec![value.clone()]),
+    };
+    let actual = encode(&normalize(actual));
+    let pairs = match normalize(expected) {
+        Value::Object(keys) => keys.into_iter().collect::<Vec<_>>(),
+        Value::Array(items) => items
+            .into_iter()
+            .enumerate()
+            .map(|(i, v)| (i.to_string(), v))
+            .collect(),
+        _ => panic!("a JSON fragment must be an object or array"),
+    };
+
+    for (key, value) in pairs {
+        // A PHP one-element associative array with key 0 encodes as a list.
+        let needle = if key == "0" {
+            encode(&value)
+        } else {
+            format!("{}:{}", encode(&Value::String(key)), encode(&value))
+        };
+        let found = [']', '}', ',']
+            .into_iter()
+            .any(|end| actual.contains(&format!("{needle}{end}")));
+        if found != present {
+            return Some(needle);
+        }
+    }
+    None
+}
+
+fn integer_key(key: &str) -> Option<i64> {
+    key.parse::<i64>().ok().filter(|n| n.to_string() == key)
+}
+
+fn normalize(value: Value) -> Value {
+    match value {
+        Value::Array(list) => Value::Array(sort_regular(list.into_iter().map(normalize).collect(), compare)),
+        Value::Object(map) => {
+            let entries = map
+                .into_iter()
+                .map(|(key, value)| (key, normalize(value)))
+                .collect::<Vec<_>>();
+            let is_list = |entries: &[(String, Value)]| {
+                entries
+                    .iter()
+                    .enumerate()
+                    .all(|(i, (key, _))| key == &i.to_string())
+            };
+            if is_list(&entries) {
+                return Value::Array(sort_regular(
+                    entries.into_iter().map(|(_, v)| v).collect(),
+                    compare,
+                ));
+            }
+            let entries = sort_regular(entries, |(left, _), (right, _)| {
+                match (integer_key(left), integer_key(right)) {
+                    (Some(left), Some(right)) => left.cmp(&right),
+                    _ => compare_text(left, right),
+                }
+            });
+            if is_list(&entries) {
+                Value::Array(entries.into_iter().map(|(_, v)| v).collect())
+            } else {
+                Value::Object(entries.into_iter().collect())
+            }
+        }
+        _ => value,
+    }
+}
+
+fn numeric(text: &str) -> Option<f64> {
+    // PHP accepts decimal and exponent forms, including leading plus/space.
+    let text = text.trim_matches(|c| matches!(c, ' ' | '\t' | '\r' | '\n' | '\x0b' | '\x0c'));
+    if !text
+        .bytes()
+        .all(|b| matches!(b, b'0'..=b'9' | b'+' | b'-' | b'.' | b'e' | b'E'))
+    {
+        return None;
+    }
+    text.parse().ok()
+}
+
+fn compare_text(left: &str, right: &str) -> Ordering {
+    match (numeric(left), numeric(right)) {
+        (Some(left), Some(right)) => left.partial_cmp(&right).unwrap_or(Ordering::Equal),
+        _ => left.cmp(right),
+    }
+}
+
+fn truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(value) => *value,
+        Value::Number(number) => number.as_f64() != Some(0.0),
+        Value::String(value) => !matches!(value.as_str(), "" | "0"),
+        Value::Array(values) => !values.is_empty(),
+        Value::Object(values) => !values.is_empty(),
+    }
+}
+
+fn compare(left: &Value, right: &Value) -> Ordering {
+    match (left, right) {
+        (Value::Bool(_), _) | (_, Value::Bool(_)) => truthy(left).cmp(&truthy(right)),
+        (Value::Null, Value::String(s)) => "".cmp(s),
+        (Value::String(s), Value::Null) => s.as_str().cmp(""),
+        (Value::Null, _) | (_, Value::Null) => truthy(left).cmp(&truthy(right)),
+        (Value::String(left), Value::String(right)) => compare_text(left, right),
+        (Value::Number(left), Value::Number(right)) => match (left.as_i64(), right.as_i64()) {
+            (Some(left), Some(right)) => left.cmp(&right),
+            _ => left
+                .as_f64()
+                .partial_cmp(&right.as_f64())
+                .unwrap_or(Ordering::Equal),
+        },
+        (Value::Number(left), Value::String(right)) => compare_text(&left.to_string(), right),
+        (Value::String(left), Value::Number(right)) => compare_text(left, &right.to_string()),
+        (Value::Array(left), Value::Array(right)) => left.len().cmp(&right.len()).then_with(|| {
+            left.iter()
+                .zip(right)
+                .map(|(left, right)| compare(left, right))
+                .find(|&order| order != Ordering::Equal)
+                .unwrap_or(Ordering::Equal)
+        }),
+        (Value::Object(left), Value::Object(right)) => left.len().cmp(&right.len()).then_with(|| {
+            if left.keys().all(|key| right.contains_key(key)) {
+                left.iter()
+                    .map(|(key, value)| compare(value, &right[key]))
+                    .find(|&order| order != Ordering::Equal)
+                    .unwrap_or(Ordering::Equal)
+            } else {
+                // PHP's regular comparison of arrays with incomparable keys
+                // has no total order. Keep input order for these ties.
+                Ordering::Equal
+            }
+        }),
+        (Value::Array(left), Value::Object(right)) => left.len().cmp(&right.len()),
+        (Value::Object(left), Value::Array(right)) => left.len().cmp(&right.len()),
+        (Value::Array(_) | Value::Object(_), _) => Ordering::Greater,
+        (_, Value::Array(_) | Value::Object(_)) => Ordering::Less,
+    }
+}
+
+fn sort_regular<T>(mut values: Vec<T>, compare: impl Fn(&T, &T) -> Ordering + Copy) -> Vec<T> {
+    // Mixed PHP values don't have a total order. Don't pass their comparisons
+    // to slice::sort_by, which can panic when the ordering isn't total.
+    if values.len() < 16 {
+        for i in 1..values.len() {
+            let mut j = i;
+            while j > 0 && compare(&values[j - 1], &values[j]) == Ordering::Greater {
+                values.swap(j - 1, j);
+                j -= 1;
+            }
+        }
+        return values;
+    }
+    let right = values.split_off(values.len() / 2);
+    let mut left = sort_regular(values, compare).into_iter().peekable();
+    let mut right = sort_regular(right, compare).into_iter().peekable();
+    let mut sorted = Vec::with_capacity(left.len() + right.len());
+    while let (Some(a), Some(b)) = (left.peek(), right.peek()) {
+        sorted.extend(if compare(a, b) == Ordering::Greater {
+            right.next()
+        } else {
+            left.next()
+        });
+    }
+    sorted.extend(left);
+    sorted.extend(right);
+    sorted
+}
+
+fn encode(value: &Value) -> String {
+    fn append(value: &Value, out: &mut String) {
+        match value {
+            Value::Number(number) => out.push_str(&number_string(number)),
+            Value::String(value) => {
+                let serialized = serde_json::to_string(value).unwrap_or_else(|error| panic!("{error}"));
+                out.push_str(
+                    &serialized
+                        .replace('/', r"\/")
+                        .replace('\u{2028}', r"\u2028")
+                        .replace('\u{2029}', r"\u2029"),
+                );
+            }
+            Value::Array(items) => {
+                out.push('[');
+                for (i, value) in items.iter().enumerate() {
+                    if i != 0 {
+                        out.push(',');
+                    }
+                    append(value, out);
+                }
+                out.push(']');
+            }
+            Value::Object(items) => {
+                out.push('{');
+                for (i, (key, value)) in items.iter().enumerate() {
+                    if i != 0 {
+                        out.push(',');
+                    }
+                    append(&Value::String(key.clone()), out);
+                    out.push(':');
+                    append(value, out);
+                }
+                out.push('}');
+            }
+            Value::Null => out.push_str("null"),
+            Value::Bool(value) => {
+                let _ = write!(out, "{value}");
+            }
+        }
+    }
+
+    let mut out = String::new();
+    append(value, &mut out);
+    out
+}
+
+fn number_string(number: &Number) -> String {
+    if let Some(integer) = number.as_i64() {
+        return integer.to_string();
+    }
+    let Some(float) = number.as_f64() else {
+        return number.to_string();
+    };
+    if float.fract() == 0.0 && float.abs() < 1e17 {
+        return format!("{float:.0}");
+    }
+    Number::from_f64(float).map_or_else(|| number.to_string(), |number| number.to_string())
+}

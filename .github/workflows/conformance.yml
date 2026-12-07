@@ -58,6 +58,10 @@ jobs:
         run: |
           php conformance/php/devtools-oracle.php > "$RUNNER_TEMP/oxwire-devtools.json"
           cmp conformance/native/devtools/wp7.json "$RUNNER_TEMP/oxwire-devtools.json"
+      - name: Compare native Laravel JSON assertion verdicts
+        run: |
+          php conformance/php/http-assertions-oracle.php > "$RUNNER_TEMP/oxwire-http-assertions.json"
+          cmp conformance/native/devtools/http-assertions.json "$RUNNER_TEMP/oxwire-http-assertions.json"
       - name: Record and compare native PHP value codecs
         run: |
           for fixture in conformance/native/*.json; do

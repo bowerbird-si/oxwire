@@ -87,6 +87,13 @@ the related presence and expiry assertions. Use `assert_json_path`,
 `assert_json_structure` or `assert_json_matches(|body| ...)` on a JSON response.
 The predicate receives a `serde_json::Value`, not Laravel's fluent JSON builder.
 
+JSON assertions use the original response bytes and reject malformed UTF-8
+or JSON. In `assert_json_missing_path("items.*.secret")`, any matching item
+makes the assertion fail, even if its value is null. Fragment assertions work
+one member at a time. `assert_json_fragment` requires every supplied member
+somewhere in the response, even across different objects.
+`assert_json_missing` requires every supplied member to be absent.
+
 Use `assert_view_has` for data in the last rendered view and `assert_see_in_order`
 for ordered text in the HTTP body. Use the component HTML assertions when
 you need the retained component markup after a renderless update. In the

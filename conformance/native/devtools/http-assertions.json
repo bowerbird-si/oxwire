@@ -1,0 +1,201 @@
+{
+    "split_fragment": {
+        "body": "{\"items\":[{\"a\":1},{\"b\":2}]}",
+        "method": "assertJsonFragment",
+        "expected": {
+            "a": 1,
+            "b": 2
+        },
+        "passed": true
+    },
+    "split_missing": {
+        "body": "{\"items\":[{\"a\":1},{\"b\":2}]}",
+        "method": "assertJsonMissing",
+        "expected": {
+            "a": 1,
+            "b": 2
+        },
+        "passed": false
+    },
+    "partial_fragment": {
+        "body": "{\"a\":1}",
+        "method": "assertJsonFragment",
+        "expected": {
+            "a": 1,
+            "b": 2
+        },
+        "passed": false
+    },
+    "partial_missing": {
+        "body": "{\"a\":1}",
+        "method": "assertJsonMissing",
+        "expected": {
+            "a": 1,
+            "b": 2
+        },
+        "passed": false
+    },
+    "all_missing": {
+        "body": "{\"items\":[{\"a\":1},{\"b\":2}]}",
+        "method": "assertJsonMissing",
+        "expected": {
+            "a": 2,
+            "b": 1
+        },
+        "passed": true
+    },
+    "empty_fragment": {
+        "body": "{\"items\":[{\"a\":1},{\"b\":2}]}",
+        "method": "assertJsonFragment",
+        "expected": [],
+        "passed": true
+    },
+    "empty_missing": {
+        "body": "{\"items\":[{\"a\":1},{\"b\":2}]}",
+        "method": "assertJsonMissing",
+        "expected": [],
+        "passed": true
+    },
+    "nested_subset_is_not_a_fragment": {
+        "body": "{\"a\":{\"x\":1,\"y\":2}}",
+        "method": "assertJsonFragment",
+        "expected": {
+            "a": {
+                "x": 1
+            }
+        },
+        "passed": false
+    },
+    "nested_order_does_not_matter": {
+        "body": "{\"items\":[10,2,1],\"a\":{\"y\":2,\"x\":1}}",
+        "method": "assertJsonFragment",
+        "expected": {
+            "items": [
+                1,
+                10,
+                2
+            ],
+            "a": {
+                "x": 1,
+                "y": 2
+            }
+        },
+        "passed": true
+    },
+    "nested_list_is_not_a_prefix": {
+        "body": "{\"items\":[1,2]}",
+        "method": "assertJsonFragment",
+        "expected": {
+            "items": [
+                1
+            ]
+        },
+        "passed": false
+    },
+    "float_encoding": {
+        "body": "{\"count\":1.0}",
+        "method": "assertJsonFragment",
+        "expected": {
+            "count": 1
+        },
+        "passed": true
+    },
+    "escaped_string": {
+        "body": "{\"name\":\"é / 🐦\"}",
+        "method": "assertJsonFragment",
+        "expected": {
+            "name": "é / 🐦"
+        },
+        "passed": true
+    },
+    "string_and_number_are_distinct": {
+        "body": "{\"count\":\"1\"}",
+        "method": "assertJsonMissing",
+        "expected": {
+            "count": 1
+        },
+        "passed": true
+    },
+    "number_prefix_is_not_a_fragment": {
+        "body": "{\"count\":11}",
+        "method": "assertJsonFragment",
+        "expected": {
+            "count": 1
+        },
+        "passed": false
+    },
+    "integer_key_zero_searches_an_encoded_list_member": {
+        "body": "{\"count\":111}",
+        "method": "assertJsonFragment",
+        "expected": [
+            11
+        ],
+        "passed": true
+    },
+    "wildcard_present_even_if_null": {
+        "body": "{\"items\":[{\"secret\":null},{\"other\":true}]}",
+        "method": "assertJsonMissingPath",
+        "expected": "items.*.secret",
+        "passed": false
+    },
+    "wildcard_missing": {
+        "body": "{\"items\":[{\"secret\":null},{\"other\":true}]}",
+        "method": "assertJsonMissingPath",
+        "expected": "items.*.absent",
+        "passed": true
+    },
+    "wildcard_empty_list": {
+        "body": "{\"items\":[]}",
+        "method": "assertJsonMissingPath",
+        "expected": "items.*.secret",
+        "passed": true
+    },
+    "wildcard_empty_object_leaf": {
+        "body": "{\"items\":[{\"secret\":{}}]}",
+        "method": "assertJsonMissingPath",
+        "expected": "items.*.secret",
+        "passed": false
+    },
+    "wildcard_matches_an_object_key": {
+        "body": "{\"items\":{\"first\":{\"secret\":{\"nested\":0}}}}",
+        "method": "assertJsonMissingPath",
+        "expected": "items.*.secret",
+        "passed": false
+    },
+    "wildcard_does_not_cross_a_dot": {
+        "body": "{\"items\":{\"first\":{\"nested\":{\"secret\":0}}}}",
+        "method": "assertJsonMissingPath",
+        "expected": "items.*.secret",
+        "passed": true
+    },
+    "dotted_literal_key_flattens": {
+        "body": "{\"items\":{\"first.secret\":true}}",
+        "method": "assertJsonMissingPath",
+        "expected": "items.*.secret",
+        "passed": false
+    },
+    "literal_key_at_root": {
+        "body": "{\"items.0.secret\":null}",
+        "method": "assertJsonMissingPath",
+        "expected": "items.0.secret",
+        "passed": false
+    },
+    "literal_star_inside_a_segment": {
+        "body": "{\"items\":{\"sec*ret\":false}}",
+        "method": "assertJsonMissingPath",
+        "expected": "items.sec*ret",
+        "passed": false
+    },
+    "overlapping_literal_and_wildcard": {
+        "body": "{\"items\":{\"first\":{\"secret\":0}}}",
+        "method": "assertJsonMissingPath",
+        "expected": "items.*.sec*ret",
+        "passed": true
+    },
+    "wildcard_requires_nonempty_segment": {
+        "body": "{\"items\":{\"\":{\"secret\":true}}}",
+        "method": "assertJsonMissingPath",
+        "expected": "items.*.secret",
+        "passed": true
+    }
+}

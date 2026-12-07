@@ -1,4 +1,7 @@
-use std::error::Error;
+use std::{
+    error::Error,
+    fmt::{self, Write as _},
+};
 
 use axum::http::header;
 use cookie::Cookie;
@@ -6,8 +9,10 @@ use laravel::auth::Authenticatable;
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
 
-use super::{Observed, Response, Testable, decode, encode};
+use super::{Observed, Response, Testable, encode};
 use crate::Component;
+
+mod json_parity;
 
 impl Response {
     pub(super) fn record_view(&mut self, observed: &Observed) {
@@ -15,9 +20,82 @@ impl Response {
     }
 
     /// The HTTP response as JSON, e.g. `response.json()["components"].is_array()`.
-    /// Panics if the body is not JSON.
+    /// Panics if reading failed or Laravel would reject the JSON body.
+    #[track_caller]
     pub fn json(&self) -> Value {
-        decode(self.body())
+        match self.try_json() {
+            Ok(json) => json,
+            Err(error) => self.fail(format_args!(
+                "expected valid response JSON, observed {error} (body {})",
+                brief(self.body())
+            )),
+        }
+    }
+
+    fn try_json(&self) -> Result<Value, String> {
+        if self.body_failed {
+            return Err("a body read failure".into());
+        }
+        let decoded = serde_json::from_slice::<Value>(&self.body).map_err(|error| error.to_string())?;
+        if matches!(decoded, Value::Null | Value::Bool(false)) {
+            return Err(format!("invalid response root {decoded}"));
+        }
+        Ok(decoded)
+    }
+
+    #[track_caller]
+    fn fail(&self, detail: fmt::Arguments<'_>) -> ! {
+        panic!(
+            "Oxwire HTTP assertion failed (status {}): {detail}",
+            self.status()
+        )
+    }
+
+    #[track_caller]
+    fn expect_value(&self, subject: &str, path: &str, actual: Option<&Value>, expected: impl Serialize) {
+        let expected = encode(expected);
+        if actual != Some(&expected) {
+            self.fail(format_args!(
+                "{subject} {path:?}: expected {}, observed {}",
+                brief(expected),
+                brief(actual)
+            ));
+        }
+    }
+
+    #[track_caller]
+    fn expect_json(
+        &self,
+        subject: &str,
+        expected: impl Serialize,
+        check: impl FnOnce(&Value, &Value) -> bool,
+    ) {
+        let actual = self.json();
+        let expected = encode(expected);
+        if !check(&actual, &expected) {
+            self.fail(format_args!(
+                "expected {subject} {}, observed {}",
+                brief(expected),
+                brief(actual)
+            ));
+        }
+    }
+
+    #[track_caller]
+    fn expect_fragment(&self, expected: impl Serialize, present: bool) {
+        let actual = self.json();
+        if let Some(member) = json_parity::fragment_mismatch(&actual, encode(expected), present) {
+            let (expect, observed) = if present {
+                ("present", "missing")
+            } else {
+                ("absent", "present")
+            };
+            self.fail(format_args!(
+                "JSON member {}: expected {expect}, observed {observed} (body {})",
+                brief(member),
+                brief(actual)
+            ));
+        }
     }
 
     /// Read a value saved in the web session, e.g. `response.session("cart.0.id")`.
@@ -46,6 +124,14 @@ impl Response {
             .is_some_and(|time| time <= self.received_at)
     }
 
+    fn cookie_state(&self, name: &str) -> &'static str {
+        match self.cookie(name) {
+            None => "absent",
+            Some(cookie) if self.expired(&cookie) => "expired",
+            Some(_) => "live",
+        }
+    }
+
     fn view_name(&self) -> Option<&str> {
         self.component_view
             .as_ref()
@@ -61,8 +147,11 @@ impl Response {
         at(self.view.as_ref()?.data.get(key)?, rest)
     }
 
+    #[track_caller]
     fn require_session(&self) {
-        assert!(self.session.is_some(), "the Oxwire response has no web session");
+        if self.session.is_none() {
+            self.fail(format_args!("expected a web session, observed none"));
+        }
     }
 
     fn form_errors(&self, form: &str) -> Map<String, Value> {
@@ -75,7 +164,7 @@ impl Response {
 
     fn validation_errors(&self) -> Map<String, Value> {
         let mut errors = self.form_errors("default");
-        if let Ok(json) = serde_json::from_str::<Value>(self.body())
+        if let Ok(json) = self.try_json()
             && let Some(data) = json.get("errors").and_then(Value::as_object)
         {
             errors.extend(data.clone());
@@ -154,15 +243,6 @@ fn sorted(value: Value) -> Value {
     }
 }
 
-fn fragment(actual: &Value, expected: &Value) -> bool {
-    contains(actual, expected)
-        || match actual {
-            Value::Array(values) => values.iter().any(|value| fragment(value, expected)),
-            Value::Object(values) => values.values().any(|value| fragment(value, expected)),
-            _ => false,
-        }
-}
-
 fn structure(actual: &Value, expected: &Value, exact: bool) -> bool {
     let mut keys = Vec::new();
     let mut add = |entries: &Map<String, Value>| {
@@ -211,16 +291,46 @@ fn satisfies<T: DeserializeOwned>(value: Option<&Value>, check: impl FnOnce(T) -
         .is_some_and(check)
 }
 
+// Keep diagnostics useful even for a response near the testing body limit.
+fn brief(value: impl fmt::Debug) -> String {
+    struct Bounded(String);
+    impl fmt::Write for Bounded {
+        fn write_str(&mut self, text: &str) -> fmt::Result {
+            let budget = 512_usize.saturating_sub(self.0.len());
+            if text.len() <= budget {
+                self.0.push_str(text);
+                return Ok(());
+            }
+            self.0.push_str(&text[..text.floor_char_boundary(budget)]);
+            Err(fmt::Error)
+        }
+    }
+
+    let mut buffer = Bounded(String::new());
+    if write!(buffer, "{value:?}").is_err() {
+        buffer.0.push('…');
+    }
+    buffer.0
+}
+
+macro_rules! verify {
+    ($response:expr, $condition:expr, $($message:tt)*) => {
+        if !$condition {
+            $response.fail(format_args!($($message)*));
+        }
+    };
+}
+
 // Each assertion inspects the last actual HTTP response and returns the
 // testable component so updates and assertions can be chained.
 macro_rules! checks {
-    ($($(#[$doc:meta])* fn $name:ident($($arg:ident: $type:ty),*) |$response:ident| $condition:expr;)*) => {
+    ($($(#[$doc:meta])* fn $name:ident($($arg:ident: $type:ty),*) |$response:ident| $check:block;)*) => {
         $(
             $(#[$doc])*
             #[track_caller]
             pub fn $name(&mut self, $($arg: $type),*) -> &mut Self {
                 let $response = self.response();
-                assert!($condition, "Oxwire HTTP assertion `{}` failed (status {})", stringify!($name), $response.status());
+                $check
                 self
             }
         )*
@@ -230,112 +340,215 @@ macro_rules! checks {
 impl<T: Component> Testable<T> {
     checks! {
         /// Assert an exact header value, e.g. `.assert_header("x-example", "sample")`.
-        fn assert_header(name: &str, value: &str) |r| r.header(name) == Some(value);
+        fn assert_header(name: &str, value: &str) |r| {
+            let actual = r.header(name);
+            verify!(r, actual == Some(value), "header {name:?}: expected {value:?}, observed {}", brief(r.headers.get(name)));
+        };
         /// Assert that a header isn't set, e.g. `.assert_header_missing("location")`.
-        fn assert_header_missing(name: &str) |r| !r.headers.contains_key(name);
+        fn assert_header_missing(name: &str) |r| {
+            let actual = r.headers.get(name);
+            verify!(r, actual.is_none(), "header {name:?}: expected absent, observed {}", brief(actual));
+        };
         /// Assert that a header is set, e.g. `.assert_header_present("content-type")`.
-        fn assert_header_present(name: &str) |r| r.headers.contains_key(name);
+        fn assert_header_present(name: &str) |r| {
+            verify!(r, r.headers.contains_key(name), "header {name:?}: expected present, observed absent");
+        };
         /// Assert a substring of a header, e.g. `.assert_header_contains("content-type", "json")`.
-        fn assert_header_contains(name: &str, text: &str) |r| r.header(name).is_some_and(|value| value.contains(text));
+        fn assert_header_contains(name: &str, text: &str) |r| {
+            let actual = r.header(name);
+            verify!(r, actual.is_some_and(|value| value.contains(text)), "header {name:?}: expected substring {text:?}, observed {}", brief(r.headers.get(name)));
+        };
 
         /// Assert a response cookie's value, e.g. `.assert_cookie("theme", "dark")`.
-        fn assert_cookie(name: &str, value: &str) |r| r.cookie(name).is_some_and(|cookie| {
-            !r.expired(&cookie) && r.app.encrypter().ok()
-                .and_then(|key| laravel_http::cookie::decrypt_value(name, cookie.value(), key))
-                .as_deref().unwrap_or(cookie.value()) == value
-        });
+        fn assert_cookie(name: &str, value: &str) |r| {
+            let cookie = r.cookie(name);
+            let actual = cookie.as_ref().filter(|cookie| !r.expired(cookie)).map(|cookie| {
+                r.app.encrypter().ok()
+                    .and_then(|key| laravel_http::cookie::decrypt_value(name, cookie.value(), key))
+                    .unwrap_or_else(|| cookie.value().to_owned())
+            });
+            verify!(r, actual.as_deref() == Some(value), "cookie {name:?}: expected live value {}, observed {}", brief(value), brief(actual));
+        };
         /// Assert a response expires a cookie, e.g. `.assert_cookie_expired("theme")`.
-        fn assert_cookie_expired(name: &str) |r| r.cookie(name).is_some_and(|cookie| r.expired(&cookie));
+        fn assert_cookie_expired(name: &str) |r| {
+            let actual = r.cookie_state(name);
+            verify!(r, actual == "expired", "cookie {name:?}: expected expired, observed {actual}");
+        };
         /// Assert a response sets a live cookie, e.g. `.assert_cookie_present("theme")`.
-        fn assert_cookie_present(name: &str) |r| r.cookie(name).is_some_and(|cookie| !r.expired(&cookie));
+        fn assert_cookie_present(name: &str) |r| {
+            let actual = r.cookie_state(name);
+            verify!(r, actual == "live", "cookie {name:?}: expected a live cookie, observed {actual}");
+        };
         /// Assert a response does not set a cookie, e.g. `.assert_cookie_missing("theme")`.
-        fn assert_cookie_missing(name: &str) |r| r.cookie(name).is_none();
+        fn assert_cookie_missing(name: &str) |r| {
+            let actual = r.cookie_state(name);
+            verify!(r, actual == "absent", "cookie {name:?}: expected absent, observed {actual}");
+        };
 
         /// Assert a JSON subset at the root, e.g. `.assert_json(serde_json::json!({"ok": true}))`.
-        fn assert_json(expected: impl Serialize) |r| contains(&r.json(), &encode(expected));
+        fn assert_json(expected: impl Serialize) |r| {
+            r.expect_json("a root subset", expected, contains);
+        };
         /// Assert exact JSON, e.g. `.assert_exact_json(serde_json::json!({"ok": true}))`.
-        fn assert_exact_json(expected: impl Serialize) |r| r.json() == encode(expected);
+        fn assert_exact_json(expected: impl Serialize) |r| {
+            r.expect_json("exact JSON", expected, PartialEq::eq);
+        };
         /// Assert exact JSON ignoring array order, e.g. `.assert_similar_json([2, 1])`.
-        fn assert_similar_json(expected: impl Serialize) |r| sorted(r.json()) == sorted(encode(expected));
+        fn assert_similar_json(expected: impl Serialize) |r| {
+            r.expect_json("similar JSON", expected, |actual, expected| sorted(actual.clone()) == sorted(expected.clone()));
+        };
         /// Assert a JSON array or object's root size, e.g. `.assert_json_count(2)`.
-        fn assert_json_count(count: usize) |r| json_count(&r.json()) == Some(count);
+        fn assert_json_count(count: usize) |r| {
+            let actual = r.json();
+            verify!(r, json_count(&actual) == Some(count), "JSON root: expected {count} entries, observed {}", brief(&actual));
+        };
         /// Assert a JSON array or object's size at a path, e.g. `.assert_json_count_at("items", 2)`.
-        fn assert_json_count_at(path: &str, count: usize) |r| at(&r.json(), path).and_then(json_count) == Some(count);
+        fn assert_json_count_at(path: &str, count: usize) |r| {
+            let json = r.json();
+            let actual = at(&json, path);
+            verify!(r, actual.and_then(json_count) == Some(count), "JSON path {path:?}: expected {count} entries, observed {}", brief(actual));
+        };
         /// Assert a value at a dot path, e.g. `.assert_json_path("items.0.id", 42)`.
-        fn assert_json_path(path: &str, expected: impl Serialize) |r| at(&r.json(), path) == Some(&encode(expected));
-        /// Assert a path is absent, e.g. `.assert_json_missing_path("secret")`.
-        fn assert_json_missing_path(path: &str) |r| at(&r.json(), path).is_none();
-        /// Assert a JSON subset somewhere in the body, e.g. `.assert_json_fragment(serde_json::json!({"id": 42}))`.
-        fn assert_json_fragment(expected: impl Serialize) |r| fragment(&r.json(), &encode(expected));
-        /// Assert a JSON subset appears nowhere in the body, e.g. `.assert_json_missing(serde_json::json!({"id": 99}))`.
-        fn assert_json_missing(expected: impl Serialize) |r| !fragment(&r.json(), &encode(expected));
+        fn assert_json_path(path: &str, expected: impl Serialize) |r| {
+            let json = r.json();
+            r.expect_value("JSON path", path, at(&json, path), expected);
+        };
+        /// Assert a path is absent, e.g. `.assert_json_missing_path("items.*.secret")`.
+        fn assert_json_missing_path(path: &str) |r| {
+            let json = r.json();
+            if let Some((matched, value)) = json_parity::missing_path_match(&json, path) {
+                r.fail(format_args!("JSON path {path:?}: expected absent, observed {matched:?} = {}", brief(value)));
+            }
+        };
+        /// Assert each JSON fragment member occurs somewhere, e.g. `.assert_json_fragment(serde_json::json!({"id": 42}))`.
+        fn assert_json_fragment(expected: impl Serialize) |r| {
+            r.expect_fragment(expected, true);
+        };
+        /// Assert no JSON fragment member occurs, e.g. `.assert_json_missing(serde_json::json!({"id": 99}))`.
+        fn assert_json_missing(expected: impl Serialize) |r| {
+            r.expect_fragment(expected, false);
+        };
         /// Assert JSON keys, e.g. `.assert_json_structure(serde_json::json!({"items": {"*": ["id"]}}))`.
-        fn assert_json_structure(expected: impl Serialize) |r| structure(&r.json(), &encode(expected), false);
+        fn assert_json_structure(expected: impl Serialize) |r| {
+            r.expect_json("JSON structure", expected, |actual, expected| structure(actual, expected, false));
+        };
         /// Assert exactly these JSON keys, e.g. `.assert_exact_json_structure(["items"])`.
-        fn assert_exact_json_structure(expected: impl Serialize) |r| structure(&r.json(), &encode(expected), true);
+        fn assert_exact_json_structure(expected: impl Serialize) |r| {
+            r.expect_json("exact JSON structure", expected, |actual, expected| structure(actual, expected, true));
+        };
         /// Assert a predicate against the decoded body, e.g. `.assert_json_matches(|body| body.is_object())`.
-        fn assert_json_matches(check: impl FnOnce(&Value) -> bool) |r| check(&r.json());
+        fn assert_json_matches(check: impl FnOnce(&Value) -> bool) |r| {
+            let actual = r.json();
+            verify!(r, check(&actual), "expected JSON body to satisfy predicate, observed {}", brief(&actual));
+        };
 
         /// Assert a view name, e.g. `.assert_view_is("oxwire.counter")`.
-        fn assert_view_is(name: &str) |r| r.view_name() == Some(name);
+        fn assert_view_is(name: &str) |r| {
+            let actual = r.view_name();
+            verify!(r, actual == Some(name), "view: expected {name:?}, observed {}", brief(actual));
+        };
         /// Assert a value in the last rendered view, e.g. `.assert_view_has("count", 1)`.
-        fn assert_view_has(path: &str, expected: impl Serialize) |r| r.view_value(path) == Some(&encode(expected));
+        fn assert_view_has(path: &str, expected: impl Serialize) |r| {
+            r.expect_value("view data", path, r.view_value(path), expected);
+        };
         /// Assert a key exists in the last rendered view, e.g. `.assert_view_present("count")`.
-        fn assert_view_present(path: &str) |r| r.view_value(path).is_some();
+        fn assert_view_present(path: &str) |r| {
+            verify!(r, r.view_value(path).is_some(), "view data {path:?}: expected present, observed absent (view {:?})", r.view_name());
+        };
         /// Assert a key is absent from the last rendered view, e.g. `.assert_view_missing("secret")`.
-        fn assert_view_missing(path: &str) |r| r.view_name().is_some() && r.view_value(path).is_none();
+        fn assert_view_missing(path: &str) |r| {
+            let actual = r.view_value(path);
+            verify!(r, r.view_name().is_some() && actual.is_none(), "view data {path:?}: expected absent in a rendered view, observed {} (view {:?})", brief(actual), r.view_name());
+        };
         /// Assert a rendered Laravel fragment, e.g. `.assert_fragment_is("summary")`.
-        fn assert_fragment_is(fragment: &str) |r| r.view.as_ref().and_then(|view| view.fragment.as_deref()) == Some(fragment);
+        fn assert_fragment_is(fragment: &str) |r| {
+            let actual = r.view.as_ref().and_then(|view| view.fragment.as_deref());
+            verify!(r, actual == Some(fragment), "view fragment: expected {fragment:?}, observed {}", brief(actual));
+        };
         /// Assert ordered escaped text in the HTTP body, e.g. `.assert_see_in_order(&["Cart", "Checkout"])`.
-        fn assert_see_in_order(text: &[&str]) |r| text.iter().try_fold(r.body(), |rest, text| {
-            rest.split_once(&laravel_http::html::escape(text)).map(|(_, rest)| rest)
-        }).is_some();
+        fn assert_see_in_order(text: &[&str]) |r| {
+            let mut rest = r.body();
+            for text in text {
+                let Some((_, tail)) = rest.split_once(&laravel_http::html::escape(text)) else {
+                    r.fail(format_args!("expected {text:?} next in the response text, observed {}", brief(rest)));
+                };
+                rest = tail;
+            }
+        };
         /// Assert that reading the HTTP body failed, e.g. `.assert_body_failed()`.
         fn assert_body_failed() |r| {
             r.asserted_body_failure.store(true, std::sync::atomic::Ordering::Relaxed);
-            r.body_failed
+            verify!(r, r.body_failed, "expected body read failure, observed {} bytes without a read error", r.body.len());
         };
 
         /// Assert HTTP validation errors, e.g. `.assert_invalid(&["title"])`.
-        fn assert_invalid(fields: &[&str]) |r| invalid(&r.validation_errors(), fields);
+        fn assert_invalid(fields: &[&str]) |r| {
+            let errors = r.validation_errors();
+            verify!(r, invalid(&errors, fields), "expected validation errors for {fields:?}, observed {}", brief(errors));
+        };
         /// Assert errors in a named Laravel session form, e.g. `.assert_invalid_in("checkout", &["title"])`.
-        fn assert_invalid_in(form: &str, fields: &[&str]) |r| invalid(&r.form_errors(form), fields);
+        fn assert_invalid_in(form: &str, fields: &[&str]) |r| {
+            let errors = r.form_errors(form);
+            verify!(r, invalid(&errors, fields), "expected validation errors for {fields:?} in form {form:?}, observed {}", brief(errors));
+        };
         /// Assert HTTP validation message substrings, e.g. `.assert_invalid_messages(&[("title", "required")])`.
         fn assert_invalid_messages(fields: &[(&str, &str)]) |r| {
             let errors = r.validation_errors();
-            fields.iter().all(|(field, text)| errors.get(*field).and_then(Value::as_array).is_some_and(|messages| {
-                messages.iter().filter_map(Value::as_str).any(|message| message.contains(text))
-            }))
+            for (field, text) in fields {
+                let actual = errors.get(*field);
+                verify!(r, actual.and_then(Value::as_array).is_some_and(|messages| {
+                    messages.iter().filter_map(Value::as_str).any(|message| message.contains(text))
+                }), "validation for {field:?}: expected a message containing {text:?}, observed {}", brief(actual));
+            }
         };
         /// Assert no HTTP validation errors for these fields, or any field when empty, e.g. `.assert_valid(&[])`.
         fn assert_valid(fields: &[&str]) |r| {
             let errors = r.validation_errors();
-            if fields.is_empty() { errors.is_empty() } else { fields.iter().all(|field| !errors.contains_key(*field)) }
+            let clean = if fields.is_empty() { errors.is_empty() } else { fields.iter().all(|field| !errors.contains_key(*field)) };
+            verify!(r, clean, "expected no validation errors for {fields:?}, observed {}", brief(errors));
         };
         /// Assert a web session value, e.g. `.assert_session_has("cart.0.id", 42)`.
-        fn assert_session_has(path: &str, expected: impl Serialize) |r| r.session(path) == Some(&encode(expected));
+        fn assert_session_has(path: &str, expected: impl Serialize) |r| {
+            r.expect_value("session", path, r.session(path), expected);
+        };
         /// Assert a web session key is absent, e.g. `.assert_session_missing("cart")`.
-        fn assert_session_missing(path: &str) |r| { r.require_session(); r.session(path).is_none_or(Value::is_null) };
+        fn assert_session_missing(path: &str) |r| {
+            let actual = r.session(path);
+            verify!(r, r.session.is_some() && actual.is_none_or(Value::is_null), "session key {path:?}: expected absent in an active session, observed {} (active session {})", brief(actual), r.session.is_some());
+        };
         /// Assert a web session key is present, e.g. `.assert_session_present("cart")`.
-        fn assert_session_present(path: &str) |r| r.session(path).is_some_and(|value| !value.is_null());
+        fn assert_session_present(path: &str) |r| {
+            let actual = r.session(path);
+            verify!(r, actual.is_some_and(|value| !value.is_null()), "session key {path:?}: expected present, observed {}", brief(actual));
+        };
         /// Assert a flashed input value, e.g. `.assert_session_has_input("title", "Draft")`.
         fn assert_session_has_input(path: &str, expected: impl Serialize) |r| {
-            r.session("_old_input").and_then(|data| at(data, path)) == Some(&encode(expected))
+            r.expect_value("flashed input", path, r.session("_old_input").and_then(|data| at(data, path)), expected);
         };
         /// Assert a flashed input key is absent, e.g. `.assert_session_missing_input("password")`.
         fn assert_session_missing_input(path: &str) |r| {
-            r.require_session();
-            r.session("_old_input").and_then(|data| at(data, path)).is_none()
+            let actual = r.session("_old_input").and_then(|data| at(data, path));
+            verify!(r, r.session.is_some() && actual.is_none(), "flashed input {path:?}: expected absent in an active session, observed {} (active session {})", brief(actual), r.session.is_some());
         };
 
         /// Assert the web session has an authenticated user, e.g. `.assert_authenticated()`.
-        fn assert_authenticated() |r| r.logged_in().is_some();
+        fn assert_authenticated() |r| {
+            verify!(r, r.logged_in().is_some(), "expected an authenticated user, observed no user");
+        };
         /// Assert the web session has no authenticated user, e.g. `.assert_guest()`.
-        fn assert_guest() |r| r.logged_in().is_none();
+        fn assert_guest() |r| {
+            let actual = r.logged_in();
+            verify!(r, actual.is_none(), "expected a guest, observed user {}", brief(actual));
+        };
         /// Assert the web session belongs to the given user, e.g. `.assert_authenticated_as(&user)`.
-        fn assert_authenticated_as(user: &impl Authenticatable) |r| r.logged_in() == Some(&encode(user.auth_id()));
+        fn assert_authenticated_as(user: &impl Authenticatable) |r| {
+            r.expect_value("session", "authenticated user ID", r.logged_in(), user.auth_id());
+        };
         /// Assert the application reported no errors, e.g. `.assert_nothing_reported()`.
-        fn assert_nothing_reported() |r| r.reports.is_empty() && !r.handled.as_ref().is_some_and(|handled| handled.reported);
+        fn assert_nothing_reported() |r| {
+            let handled = r.handled.as_ref().filter(|handled| handled.reported).map(|handled| &handled.error);
+            verify!(r, r.reports.is_empty() && handled.is_none(), "expected no reported errors, observed reports {} and handled error {}", brief(&r.reports), brief(handled));
+        };
     }
 
     /// Assert and inspect the HTML head, e.g. `.assert_head().title("Products")`.
@@ -343,11 +556,12 @@ impl<T: Component> Testable<T> {
     pub fn assert_head(&self) -> laravel::head::AssertableHead {
         use laravel_http::head::AssertableHeadInternals as _;
         let response = self.response();
-        assert!(
-            response
-                .header("content-type")
-                .is_some_and(|content| content.starts_with("text/html")),
-            "expected an HTML response"
+        let content = response.header("content-type");
+        verify!(
+            response,
+            content.is_some_and(|content| content.starts_with("text/html")),
+            "header \"content-type\": expected HTML, observed {}",
+            brief(content)
         );
         laravel::head::AssertableHead::from_markup(response.body())
     }
@@ -359,9 +573,14 @@ impl<T: Component> Testable<T> {
         path: &str,
         check: impl FnOnce(V) -> bool,
     ) -> &mut Self {
-        assert!(
-            satisfies(at(&self.response().json(), path), check),
-            "JSON at {path:?} did not match"
+        let response = self.response();
+        let json = response.json();
+        let value = at(&json, path);
+        verify!(
+            response,
+            satisfies(value, check),
+            "JSON path {path:?}: expected predicate to pass, observed {}",
+            brief(value)
         );
         self
     }
@@ -373,9 +592,13 @@ impl<T: Component> Testable<T> {
         path: &str,
         check: impl FnOnce(V) -> bool,
     ) -> &mut Self {
-        assert!(
-            satisfies(self.response().view_value(path), check),
-            "view data at {path:?} did not match"
+        let response = self.response();
+        let value = response.view_value(path);
+        verify!(
+            response,
+            satisfies(value, check),
+            "view data {path:?}: expected predicate to pass, observed {}",
+            brief(value)
         );
         self
     }
@@ -387,9 +610,13 @@ impl<T: Component> Testable<T> {
         path: &str,
         check: impl FnOnce(V) -> bool,
     ) -> &mut Self {
-        assert!(
-            satisfies(self.response().session(path), check),
-            "session data at {path:?} did not match"
+        let response = self.response();
+        let value = response.session(path);
+        verify!(
+            response,
+            satisfies(value, check),
+            "session key {path:?}: expected predicate to pass, observed {}",
+            brief(value)
         );
         self
     }
@@ -406,14 +633,14 @@ impl<T: Component> Testable<T> {
         &mut self,
         check: impl FnOnce(&E) -> bool,
     ) -> &mut Self {
-        assert!(
-            self.response()
-                .handled
-                .as_ref()
-                .and_then(|handled| error_of_type(&handled.error))
-                .is_some_and(check),
-            "handled error did not match {}",
-            std::any::type_name::<E>()
+        let response = self.response();
+        let handled = response.handled.as_ref().map(|handled| &handled.error);
+        verify!(
+            response,
+            handled.and_then(|error| error_of_type(error)).is_some_and(check),
+            "expected a handled {} matching the predicate, observed {}",
+            std::any::type_name::<E>(),
+            brief(handled)
         );
         self
     }
@@ -421,10 +648,13 @@ impl<T: Component> Testable<T> {
     /// Assert the application reported an error by type, e.g. `.assert_reported::<MyError>()`.
     #[track_caller]
     pub fn assert_reported<E: Error + Send + Sync + 'static>(&mut self) -> &mut Self {
-        assert!(
-            self.response().reported::<E>(),
-            "no report for {}",
-            std::any::type_name::<E>()
+        let response = self.response();
+        verify!(
+            response,
+            response.reported::<E>(),
+            "expected reported {}, observed {}",
+            std::any::type_name::<E>(),
+            brief(&response.reports)
         );
         self
     }
@@ -432,9 +662,11 @@ impl<T: Component> Testable<T> {
     /// Assert the application did not report this error type, e.g. `.assert_not_reported::<MyError>()`.
     #[track_caller]
     pub fn assert_not_reported<E: Error + Send + Sync + 'static>(&mut self) -> &mut Self {
-        assert!(
-            !self.response().reported::<E>(),
-            "unexpected report for {}",
+        let response = self.response();
+        verify!(
+            response,
+            !response.reported::<E>(),
+            "expected no report of {}, but found one",
             std::any::type_name::<E>()
         );
         self

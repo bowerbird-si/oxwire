@@ -51,12 +51,16 @@ helper's lazy and eager initial mounts.
 ```sh
 php conformance/php/devtools-oracle.php > /tmp/oxwire-devtools.json
 cmp conformance/native/devtools/wp7.json /tmp/oxwire-devtools.json
+php conformance/php/http-assertions-oracle.php > /tmp/oxwire-http-assertions.json
+cmp conformance/native/devtools/http-assertions.json /tmp/oxwire-http-assertions.json
 cargo test --locked -p oxwire --features testing --lib
 ```
 
 The Rust console and test-browser cases read the same recording. Source file
 extensions, standalone Cargo smoke tests, and generated Rust code are
-native to Oxwire and are not compared byte for byte.
+native to Oxwire and are not compared byte for byte. The HTTP oracle records
+the pinned Laravel `TestResponse` verdicts for fragment members and missing
+paths. The Rust suite applies the same assertions to real test-router responses.
 
 ## Install and record
 

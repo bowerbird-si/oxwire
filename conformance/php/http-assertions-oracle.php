@@ -1,0 +1,76 @@
+<?php
+
+// The fixture only needs assertion verdicts. The conformance app intentionally
+// does not install PHPUnit. Laravel's TestResponse and all matching run in vendor.
+namespace PHPUnit\Framework {
+    final class ExpectationFailedException extends \RuntimeException {}
+
+    abstract class Assert {
+        public static function assertTrue($actual, $message = ''): void
+        {
+            if ($actual !== true) throw new ExpectationFailedException($message);
+        }
+
+        public static function assertFalse($actual, $message = ''): void
+        {
+            if ($actual !== false) throw new ExpectationFailedException($message);
+        }
+    }
+}
+
+namespace {
+    use Composer\InstalledVersions;
+    use Illuminate\Testing\TestResponse;
+    use Symfony\Component\HttpFoundation\Response;
+
+    require __DIR__.'/vendor/autoload.php';
+
+    if (InstalledVersions::getPrettyVersion('laravel/framework') !== 'v13.39.0') {
+        throw new RuntimeException('Use the Laravel 13.39.0 conformance installation');
+    }
+
+    $split = '{"items":[{"a":1},{"b":2}]}';
+    $paths = '{"items":[{"secret":null},{"other":true}]}';
+    $cases = [
+        ['split_fragment', $split, 'assertJsonFragment', ['a' => 1, 'b' => 2]],
+        ['split_missing', $split, 'assertJsonMissing', ['a' => 1, 'b' => 2]],
+        ['partial_fragment', '{"a":1}', 'assertJsonFragment', ['a' => 1, 'b' => 2]],
+        ['partial_missing', '{"a":1}', 'assertJsonMissing', ['a' => 1, 'b' => 2]],
+        ['all_missing', $split, 'assertJsonMissing', ['a' => 2, 'b' => 1]],
+        ['empty_fragment', $split, 'assertJsonFragment', []],
+        ['empty_missing', $split, 'assertJsonMissing', []],
+        ['nested_subset_is_not_a_fragment', '{"a":{"x":1,"y":2}}', 'assertJsonFragment', ['a' => ['x' => 1]]],
+        ['nested_order_does_not_matter', '{"items":[10,2,1],"a":{"y":2,"x":1}}', 'assertJsonFragment', ['items' => [1,10,2], 'a' => ['x' => 1,'y' => 2]]],
+        ['nested_list_is_not_a_prefix', '{"items":[1,2]}', 'assertJsonFragment', ['items' => [1]]],
+        ['float_encoding', '{"count":1.0}', 'assertJsonFragment', ['count' => 1]],
+        ['escaped_string', '{"name":"é / 🐦"}', 'assertJsonFragment', ['name' => 'é / 🐦']],
+        ['string_and_number_are_distinct', '{"count":"1"}', 'assertJsonMissing', ['count' => 1]],
+        ['number_prefix_is_not_a_fragment', '{"count":11}', 'assertJsonFragment', ['count' => 1]],
+        ['integer_key_zero_searches_an_encoded_list_member', '{"count":111}', 'assertJsonFragment', [11]],
+        ['wildcard_present_even_if_null', $paths, 'assertJsonMissingPath', 'items.*.secret'],
+        ['wildcard_missing', $paths, 'assertJsonMissingPath', 'items.*.absent'],
+        ['wildcard_empty_list', '{"items":[]}', 'assertJsonMissingPath', 'items.*.secret'],
+        ['wildcard_empty_object_leaf', '{"items":[{"secret":{}}]}', 'assertJsonMissingPath', 'items.*.secret'],
+        ['wildcard_matches_an_object_key', '{"items":{"first":{"secret":{"nested":0}}}}', 'assertJsonMissingPath', 'items.*.secret'],
+        ['wildcard_does_not_cross_a_dot', '{"items":{"first":{"nested":{"secret":0}}}}', 'assertJsonMissingPath', 'items.*.secret'],
+        ['dotted_literal_key_flattens', '{"items":{"first.secret":true}}', 'assertJsonMissingPath', 'items.*.secret'],
+        ['literal_key_at_root', '{"items.0.secret":null}', 'assertJsonMissingPath', 'items.0.secret'],
+        ['literal_star_inside_a_segment', '{"items":{"sec*ret":false}}', 'assertJsonMissingPath', 'items.sec*ret'],
+        ['overlapping_literal_and_wildcard', '{"items":{"first":{"secret":0}}}', 'assertJsonMissingPath', 'items.*.sec*ret'],
+        ['wildcard_requires_nonempty_segment', '{"items":{"":{"secret":true}}}', 'assertJsonMissingPath', 'items.*.secret'],
+    ];
+
+    $observed = [];
+    foreach ($cases as [$name, $body, $method, $expected]) {
+        $response = TestResponse::fromBaseResponse(new Response($body, 422));
+        try {
+            $response->{$method}($expected);
+            $passed = true;
+        } catch (\PHPUnit\Framework\ExpectationFailedException) {
+            $passed = false;
+        }
+        $observed[$name] = compact('body', 'method', 'expected', 'passed');
+    }
+
+    echo json_encode($observed, JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR), PHP_EOL;
+}

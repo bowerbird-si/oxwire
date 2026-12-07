@@ -17,7 +17,7 @@ use std::{
     marker::PhantomData,
     pin::Pin,
     sync::{
-        Arc, Mutex, PoisonError,
+        Arc, Mutex, OnceLock, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
 };
@@ -376,10 +376,10 @@ impl<T: Component> TestBuilder<T> {
                 mounted.update = Some(format!("{}{path}", mounted.origin));
             }
             mounted.rendered = Some(observed.view_data.is_some());
-            let (snapshot, effects) = mount_attributes::<T>(&response.body);
+            let (snapshot, effects) = mount_attributes::<T>(response.body());
             mounted.raw_snapshot = snapshot;
             mounted.effects = effects;
-            mounted.html.clone_from(&response.body);
+            mounted.html = response.body().to_owned();
             mounted.observe(observed);
         }
         mounted.response = Some(response);
@@ -427,7 +427,8 @@ impl Browser {
         Response {
             status: parts.status,
             headers: parts.headers,
-            body: String::from_utf8_lossy(&data).into_owned(),
+            body: data,
+            lossy_body: OnceLock::new(),
             body_failed,
             asserted_body_failure: AtomicBool::new(false),
             session,
@@ -535,7 +536,8 @@ impl Browser {
 pub struct Response {
     status: StatusCode,
     headers: HeaderMap,
-    body: String,
+    body: Vec<u8>,
+    lossy_body: OnceLock<String>,
     body_failed: bool,
     asserted_body_failure: AtomicBool,
     session: Option<Value>,
@@ -570,8 +572,12 @@ impl Response {
     }
 
     /// Response body, e.g. `component.response().body().contains("components")`.
+    /// Invalid UTF-8 is replaced for display. JSON assertions use the original bytes.
     pub fn body(&self) -> &str {
-        &self.body
+        std::str::from_utf8(&self.body).unwrap_or_else(|_| {
+            self.lossy_body
+                .get_or_init(|| String::from_utf8_lossy(&self.body).into_owned())
+        })
     }
 }
 
@@ -749,9 +755,9 @@ impl<T: Component> Testable<T> {
         self.rendered = None;
         if response.status == StatusCode::OK && !response.body_failed {
             let payload = if response.headers.contains_key("x-livewire-stream") {
-                response.body.lines().last().unwrap_or_default()
+                response.body().lines().last().unwrap_or_default()
             } else {
-                &response.body
+                response.body()
             };
             let result = decode(payload);
             let component = &result["components"][0];
@@ -904,10 +910,11 @@ impl<T: Component> Testable<T> {
             .send(multipart_request(url, &self.csrf, &files)?)
             .await;
         if !response.status.is_success() {
-            let errors = (response.status == StatusCode::UNPROCESSABLE_ENTITY).then(|| response.body.clone());
+            let errors =
+                (response.status == StatusCode::UNPROCESSABLE_ENTITY).then(|| response.body().to_owned());
             return Ok(self.call("_uploadErrored", json!([path, errors, multiple])).await);
         }
-        let paths = decode(&response.body)["paths"].clone();
+        let paths = decode(response.body())["paths"].clone();
         Ok(self
             .call("_finishUpload", json!([path, paths, multiple, multiple]))
             .await)

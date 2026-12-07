@@ -165,6 +165,19 @@ impl laravel::http::Middleware for EmptyResponse {
         request: LaravelRequest,
         next: laravel::http::Next,
     ) -> Result<laravel::http::Response> {
+        if let Some(case) = request.header("x-test-wp7-json-oracle") {
+            let fixture = json_assertion_oracle();
+            let body = fixture[case]["body"].as_str().expect("missing oracle body");
+            return Ok(laravel::http::Response::new(body.to_owned()).with_status(422));
+        }
+        if let Some(case) = request.header("x-test-wp7-invalid-body") {
+            let bytes: &'static [u8] = if case == "utf8" {
+                b"{\"value\":\"\xff\"}"
+            } else {
+                b"{\"value\":}"
+            };
+            return Ok(laravel::http::Response::new(Body::from(bytes)).with_status(422));
+        }
         if request.header("x-test-wp7-json").is_some() {
             let session = request.session()?;
             session.put("errors", json!({"checkout": {"name": ["Required"]}}));
@@ -922,7 +935,7 @@ fn island_preflight_pins_bindings_and_claims_loads_before_actions() -> Result<()
             // This action has no client target and evicts its own binding
             // after writing but before its queued output is rendered.
             panel.commit_batch((), [select.clone()]).await.assert_status(200);
-            assert!(panel.response().body.contains("Selected eager"));
+            assert!(panel.response().body().contains("Selected eager"));
             assert_eq!(panel.response().headers.contains_key("x-livewire-stream"), stream);
 
             let writes = ISLAND_WRITES.load(Relaxed);
@@ -1039,12 +1052,12 @@ fn island_preflight_pins_targets_chosen_by_updated_hooks_and_features() -> Resul
                     false,
                 )
                 .await;
-            assert_eq!(response.status.as_u16(), 200, "{}", response.body);
+            assert_eq!(response.status.as_u16(), 200, "{}", response.body());
             assert_eq!(response.headers.contains_key("x-livewire-stream"), stream);
-            let final_payload = decode(response.body.lines().last().unwrap_or_default());
+            let final_payload = decode(response.body().lines().last().unwrap_or_default());
             assert!(final_payload["components"][1]["snapshot"].is_string());
             let fragment = if stream {
-                let frame = decode(response.body.lines().next().unwrap_or_default());
+                let frame = decode(response.body().lines().next().unwrap_or_default());
                 assert_eq!(frame["body"]["type"], "island");
                 frame["body"]["islandFragment"].clone()
             } else {
@@ -1063,9 +1076,9 @@ fn island_preflight_pins_targets_chosen_by_updated_hooks_and_features() -> Resul
             let (response, _) = first
                 .request(Method::POST, &update, Some(cold), Extensions::new(), false)
                 .await;
-            assert_eq!(response.status.as_u16(), 200, "{}", response.body);
+            assert_eq!(response.status.as_u16(), 200, "{}", response.body());
             assert_eq!(response.headers.contains_key("x-livewire-stream"), stream);
-            assert!(response.body.contains("Selected summary"));
+            assert!(response.body().contains("Selected summary"));
             assert_eq!(ISLAND_CALLBACKS.load(Relaxed), before + 2);
         }
         Ok(())
@@ -1165,7 +1178,7 @@ fn typed_writes_and_action_binding_follow_livewire_component_order() -> Result<(
             let (response, _) = first
                 .request(Method::POST, &update, Some(payload), Extensions::new(), false)
                 .await;
-            assert_eq!(response.status.as_u16(), 419, "{}", response.body);
+            assert_eq!(response.status.as_u16(), 419, "{}", response.body());
             let mut trace = vec![
                 "guard",
                 "first:hydrate",
@@ -1354,7 +1367,7 @@ fn island_render_hooks_deliver_fragments_and_streams_without_skipping_the_root()
                 .assert_status(200);
             let response = panel.response();
             assert!(response.headers.contains_key("x-livewire-stream"));
-            let mut lines = response.body.lines();
+            let mut lines = response.body().lines();
             let frame = decode(lines.next().expect("missing island stream"));
             assert_eq!(frame["body"]["type"], "island");
             assert!(
@@ -1410,7 +1423,7 @@ fn island_rendered_hook_can_target_an_island_first_declared_on_lazy_resume() -> 
             .commit_batch(json!({}), json!([{"method": "__lazyLoad", "params": [argument]}]))
             .await
             .assert_status(200);
-        let payload = decode(&panel.response().body);
+        let payload = decode(panel.response().body());
         let effects = &payload["components"][0]["effects"];
         assert!(effects["html"].as_str().is_some_and(|html| {
             html.contains("<h1>Loaded root</h1>") && html.contains("<b>initial</b>")
@@ -1705,5 +1718,101 @@ fn http_assertions_distinguish_validation_cookies_and_body_errors() {
             .assert_body_failed()
             .assert_reported::<TestFailure>();
         assert_eq!(truncated.response().body(), "Partial");
+    });
+}
+
+fn json_assertion_oracle() -> Value {
+    decode(include_str!(
+        "../../../../conformance/native/devtools/http-assertions.json"
+    ))
+}
+
+fn failure_message(check: impl FnOnce()) -> String {
+    let payload = catch_unwind(AssertUnwindSafe(check)).expect_err("assertion should fail");
+    payload
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| {
+            payload
+                .downcast_ref::<&str>()
+                .map(|message| (*message).to_owned())
+        })
+        .expect("expected a textual failure")
+}
+
+#[test]
+fn http_json_assertions_match_the_pinned_laravel_verdicts() {
+    run(async {
+        let app = app();
+        let cases = json_assertion_oracle();
+        for (name, case) in cases.as_object().expect("expected named oracle cases") {
+            let mut visit = test::<Panel>(&app)
+                .with_headers([("x-test-wp7-json-oracle", name.as_str())])
+                .mount(())
+                .await;
+            visit.assert_unprocessable();
+            let expected = case["expected"].clone();
+            let result = catch_unwind(AssertUnwindSafe(|| {
+                match case["method"].as_str() {
+                    Some("assertJsonFragment") => visit.assert_json_fragment(expected),
+                    Some("assertJsonMissing") => visit.assert_json_missing(expected),
+                    Some("assertJsonMissingPath") => {
+                        visit.assert_json_missing_path(expected.as_str().expect("expected a JSON path"))
+                    }
+                    _ => panic!("unknown oracle method in {name}"),
+                };
+            }));
+            assert_eq!(
+                json!(result.is_ok()),
+                case["passed"],
+                "Laravel verdict for {name}"
+            );
+        }
+    });
+}
+
+#[test]
+fn http_json_assertions_reject_malformed_bytes_and_report_mismatches() {
+    run(async {
+        let app = app();
+        for (mode, lossy) in [("utf8", "{\"value\":\"�\"}"), ("syntax", "{\"value\":}")] {
+            let mut visit = test::<Panel>(&app)
+                .with_headers([("x-test-wp7-invalid-body", mode)])
+                .mount(())
+                .await;
+            visit.assert_unprocessable();
+            assert_eq!(visit.response().body(), lossy);
+            let message = failure_message(|| {
+                visit.assert_exact_json(json!({"value": "�"}));
+            });
+            assert!(
+                message.contains("expected valid response JSON") && message.contains("422"),
+                "{message}"
+            );
+            fails!(visit.assert_json_missing_path("absent"));
+        }
+
+        let mut visit = test::<Panel>(&app)
+            .with_headers([("x-test-wp7-json", "1")])
+            .mount(())
+            .await;
+        let message = failure_message(|| {
+            visit.assert_header("x-example", "expected-value");
+        });
+        for part in ["x-example", "expected-value", "observed", "value", "422"] {
+            assert!(message.contains(part), "{message}");
+        }
+        let message = failure_message(|| {
+            visit.assert_json_path("items.0", "expected-item");
+        });
+        for part in ["items.0", "expected-item", "observed", "2"] {
+            assert!(message.contains(part), "{message}");
+        }
+        let message = failure_message(|| {
+            visit.assert_json_missing_path("items.*");
+        });
+        for part in ["items.*", "absent", "observed", "items.0"] {
+            assert!(message.contains(part), "{message}");
+        }
     });
 }
