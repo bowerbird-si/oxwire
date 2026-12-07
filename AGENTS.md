@@ -21,6 +21,7 @@ matching one before you start:
 ## Rules
 
 - `scripts/kit ci` passes before every pull request.
+- Before pushing Rust changes, build every fuzz target with the pinned command in `CONTRIBUTING.md`.
 - Every public item has a doc comment, with an example.
 - `design/SPEC.md` is the authority on behaviour. Record each open choice in `design/decisions/`.
 - Vendored skills in `.agents/skills/` are never edited here; `kit upgrade` replaces them.

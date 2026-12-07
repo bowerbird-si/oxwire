@@ -56,7 +56,7 @@ fuzz_target!(|input: Input| {
         Err(Error::UnsafeInteger(_)) => return,
         Err(error) => panic!("dehydrate failed: {error:?}"),
     };
-    let memo = Memo {
+    let mut memo = Memo {
         id: input.id.as_str().to_owned(),
         name: input.name.as_str().to_owned(),
         kids: input
@@ -79,6 +79,16 @@ fuzz_target!(|input: Input| {
             .map(|(id, key)| ParentLink(id.as_str().into(), key.as_str().into())),
         ..Memo::default()
     };
+    // Exercise signed extension fields without changing the existing corpus input format.
+    if !memo.kids.is_empty() {
+        let registrations = memo
+            .kids
+            .iter()
+            .map(|(key, kid)| (key.clone(), Value::String(format!("target:{}", kid.name))))
+            .collect();
+        memo.extra
+            .insert("childRegistrations".into(), Value::Object(registrations));
+    }
     let signed = KEYS.sign(&memo, &BTreeMap::new(), &data).unwrap();
     let verified = KEYS.verify(&signed).unwrap();
     let mut restored: State = verified.hydrate().unwrap();

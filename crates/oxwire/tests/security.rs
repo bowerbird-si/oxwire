@@ -612,6 +612,11 @@ fn child_prop_discovery_waits_for_the_child_guard_before_calling_wire() -> TestR
             let id = child["id"].as_str().ok_or("child id")?;
             let name = child["name"].as_str().ok_or("child name")?;
             let tag = child["tag"].as_str().ok_or("child tag")?;
+            assert!(child.get("registration").is_none());
+            assert_eq!(
+                signed["memo"]["childRegistrations"][key].as_str(),
+                resolver_backed.then_some("integer-shape-probe"),
+            );
             let stub = format!(r#"<{tag} wire:id="{id}" wire:name="{name}" wire:key="{key}"></{tag}>"#);
 
             let (_, owner, token) = get(&router, "/revoke", &owner).await?;
@@ -624,6 +629,15 @@ fn child_prop_discovery_waits_for_the_child_guard_before_calling_wire() -> TestR
                 .ok_or("retained HTML")?;
             assert!(html.contains(&stub), "{mode}: {html}");
             assert_eq!(take_shape_events(), ["route"], "{mode}: retained");
+            let next: Value = serde_json::from_str(
+                result["components"][0]["snapshot"]
+                    .as_str()
+                    .ok_or("retained snapshot")?,
+            )?;
+            assert_eq!(
+                next["memo"]["childRegistrations"],
+                signed["memo"]["childRegistrations"]
+            );
 
             assert_eq!(
                 commit_updates(&router, &owner, &token, &initial, show_child).await?,

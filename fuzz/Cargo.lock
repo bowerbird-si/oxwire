@@ -2469,6 +2469,7 @@ dependencies = [
  "base64 0.22.1",
  "form_urlencoded",
  "futures-util",
+ "heck",
  "indexmap",
  "inventory",
  "jiff 0.2.46",

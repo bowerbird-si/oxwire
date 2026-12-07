@@ -2185,31 +2185,63 @@ fn mount_attribute_names_cannot_come_from_hydrated_props() -> TestResult {
     })
 }
 
+async fn hydrate_attribute_defaults(
+    router: &axum::Router,
+    initial: &Page,
+    options: Value,
+) -> TestResult<Page> {
+    let input = component(initial, json!({"options":options}), json!([]));
+    let result = update(router, initial, vec![input]).await?;
+    let mut hydrated = initial.clone();
+    hydrated.snapshot = result["components"][0]["snapshot"]
+        .as_str()
+        .ok_or("missing snapshot")?
+        .into();
+    Ok(hydrated)
+}
+
 #[test]
-fn attribute_defaults_handle_non_maps_and_nested_values_after_hydration() -> TestResult {
+fn attribute_defaults_reject_hydrated_scalars() -> TestResult {
+    oxwire::test::run(async {
+        let router = router(None, false, false).await?;
+        let initial = page(&router, "/attribute-parent", None).await?;
+        for options in [Value::Null, json!(42), json!(true), json!("marker")] {
+            let hydrated = hydrate_attribute_defaults(&router, &initial, options.clone()).await?;
+            let input = component(&hydrated, json!({"mode":"defaults"}), json!([]));
+            let response = send(&router, &hydrated, &hydrated.token, vec![input]).await?;
+            assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY, "{options}");
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn attribute_defaults_reject_hydrated_indexed_names() -> TestResult {
+    oxwire::test::run(async {
+        let router = router(None, false, false).await?;
+        let initial = page(&router, "/attribute-parent", None).await?;
+        let hydrated = hydrate_attribute_defaults(&router, &initial, json!(["marker"])).await?;
+        let input = component(&hydrated, json!({"mode":"defaults"}), json!([]));
+        let response = send(&router, &hydrated, &hydrated.token, vec![input]).await?;
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        Ok(())
+    })
+}
+
+#[test]
+fn attribute_defaults_accept_empty_containers_and_passive_map_entries_after_hydration() -> TestResult {
     oxwire::test::run(async {
         let router = router(None, false, false).await?;
         let initial = page(&router, "/attribute-parent", None).await?;
         for (options, expected) in [
-            (Value::Null, "<span >defaults</span>"),
             (json!({}), "<span >defaults</span>"),
-            (json!(["marker"]), "<span >defaults</span>"),
-            (json!(42), "<span >defaults</span>"),
-            (json!("marker"), "<span >defaults</span>"),
+            (json!([]), "<span >defaults</span>"),
             (
                 json!({"class":{"onClick":"marker"},"title":"safe"}),
                 r#"<span title="safe">defaults</span>"#,
             ),
         ] {
-            let mut hydrated = initial.clone();
-            if !options.is_null() {
-                let input = component(&initial, json!({"options":options}), json!([]));
-                let result = update(&router, &initial, vec![input]).await?;
-                hydrated.snapshot = result["components"][0]["snapshot"]
-                    .as_str()
-                    .ok_or("missing snapshot")?
-                    .into();
-            }
+            let hydrated = hydrate_attribute_defaults(&router, &initial, options.clone()).await?;
             let input = component(&hydrated, json!({"mode":"defaults"}), json!([]));
             let result = update(&router, &hydrated, vec![input]).await?;
             let html = result["components"][0]["effects"]["html"]

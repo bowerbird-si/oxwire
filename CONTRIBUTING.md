@@ -17,11 +17,18 @@ happened. A failing test on its own is welcome too.
 ## Run the checks
 
 ```sh
-scripts/kit ci          # everything CI runs
+scripts/kit ci          # the package kit checks
 scripts/kit ci --list   # the steps; run one with scripts/kit ci <step>
 ```
 
-You need git, Python 3.11 or newer and Rust (with rustup).
+For Rust changes, also build every fuzz target from the repository root before
+pushing. Use the same dated nightly as the fuzz workflow.
+
+```sh
+cargo +nightly-2026-11-15 fuzz build -O
+```
+
+You need git, Python 3.11 or newer, Rust (with rustup) and cargo-fuzz for the fuzz build.
 
 ## Commits and pull requests
 

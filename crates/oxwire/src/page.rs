@@ -1318,13 +1318,7 @@ fn try_extensions(
             Arc::new(|args| {
                 let defaults = match args {
                     [] => Props::new(),
-                    [BladeValue::Json(value)] => value.as_object().cloned().unwrap_or_default(),
-                    [value @ BladeValue::Map(_)] => match blade_value(value)? {
-                        Value::Object(object) => object,
-                        _ => Props::new(),
-                    },
-                    // Non-map values supply no attribute defaults.
-                    [_] => Props::new(),
+                    [value] => attribute_default_values(value)?,
                     _ => return Err(blade_error("expected at most one map of attribute defaults")),
                 };
                 let defaults = attribute_defaults(&defaults)?;
@@ -1777,10 +1771,10 @@ impl Render<'_> {
         &self,
         mounted: Mounted,
         mut view: ComponentView,
-        children: inline::Children,
+        mut children: inline::Children,
     ) -> Result<(
         String,
-        ChildDescriptor,
+        inline::RenderedChild,
         LayoutSlots,
         crate::component::PagePresentation,
     )> {
@@ -1801,7 +1795,7 @@ impl Render<'_> {
             &mut memo,
             &mut cx.effects,
         )?;
-        memo.kids = children.kids;
+        children.replace_kids(&mut memo);
         finish_slots(&mut memo, &mut cx, children.fragments);
         let tag = root_tag(html).map_err(protocol)?.to_owned();
         let mut html = update_html(html, &memo.id, &memo.name).map_err(protocol)?;
@@ -1839,15 +1833,17 @@ impl Render<'_> {
         }
         Ok((
             markup,
-            ChildDescriptor {
+            inline::RenderedChild {
                 registration: self
                     .runtime
                     .static_component(&memo.name)
                     .is_none()
                     .then(|| registration.name.to_owned()),
-                id: memo.id,
-                name: memo.name,
-                tag,
+                descriptor: ChildDescriptor {
+                    id: memo.id,
+                    name: memo.name,
+                    tag,
+                },
             },
             view.slots,
             cx.view_presentation,
@@ -1859,7 +1855,7 @@ impl Render<'_> {
         mut view: ComponentView,
         cx: &mut Cx,
         memo: &mut Memo,
-        children: inline::Children,
+        mut children: inline::Children,
     ) -> Result<(Option<String>, Hints, Box<dyn Instance>)> {
         self.budget.effects.component(
             &self.budget.nonce,
@@ -1868,7 +1864,7 @@ impl Render<'_> {
             memo,
             &mut cx.effects,
         )?;
-        memo.kids = children.kids;
+        children.replace_kids(memo);
         finish_slots(memo, cx, children.fragments);
         let html = update_html(&view.html, &memo.id, &memo.name).map_err(protocol)?;
         let for_hook = blade_effects::clean(&self.budget.nonce, &html);
@@ -2468,6 +2464,32 @@ fn valid_mount_prop_name(name: &str) -> bool {
             .iter()
             .any(|reserved| name.eq_ignore_ascii_case(reserved))
         && !name.to_ascii_lowercase().starts_with(FORWARDED_ATTRIBUTE_PREFIX)
+}
+
+fn attribute_default_values(value: &BladeValue<'_>) -> oxblade::error::Result<Props> {
+    let invalid_shape = || inline::reject_attribute_input("Oxwire attribute defaults must be a map or list");
+    match value {
+        BladeValue::Map(map) => map
+            .iter()
+            .map(|(key, value)| Ok((key.to_owned(), blade_value(value)?)))
+            .collect(),
+        BladeValue::Json(value) => match *value {
+            Value::Object(defaults) => Ok(defaults.clone()),
+            Value::Array(items) => indexed_attribute_defaults(items.is_empty()),
+            _ => Err(invalid_shape()),
+        },
+        BladeValue::List(items) => indexed_attribute_defaults(items.is_empty()),
+        _ => Err(invalid_shape()),
+    }
+}
+
+fn indexed_attribute_defaults(empty: bool) -> oxblade::error::Result<Props> {
+    // Every native list key is an index, which our closed name policy rejects.
+    if empty {
+        Ok(Props::new())
+    } else {
+        Err(inline::reject_attribute_name())
+    }
 }
 
 // A defaults map can come from hydrated state. There is no provenance for

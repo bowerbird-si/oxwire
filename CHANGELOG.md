@@ -109,7 +109,9 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   relative key.
 - **Breaking:** `oxwireAttributes` defaults accept only `class`, `id`,
   `role`, `title` and `tabindex`. Move `data-*`, `aria-*` and other names
-  to trusted template markup or a component tag.
+  to trusted template markup or a component tag. Omit the argument or
+  pass an empty map or list for no defaults. Scalars (including null) and
+  populated lists return HTTP 422.
 - Validated list results no longer retain unchecked siblings.
 - **Breaking:** Blade limits now span the entire update bundle instead of resetting
   for each root. Before the response is committed, Blade limit errors return 413

@@ -32,12 +32,67 @@ struct Parent {
     state: Value,
 }
 
+// Only resolver-backed children need metadata beyond the public descriptor.
+// The map is signed alongside kids, never read from the client hint map.
+const CHILD_REGISTRATIONS: &str = "childRegistrations";
+
+fn child_registration<'a>(memo: &'a Memo, key: &str) -> Option<&'a str> {
+    memo.extra.get(CHILD_REGISTRATIONS)?.get(key)?.as_str()
+}
+
+pub(super) struct RenderedChild {
+    pub(super) descriptor: ChildDescriptor,
+    pub(super) registration: Option<String>,
+}
+
 #[derive(Default)]
 pub(super) struct Children {
-    pub(super) kids: Kids,
+    kids: Kids,
+    registrations: Props,
     pub(super) hints: Hints,
     pub(super) fragments: Vec<String>,
     occurrences: BTreeMap<(String, String), u32>,
+}
+
+impl Children {
+    fn insert_registration(&mut self, key: &str, registration: Option<String>) {
+        if let Some(registration) = registration {
+            self.registrations
+                .insert(key.to_owned(), Value::String(registration));
+        }
+    }
+
+    pub(super) fn replace_kids(&mut self, memo: &mut Memo) {
+        memo.kids = std::mem::take(&mut self.kids);
+        if self.registrations.is_empty() {
+            memo.extra.shift_remove(CHILD_REGISTRATIONS);
+        } else {
+            memo.extra.insert(
+                CHILD_REGISTRATIONS.into(),
+                Value::Object(std::mem::take(&mut self.registrations)),
+            );
+        }
+    }
+
+    fn extend_kids(self, memo: &mut Memo, retained: &mut Kids) -> Vec<String> {
+        if self.kids.is_empty() {
+            return self.fragments;
+        }
+        let mut registrations = match memo.extra.shift_remove(CHILD_REGISTRATIONS) {
+            Some(Value::Object(registrations)) => registrations,
+            _ => Props::new(),
+        };
+        // A new child can replace a resolver-backed child at the same key.
+        registrations.retain(|key, _| !self.kids.contains_key(key));
+        registrations.extend(self.registrations);
+        retained.extend(self.kids.clone());
+        memo.kids.extend(self.kids);
+        if !registrations.is_empty() {
+            memo.extra
+                .insert(CHILD_REGISTRATIONS.into(), Value::Object(registrations));
+        }
+        self.fragments
+    }
 }
 
 pub(super) struct FrameState {
@@ -65,29 +120,33 @@ impl FrameState {
         }
     }
 
-    fn reject_attribute_name(&mut self) -> BladeError {
+    fn reject_attribute_input(&mut self, message: &'static str) -> BladeError {
         // Blade's diagnostic crosses the view adapter. Preserve the HTTP
         // response on this frame, just like an error from a nested child.
         self.error
-            .get_or_insert_with(|| laravel::abort_with(422, INVALID_ATTRIBUTE_NAME));
-        blade_error(INVALID_ATTRIBUTE_NAME)
+            .get_or_insert_with(|| laravel::abort_with(422, message));
+        blade_error(message)
     }
 }
 
 const INVALID_ATTRIBUTE_NAME: &str = "invalid Oxwire mount or default attribute name";
 
 pub(super) fn reject_attribute_name() -> BladeError {
+    reject_attribute_input(INVALID_ATTRIBUTE_NAME)
+}
+
+pub(super) fn reject_attribute_input(message: &'static str) -> BladeError {
     FRAME
         .try_with(|frame| {
             frame
                 .borrow_mut()
                 .dispatch
                 .as_mut()
-                .map(FrameState::reject_attribute_name)
+                .map(|dispatch| dispatch.reject_attribute_input(message))
         })
         .ok()
         .flatten()
-        .unwrap_or_else(|| blade_error(INVALID_ATTRIBUTE_NAME))
+        .unwrap_or_else(|| blade_error(message))
 }
 
 pub(super) fn html(rendered: RenderedView) -> Result<Html> {
@@ -375,9 +434,8 @@ pub(super) fn tag(
         {
             // Validate evaluated values against the signed child's original
             // registration, never by calling a missing-component resolver again.
-            let registration = state
-                .runtime
-                .static_component(child.registration.as_deref().unwrap_or(&child.name));
+            let target = child_registration(&memo, &encoded);
+            let registration = state.runtime.static_component(target.unwrap_or(&child.name));
             validate_mount_props(
                 &state.runtime,
                 registration,
@@ -397,7 +455,13 @@ pub(super) fn tag(
                 .lock()
                 .map_err(|_| protocol(Error::Dehydrate))?
                 .insert(child.id.clone(), ChildSeed { props, model });
-            (stub(child, &encoded), child.clone())
+            (
+                stub(child, &encoded),
+                RenderedChild {
+                    descriptor: child.clone(),
+                    registration: target.map(str::to_owned),
+                },
+            )
         } else {
             let item = Mount {
                 name,
@@ -428,11 +492,17 @@ pub(super) fn tag(
                     .as_mut()
                     .ok_or_else(|| protocol(Error::Child))?
                     .children;
-                children
-                    .hints
-                    .insert(encoded.clone(), ChildHint(child.tag.clone(), child.id.clone()));
+                let RenderedChild {
+                    descriptor,
+                    registration,
+                } = child;
+                children.hints.insert(
+                    encoded.clone(),
+                    ChildHint(descriptor.tag.clone(), descriptor.id.clone()),
+                );
                 children.fragments.append(&mut fragments);
-                if children.kids.insert(encoded, child).is_some() {
+                children.insert_registration(&encoded, registration);
+                if children.kids.insert(encoded, descriptor).is_some() {
                     return Err(protocol(Error::Child));
                 }
                 Ok(())
@@ -481,7 +551,7 @@ fn mount(
     request: &RequestContext<'_>,
 ) -> Result<(
     String,
-    ChildDescriptor,
+    RenderedChild,
     LayoutSlots,
     crate::component::PagePresentation,
 )> {
@@ -593,12 +663,14 @@ fn component_view(
                                 || scope
                                     .match_indices('.')
                                     .any(|(at, _)| frame.islands.skipped.contains(&scope[..at])))
+                            && let std::collections::btree_map::Entry::Vacant(entry) =
+                                state.children.kids.entry(key.clone())
                         {
-                            state
-                                .children
-                                .kids
-                                .entry(key.clone())
-                                .or_insert_with(|| child.clone());
+                            entry.insert(child.clone());
+                            state.children.insert_registration(
+                                key,
+                                child_registration(&state.memo, key).map(str::to_owned),
+                            );
                         }
                     }
                 }
@@ -765,9 +837,8 @@ impl Render<'_> {
                         &mut cx.effects,
                     )?;
                     if let Some(state) = frame.dispatch.take() {
-                        retained.extend(state.children.kids.clone());
-                        memo.kids.extend(state.children.kids);
-                        finish_slots(memo, cx, state.children.fragments);
+                        let fragments = state.children.extend_kids(memo, retained);
+                        finish_slots(memo, cx, fragments);
                     }
                     cx.computed_state = values.state;
                     instance = values.instance;
@@ -816,6 +887,7 @@ impl Render<'_> {
             let request = blade_request()?;
             let state = self.request_state(runtime);
             cx.island_mount = send_listeners;
+            let replaced = cx.skip_render && cx.replacement_html.is_some();
             let (html, mut hints, instance) = if cx.skip_render {
                 self.skipped_update(instance, cx, memo, &retained)?
             } else {
@@ -864,6 +936,14 @@ impl Render<'_> {
                 islands.into_iter().chain(morphs),
                 &request,
             )?;
+            // Replacement HTML drops the old child map, but pending island
+            // renders above can still retain a child from the signed snapshot.
+            if replaced && let Some(Value::Object(registrations)) = memo.extra.get_mut(CHILD_REGISTRATIONS) {
+                registrations.retain(|key, _| memo.kids.contains_key(key));
+                if registrations.is_empty() {
+                    memo.extra.shift_remove(CHILD_REGISTRATIONS);
+                }
+            }
             hints.extend(
                 retained
                     .into_iter()
