@@ -222,14 +222,11 @@ Oxwire's render-limit status (413), distinct from the deadline (504).
 
 ### Sections across components
 
-In Livewire, a section that a child's view captures is visible to a later `@yield` in the parent or layout,
-because all views share one view factory. Oxblade 0.3.3's `RenderState` shares stacks and once keys, but not
-sections ([oxblade #86](https://github.com/bowerbird-si/oxblade/issues/86)). Until #86 ships in oxblade 0.3.5:
-- this is a listed difference in the parity doc;
-- Oxwire makes no cross-component section promise.
-
-When #86 ships, Oxwire attaches the shared section store to the request's `RenderState`. The spike's
-discarded-section case becomes a conformance test.
+A child view's captured sections are visible to later yields in its parent or layout,
+as in Livewire. The outer render attaches Oxblade's shared section store to the
+same render state as its stacks and once keys. Separate update roots do not share
+that state. The discarded-section conformance case checks that a child's section
+survives even when the parent discards the child's markup.
 
 ### Superseded
 

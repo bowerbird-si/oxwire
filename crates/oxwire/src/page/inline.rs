@@ -161,7 +161,7 @@ fn blade_request() -> Result<RequestContext<'static>> {
         .try_with(RenderBudget::from_shared)
         .map_err(|_| laravel::abort_with(500, "Oxwire Blade render entered without admission"))?;
     Ok(RequestContext {
-        budget: Some(budget.with_render_state(RenderState::new())),
+        budget: Some(budget.with_render_state(RenderState::with_shared_sections())),
         ..Default::default()
     })
 }

@@ -42,7 +42,7 @@ impl GuardedBinding {
         let selection = match path {
             "named-layout" => RenderView::inline(
                 "test/page-effects/named-layout",
-                "<article>Named slot component</article>",
+                r#"<article>@section("page-heading")Section from the component@endsection Named slot component</article>"#,
             )
             .layout("page-tests::named-page-slot")
             .title("First title")
@@ -200,6 +200,7 @@ fn directives_and_mutator_fail_closed() -> std::result::Result<(), Box<dyn std::
         let (status, html) = get("/named/named-layout").await?;
         assert_eq!(status, StatusCode::OK, "{html}");
         assert!(html.contains("Named slot component"), "{html}");
+        assert!(html.contains("<h1>Section from the component</h1>"), "{html}");
         assert!(html.contains("<title>First title</title>"), "{html}");
         assert!(!html.contains("Ignored title"), "{html}");
         let (status, html) = get("/vite/limit").await?;

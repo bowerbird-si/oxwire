@@ -1,1 +1,1 @@
-<article>{{ $label }}:{{ $seen }}@once("inline-order-claim")<b>once</b><livewire:order-leaf key="gate" />@endonce</article>
+<article>@php if ($mode === "capture" && $label === "discarded") { $__env->startSection("child-capture", "Captured by the discarded child"); } @endphp {{ $label }}:{{ $seen }}@once("inline-order-claim")<b>once</b><livewire:order-leaf key="gate" />@endonce</article>

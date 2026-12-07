@@ -107,7 +107,7 @@ function snapshot(string $html): array
 }
 
 $cases = [];
-foreach (['page', 'skip', 'fail-mount', 'fail-with'] as $mode) {
+foreach (['page', 'capture', 'skip', 'fail-mount', 'fail-with'] as $mode) {
     Livewire::flushState();
     try {
         $html = app('livewire')->mount('order-parent', ['mode' => $mode]);

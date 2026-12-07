@@ -171,7 +171,7 @@ async fn rust_cases() -> Result<Value> {
         })
         .try_create()?;
     let mut cases = serde_json::Map::new();
-    for mode in ["page", "skip", "fail-mount", "fail-with"] {
+    for mode in ["page", "capture", "skip", "fail-mount", "fail-with"] {
         let mut parent = oxwire::test::<OrderParent>(&app)
             .mount(json!({"mode": mode}))
             .await;

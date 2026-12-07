@@ -1,1 +1,1 @@
-<article>{{ label }}:{{ seen }}@once("inline-order-claim")<b>once</b><oxwire:order-leaf key="gate" />@endonce</article>
+<article>@if(mode == "capture" && label == "discarded")@section("child-capture", "Captured by the discarded child")@endif {{ label }}:{{ seen }}@once("inline-order-claim")<b>once</b><oxwire:order-leaf key="gate" />@endonce</article>
