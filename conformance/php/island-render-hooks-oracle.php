@@ -120,3 +120,42 @@ if (! str_contains($effects['html'] ?? '', '<h1>Loaded root</h1>')
     || ! str_contains($effects['islandFragments'][0], '<b>from rendered</b>')) {
     throw new LogicException('lazy resume did not deliver both the root and its newly mounted island fragment');
 }
+
+final class IslandSections extends Component
+{
+    public function render(): string
+    {
+        return <<<'BLADE'
+        <div>
+            @island(name: 'define')
+                @section('summary', 'defined')
+                <b>@yield('summary', 'fallback')</b>
+            @endisland
+            @island(name: 'read')
+                <i>@yield('summary', 'fallback')</i>
+            @endisland
+        </div>
+        BLADE;
+    }
+
+    public function refreshSections(): void
+    {
+        $this->renderIsland('define');
+        $this->renderIsland('read');
+    }
+}
+
+Livewire::component('island-sections', IslandSections::class);
+Livewire::flushState();
+$html = app('livewire')->mount('island-sections');
+if (! str_contains($html, '<i>defined</i>') || ! preg_match('/wire:snapshot="([^"]+)"/', $html, $matches)) {
+    throw new LogicException('inline island mount did not share Blade sections');
+}
+$snapshot = json_decode(html_entity_decode($matches[1], ENT_QUOTES | ENT_HTML5), true, flags: JSON_THROW_ON_ERROR);
+Livewire::flushState();
+[, $effects] = app('livewire')->update($snapshot, [], [['method' => 'refreshSections', 'params' => []]]);
+if (count($effects['islandFragments'] ?? []) !== 2
+    || ! str_contains($effects['islandFragments'][0], '<b>defined</b>')
+    || ! str_contains($effects['islandFragments'][1], '<i>fallback</i>')) {
+    throw new LogicException('selected islands did not render with independent Blade sections');
+}

@@ -895,3 +895,46 @@ fn island_fragments_use_state_at_their_action_boundary_or_after_the_batch() -> o
         Ok(())
     })
 }
+
+#[oxwire::component(template = r#"<div>
+@island(name: 'define')
+@section('summary', 'defined')
+<b>@yield('summary', 'fallback')</b>
+@endisland
+@island(name: 'read')
+<i>@yield('summary', 'fallback')</i>
+@endisland
+</div>"#)]
+#[derive(Serialize, Deserialize, Default)]
+struct IslandSections {}
+
+#[oxwire::actions]
+impl IslandSections {
+    pub fn refresh_sections(&mut self, #[cx] cx: &mut Cx) {
+        cx.render_island(oxwire::Island::new("define"));
+        cx.render_island(oxwire::Island::new("read"));
+    }
+}
+
+#[test]
+fn selected_islands_isolate_sections_but_inline_mount_shares_them() -> oxwire::Result<()> {
+    // Matches the IslandSections case in the Livewire island render-hooks oracle.
+    oxwire::test::run(async {
+        let app = app()?;
+        let mut panel = oxwire::test::<IslandSections>(&app).mount(()).await;
+        panel.assert_status(200);
+        assert!(panel.html().contains("<i>defined</i>"), "{}", panel.html());
+
+        panel.call("refresh_sections", ()).await.assert_status(200);
+        let response = response_component(panel.response().body());
+        let fragments = response["effects"]["islandFragments"]
+            .as_array()
+            .expect("island fragments");
+        assert_eq!(fragments.len(), 2);
+        let first = fragments[0].as_str().expect("first island HTML");
+        let second = fragments[1].as_str().expect("second island HTML");
+        assert!(first.contains("<b>defined</b>"), "{first}");
+        assert!(second.contains("<i>fallback</i>"), "{second}");
+        Ok(())
+    })
+}

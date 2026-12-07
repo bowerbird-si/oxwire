@@ -279,8 +279,11 @@ templates and manifest, never request data.
   after that MAC is verified. Re-minting verifies it against the current
   registered source. Lazy grants are claimed once per occurrence on each
   worker and removed from the returned snapshot. Local eviction does not
-  let an older snapshot redeem the same grant on that worker. Grant replay
-  across worker boundaries or restarts is not tracked.
+  let an older snapshot redeem the same grant on that worker. When the
+  retired-grant history fills, the worker rejects uncached grants even on
+  their first local presentation. Grant replay across workers or restarts
+  is not tracked. If single use is a security requirement, enforce it in
+  the application with an atomic claim in durable storage shared by workers.
 - **Slots.** Slot target ids come from the verified parent-child relationship in `memo.kids`. Lazy slot HTML is
   restored only from the authenticated `memo.slots`. The CRC tokens in slot markers only pair markers in the DOM
   and carry no authority.

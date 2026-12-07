@@ -770,7 +770,6 @@ impl Render<'_> {
     ) -> Result<Box<dyn Instance>> {
         in_place(|| {
             let state = self.request_state(runtime);
-            let request = blade_request()?;
             self.islands_sync(
                 &state,
                 registration,
@@ -780,7 +779,6 @@ impl Render<'_> {
                 retained,
                 resolved,
                 islands,
-                &request,
             )
         })
     }
@@ -796,7 +794,6 @@ impl Render<'_> {
         retained: &mut Kids,
         resolved: &mut Resolved,
         islands: impl IntoIterator<Item = crate::Island>,
-        request: &RequestContext<'_>,
     ) -> Result<Box<dyn Instance>> {
         for island in islands {
             let occurrences = memo.islands.clone();
@@ -837,8 +834,12 @@ impl Render<'_> {
                     let mut dispatch = FrameState::new(state.clone(), memo, 1, Some(parent));
                     dispatch.selected = Some((binding, island.clone()));
                     frame.dispatch = Some(dispatch);
+                    // Livewire renders each selected occurrence as a separate Blade view.
+                    // Share sections with its nested views, not with other occurrences or
+                    // the component root. The admitted budget still spans all renders.
+                    let request = blade_request()?;
                     let (bridge, mut frame) =
-                        render_view(&laravel::view::view(FACTS_VIEW, ()), request, frame);
+                        render_view(&laravel::view::view(FACTS_VIEW, ()), &request, frame);
                     frame.restore_island_cx(cx)?;
                     let _ = bridge?;
                     let rendered = frame
@@ -928,7 +929,6 @@ impl Render<'_> {
                     &mut retained,
                     resolved,
                     islands,
-                    &request,
                 )?;
                 let (view, children) = component_view(
                     &state,
@@ -957,7 +957,6 @@ impl Render<'_> {
                 &mut retained,
                 resolved,
                 islands.into_iter().chain(morphs),
-                &request,
             )?;
             // Replacement HTML drops the old child map, but pending island
             // renders above can still retain a child from the signed snapshot.

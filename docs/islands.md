@@ -32,7 +32,9 @@ placeholder block is not evaluated.
 Use `lazy: true` to load on intersection or `defer: true` to load on
 initialization. `skip` takes precedence over both, and `lazy` takes precedence
 over `defer`. The client sends the island's name, and the server checks its
-mount grant before rendering. Each occurrence can redeem its grant once.
+mount grant before rendering. Each occurrence can redeem its grant once per
+worker. A different worker or a restarted worker can still accept the grant
+from the older signed snapshot. See [idempotency across workers](#view-registration-and-worker-restarts).
 
 ## Target an island
 
@@ -81,9 +83,11 @@ worker. If an island is defined inside a string passed to
 still has the original source cached. Oxwire never puts the template source
 in a snapshot or runs a component hook to recover it.
 
-A lazy grant can be spent once on a given worker. The returned snapshot
-no longer carries it. Use application-level idempotency for side effects
-that must not run twice across worker boundaries or restarts.
+The returned snapshot no longer carries the redeemed grant. If a worker's
+retired-grant history fills, it rejects any uncached lazy grant, even on its
+first presentation to that worker. Use application-level idempotency backed
+by shared storage for side effects that must not run twice across workers or
+restarts.
 
 Oxwire emits `@island` inside `@verbatim` literally. Livewire rewrites the
 directive's text before protecting the verbatim block.
