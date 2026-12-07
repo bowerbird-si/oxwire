@@ -67,6 +67,36 @@ namespace {
         ['wildcard_requires_nonempty_segment', '{"items":{"":{"secret":true}}}', 'assertJsonMissingPath', 'items.*.secret'],
     ];
 
+    // Reversing the pair exposes comparisons that tie incorrectly (or fail
+    // to tie). Record <=> too so Rust checks the direction, not just equality.
+    $numericPairs = [
+        'signed_minimum_trailing_space' => ["-9223372036854775808", "-9223372036854775808 "],
+        'signed_minimum_leading_space' => ["-9223372036854775808", " \t-9223372036854775808"],
+        'signed_minimum_overflow_tie' => ["-9223372036854775808 ", "\t-0009223372036854775808\v\f"],
+        'signed_minimum_decimal' => ["-9223372036854775808", "-9223372036854775808.0 "],
+        'signed_maximum_outer_space' => ["9223372036854775807", " +9223372036854775807 \r\n"],
+        'past_signed_maximum_outer_space' => ["9223372036854775807", " +9223372036854775808\t"],
+        'positive_overflow_tie_with_space' => ["+9223372036854775808", "\t9223372036854775808 "],
+        'exponent_without_integer_overflow' => ["9223372036854775807", "+9.223372036854775808e+18 "],
+        'positive_twenty_digits_before_exponent' => ["+9223372036854775807", "92233720368547758070e-1"],
+        'negative_twenty_digits_before_exponent' => ["-9223372036854775808", "-92233720368547758080E-1"],
+        'signed_exponent_with_trailing_decimal_point' => ["+2.E+1\t", "20"],
+        'signed_fraction_with_exponent' => ["-.2e+2", " -20"],
+        'invalid_exponent' => ["3e+  ", "10"],
+        'nul_is_not_whitespace' => ["-20\0", "-2"],
+        'non_ascii_space_is_not_whitespace' => ["2\u{a0}", "10"],
+    ];
+    $comparisons = [];
+    foreach ($numericPairs as $name => [$left, $right]) {
+        $body = json_encode(['ids' => [$left, $right]], JSON_THROW_ON_ERROR);
+        $expected = ['ids' => [$right, $left]];
+        $cases[] = ["{$name}_fragment", $body, 'assertJsonFragment', $expected];
+        $comparisons["{$name}_fragment"] = $left <=> $right;
+        if ($name === 'signed_minimum_trailing_space') {
+            $cases[] = ["{$name}_missing", $body, 'assertJsonMissing', $expected];
+        }
+    }
+
     $observed = [];
     foreach ($cases as [$name, $body, $method, $expected]) {
         $response = TestResponse::fromBaseResponse(new Response($body, 422));
@@ -77,6 +107,9 @@ namespace {
             $passed = false;
         }
         $observed[$name] = compact('body', 'method', 'expected', 'passed');
+        if (isset($comparisons[$name])) {
+            $observed[$name]['comparison'] = $comparisons[$name];
+        }
     }
 
     echo json_encode($observed, JSON_PRETTY_PRINT|JSON_UNESCAPED_SLASHES|JSON_UNESCAPED_UNICODE|JSON_THROW_ON_ERROR), PHP_EOL;

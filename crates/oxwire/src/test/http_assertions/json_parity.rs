@@ -153,10 +153,21 @@ enum NumericString {
     Double { value: f64, overflow: Option<Ordering> },
 }
 
+fn php_space(c: char) -> bool {
+    matches!(c, ' ' | '\t' | '\r' | '\n' | '\x0b' | '\x0c')
+}
+
 fn numeric(text: &str) -> Option<NumericString> {
-    // Match the ASCII whitespace and decimal grammar accepted by PHP.
-    let text = text.trim_matches(|c| matches!(c, ' ' | '\t' | '\r' | '\n' | '\x0b' | '\x0c'));
-    if let Ok(value) = text.parse::<i64>() {
+    // Zend accepts these six ASCII whitespace bytes at either end. Leading
+    // whitespace is skipped before classifying the number. For the 19-digit
+    // signed minimum, Zend compares the original digit suffix (including any
+    // trailing whitespace) with its limit string, marking it as negative overflow
+    // if anything follows the digits.
+    let leading_trimmed = text.trim_start_matches(php_space);
+    let text = leading_trimmed.trim_end_matches(php_space);
+    if let Ok(value) = text.parse::<i64>()
+        && (value != i64::MIN || text.len() == leading_trimmed.len())
+    {
         return Some(NumericString::Integer(value));
     }
     if !text
@@ -168,8 +179,9 @@ fn numeric(text: &str) -> Option<NumericString> {
     let value = text.parse::<f64>().ok()?;
     let unsigned = text.trim_start_matches(['+', '-']);
     let digits = unsigned.split(['.', 'e', 'E']).next().unwrap_or_default();
-    // Zend also marks overflow if it scans 20 significant integer digits
-    // before seeing a decimal point or exponent.
+    // A validated integer token reaches this branch only on overflow (including
+    // the minimum with trailing whitespace). Zend also marks overflow before
+    // looking for a decimal point or exponent after 20 significant digits.
     let overflow = (digits == unsigned || digits.trim_start_matches('0').len() >= 20).then(|| {
         if text.starts_with('-') {
             Ordering::Less
@@ -186,6 +198,7 @@ fn compare_text(left: &str, right: &str) -> Ordering {
     // PHP 8.4 zendi_smart_strcmp: compare longs exactly, account for the
     // overflow side against a long, and use binary string ordering when
     // rounded doubles on the same overflow side (or equal infinities) tie.
+    // The fallback compares the original bytes, including whitespace.
     match (numeric(left), numeric(right)) {
         (Some(Integer(a)), Some(Integer(b))) => a.cmp(&b),
         (Some(Integer(a)), Some(Double { value, overflow })) => overflow.map_or_else(
@@ -355,4 +368,29 @@ fn number_string(number: &Number) -> String {
         return format!("{float:.0}");
     }
     Number::from_f64(float).map_or_else(|| number.to_string(), |number| number.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numeric_string_order_matches_php() {
+        let cases: Value = serde_json::from_str(include_str!(
+            "../../../../../conformance/native/devtools/http-assertions.json"
+        ))
+        .unwrap();
+        for (name, case) in cases.as_object().unwrap() {
+            let Some(order) = case["comparison"].as_i64() else {
+                continue;
+            };
+            // The PHP fixture records the comparison in response order.
+            // The assertion's expected list has the same pair reversed.
+            let expected = case["expected"]["ids"].as_array().unwrap();
+            let right = expected[0].as_str().unwrap();
+            let left = expected[1].as_str().unwrap();
+            assert_eq!(compare_text(left, right), order.cmp(&0), "{name}");
+            assert_eq!(compare_text(right, left), 0.cmp(&order), "{name} reversed");
+        }
+    }
 }

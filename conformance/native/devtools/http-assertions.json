@@ -276,5 +276,196 @@
         "method": "assertJsonMissingPath",
         "expected": "items.*.secret",
         "passed": true
+    },
+    "signed_minimum_trailing_space_fragment": {
+        "body": "{\"ids\":[\"-9223372036854775808\",\"-9223372036854775808 \"]}",
+        "method": "assertJsonFragment",
+        "expected": {
+            "ids": [
+                "-9223372036854775808 ",
+                "-9223372036854775808"
+            ]
+        },
+        "passed": true,
+        "comparison": 1
+    },
+    "signed_minimum_trailing_space_missing": {
+        "body": "{\"ids\":[\"-9223372036854775808\",\"-9223372036854775808 \"]}",
+        "method": "assertJsonMissing",
+        "expected": {
+            "ids": [
+                "-9223372036854775808 ",
+                "-9223372036854775808"
+            ]
+        },
+        "passed": false
+    },
+    "signed_minimum_leading_space_fragment": {
+        "body": "{\"ids\":[\"-9223372036854775808\",\" \\t-9223372036854775808\"]}",
+        "method": "assertJsonFragment",
+        "expected": {
+            "ids": [
+                " \t-9223372036854775808",
+                "-9223372036854775808"
+            ]
+        },
+        "passed": false,
+        "comparison": 0
+    },
+    "signed_minimum_overflow_tie_fragment": {
+        "body": "{\"ids\":[\"-9223372036854775808 \",\"\\t-0009223372036854775808\\u000b\\f\"]}",
+        "method": "assertJsonFragment",
+        "expected": {
+            "ids": [
+                "\t-0009223372036854775808\u000b\f",
+                "-9223372036854775808 "
+            ]
+        },
+        "passed": true,
+        "comparison": 1
+    },
+    "signed_minimum_decimal_fragment": {
+        "body": "{\"ids\":[\"-9223372036854775808\",\"-9223372036854775808.0 \"]}",
+        "method": "assertJsonFragment",
+        "expected": {
+            "ids": [
+                "-9223372036854775808.0 ",
+                "-9223372036854775808"
+            ]
+        },
+        "passed": false,
+        "comparison": 0
+    },
+    "signed_maximum_outer_space_fragment": {
+        "body": "{\"ids\":[\"9223372036854775807\",\" +9223372036854775807 \\r\\n\"]}",
+        "method": "assertJsonFragment",
+        "expected": {
+            "ids": [
+                " +9223372036854775807 \r\n",
+                "9223372036854775807"
+            ]
+        },
+        "passed": false,
+        "comparison": 0
+    },
+    "past_signed_maximum_outer_space_fragment": {
+        "body": "{\"ids\":[\"9223372036854775807\",\" +9223372036854775808\\t\"]}",
+        "method": "assertJsonFragment",
+        "expected": {
+            "ids": [
+                " +9223372036854775808\t",
+                "9223372036854775807"
+            ]
+        },
+        "passed": true,
+        "comparison": -1
+    },
+    "positive_overflow_tie_with_space_fragment": {
+        "body": "{\"ids\":[\"+9223372036854775808\",\"\\t9223372036854775808 \"]}",
+        "method": "assertJsonFragment",
+        "expected": {
+            "ids": [
+                "\t9223372036854775808 ",
+                "+9223372036854775808"
+            ]
+        },
+        "passed": true,
+        "comparison": 1
+    },
+    "exponent_without_integer_overflow_fragment": {
+        "body": "{\"ids\":[\"9223372036854775807\",\"+9.223372036854775808e+18 \"]}",
+        "method": "assertJsonFragment",
+        "expected": {
+            "ids": [
+                "+9.223372036854775808e+18 ",
+                "9223372036854775807"
+            ]
+        },
+        "passed": false,
+        "comparison": 0
+    },
+    "positive_twenty_digits_before_exponent_fragment": {
+        "body": "{\"ids\":[\"+9223372036854775807\",\"92233720368547758070e-1\"]}",
+        "method": "assertJsonFragment",
+        "expected": {
+            "ids": [
+                "92233720368547758070e-1",
+                "+9223372036854775807"
+            ]
+        },
+        "passed": true,
+        "comparison": -1
+    },
+    "negative_twenty_digits_before_exponent_fragment": {
+        "body": "{\"ids\":[\"-9223372036854775808\",\"-92233720368547758080E-1\"]}",
+        "method": "assertJsonFragment",
+        "expected": {
+            "ids": [
+                "-92233720368547758080E-1",
+                "-9223372036854775808"
+            ]
+        },
+        "passed": true,
+        "comparison": 1
+    },
+    "signed_exponent_with_trailing_decimal_point_fragment": {
+        "body": "{\"ids\":[\"+2.E+1\\t\",\"20\"]}",
+        "method": "assertJsonFragment",
+        "expected": {
+            "ids": [
+                "20",
+                "+2.E+1\t"
+            ]
+        },
+        "passed": false,
+        "comparison": 0
+    },
+    "signed_fraction_with_exponent_fragment": {
+        "body": "{\"ids\":[\"-.2e+2\",\" -20\"]}",
+        "method": "assertJsonFragment",
+        "expected": {
+            "ids": [
+                " -20",
+                "-.2e+2"
+            ]
+        },
+        "passed": false,
+        "comparison": 0
+    },
+    "invalid_exponent_fragment": {
+        "body": "{\"ids\":[\"3e+  \",\"10\"]}",
+        "method": "assertJsonFragment",
+        "expected": {
+            "ids": [
+                "10",
+                "3e+  "
+            ]
+        },
+        "passed": true,
+        "comparison": 1
+    },
+    "nul_is_not_whitespace_fragment": {
+        "body": "{\"ids\":[\"-20\\u0000\",\"-2\"]}",
+        "method": "assertJsonFragment",
+        "expected": {
+            "ids": [
+                "-2",
+                "-20\u0000"
+            ]
+        },
+        "passed": true,
+        "comparison": 1
+    },
+    "non_ascii_space_is_not_whitespace_fragment": {
+        "body": "{\"ids\":[\"2\\u00a0\",\"10\"]}",
+        "method": "assertJsonFragment",
+        "expected": {
+            "ids": [
+                "10",
+                "2 "
+            ]
+        },
+        "passed": true,
+        "comparison": 1
     }
 }
