@@ -192,18 +192,6 @@ fn component_request<'r, 'a>(
     Ok(Cow::Owned(scoped))
 }
 
-pub(super) fn markers_enabled() -> bool {
-    FRAME
-        .try_with(|frame| {
-            frame
-                .borrow()
-                .dispatch
-                .as_ref()
-                .is_some_and(|dispatch| dispatch.request.runtime.config.inject_morph_markers)
-        })
-        .unwrap_or_default()
-}
-
 fn writes_markers(request: &RequestContext<'_>) -> bool {
     request
         .extension::<StructuralRender>()

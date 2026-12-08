@@ -8,7 +8,9 @@ Date: 2026-12-08. GIN-3088. Uses the marked render APIs from
 1. Mounts, updates, lazy Blade placeholders and resumes, and page components
    render through `render_view_marked_with_request_and_values`. The top-level
    `attributes` value is the unclaimed scalar tag attributes as a native
-   `AttributeBag`. Laravel's trusted HTML layer remains separate.
+   `AttributeBag`. Ordinary includes inherit it through a lexical binding
+   and can override it explicitly. Laravel's trusted HTML layer remains
+   separate.
 2. Inline islands forward a marked region body. Selected islands render
    through `render_region_marked_with_request_and_values`. Streaming and
    ordinary selected island effects share the same render and finalizer.
@@ -23,16 +25,22 @@ Date: 2026-12-08. GIN-3088. Uses the marked render APIs from
    attribute and `.toString()` returns only its value. Match Livewire's first
    prefix match in tag order. Keep Oxblade's stronger entity escaping for
    whole-attribute output.
-5. Register the Oxwire prefix with `preserve_slots` and
-   `preserve_closing_newline`. Forward the authored slot names and untrimmed
-   bodies, and use `forward_copy` when assembling a separate slot fragment. A skipped mount stores the opaque v1 record as
+5. With markers enabled, register the Oxwire prefix with `preserve_slots`
+   and `preserve_closing_newline` to forward untrimmed bodies. With markers
+   disabled, trim the outer capture before removing named-slot placeholders,
+   then omit a whitespace-only default body. A repeated name keeps the later
+   body in either mode, and both bodies spend the shared render budget.
+   Use `forward_copy` when assembling a separate slot fragment. A skipped
+   mount stores the opaque v1 record as
    base64 only in its HMAC-signed snapshot. Restore only from a
    `VerifiedSnapshot`. Invalid or unsupported records expire the snapshot
    (419). Records above 16 MiB or exceeding a shared Blade allowance fail
    with 413. Outstanding lazy snapshots from before this format change may
    need a fresh page mount.
-6. Let Oxblade's paginator return a marked value for links. Carry page layout
-   and page-section markup as marked values instead of freezing it early.
+6. Let Oxblade's paginator return a marked value for links. Finalize the
+   page component HTML and named layout slots before inserting them into the
+   unmarked layout. For an extending view, pass finalized page HTML as the
+   section body.
 7. Remove hand-authored structural comments from bundled pagination views,
    fixture component views, and the demo. Retain the output comments in
    native recordings as evidence.

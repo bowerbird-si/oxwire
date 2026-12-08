@@ -89,7 +89,7 @@
             "layout": "<main><b>layout</b></main>\n"
         },
         "wrapped": {
-            "host": "<main><b>host</b><article wire:key=\"lw-0-0\"><!--[if BLOCK]><![endif]--><b>component</b><!--[if ENDBLOCK]><![endif]--></article>\n</main>\n",
+            "host": "<main><b>host</b><article wire:key=\"host-scope\"><!--[if BLOCK]><![endif]--><b>component</b><!--[if ENDBLOCK]><![endif]--></article>\n</main>\n",
             "layout": "<main><b>layout</b><article><!--[if BLOCK]><![endif]--><b>component</b><!--[if ENDBLOCK]><![endif]--></article></main>\n"
         },
         "placeholder": "pending 1234"
@@ -149,6 +149,99 @@
             ]
         ]
     },
+    "slotWhitespace": {
+        "marked": {
+            "spaced": {
+                "fragments": [
+                    [
+                        "caption",
+                        "C"
+                    ],
+                    [
+                        "default",
+                        "  D"
+                    ]
+                ],
+                "memo": [
+                    "caption",
+                    "default"
+                ]
+            },
+            "nbsp": {
+                "fragments": [
+                    [
+                        "default",
+                        "\u00a0"
+                    ]
+                ],
+                "memo": [
+                    "default"
+                ]
+            },
+            "duplicate": {
+                "fragments": [
+                    [
+                        "caption",
+                        "later"
+                    ],
+                    [
+                        "default",
+                        "D"
+                    ]
+                ],
+                "memo": [
+                    "caption",
+                    "default"
+                ]
+            }
+        },
+        "clean": {
+            "spaced": {
+                "fragments": [
+                    [
+                        "caption",
+                        "C"
+                    ],
+                    [
+                        "default",
+                        "  D"
+                    ]
+                ],
+                "memo": [
+                    "caption",
+                    "default"
+                ]
+            },
+            "nbsp": {
+                "fragments": [
+                    [
+                        "default",
+                        "\u00a0"
+                    ]
+                ],
+                "memo": [
+                    "default"
+                ]
+            },
+            "duplicate": {
+                "fragments": [
+                    [
+                        "caption",
+                        "later"
+                    ],
+                    [
+                        "default",
+                        "D"
+                    ]
+                ],
+                "memo": [
+                    "caption",
+                    "default"
+                ]
+            }
+        }
+    },
+    "layoutSlots": "<header><i>layout</i><!--[if BLOCK]><![endif]--><b>heading</b><!--[if ENDBLOCK]><![endif]--></header><main><!--[if BLOCK]><![endif]--><b>page</b><!--[if ENDBLOCK]><![endif]--></main>",
     "effectBoundaries": {
         "marked": {
             "lf": {

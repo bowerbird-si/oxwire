@@ -19,8 +19,11 @@ Put content between the mount tags for the default slot and use
 `<oxwire:slot name="caption">…</oxwire:slot>` for a named slot.
 The `<x-oxwire-…>` and `<x-oxwire-slot>` forms work the same way. The child
 prints `{{ slot }}` or `{{ slot_caption }}`. Slot content is rendered
-in the parent's scope, with its surrounding whitespace kept. Named slots
-retain their authored case, so `pageTitle` is read as `slot_pageTitle`.
+in the parent's scope. With morph markers enabled, slot content keeps its
+surrounding whitespace. With markers disabled, Oxwire trims the captures
+and omits a whitespace-only default slot. Named slots retain their authored
+case, so `pageTitle` is read as `slot_pageTitle`. If two slots on the same
+mount use the same name, the later body wins.
 Only unclaimed scalar attributes go in the signed
 attribute bag. Known fields and mount parameters are consumed as props.
 Use `<section {{ attributes }}>` to print the bag, or use
@@ -55,8 +58,8 @@ directive and value are both `false`, the modifier list is empty, and
 echoing the object or calling `.toString()` produces an empty string.
 Echoing the whole directive uses Oxblade's attribute escaping, including
 entity escaping for quotes, unlike Livewire's raw-string presentation.
-Pass the bag explicitly when an included view needs it.
-
+Ordinary includes inherit `attributes` in component and island views. Pass an
+explicit `attributes` value to an include only when you want to override the bag.
 
 Use `lazy` on the tag or `#[oxwire::component(lazy)]` to mount the
 component when it enters the viewport. `lazy="on-load"` and `defer`

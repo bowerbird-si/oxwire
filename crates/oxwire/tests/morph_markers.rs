@@ -170,6 +170,10 @@ impl MorphOracleSlotReceiver {
 }
 
 async fn router(markers: bool) -> Result<Router> {
+    router_with_iterations(markers, OxwireConfig::default().max_blade_iterations).await
+}
+
+async fn router_with_iterations(markers: bool, max_blade_iterations: usize) -> Result<Router> {
     let app = Application::configure()
         .replace_env(Env::default())
         .with_env("APP_URL", "http://app.test")
@@ -177,6 +181,7 @@ async fn router(markers: bool) -> Result<Router> {
         .with_config(move |config, _| {
             config.set(OxwireConfig {
                 inject_morph_markers: markers,
+                max_blade_iterations,
                 component_placeholder: Some("morph::placeholder".into()),
                 ..OxwireConfig::default()
             });
@@ -227,6 +232,12 @@ async fn router(markers: bool) -> Result<Router> {
                 });
                 routes.get("/whitespace", || async {
                     oxwire::view("morph::whitespace-slots", ())
+                });
+                routes.get("/duplicate-budget", || async {
+                    oxwire::view("morph::duplicate-budget", json!({"repeat": true}))
+                });
+                routes.get("/duplicate-budget-control", || async {
+                    oxwire::view("morph::duplicate-budget", json!({"repeat": false}))
                 });
                 routes.get("/fragment", || async {
                     oxwire::view("morph::fragment", ()).fragment("panel")
@@ -550,14 +561,12 @@ fn full_page_layout_and_stream_keep_structural_sites() -> Result<()> {
         let status = response.status();
         let body = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
         assert_eq!(status, StatusCode::OK, "{body}");
-        for label in ["heading", "page"] {
-            assert!(
-                body.contains(&format!(
-                    "<!--[if BLOCK]><![endif]--><b>{label}</b><!--[if ENDBLOCK]><![endif]-->"
-                )),
-                "{body}"
-            );
-        }
+        let layout = &body[body.find("<header>").unwrap()..body.find("</main>").unwrap() + 7];
+        assert_bytes(
+            &transport_independent(layout),
+            oracle()["layoutSlots"].as_str().unwrap(),
+            "component and named slots in the unmarked layout",
+        );
         let (status, stream) = page
             .send(&page.parent, json!([{"method":"stream_probe","params":[]}]))
             .await?;
@@ -683,7 +692,6 @@ fn scope_of_host_and_layout_markers_matches_php() -> Result<()> {
     oxwire::test::run(async {
         let fixture = oracle();
         let router = router(true).await?;
-        let generated_key = Regex::new(r#" wire:key="lw-[^"]+""#)?;
         for (phase, kind, path) in [
             ("plain", "host", "/scope-host"),
             ("wrapped", "host", "/scope-host-mounted"),
@@ -700,11 +708,7 @@ fn scope_of_host_and_layout_markers_matches_php() -> Result<()> {
             let actual = transport_independent(html.split_once("</main>").unwrap().0);
             let expected = fixture["scope"][phase][kind].as_str().unwrap();
             let expected = expected.split_once("</main>").unwrap().0;
-            assert_bytes(
-                &generated_key.replace_all(&actual, ""),
-                &generated_key.replace_all(expected, ""),
-                path,
-            );
+            assert_bytes(&actual, expected, path);
         }
         let response = router
             .oneshot(Request::get("http://app.test/scope-placeholder").body(Body::empty())?)
@@ -797,18 +801,84 @@ fn authored_slot_named_slot_does_not_replace_the_default_body() -> Result<()> {
     })
 }
 
+fn slot_case(html: &str, key: &str) -> Result<Value> {
+    let mount = html.split_once(&format!(r#"wire:key="{key}""#)).unwrap().1;
+    let mount = mount.split_once("</article>").unwrap().0;
+    let snapshot: Value = serde_json::from_str(&attr(mount, "wire:snapshot"))?;
+    let memo = snapshot["memo"].get("slots").map(|entries| {
+        entries
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| &entry["name"])
+            .collect::<Vec<_>>()
+    });
+    Ok(json!({"fragments": slots(mount), "memo": memo}))
+}
+
 #[test]
 fn markers_off_preserves_main_slot_trimming_and_omission() -> Result<()> {
     oxwire::test::run(async {
         let page = Page::at(false, "/whitespace").await?;
-        let html = &page.html;
+        // Main trimmed the enclosing body before removing the slot placeholder.
         assert_eq!(
-            slots(html),
-            json!([["caption", "<b>named</b>"], ["default", "<b>default</b>"]])
+            slot_case(&page.html, "padded")?,
+            json!({
+                "fragments": [["caption", "<b>named</b>"], ["default", "    <b>default</b>"]],
+                "memo": ["caption", "default"],
+            })
         );
-        let empty = html.split_once("wire:key=\"empty\"").unwrap().1;
-        let snapshot: Value = serde_json::from_str(&attr(empty, "wire:snapshot"))?;
-        assert!(snapshot["memo"].get("slots").is_none());
+        assert_eq!(
+            slot_case(&page.html, "spaced")?,
+            oracle()["slotWhitespace"]["clean"]["spaced"]
+        );
+        for key in ["empty", "nbsp"] {
+            assert_eq!(
+                slot_case(&page.html, key)?,
+                json!({"fragments": [], "memo": null})
+            );
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn markers_on_slot_whitespace_matches_php() -> Result<()> {
+    oxwire::test::run(async {
+        let page = Page::at(true, "/whitespace").await?;
+        for key in ["spaced", "nbsp"] {
+            assert_eq!(
+                slot_case(&page.html, key)?,
+                oracle()["slotWhitespace"]["marked"][key]
+            );
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn duplicate_named_slots_match_php_and_charge_both_bodies() -> Result<()> {
+    oxwire::test::run(async {
+        let fixture = oracle();
+        for (mode, markers) in [("marked", true), ("clean", false)] {
+            let page = Page::at(markers, "/whitespace").await?;
+            assert_eq!(
+                slot_case(&page.html, "duplicate")?,
+                fixture["slotWhitespace"][mode]["duplicate"]
+            );
+
+            let router = router_with_iterations(markers, 6).await?;
+            for (path, status) in [
+                ("/duplicate-budget-control", StatusCode::OK),
+                ("/duplicate-budget", StatusCode::PAYLOAD_TOO_LARGE),
+            ] {
+                let response = router
+                    .clone()
+                    .oneshot(Request::get(format!("http://app.test{path}")).body(Body::empty())?)
+                    .await?;
+                assert_eq!(response.status(), status, "{mode}: {path}");
+            }
+        }
         Ok(())
     })
 }

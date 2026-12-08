@@ -783,6 +783,8 @@ struct Frame {
     capture_security: bool,
     security_request: Option<Parts>,
     layout_slots: Option<LayoutSlots>,
+    clean_slots: BTreeMap<usize, (String, MarkedHtml)>,
+    next_clean_slot: usize,
     computed: Option<RenderValues>,
     binding: Option<directives::BindingPolicy>,
     islands: crate::islands::Inline,
@@ -818,6 +820,8 @@ impl Frame {
             capture_security: false,
             security_request: None,
             layout_slots: None,
+            clean_slots: BTreeMap::new(),
+            next_clean_slot: 0,
             computed: None,
             binding: None,
             islands: Default::default(),
@@ -1009,11 +1013,9 @@ fn tag_name(name: &str, props: &mut Props) -> oxblade::error::Result<String> {
     crate::finder::normalize(&name).ok_or_else(|| blade_error("invalid Oxwire component name"))
 }
 
-fn tag_slots(
+fn marked_tag_slots(
     slots: oxblade::render::components::Slots<'_, '_>,
     paired: bool,
-    markers: bool,
-    budget: &RenderBudget,
 ) -> oxblade::error::Result<TagSlots> {
     let mut captured = Vec::new();
     for name in slots.named_names() {
@@ -1023,41 +1025,56 @@ fn tag_slots(
         if !valid_slot_name(name) {
             return Err(blade_error("Oxwire named slots require a valid name"));
         }
-        let Some(mut content) = slots.marked(name)? else {
-            continue;
-        };
-        if !markers {
-            // Keep the legacy trim even for named slots with an empty body.
-            let trimmed = trim_slot(content.html().as_str());
-            if trimmed != content.html().as_str() {
-                let mut writer = MarkedResponse::new(budget);
-                writer.write_html(&BladeHtml::new(trimmed))?;
-                content = writer.into_marked_html();
-            }
+        // Oxblade renders each body against the shared budget before replacing
+        // an earlier capture of the same name, as Livewire's slot map does.
+        if let Some(content) = slots.marked(name)? {
+            captured.push((name.to_owned(), content));
         }
-        captured.push((name.to_owned(), content));
     }
 
     // The implicit body is separate from any authored slot called "slot".
-    if markers {
-        let content = slots.default_marked()?;
-        if paired || !content.html().as_str().is_empty() {
-            captured.push(("default".into(), content));
-        }
-    } else {
-        let content = slots.default_text();
-        let trimmed = trim_slot(&content);
-        if !trimmed.is_empty() {
-            let mut writer = MarkedResponse::new(budget);
-            writer.write_html(&BladeHtml::new(trimmed))?;
-            captured.push(("default".into(), writer.into_marked_html()));
-        }
+    let content = slots.default_marked()?;
+    if paired || !content.html().as_str().is_empty() {
+        captured.push(("default".into(), content));
     }
     Ok(captured)
 }
 
-fn trim_slot(content: &str) -> &str {
-    content.trim_matches([' ', '\t', '\n', '\r', '\0', '\x0b'])
+fn clean_slot_prefix(frame: &Frame) -> String {
+    format!("<!--oxwire-slot:{}:", frame.budget.nonce)
+}
+
+fn clean_tag_slots(content: String, budget: &RenderBudget) -> oxblade::error::Result<TagSlots> {
+    // The capture was PHP-trimmed with the placeholders still in it.
+    // Trim only for the whitespace-only check once the placeholders are gone.
+    FRAME
+        .try_with(|frame| {
+            let mut frame = frame.borrow_mut();
+            let prefix = clean_slot_prefix(&frame);
+            budget.charge_work(content.len())?;
+            let mut pieces = content.split(&prefix);
+            let mut body = pieces.next().unwrap_or_default().to_owned();
+            let mut named = indexmap::IndexMap::new();
+            for piece in pieces {
+                let (id, rest) = piece
+                    .split_once("-->")
+                    .and_then(|(id, rest)| Some((id.parse::<usize>().ok()?, rest)))
+                    .ok_or_else(|| blade_error("invalid Oxwire slot marker"))?;
+                let (name, slot) = frame
+                    .clean_slots
+                    .remove(&id)
+                    .ok_or_else(|| blade_error("invalid or reused Oxwire slot marker"))?;
+                named.insert(name, slot);
+                body.push_str(rest);
+            }
+            if !body.trim().is_empty() {
+                let mut writer = MarkedResponse::new(budget);
+                writer.write_html(&BladeHtml::new(body))?;
+                named.insert("default".into(), writer.into_marked_html());
+            }
+            Ok(named.into_iter().collect())
+        })
+        .map_err(|_| blade_error("Oxwire slots require its web middleware"))?
 }
 
 enum TagMarkup {
@@ -1089,7 +1106,7 @@ fn render_tag(
 const TEMPLATE_ATTRIBUTE_MARKER: &str = "oxwire-static-attributes";
 const FORWARDED_ATTRIBUTE_PREFIX: &str = "oxwire-forwarded-attributes-";
 
-fn mark_template_attributes(source: &str, table: &oxblade::lexer::DirectiveTable) -> String {
+fn mark_template_attributes(source: &str, table: &oxblade::lexer::DirectiveTable, markers: bool) -> String {
     use oxblade::{
         ast::{ComponentAttrKind, NodeKind},
         lexer::{Mode, TokenKind},
@@ -1104,6 +1121,11 @@ fn mark_template_attributes(source: &str, table: &oxblade::lexer::DirectiveTable
             continue;
         };
         if tag.name == "oxwire-slot" {
+            if !markers {
+                // In clean renders this tag writes a placeholder that keeps the
+                // outer capture's trim from crossing a named slot boundary.
+                continue;
+            }
             let at = token.span.start as usize + if tag.closing { 2 } else { 1 };
             let Some(original) = source[at..]
                 .strip_prefix("x-oxwire-slot")
@@ -1390,8 +1412,9 @@ fn try_extensions(
     }
     let mut tags = oxblade::lexer::DirectiveTable::new();
     tags.register_tag_namespace(oxblade::lexer::TagNamespace::new("oxwire", "oxwire")?);
-    builder = builder.precompiler(move |source| mark_template_attributes(source, &tags));
     let style_options = config.section::<OxwireConfig>().clone();
+    let markers = style_options.inject_morph_markers;
+    builder = builder.precompiler(move |source| mark_template_attributes(source, &tags, markers));
     let pagination_theme = style_options.pagination_theme;
     let script_options = style_options.clone();
     let script_config_options = style_options.clone();
@@ -1522,9 +1545,31 @@ fn try_extensions(
         .component_prefix_with_options(
             "oxwire",
             PrefixComponentOptions::new()
-                .preserve_slots(true)
-                .preserve_closing_newline(true),
-            |_, name, context, output| {
+                .preserve_slots(markers)
+                .preserve_closing_newline(markers),
+            move |_, name, context, output| {
+                if !markers && name == "slot" {
+                    let name = context
+                        .attributes()
+                        .all()
+                        .get("name")
+                        .map(attribute)
+                        .and_then(|value| value.as_str().map(str::to_owned))
+                        .filter(|value| valid_slot_name(value) && value != "default")
+                        .ok_or_else(|| blade_error("Oxwire named slots require a valid name"))?;
+                    let body = context.slots().default_marked()?;
+                    let marker = FRAME
+                        .try_with(|frame| {
+                            let mut frame = frame.borrow_mut();
+                            let id = frame.next_clean_slot;
+                            frame.next_clean_slot += 1;
+                            frame.clean_slots.insert(id, (name, body));
+                            format!("{}{id}-->", clean_slot_prefix(&frame))
+                        })
+                        .map_err(|_| blade_error("Oxwire slots require a component view"))?;
+                    output.raw(&marker)?;
+                    return Ok(PrefixComponentRender::Direct);
+                }
                 if name == "layout-slot" {
                     let name = context
                         .attributes()
@@ -1557,16 +1602,20 @@ fn try_extensions(
                 // Paired Livewire mounts own a default slot even when it contains
                 // only structural sites and no clean HTML. Self-closing tags
                 // still have no default slot in the protocol.
-                let markers = inline::markers_enabled();
-                let budget = context
-                    .request()
-                    .budget
-                    .as_ref()
-                    .ok_or_else(|| blade_error("Oxwire slot capture requires a render budget"))?;
+                let slots = if markers {
+                    marked_tag_slots(context.slots(), paired)?
+                } else {
+                    let budget = context
+                        .request()
+                        .budget
+                        .as_ref()
+                        .ok_or_else(|| blade_error("Oxwire slot capture requires a render budget"))?;
+                    clean_tag_slots(context.slots().default_text(), budget)?
+                };
                 let html = render_tag(
                     name,
                     props,
-                    tag_slots(context.slots(), paired && markers, markers, budget)?,
+                    slots,
                     template_attributes,
                     forwarded,
                     context.request(),

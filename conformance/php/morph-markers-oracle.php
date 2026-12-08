@@ -3,6 +3,7 @@
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Livewire\Component;
+use Livewire\Features\SupportPageComponents\SupportPageComponents;
 use Livewire\Features\SupportScriptsAndAssets\SupportScriptsAndAssets;
 use Livewire\Livewire;
 
@@ -80,6 +81,16 @@ final class MorphOracleSlotReceiver extends Component
     public function render() { return view('morph-oracle-slot-receiver'); }
 }
 
+final class MorphOracleWhitespaceSlots extends Component
+{
+    public function render() { return view('morph-oracle-whitespace-slots'); }
+}
+
+final class MorphOracleLayoutPage extends Component
+{
+    public function render() { return view('morph-oracle-layout-page')->layout('morph-oracle-layout-slots'); }
+}
+
 final class MorphOracleEffects extends Component
 {
     public static string $source;
@@ -87,6 +98,8 @@ final class MorphOracleEffects extends Component
     public function render() { return static::$source; }
 }
 
+Livewire::component('morph-oracle-whitespace-slots', MorphOracleWhitespaceSlots::class);
+Livewire::component('morph-oracle-layout-page', MorphOracleLayoutPage::class);
 Livewire::component('morph-oracle-effects', MorphOracleEffects::class);
 Livewire::component('morph-oracle-parent', MorphOracleParent::class);
 Livewire::component('morph-oracle-child', MorphOracleChild::class);
@@ -249,6 +262,31 @@ $result['namedSlotCollision'] = [
     'lazyResume' => slotBytes($lazyNamedResume['html']),
 ];
 
+foreach (['marked' => true, 'clean' => false] as $mode => $markers) {
+    config(['livewire.inject_morph_markers' => $markers]);
+    Livewire::flushState();
+    $whitespace = app('livewire')->mount('morph-oracle-whitespace-slots');
+    foreach (['spaced', 'nbsp', 'duplicate'] as $key) {
+        preg_match('/<article [^>]*wire:key="'.$key.'"[^>]*>.*?<\/article>/s', $whitespace, $match);
+        $child = $match[0] ?? throw new LogicException("missing $key mount");
+        $snapshot = json_decode(attribute($child, 'wire:snapshot'), true, flags: JSON_THROW_ON_ERROR);
+        $result['slotWhitespace'][$mode][$key] = [
+            'fragments' => slotBytes($child),
+            'memo' => array_column($snapshot['memo']['slots'] ?? [], 'name'),
+        ];
+    }
+}
+
+config(['livewire.inject_morph_markers' => true]);
+Livewire::flushState();
+$page = null;
+$layout = SupportPageComponents::interceptTheRenderOfTheComponentAndRetreiveTheLayoutConfiguration(
+    function () use (&$page) { $page = app('livewire')->mount('morph-oracle-layout-page'); },
+);
+$result['layoutSlots'] = transportIndependent(
+    trim(SupportPageComponents::renderContentsIntoLayout($page, $layout)),
+);
+
 // Use exactly the same unpadded source as the Oxwire test.
 foreach (['marked' => true, 'clean' => false] as $mode => $markers) {
     config(['livewire.inject_morph_markers' => $markers]);
@@ -288,8 +326,4 @@ foreach ([
     $result['wireModifiers'][] = [$modifiers, $needles, array_map($wire->hasModifier(...), $needles)];
 }
 
-// Livewire derives generated keys from crc32 of the view's absolute path, so
-// they differ between checkouts. Oxwire's comparison ignores them; pin them
-// here so the recording is identical on every machine.
-$json = json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR);
-echo preg_replace('/wire:key=\\\\"lw-\\d+-/', 'wire:key=\\\\"lw-0-', $json), "\n";
+echo json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR), "\n";
