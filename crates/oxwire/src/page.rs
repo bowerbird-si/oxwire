@@ -1054,7 +1054,8 @@ fn clean_tag_slots(content: String, budget: &RenderBudget) -> oxblade::error::Re
             budget.charge_work(content.len())?;
             let mut pieces = content.split(&prefix);
             let mut body = pieces.next().unwrap_or_default().to_owned();
-            let mut named = indexmap::IndexMap::new();
+            // Preserve main's name order in the memo and retained fragments.
+            let mut named = BTreeMap::new();
             for piece in pieces {
                 let (id, rest) = piece
                     .split_once("-->")

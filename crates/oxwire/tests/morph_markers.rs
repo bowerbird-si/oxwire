@@ -787,13 +787,23 @@ fn authored_slot_named_slot_does_not_replace_the_default_body() -> Result<()> {
                     json!([{"method":"__lazyLoad","params":[page.lazy_argument]}]),
                 )
                 .await?;
+            let mut expected = oracle()["namedSlotCollision"].clone();
+            if !markers {
+                // Main emits each retained mount's fragments in name order.
+                expected["retained"] = json!([
+                    ["default", "default eager"],
+                    ["slot", "named eager"],
+                    ["default", "default lazy"],
+                    ["slot", "named lazy"],
+                ]);
+            }
             assert_eq!(
                 json!({
                     "mount": slots(&page.html),
                     "retained": slots(&fragments),
                     "lazyResume": slots(resumed["effects"]["html"].as_str().unwrap()),
                 }),
-                oracle()["namedSlotCollision"],
+                expected,
                 "morph markers enabled: {markers}"
             );
         }
