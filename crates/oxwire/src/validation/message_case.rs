@@ -1,7 +1,7 @@
-use laravel::validation::{Field, Rule};
+use laravel::validation::Field;
 use rand::distr::{Alphanumeric, SampleString};
 
-use super::{SharedPathBudget, dependent, literal, reserve_presentation};
+use super::{SharedValidationBudget, dependent, literal, reserve_presentation};
 
 // Only the Laravel replacers that keep case. For example, present_unless
 // and missing_unless intentionally only replace lowercase :other / :value.
@@ -116,37 +116,179 @@ fn titlecase(first: char) -> String {
     .to_owned()
 }
 
-pub(super) fn needs_bridge(rule: &Rule) -> bool {
-    let kind = literal::rule_kind(rule);
-    if replacements(&kind).is_empty() && !lowercase_only(&kind) {
-        return false;
-    }
-    literal::rule_message(rule).is_some_and(|template| template.contains(':'))
+pub(super) fn needs_bridge(rule: &super::ReadyRule) -> bool {
+    let kind = &rule.description.kind;
+    (!replacements(kind).is_empty() || lowercase_only(kind))
+        && rule
+            .template
+            .as_ref()
+            .is_some_and(|template| template.contains(':'))
 }
 
 fn lowercase_only(kind: &str) -> bool {
     matches!(kind, "PresentUnless" | "MissingUnless")
 }
 
-pub(super) async fn validate_ready(
-    rule: &Rule,
+pub(super) fn takes_dependencies(kind: &str) -> bool {
+    !replacements(kind).is_empty()
+        || lowercase_only(kind)
+        || matches!(
+            kind,
+            "Gt" | "Gte"
+                | "Lt"
+                | "Lte"
+                | "DateEquals"
+                | "After"
+                | "AfterOrEqual"
+                | "Before"
+                | "BeforeOrEqual"
+        )
+}
+
+/// Reserve before entering the pinned native renderer. It constructs the
+/// default replacements even when the effective template omits them. Its
+/// scanner substitutes once, without reinterpreting replacement contents.
+pub(super) fn reserve_native(
+    budget: Option<&SharedValidationBudget>,
+    description: &literal::RuleDescription,
+    template: Option<&str>,
     field: &Field<'_>,
-    kind: &str,
-    budget: Option<&SharedPathBudget>,
+    label_bytes: usize,
+    labels: &std::collections::HashMap<String, usize>,
+) -> crate::Result<()> {
+    if budget.is_none() {
+        return Ok(());
+    }
+    // The dependency lookup can try an unqualified and a qualified spelling.
+    let dependency = description.dependencies.iter().fold(0_usize, |bytes, path| {
+        let fallback = path.len().saturating_add(field.name.len()).saturating_mul(3);
+        bytes
+            .saturating_add(labels.get(path).copied().unwrap_or(fallback))
+            .saturating_add(3)
+    });
+    let values = description.dependencies.iter().fold(0_usize, |bytes, path| {
+        let value_bytes = match field.get(path) {
+            Some(laravel::validation::InputValue::String(value)) => value.len(),
+            Some(laravel::validation::InputValue::File(file)) => file.client_name().len(),
+            // Native scalar spelling for these variants is fixed-size. The
+            // actual JSON numeric spelling is accounted for in input copies.
+            Some(_) | None => 32,
+        };
+        bytes.saturating_add(value_bytes)
+    });
+    let args = description.argument_bytes;
+    // Native validators can also derive replacements or scratch data from
+    // the submitted field (for example array key lists). Reserve its dynamic
+    // data at the same boundary, rather than maintaining a per-kind list.
+    fn payload(value: &laravel::validation::InputValue) -> usize {
+        use laravel::validation::InputValue;
+        match value {
+            InputValue::String(value) => value.len(),
+            InputValue::Number(value) => value.as_str().len(),
+            InputValue::File(file) => file.client_name().len(),
+            InputValue::Object(object) => object.iter().fold(0_usize, |bytes, (key, value)| {
+                bytes
+                    .saturating_add(key.len())
+                    .saturating_add(2)
+                    .saturating_add(payload(value))
+            }),
+            InputValue::Array(values) => values.iter().fold(
+                values.len().saturating_mul(super::decimal_len(values.len()) + 2),
+                |bytes, value| bytes.saturating_add(payload(value)),
+            ),
+            _ => 0,
+        }
+    }
+    let submitted = field.value.map_or(0, payload);
+    if let Some(template) = template {
+        reserve_presentation(budget, template.len())?;
+        for token in super::message_placeholders(template) {
+            let bytes = match token {
+                "attribute" => label_bytes,
+                "Attribute" | "ATTRIBUTE" => label_bytes.saturating_mul(3).saturating_add(8),
+                "index" | "position" => 21,
+                // Native optional replacements (including date/value/other
+                // aliases) come from rule arguments, dependency labels or
+                // dependency values. Reserve each occurrence in the effective
+                // marked template, even if it is later removed by the bridge.
+                _ => dependency
+                    .saturating_add(values)
+                    .saturating_add(args)
+                    .saturating_add(submitted)
+                    .saturating_mul(3),
+            };
+            reserve_presentation(budget, bytes)?;
+        }
+    }
+    // Reserve owned label variants, synthesized argument strings and the
+    // renderer's own replacement copies (including a default substitution).
+    reserve_presentation(
+        budget,
+        label_bytes
+            .saturating_mul(5)
+            .saturating_add(dependency.saturating_mul(5))
+            .saturating_add(values.saturating_mul(3))
+            .saturating_add(args.saturating_mul(3))
+            .saturating_add(submitted.saturating_mul(3)),
+    )
+}
+
+pub(super) async fn validate_ready(
+    ready: &super::ReadyRule,
+    field: &Field<'_>,
+    budget: Option<&SharedValidationBudget>,
+    label_bytes: usize,
+    labels: &std::collections::HashMap<String, usize>,
 ) -> Result<Vec<String>, laravel::Error> {
-    if (!replacements(kind).is_empty() || lowercase_only(kind))
-        && let Some(template) = literal::rule_message(rule)
+    let rule = &ready.native;
+    let kind = &ready.description.kind;
+    if needs_bridge(ready)
+        && let Some(template) = &ready.template
     {
-        let bridge = Bridge::new(kind, &template, None, budget)?;
+        let bridge = Bridge::new(kind, template, None, budget)?;
         if !bridge.markers.is_empty() {
-            let mut messages =
-                dependent::single_message(&rule.clone().message(&bridge.template), field).await?;
+            reserve_native(
+                budget,
+                &ready.description,
+                Some(&bridge.template),
+                field,
+                label_bytes,
+                labels,
+            )?;
+            let marked = super::materialize(
+                budget,
+                ready
+                    .description
+                    .clone_bytes
+                    .saturating_add(bridge.template.len()),
+                || rule.clone().message(&bridge.template),
+            )?;
+            let mut messages = dependent::single_message(&marked, field).await?;
             for message in &mut messages {
-                bridge.restore(message, rule, |path| field.other_label(path), budget)?;
+                bridge.restore(
+                    message,
+                    &ready.description.dependencies,
+                    |path| {
+                        let bytes = labels
+                            .get(path)
+                            .copied()
+                            .unwrap_or_else(|| path.len().saturating_add(field.name.len()).saturating_mul(3));
+                        super::materialize(budget, bytes, || field.other_label(path))
+                    },
+                    budget,
+                )?;
             }
             return Ok(messages);
         }
     }
+    reserve_native(
+        budget,
+        &ready.description,
+        ready.template.as_deref(),
+        field,
+        label_bytes,
+        labels,
+    )?;
     dependent::single_message(rule, field).await
 }
 
@@ -177,7 +319,7 @@ impl<'a> Bridge<'a> {
         kind: &str,
         template: &str,
         value_override: Option<&'a str>,
-        budget: Option<&SharedPathBudget>,
+        budget: Option<&SharedValidationBudget>,
     ) -> Result<Self, laravel::Error> {
         reserve_presentation(budget, template.len())?;
         let mut bridge = Self {
@@ -206,6 +348,7 @@ impl<'a> Bridge<'a> {
                 let nonce = Alphanumeric.sample_string(&mut rand::rng(), 16);
                 let mut start = format!("\0{nonce}[");
                 while template.contains(&start) {
+                    reserve_presentation(budget, 1)?;
                     start.push('[');
                 }
                 let end = format!("]{nonce}\0");
@@ -217,7 +360,11 @@ impl<'a> Bridge<'a> {
                 let count = bridge.template.matches(&token).count();
                 reserve_presentation(
                     budget,
-                    count.saturating_mul(start.len().saturating_add(native.len()).saturating_add(end.len())),
+                    bridge.template.len().saturating_add(
+                        count.saturating_add(1).saturating_mul(
+                            start.len().saturating_add(native.len()).saturating_add(end.len()),
+                        ),
+                    ),
                 )?;
                 bridge.template = bridge.template.replace(&token, &format!("{start}{native}{end}"));
                 bridge.markers.push(Marker {
@@ -236,9 +383,9 @@ impl<'a> Bridge<'a> {
     pub(super) fn restore(
         &self,
         message: &mut String,
-        rule: &Rule,
-        label: impl Fn(&str) -> String,
-        budget: Option<&SharedPathBudget>,
+        paths: &[String],
+        label: impl Fn(&str) -> crate::Result<String>,
+        budget: Option<&SharedValidationBudget>,
     ) -> Result<(), laravel::Error> {
         let initial_list = std::cell::OnceCell::new();
         for marker in &self.markers {
@@ -261,22 +408,33 @@ impl<'a> Bridge<'a> {
                 };
                 reserve_presentation(budget, bytes)?;
                 let value = match marker.case {
-                    Case::Lower => value.to_owned(),
-                    Case::Upper => value.to_uppercase(),
-                    Case::Initial if marker.list => initial_list
-                        .get_or_init(|| {
-                            literal::attribute_list(rule).map(|paths| {
-                                paths
-                                    .iter()
-                                    .map(|path| ucfirst(&label(path)))
-                                    .collect::<Vec<_>>()
-                                    .join(" / ")
-                            })
-                        })
-                        .clone()
-                        .unwrap_or_else(|| ucfirst(value)),
-                    Case::Initial => ucfirst(value),
+                    Case::Lower => std::borrow::Cow::Borrowed(value),
+                    Case::Upper => std::borrow::Cow::Owned(value.to_uppercase()),
+                    Case::Initial if marker.list && !paths.is_empty() => {
+                        if initial_list.get().is_none() {
+                            let mut list = String::new();
+                            for path in paths {
+                                let label = label(path)?;
+                                reserve_presentation(
+                                    budget,
+                                    label.len().saturating_mul(2).saturating_add(3),
+                                )?;
+                                if !list.is_empty() {
+                                    list.push_str(" / ");
+                                }
+                                list.push_str(&ucfirst(&label));
+                            }
+                            let _ = initial_list.set(list);
+                        }
+                        std::borrow::Cow::Borrowed(initial_list.get().map_or("", String::as_str))
+                    }
+                    Case::Initial => std::borrow::Cow::Owned(ucfirst(value)),
                 };
+                // The native message may need to grow again after case conversion.
+                reserve_presentation(budget, value.len())?;
+                // This copy detaches a lowercase replacement from the message
+                // being edited. Its full size was reserved above.
+                let value = value.into_owned();
                 message.replace_range(start..end + marker.end.len(), &value);
                 offset = start + value.len();
             }

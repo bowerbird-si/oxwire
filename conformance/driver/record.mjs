@@ -625,7 +625,7 @@ async function record(bundle) {
           const altered = text.replace(/[0-9a-f](?="}$|$)/, last => last === '0' ? '1' : '0');
           assert.notEqual(altered, text, 'lazy container has a trailing checksum');
           call.params[0] = Buffer.from(altered).toString('base64');
-          return negativeResult(name, await post(page, exchange, JSON.stringify(payload)));
+          return negativeResult(name, await post(page, exchange, JSON.stringify(payload)), options);
         }
         const payload = structuredClone(exchange.request.body);
         const first = payload.components[0];
@@ -636,7 +636,7 @@ async function record(bundle) {
         assert.equal(control.status, 200, `${name}: valid control request was rejected`);
         const fresh = { request: exchange.request, response: { body: control.json } };
         const result = await post(page, exchange, invalidBody(name, scenario.negative, fresh), name === 'missing-json-argument');
-        return negativeResult(name, result);
+        return negativeResult(name, result, options);
       });
     }
   }

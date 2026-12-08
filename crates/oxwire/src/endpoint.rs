@@ -79,38 +79,50 @@ impl Middleware for Ingress {
         if !request.route_is(update) {
             return Ok(next.run(request).await);
         }
-        if request.extension::<crate::stream::Writer>().is_none() {
-            return Err(laravel::abort_with(
-                500,
-                "serve the application with OxwireServiceProvider::router",
-            ));
-        }
-        let is_json = request
-            .header(header::CONTENT_TYPE)
-            .and_then(|value| value.parse::<mime::Mime>().ok())
-            .is_some_and(|content| content.subtype() == mime::JSON || content.suffix() == Some(mime::JSON));
-        if !crate::has_livewire_header(&request) || !is_json {
-            return Err(laravel::abort(404));
-        }
-        let (mut parts, body) = request.into_http().into_parts();
-        let bytes = to_bytes(body, self.0.config.payload.max_body_bytes.unwrap_or(usize::MAX))
+        crate::runtime::REQUEST_POISON
+            .scope(
+                crate::runtime::RequestPoison::current(),
+                Box::pin(async move {
+                    if request.extension::<crate::stream::Writer>().is_none() {
+                        return Err(laravel::abort_with(
+                            500,
+                            "serve the application with OxwireServiceProvider::router",
+                        ));
+                    }
+                    let is_json = request
+                        .header(header::CONTENT_TYPE)
+                        .and_then(|value| value.parse::<mime::Mime>().ok())
+                        .is_some_and(|content| {
+                            content.subtype() == mime::JSON || content.suffix() == Some(mime::JSON)
+                        });
+                    if !crate::has_livewire_header(&request) || !is_json {
+                        return Err(laravel::abort(404));
+                    }
+                    let (mut parts, body) = request.into_http().into_parts();
+                    let bytes = to_bytes(body, self.0.config.payload.max_body_bytes.unwrap_or(usize::MAX))
+                        .await
+                        .map_err(|_| protocol(Error::Limit))?;
+                    parts.extensions.insert(RawUpdate(bytes.clone()));
+                    let mut response = next
+                        .run(Request::from_http(axum::http::Request::from_parts(
+                            parts,
+                            Body::from(bytes.clone()),
+                        )))
+                        .await;
+                    crate::runtime::check_request_poison()?;
+                    // The framework's stock CSRF middleware can reject invalid JSON with
+                    // 400 before the handler sees it. Only translate invalid JSON here.
+                    // Leave application or middleware errors at their own status.
+                    if response.status() == 400
+                        && serde_json::from_slice::<serde::de::IgnoredAny>(&bytes).is_err()
+                    {
+                        // This branch is finalized after CSRF so 419 never becomes 404.
+                        *response.status_mut() = laravel::http::StatusCode::NOT_FOUND;
+                    }
+                    Ok(response)
+                }),
+            )
             .await
-            .map_err(|_| protocol(Error::Limit))?;
-        parts.extensions.insert(RawUpdate(bytes.clone()));
-        let mut response = next
-            .run(Request::from_http(axum::http::Request::from_parts(
-                parts,
-                Body::from(bytes.clone()),
-            )))
-            .await;
-        // The framework's stock CSRF middleware can reject invalid JSON with
-        // 400 before the handler sees it. Only translate invalid JSON here.
-        // Leave application or middleware errors at their own status.
-        if response.status() == 400 && serde_json::from_slice::<serde::de::IgnoredAny>(&bytes).is_err() {
-            // This branch is finalized after CSRF so 419 never becomes 404.
-            *response.status_mut() = laravel::http::StatusCode::NOT_FOUND;
-        }
-        Ok(response)
     }
 }
 
@@ -468,9 +480,7 @@ async fn process_update(
         if previous.is_none() && !runtime.request_hooks.is_empty() {
             let before = serde_json::to_vec(&input).map_err(|_| protocol(Error::Dehydrate))?;
             for hook in &runtime.request_hooks {
-                let result = hook(&raw, &mut input);
-                crate::runtime::check_render_limit()?;
-                result?;
+                crate::runtime::user_callback(|| hook(&raw, &mut input))??;
             }
             let after = serde_json::to_vec(&input).map_err(|_| protocol(Error::Dehydrate))?;
             if after != before {

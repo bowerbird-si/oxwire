@@ -490,11 +490,11 @@ mod adapter {
             for _ in 0..47 {
                 deep = json!({"child":deep});
             }
-            mounted.set("form.factor", deep.clone()).await.assert_status(500);
+            mounted.set("form.factor", deep.clone()).await.assert_status(413);
             mounted
                 .set("form", json!({"dynamic":deep}))
                 .await
-                .assert_status(500);
+                .assert_status(413);
             assert_eq!(FORM_HOOKS.load(std::sync::atomic::Ordering::SeqCst), hooks + 1);
             mounted
                 .set("form", json!({"factor":"1"}))

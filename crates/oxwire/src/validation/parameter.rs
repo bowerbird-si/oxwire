@@ -5,12 +5,15 @@ use laravel::validation::RuleValue;
 // The pinned framework keeps RuleValue's InputValue private. Read only the
 // outer string variant from Debug, never reconstitute a typed comparison.
 // Stop before any non-string payload (which can include an array or file).
-pub(super) fn comparison_text(value: &RuleValue) -> Option<String> {
+pub(super) fn comparison_text(
+    value: &RuleValue,
+    budget: Option<&super::SharedValidationBudget>,
+) -> Option<String> {
     const PREFIX: &str = "RuleValue(String(";
-    #[derive(Default)]
-    struct StringValue(String);
-    impl fmt::Write for StringValue {
+    struct StringValue<'a>(String, Option<&'a super::SharedValidationBudget>);
+    impl fmt::Write for StringValue<'_> {
         fn write_str(&mut self, text: &str) -> fmt::Result {
+            super::reserve_presentation(self.1, text.len()).map_err(|_| fmt::Error)?;
             self.0.push_str(text);
             if self.0.starts_with(PREFIX) || PREFIX.starts_with(&self.0) {
                 Ok(())
@@ -20,10 +23,13 @@ pub(super) fn comparison_text(value: &RuleValue) -> Option<String> {
         }
     }
 
-    let mut debug = StringValue::default();
+    let mut debug = StringValue(String::new(), budget);
     write!(&mut debug, "{value:?}").ok()?;
     let quoted = debug.0.strip_prefix(PREFIX)?.strip_suffix("))")?;
-    syn::parse_str::<syn::LitStr>(quoted).ok().map(|lit| lit.value())
+    super::materialize(budget, quoted.len(), || {
+        syn::parse_str::<syn::LitStr>(quoted).ok().map(|lit| lit.value())
+    })
+    .ok()?
 }
 
 // Illuminate encodes escaped dots first, then applies
@@ -32,7 +38,7 @@ pub(super) fn comparison_text(value: &RuleValue) -> Option<String> {
 // itself, or in a declaration that has no captures.
 pub(super) fn expand(
     parameter: String,
-    captures: &[&String],
+    captures: &[String],
     mut reserve: impl FnMut(usize) -> Result<(), &'static str>,
 ) -> Result<Vec<u8>, &'static str> {
     if captures.is_empty() || !parameter.contains(['*', '%']) {
@@ -43,15 +49,16 @@ pub(super) fn expand(
     reserve(parameter.len().saturating_add(parameter.matches('*').count()))?;
     let format = parameter.replace('*', "%s");
     let mut remaining = format.as_bytes();
-    let mut output = Vec::new();
+    let mut output = Output {
+        bytes: Vec::new(),
+        reserve,
+    };
     let mut sequential = 0;
     while let Some(index) = remaining.iter().position(|&byte| byte == b'%') {
-        reserve(index)?;
-        output.extend_from_slice(&remaining[..index]);
+        output.write(&remaining[..index])?;
         remaining = &remaining[index + 1..];
         if let Some(tail) = remaining.strip_prefix(b"%") {
-            reserve(1)?;
-            output.push(b'%');
+            output.write(b"%")?;
             remaining = tail;
             continue;
         }
@@ -63,11 +70,50 @@ pub(super) fn expand(
             index
         });
         let capture = captures.get(index).ok_or("not enough wildcard captures")?;
-        spec.write(capture, &mut output, &mut reserve)?;
+        spec.write(capture, &mut output)?;
     }
-    reserve(remaining.len())?;
-    output.extend_from_slice(remaining);
-    Ok(output)
+    output.write(remaining)?;
+    Ok(output.bytes)
+}
+
+/// Percent-formatting is byte-oriented in PHP, including %c and truncation
+/// that can produce invalid UTF-8. Every write goes through the same gate.
+struct Output<F> {
+    bytes: Vec<u8>,
+    reserve: F,
+}
+
+impl<F: FnMut(usize) -> Result<(), &'static str>> Output<F> {
+    fn write(&mut self, bytes: &[u8]) -> Result<(), &'static str> {
+        (self.reserve)(bytes.len())?;
+        self.bytes.extend_from_slice(bytes);
+        Ok(())
+    }
+
+    fn padded(
+        &mut self,
+        sign: Option<u8>,
+        bytes: &[u8],
+        pad: u8,
+        count: usize,
+        left: bool,
+    ) -> Result<(), &'static str> {
+        (self.reserve)(
+            bytes
+                .len()
+                .saturating_add(count)
+                .saturating_add(usize::from(sign.is_some())),
+        )?;
+        self.bytes.extend(sign);
+        if !left {
+            self.bytes.extend(std::iter::repeat_n(pad, count));
+        }
+        self.bytes.extend_from_slice(bytes);
+        if left {
+            self.bytes.extend(std::iter::repeat_n(pad, count));
+        }
+        Ok(())
+    }
 }
 
 struct Specifier {
@@ -134,21 +180,13 @@ impl Specifier {
     fn write(
         &self,
         capture: &str,
-        output: &mut Vec<u8>,
-        reserve: &mut impl FnMut(usize) -> Result<(), &'static str>,
+        output: &mut Output<impl FnMut(usize) -> Result<(), &'static str>>,
     ) -> Result<(), &'static str> {
         let owned;
         let bytes = match self.kind {
-            b'%' => {
-                reserve(1)?;
-                output.push(b'%');
-                return Ok(());
-            }
+            b'%' => return output.write(b"%"),
             b's' => &capture.as_bytes()[..self.precision.unwrap_or(capture.len()).min(capture.len())],
-            b'c' => {
-                output.push(as_integer(capture) as u8);
-                return Ok(());
-            }
+            b'c' => return output.write(&[as_integer(capture) as u8]),
             b'b' | b'o' | b'x' | b'X' if self.precision.is_some() => &[][..],
             kind => {
                 owned = match kind {
@@ -170,15 +208,13 @@ impl Specifier {
 
         // PHP formats infinities without the requested field width.
         if matches!(bytes, b"INF" | b"-INF") && !matches!(self.kind, b's' | b'X') {
-            reserve(bytes.len())?;
-            output.extend_from_slice(
+            return output.write(
                 if bytes == b"INF" && self.plus && !self.left && self.pad == b'0' {
                     b"+NF"
                 } else {
                     bytes
                 },
             );
-            return Ok(());
         }
 
         // Avoid allocating an unbounded parameter for every expanded row.
@@ -186,29 +222,22 @@ impl Specifier {
         if padding > 65_536 {
             return Err("format padding exceeds 65536 bytes");
         }
-        reserve(bytes.len().saturating_add(padding))?;
         let pad = if self.left && self.pad == b'0' && matches!(self.kind, b'd' | b'u') {
             b' '
         } else {
             self.pad
         };
-        let mut bytes = bytes;
-        if !self.left {
-            // A signed number's sign precedes zero padding.
-            if pad == b'0'
-                && !matches!(self.kind, b's')
-                && let Some((&sign @ (b'-' | b'+'), rest)) = bytes.split_first()
-            {
-                output.push(sign);
-                bytes = rest;
-            }
-            output.extend(std::iter::repeat_n(pad, padding));
-        }
-        output.extend_from_slice(bytes);
-        if self.left {
-            output.extend(std::iter::repeat_n(pad, padding));
-        }
-        Ok(())
+        // A signed number's sign precedes zero padding.
+        let (sign, bytes) = if !self.left
+            && pad == b'0'
+            && !matches!(self.kind, b's')
+            && let Some((&sign @ (b'-' | b'+'), rest)) = bytes.split_first()
+        {
+            (Some(sign), rest)
+        } else {
+            (None, bytes)
+        };
+        output.padded(sign, bytes, pad, padding, self.left)
     }
 }
 
@@ -323,19 +352,30 @@ fn format_float(kind: u8, input: &str, precision: Option<usize>, plus: bool) -> 
 mod tests {
     use super::*;
 
-    fn expand(parameter: String, captures: &[&String]) -> Result<Vec<u8>, &'static str> {
+    fn expand(parameter: String, captures: &[String]) -> Result<Vec<u8>, &'static str> {
         super::expand(parameter, captures, |_| Ok(()))
     }
 
     #[test]
     fn formatting_reserves_padding_before_materializing_it() {
         let mut charges = Vec::new();
-        let error = super::expand("%1$4096s".into(), &[&"a".into()], |bytes| {
+        let error = super::expand("%1$4096s".into(), &["a".into()], |bytes| {
             charges.push(bytes);
             if bytes > 32 { Err("budget") } else { Ok(()) }
         });
         assert_eq!(error, Err("budget"));
         assert_eq!(charges, [8, 0, 4096]);
+    }
+
+    #[test]
+    fn character_conversion_reserves_its_byte_before_writing() {
+        let mut remaining = 2_usize;
+        let result = super::expand("%c".into(), &["65".into()], |bytes| {
+            remaining = remaining.checked_sub(bytes).ok_or("budget")?;
+            Ok(())
+        });
+        assert_eq!(result, Err("budget"));
+        assert_eq!(remaining, 0);
     }
 
     #[test]
@@ -357,22 +397,31 @@ mod tests {
         ];
         for (format, [first, second], expected) in cases {
             assert_eq!(
-                expand(format.into(), &[&first.into(), &second.into()]),
+                expand(format.into(), &[first.into(), second.into()]),
                 Ok(expected.as_bytes().to_vec())
             );
         }
         let capture = "é".to_owned();
-        assert_eq!(expand("%.1s".into(), &[&capture]), Ok(vec![0xc3]));
+        assert_eq!(
+            expand("%.1s".into(), std::slice::from_ref(&capture)),
+            Ok(vec![0xc3])
+        );
         for format in ["%", "%2$s", "%q"] {
-            assert!(expand(format.into(), &[&capture]).is_err(), "{format}");
+            assert!(
+                expand(format.into(), std::slice::from_ref(&capture)).is_err(),
+                "{format}"
+            );
         }
     }
 
     #[test]
     fn reads_only_the_effective_string_and_decodes_rust_debug_escapes() {
         let text = "é\\.\u{1b}\n\"*%s";
-        assert_eq!(comparison_text(&RuleValue::from(Some(text))), Some(text.into()));
-        assert_eq!(comparison_text(&RuleValue::from(vec![text])), None);
-        assert_eq!(comparison_text(&RuleValue::from(1)), None);
+        assert_eq!(
+            comparison_text(&RuleValue::from(Some(text)), None),
+            Some(text.into())
+        );
+        assert_eq!(comparison_text(&RuleValue::from(vec![text]), None), None);
+        assert_eq!(comparison_text(&RuleValue::from(1), None), None);
     }
 }

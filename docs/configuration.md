@@ -197,14 +197,14 @@ both have to allow the request.
 | `oxwire.payload.max_string_bytes` | `1048576` (1 MiB) | Bytes in a decoded string or object key. |
 | `oxwire.payload.max_container_entries` | `16384` | Entries in an update or call parameter container. |
 | `oxwire.max_validation_paths` | `4096` | Concrete paths expanded during validation in one request. |
-| `oxwire.max_validation_path_bytes` | `262144` (256 KiB) | Bytes for path expansion, partial selectors and literal-key encoding. Presentation and dependent parameters share a separate allowance of the same size. |
+| `oxwire.max_validation_path_bytes` | `262144` (256 KiB) | One request-wide byte allowance for validation copies and expansion, including literal keys, rule arguments, error keys, labels and rendered messages. Exhaustion returns 413 and skips remaining callbacks. |
 
 The body, component count, calls and path depth limits are independent
 `Option<usize>` settings. Defaults are wrapped in `Some`. Set an individual
 limit to `None` to disable it, not to zero. Oxwire still checks decoded
 value sizes, JSON recursion and render budgets. Body and decoding budget
-violations return 413. The Livewire component count, call count and path
-depth limits return 500. Validation path limit violations return 413. See the
+violations return 413, including component count, call count and path depth.
+Validation budget violations also return 413. See the
 [update endpoint](security.md#update-endpoint) for the order of checks.
 
 `OxwireServiceProvider::on_request` can observe the raw request or transform

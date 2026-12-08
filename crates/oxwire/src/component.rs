@@ -323,7 +323,7 @@ impl Cx {
         if let Some(budget) = &self.request_budget {
             budget.check_limits()?;
         }
-        crate::runtime::check_render_limit()
+        crate::runtime::check_request_poison()
     }
 
     pub(crate) fn new(request: Request, page_url: String, is_update: bool) -> Self {
@@ -738,6 +738,10 @@ impl Cx {
         }
     }
 
+    pub(crate) fn validation_messages(&mut self, field: String) -> &mut Vec<String> {
+        self.errors.entry(field).or_default()
+    }
+
     /// Clear the component's validation error bag.
     ///
     /// ```
@@ -778,14 +782,6 @@ impl Cx {
     /// ```
     pub fn reset_validation_fields(&mut self, fields: &[&str]) {
         self.reset_error_bag(fields);
-    }
-
-    pub(crate) fn reset_validation_scope(&mut self, scope: &str) {
-        if scope.is_empty() {
-            self.reset_validation();
-        } else {
-            self.reset_error_bag(&[&format!("{scope}.*")]);
-        }
     }
 
     /// Inspect the current validation errors, including errors scoped to form fields.
@@ -1442,6 +1438,12 @@ pub fn action_value(value: impl Serialize) -> Result<Value> {
 pub fn protocol(error: Error) -> laravel::Error {
     if matches!(
         error,
+        Error::Limit | Error::CallLimit | Error::ComponentLimit | Error::Path(crate::PathError::Depth)
+    ) {
+        crate::runtime::poison_request();
+    }
+    if matches!(
+        error,
         Error::RootElement | Error::RootMarkup { .. } | Error::Attribute
     ) {
         tracing::error!(%error, "Oxwire could not inject component root attributes");
@@ -1569,7 +1571,7 @@ impl<T: Component> Instance for T {
     fn mount<'a>(&'a mut self, cx: &'a mut Cx, props: &'a mut Props) -> ActionFuture<'a> {
         Box::pin(async move {
             cx.__check_request_limits()?;
-            let result = self.__mount(cx, props).await;
+            let result = crate::runtime::callback_gate(self.__mount(cx, props).await);
             cx.__check_request_limits()?;
             result
         })
@@ -1579,14 +1581,16 @@ impl<T: Component> Instance for T {
         if call.method == "__dispatch" {
             return Box::pin(async move {
                 let (event, params) = event_params(call.params)?;
-                let listeners = resolved_listeners(self)?;
+                let listeners = crate::runtime::user_callback(|| resolved_listeners(self))??;
                 let action = listeners
                     .iter()
                     .find(|(name, _)| name == &event)
                     .map(|(_, action)| action)
                     .ok_or_else(|| laravel::abort(500))?;
                 match action {
-                    Listener::Attributed(action) => action(self, cx, params).await,
+                    Listener::Attributed(action) => {
+                        crate::runtime::user_callback_async(async { action(self, cx, params).await }).await?
+                    }
                     Listener::Method("$refresh" | "$commit") => Ok(Value::Null),
                     Listener::Method(method)
                         if T::__methods()
@@ -1613,12 +1617,13 @@ impl<T: Component> Instance for T {
             {
                 return Ok(result);
             }
-            self.__dispatch(cx, call).await
+            crate::runtime::callback_gate(Ok(()))?;
+            crate::runtime::callback_gate(self.__dispatch(cx, call).await)
         })
     }
 
     fn listener_names(&self) -> Result<Vec<String>> {
-        Ok(resolved_listeners(self)?
+        Ok(crate::runtime::user_callback(|| resolved_listeners(self))??
             .into_iter()
             .map(|(name, _)| name)
             .collect())
@@ -1764,7 +1769,7 @@ impl<T: Component> Instance for T {
     fn hook<'a>(&'a mut self, phase: Lifecycle<'a>, cx: &'a mut Cx) -> HookFuture<'a> {
         Box::pin(async move {
             cx.__check_request_limits()?;
-            let result = self.__hook(phase, cx).await;
+            let result = crate::runtime::callback_gate(self.__hook(phase, cx).await);
             cx.__check_request_limits()?;
             result
         })
@@ -1795,7 +1800,7 @@ impl<T: Component> Instance for T {
                 ..Default::default()
             };
             cx.__check_request_limits()?;
-            let result = self.__with_view_data(cx).await;
+            let result = crate::runtime::callback_gate(self.__with_view_data(cx).await);
             cx.__check_request_limits()?;
             data.extend(result?);
             Ok(data)
@@ -1808,7 +1813,7 @@ impl<T: Component> Instance for T {
             .filter(|(spec, _)| spec.name == name)
             .min_by_key(|(spec, _)| spec.legacy)
             .ok_or_else(|| laravel::abort_with(500, "Unknown Oxwire computed property"))
-            .and_then(|(_, compute)| compute(self))
+            .and_then(|(_, compute)| crate::runtime::user_callback(|| compute(self))?)
     }
 
     fn dehydrate(&self) -> Result<Props> {

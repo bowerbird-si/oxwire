@@ -215,12 +215,17 @@ fn decode(raw: Value, limits: &crate::Limits) -> Value {
             value => value,
         }
     }
-    if let Some(raw) = raw.as_str()
-        && let Ok(value) = oxwire_core::parse_input_json(raw.as_bytes(), limits)
-        && !value.is_null()
-        && !matches!(&value, Value::Number(n) if n.as_str().contains(['.', 'e', 'E']) && n.as_f64().is_none_or(|f| !f.is_finite()))
-    {
-        return normalize(value);
+    if let Some(raw) = raw.as_str() {
+        match oxwire_core::parse_input_json(raw.as_bytes(), limits) {
+            Ok(value)
+                if !value.is_null()
+                    && !matches!(&value, Value::Number(n) if n.as_str().contains(['.', 'e', 'E']) && n.as_f64().is_none_or(|f| !f.is_finite())) =>
+            {
+                return normalize(value);
+            }
+            Err(crate::Error::Limit) => crate::runtime::poison_request(),
+            _ => {}
+        }
     }
     raw
 }

@@ -227,14 +227,10 @@ impl Runtime {
             keys,
         };
         if let Some(guard) = &self.default_guard {
-            let result = guard(&mut cx).await;
-            crate::runtime::check_render_limit()?;
-            result?;
+            crate::runtime::user_callback_async(async { guard(&mut cx).await }).await??;
         }
         if let Some(guard) = entry.guard {
-            let result = guard(&mut cx).await;
-            crate::runtime::check_render_limit()?;
-            result?;
+            crate::runtime::user_callback_async(async { guard(&mut cx).await }).await??;
         }
         Ok(())
     }

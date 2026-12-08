@@ -160,7 +160,7 @@ pub(super) fn html(rendered: RenderedView) -> Result<Html> {
 }
 
 pub(super) fn region_budget() -> Result<RenderBudget> {
-    crate::runtime::check_render_limit()?;
+    crate::runtime::check_request_poison()?;
     crate::runtime::BLADE_BUDGET
         .try_with(RenderBudget::from_shared)
         .map_err(|_| laravel::abort_with(500, "Oxwire Blade render entered without admission"))
@@ -222,7 +222,7 @@ pub(super) fn blade_failure(error: laravel::Error) -> laravel::Error {
         };
         let status = match blade.kind {
             ErrorKind::Limit if blade.limit_kind().is_some_and(|kind| kind.is_budget()) => {
-                crate::runtime::mark_render_limit();
+                crate::runtime::poison_request();
                 Error::Limit.status()
             }
             ErrorKind::Limit => {

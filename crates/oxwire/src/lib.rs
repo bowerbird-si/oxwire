@@ -119,11 +119,13 @@ pub mod __adapter {
     pub use crate::form::{FormTarget, NoFormHooks};
     pub use crate::lifecycle::{HookTarget, NoHooks, recover, recover_validation};
     pub use crate::pagination::{NoPagination, PaginationTarget};
+    pub use crate::runtime::{user_callback, user_callback_async};
     pub use crate::session::{restore as restore_session, session_key, store as store_session};
     pub use crate::upload::UploadField;
     pub use crate::url::{NoQueryString, QueryTarget, Url, require_raw_url_string};
     pub use crate::validation::{
         NoRules, NoValidationHooks, RulesTarget, ValidationPlan, ValidationTarget, resolve_dependent_value,
+        validation_plan,
     };
     pub use inventory;
     pub use laravel::Error as ApplicationError;

@@ -451,7 +451,12 @@ impl Middleware for PageRender {
         }));
         frame.capture_security = runtime.capture_security;
 
-        let (mut response, mut frame) = scoped(frame, next.run(Request::from_http(request))).await;
+        let (mut response, mut frame) = crate::runtime::REQUEST_POISON
+            .scope(
+                budget.poison.clone(),
+                scoped(frame, next.run(Request::from_http(request))),
+            )
+            .await;
         budget.check_limits()?;
         frame.check_update_url()?;
         let document = response.extensions_mut().remove::<Document>();
@@ -477,7 +482,9 @@ impl Middleware for PageRender {
         };
         let budget = &budget;
         let deferred = document.is_some();
-        let process = async {
+        // Keep the frame-bearing future off the stack before passing it
+        // through admission and the request-local poison scope.
+        let process = Box::pin(async {
             let rendered = if let Some(document) = document {
                 if let Document::View(view, fragment) = &document {
                     head.extensions.insert(laravel_http::view::RenderedView {
@@ -519,7 +526,7 @@ impl Middleware for PageRender {
             if let Some(mutate) = mutator {
                 let mut response =
                     Response::from_http(axum::http::Response::from_parts(head, Body::from(html)));
-                mutate(&mut response);
+                crate::runtime::user_callback(|| mutate(&mut response))?;
                 if !is_html_page(&response) || response.headers().contains_key(header::CONTENT_ENCODING) {
                     if history_cache.load(Ordering::Relaxed) {
                         cache_headers(&mut response);
@@ -576,17 +583,21 @@ impl Middleware for PageRender {
                 cache_headers(&mut response);
             }
             Ok(response)
-        };
-        if deferred {
-            runtime
-                .admission
-                .get()
-                .ok_or_else(|| laravel::abort(500))?
-                .run(process)
-                .await
-        } else {
-            process.await
-        }
+        });
+        crate::runtime::REQUEST_POISON
+            .scope(budget.poison.clone(), async {
+                if deferred {
+                    runtime
+                        .admission
+                        .get()
+                        .ok_or_else(|| laravel::abort(500))?
+                        .run(process)
+                        .await
+                } else {
+                    process.await
+                }
+            })
+            .await
     }
 }
 
@@ -704,10 +715,10 @@ pub(crate) struct Budget {
     count: AtomicUsize,
     pub(crate) disable_history_cache: AtomicBool,
     output: AtomicUsize,
-    exceeded: AtomicBool,
+    poison: crate::runtime::RequestPoison,
     limit: usize,
     max_output: usize,
-    pub(crate) validation: crate::validation::SharedPathBudget,
+    pub(crate) validation: crate::validation::SharedValidationBudget,
     seeds: std::sync::Mutex<BTreeMap<String, ChildSeed>>,
 }
 
@@ -718,12 +729,16 @@ pub(crate) struct ChildSeed {
 
 impl Budget {
     pub(crate) fn new(config: &OxwireConfig) -> Self {
+        let poison = crate::runtime::RequestPoison::current();
         Self {
             nonce: random_id(32),
-            validation: std::sync::Arc::new(std::sync::Mutex::new(crate::validation::PathBudget::new(
-                config.max_validation_paths,
-                config.max_validation_path_bytes,
-            ))),
+            validation: std::sync::Arc::new(std::sync::Mutex::new(
+                crate::validation::ValidationBudget::for_request(
+                    config.max_validation_paths,
+                    config.max_validation_path_bytes,
+                    poison.clone(),
+                ),
+            )),
             effects: EffectsBuffer::default(),
             force_assets: AtomicBool::new(false),
             limit: config.max_mounts,
@@ -731,17 +746,14 @@ impl Budget {
             count: AtomicUsize::new(0),
             disable_history_cache: Default::default(),
             output: AtomicUsize::new(0),
-            exceeded: AtomicBool::new(false),
+            poison,
             seeds: Default::default(),
             modules: Default::default(),
         }
     }
 
     pub(crate) fn check_limits(&self) -> Result<()> {
-        if self.exceeded.load(Ordering::Relaxed) {
-            return Err(protocol(Error::Limit));
-        }
-        self.validation.lock().map_err(|_| laravel::abort(500))?.check()
+        self.poison.check()
     }
 
     pub(crate) fn record_history_cache(&self, cx: &Cx) {
@@ -782,7 +794,7 @@ impl Budget {
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |total| {
                 (total < self.limit).then_some(total.saturating_add(1))
             })
-            .map_err(|_| self.exceeded.store(true, Ordering::Relaxed))
+            .map_err(|_| self.poison.trip())
             .ok()
     }
 
@@ -792,7 +804,7 @@ impl Budget {
                 total.checked_add(bytes).filter(|total| *total <= self.max_output)
             })
             .map_err(|_| {
-                self.exceeded.store(true, Ordering::Relaxed);
+                self.poison.trip();
                 protocol(Error::Limit)
             })?;
         Ok(())
@@ -1718,10 +1730,7 @@ fn capture(
             frame
                 .budget
                 .charge(html.len().saturating_add(key.map_or(0, str::len)))
-                .map_err(|_| {
-                    frame.budget.exceeded.store(true, Ordering::Relaxed);
-                    blade_error("Oxwire request output limit exceeded")
-                })?;
+                .map_err(|_| blade_error("Oxwire request output limit exceeded"))?;
             // The component memo scopes scripts to an instance. A site key
             // stays the same across instances so assets can be shared.
             let key = key.map_or_else(|| context.site().key().to_owned(), Capture::explicit_key);
@@ -2312,9 +2321,7 @@ impl Render<'_> {
         self.park_island_cx(&mut frame, cx, memo, registration);
         let (rendered, mut frame) = render(&view, frame, memo);
         frame.restore_island_cx(cx)?;
-        if self.budget.exceeded.load(Ordering::Relaxed) {
-            return Err(protocol(Error::Limit));
-        }
+        self.budget.check_limits()?;
         let mut values = frame.computed.ok_or_else(|| protocol(Error::Dehydrate))?;
         if let Some(error) = values.error.take() {
             return Err(error);

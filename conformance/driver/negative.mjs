@@ -76,7 +76,7 @@ const invalidCases = {
 
 const call = (method, params) => ({ method, params, metadata: {} });
 
-export function negativeResult(name, { status, json }) {
+export function negativeResult(name, { status, json }, { php }) {
   if (name === 'missing-json-argument') {
     assert.equal(status, 200);
     const effects = json.components[0].effects;
@@ -87,7 +87,11 @@ export function negativeResult(name, { status, json }) {
     assert.equal(status, 403);
   } else if (['malformed-event-params', 'empty-batch', 'malformed-call', 'mixed-argument-keys'].includes(name)) {
     assert.equal(status, 404);
-  } else if (['too-many-components', 'too-many-calls', 'over-depth', 'unknown-property'].includes(name)) {
+  } else if (['too-many-components', 'too-many-calls', 'over-depth'].includes(name)) {
+    // The pinned Livewire version treats these limits as server errors.
+    // Oxwire returns 413 and leaves the same error dialog in the browser.
+    assert.equal(status, php ? 500 : 413, name);
+  } else if (name === 'unknown-property') {
     assert.equal(status, 500, name);
   } else if (name === 'unknown-action') {
     assert.equal(status, 419, name);

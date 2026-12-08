@@ -5,7 +5,10 @@ use std::{
     collections::HashMap,
     future::Future,
     ops::Deref,
-    sync::{Arc, Mutex, OnceLock, Weak},
+    sync::{
+        Arc, Mutex, OnceLock, Weak,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 use tokio::{
@@ -309,12 +312,13 @@ impl Admission {
             .await?;
         let deadline = Instant::now() + self.timeout;
         let budget = SharedBudget::new(self.blade_limits);
+        let poison = RequestPoison::current();
         ACTIVE
             .scope(
                 permit,
                 DEADLINE.scope(
                     deadline,
-                    BLADE_BUDGET.scope(budget, RENDER_LIMIT.scope(Default::default(), stage(future))),
+                    BLADE_BUDGET.scope(budget, REQUEST_POISON.scope(poison, stage(future))),
                 ),
             )
             .await
@@ -326,18 +330,59 @@ tokio::task_local! {
     static DEADLINE: Instant;
     pub(crate) static BLADE_BUDGET: SharedBudget;
     static LIFECYCLE: ();
-    static RENDER_LIMIT: std::cell::Cell<bool>;
+    pub(crate) static REQUEST_POISON: RequestPoison;
 }
 
-pub(crate) fn mark_render_limit() {
-    let _ = RENDER_LIMIT.try_with(|limit| limit.set(true));
-}
+#[derive(Clone, Default)]
+pub(crate) struct RequestPoison(Arc<AtomicBool>);
 
-pub(crate) fn check_render_limit() -> Result<()> {
-    if RENDER_LIMIT.try_with(std::cell::Cell::get).unwrap_or(false) {
-        return Err(crate::component::protocol(crate::Error::Limit));
+impl RequestPoison {
+    pub(crate) fn current() -> Self {
+        REQUEST_POISON.try_with(Clone::clone).unwrap_or_default()
     }
-    Ok(())
+
+    pub(crate) fn trip(&self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+
+    pub(crate) fn is_tripped(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn check(&self) -> Result<()> {
+        if self.is_tripped() {
+            Err(laravel::abort(413))
+        } else {
+            Ok(())
+        }
+    }
+}
+
+pub(crate) fn poison_request() {
+    let _ = REQUEST_POISON.try_with(RequestPoison::trip);
+}
+
+pub(crate) fn check_request_poison() -> Result<()> {
+    REQUEST_POISON.try_with(RequestPoison::check).unwrap_or(Ok(()))
+}
+
+// All application callback adapters use this gate on both sides. A callback
+// may catch its own error, but cannot clear the request's poison bit.
+pub(crate) fn callback_gate<T>(result: Result<T>) -> Result<T> {
+    check_request_poison()?;
+    result
+}
+
+#[doc(hidden)]
+pub fn user_callback<T>(call: impl FnOnce() -> T) -> Result<T> {
+    callback_gate(Ok(()))?;
+    callback_gate(Ok(call()))
+}
+
+#[doc(hidden)]
+pub async fn user_callback_async<T>(call: impl Future<Output = T>) -> Result<T> {
+    callback_gate(Ok(()))?;
+    callback_gate(Ok(call.await))
 }
 
 fn deadline() -> Result<Instant> {
@@ -358,7 +403,7 @@ async fn stage<T>(future: impl Future<Output = Result<T>>) -> Result<T> {
     let result = timeout_at(deadline()?, future)
         .await
         .map_err(|_| laravel::abort(504))?;
-    check_render_limit()?;
+    check_request_poison()?;
     check()?;
     result
 }

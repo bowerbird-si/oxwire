@@ -299,8 +299,8 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
             live_fields.push(quote_spanned! {field.span()=>
                 if top == #name {
                     let result = async {
-                        if let ::core::option::Option::Some(plan) = #core::__adapter::RulesTarget(&self.#field_name)
-                            .live(relative.as_deref(), #validate_on_update || form_live)?
+                        if let ::core::option::Option::Some(plan) = #core::__adapter::validation_plan(cx, || #core::__adapter::RulesTarget(&self.#field_name)
+                            .live(relative.as_deref(), #validate_on_update || form_live))?
                         {
                             plan.apply(cx, ::core::option::Option::Some(#name)).await?;
                         }
@@ -313,7 +313,7 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                 let ty = &field.ty;
                 form_updates.push(quote_spanned! {field.span()=>
                     if top == #name && <#ty as #core::Wire>::shape().is_form() {
-                        let result = #core::__adapter::FormTarget(&mut self.#field_name).update(&relative, value, cx);
+                        let result = #core::__adapter::user_callback(|| #core::__adapter::FormTarget(&mut self.#field_name).update(&relative, value, cx))?;
                         #core::__adapter::recover(self, cx, result)?;
                     }
                 });
@@ -337,7 +337,7 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                 });
                 form_fields.push(quote_spanned! {field.span()=>
                     if <#ty as #core::Wire>::shape().is_form() {
-                        #core::__adapter::FormTarget(&mut self.#field_name).boot(cx)?;
+                        #core::__adapter::user_callback(|| #core::__adapter::FormTarget(&mut self.#field_name).boot(cx))??;
                     }
                 });
             }
@@ -567,7 +567,7 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                         let is_form = <Self as #core::Wire>::shape().fields().iter()
                             .any(|property| property.name == top && (property.shape)().is_form());
                         let form_live = is_form &&
-                            #core::__adapter::RulesTarget(&*self).triggers_live(&field);
+                            #core::__adapter::user_callback(|| #core::__adapter::RulesTarget(&*self).triggers_live(&field))?;
                         let relative = match path.segments() {
                             [_, tail @ ..] if !tail.is_empty() => ::core::option::Option::Some(tail.join(".")),
                             _ if is_form => ::core::option::Option::Some(field.clone()),
@@ -575,8 +575,8 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                         };
                         if !is_form {
                             let result = async {
-                                if let ::core::option::Option::Some(plan) = #core::__adapter::RulesTarget(&*self)
-                                    .live(::core::option::Option::Some(&field), #validate_on_update)?
+                                if let ::core::option::Option::Some(plan) = #core::__adapter::validation_plan(cx, || #core::__adapter::RulesTarget(&*self)
+                                    .live(::core::option::Option::Some(&field), #validate_on_update))?
                                 {
                                     plan.apply(cx, ::core::option::Option::None).await?;
                                 }
@@ -590,10 +590,10 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                     if ::core::matches!(phase, #core::Lifecycle::Dehydrate) {
                         #(#dehydrate_attributes)*
                     }
-                    let result = #core::__adapter::HookTarget(&mut *self).invoke(phase, cx);
+                    let result = #core::__adapter::user_callback(|| #core::__adapter::HookTarget(&mut *self).invoke(phase, cx))?;
                     #core::__adapter::recover(self, cx, result)?;
                     #(
-                        let result = #core::Feature::hook(&(#features), self, phase, cx);
+                        let result = #core::__adapter::user_callback(|| #core::Feature::hook(&(#features), self, phase, cx))?;
                         #core::__adapter::recover(self, cx, result)?;
                     )*
                     self.__oxwire_property_hooks(phase, cx).await
@@ -603,12 +603,16 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
             fn __exception(&mut self, error: &#core::__adapter::ApplicationError, cx: &mut #core::Cx) -> #core::Handled {
                 #[allow(unused_imports)]
                 use #core::__adapter::NoHooks as _;
-                let handled = #core::__adapter::HookTarget(&mut *self).caught(error, cx);
+                let ::core::result::Result::Ok(handled) = #core::__adapter::user_callback(|| #core::__adapter::HookTarget(&mut *self).caught(error, cx)) else {
+                    return #core::Handled::Yes;
+                };
                 if cx.__check_request_limits().is_err() || handled == #core::Handled::Yes {
                     return #core::Handled::Yes;
                 }
                 #(
-                    let handled = #core::Feature::exception(&(#features), self, error, cx);
+                    let ::core::result::Result::Ok(handled) = #core::__adapter::user_callback(|| #core::Feature::exception(&(#features), self, error, cx)) else {
+                    return #core::Handled::Yes;
+                };
                     if cx.__check_request_limits().is_err() || handled == #core::Handled::Yes {
                         return #core::Handled::Yes;
                     }
@@ -622,7 +626,7 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                 cx: &mut #core::Cx,
             ) -> #core::Result<::core::option::Option<#core::__adapter::Value>> {
                 #(
-                    let result = #core::Feature::call(&(#features), self, method, cx);
+                    let result = #core::__adapter::user_callback(|| #core::Feature::call(&(#features), self, method, cx))?;
                     if let ::core::option::Option::Some(value) = #core::__adapter::recover(self, cx, result)?.flatten() {
                         return ::core::result::Result::Ok(::core::option::Option::Some(value));
                     }
@@ -1195,14 +1199,17 @@ fn shim(method: &mut ImplItemFn, core: &Tokens, mount: bool, options: &MethodOpt
         (!mount).then(|| quote!(let mut args = #core::__adapter::Arguments::for_action(cx, params).await?;));
     let finish = (!mount).then(|| quote!(args.resolve().await?;));
     let state = if mount { quote!(self) } else { quote!(state) };
-    let expression = quote!(#state.#ident(#(#pass),*) #await_);
+    let expression = if sig.asyncness.is_some() {
+        quote!(#core::__adapter::user_callback_async(async { #state.#ident(#(#pass),*) #await_ }).await?)
+    } else {
+        quote!(#core::__adapter::user_callback(|| #state.#ident(#(#pass),*))?)
+    };
     let mut early_policies = Vec::new();
     let mut typed_policies = Vec::new();
     for (policy, arguments) in &options.policies {
         if arguments.is_empty() && typed_policies.is_empty() {
             early_policies.push(quote! {
-                let decision = (#policy)(cx).await;
-                cx.__check_request_limits()?;
+                let decision = #core::__adapter::user_callback_async(async { (#policy)(cx).await }).await?;
                 #core::__adapter::authorize_decision(decision)?;
             });
         } else {
@@ -1215,8 +1222,7 @@ fn shim(method: &mut ImplItemFn, core: &Tokens, mount: bool, options: &MethodOpt
                 })
                 .collect::<Result<Vec<_>>>()?;
             typed_policies.push(quote!(
-                let decision = (#policy)(cx, #(&#arguments),*).await;
-                cx.__check_request_limits()?;
+                let decision = #core::__adapter::user_callback_async(async { (#policy)(cx, #(&#arguments),*).await }).await?;
                 #core::__adapter::authorize_decision(decision)?;
             ));
         }
@@ -1514,7 +1520,11 @@ fn callback(method: &mut ImplItemFn, core: &Tokens, property: bool, write: bool)
     }
     let ident = &sig.ident;
     let await_ = sig.asyncness.map(|_| quote!(.await));
-    let expression = quote!(self.#ident(#(#pass),*) #await_);
+    let expression = if sig.asyncness.is_some() {
+        quote!(#core::__adapter::user_callback_async(async { self.#ident(#(#pass),*) #await_ }).await?)
+    } else {
+        quote!(#core::__adapter::user_callback(|| self.#ident(#(#pass),*))?)
+    };
     let fallible = returns_result(&sig.output);
     if property {
         if fallible {

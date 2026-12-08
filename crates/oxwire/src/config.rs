@@ -219,9 +219,9 @@ pub struct OxwireConfig {
     /// config.max_validation_paths = 8192;
     /// ```
     pub max_validation_paths: usize,
-    /// Request-wide byte allowance for validation path expansion, including partial
-    /// selectors and literal key encoding. Presentation and dependent parameters
-    /// use a separate allowance of the same size.
+    /// Request-wide byte allowance for validation allocations, including expanded
+    /// paths, copied input and rule arguments, dependent parameters, and error messages
+    /// and keys. Exhaustion aborts the request with 413.
     ///
     /// ```
     /// let mut config = oxwire::OxwireConfig::default();

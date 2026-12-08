@@ -110,6 +110,11 @@ test('negative statuses compare by the client reaction, not the exact code', () 
   assert.equal(statusClass(200), 'ok');
   assert.equal(statusClass(419), 'expired');
   for (const code of [403, 404, 413, 429, 500]) assert.equal(statusClass(code), 'error-dialog');
+  assert.deepEqual(compare(fixture, edits(run => {
+    run.negative['too-many-components'] = 413;
+    run.negative['too-many-calls'] = 413;
+    run.negative['over-depth'] = 413;
+  })), []);
   assert.deepEqual(compare(fixture, edits(run => { run.negative['oversized-body'] = 413; })), []);
   assert.deepEqual(compare(fixture, edits(run => { run.negative['lifecycle-hook'] = 404; })), []);
   assert.equal(compare(fixture, edits(run => { run.negative['locked-path'] = 500; })).length, 1);

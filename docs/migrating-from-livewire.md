@@ -247,8 +247,9 @@ Use these limits to decide which Livewire components to migrate first. The
 
 ### HTTP, storage and browser assets
 
-- Oversized update bodies return 413 instead of Livewire's 500. Oxwire also
-  enforces decoding and per-request render budgets. A snapshot signature
+- Oversized update bodies, too many components or calls, and overly deep
+  update paths return 413 instead of Livewire's 500. Oxwire also enforces
+  decoding and per-request render budgets. A snapshot signature
   failure returns 419 and counts against an IP quota. Component guards
   and session or strict snapshot binding are Oxwire opt-ins.
   Request budgets (including Blade work ceilings) return 413 before

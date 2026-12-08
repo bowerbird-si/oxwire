@@ -1,0 +1,277 @@
+# Audited production allocation edges. The test rejects additions and duplicate uses.
+# Count | file | exact trimmed line. Re-audit the surrounding reservation when changing a line.
+
+# Caller-owned declarations transfer into the builder. Runtime expansion charges owned spellings and native copies or shares already-paid paths. Indexes borrow keys or move paid entries.
+1|validation.rs|&ParsedData::new(&Props::new()),
+1|validation.rs|&Props::new(),
+1|validation.rs|&mut vec![Segment::Key(root)],
+1|validation.rs|(path.join("."), label.len())
+1|validation.rs|*fields.entry(Arc::clone(segments)).or_default() |= prune;
+1|validation.rs|*public_counts.entry(key).or_default() += 1;
+2|validation.rs|.collect()
+1|validation.rs|.collect(),
+1|validation.rs|.collect();
+1|validation.rs|.collect::<Result<_>>()?
+1|validation.rs|.collect::<Result<_>>()?,
+3|validation.rs|.collect::<Result<_>>()?;
+1|validation.rs|.collect::<Result<std::collections::HashMap<_, _>>>()?,
+1|validation.rs|.map(|(i, v)| (i.to_string(), v))
+1|validation.rs|.map(|(name, rule)| (name.into(), DeclaredRule::Ready(rule))),
+1|validation.rs|.map(|path| materialize(Some(&budget), path.len(), || path.to_owned()))
+1|validation.rs|.map(|path| materialize(active_budget().as_ref(), path.len(), || path.to_owned()))
+1|validation.rs|.push((name.into(), DeclaredRule::Dependent(kind, Arc::new(build))));
+1|validation.rs|.to_owned();
+1|validation.rs|Arc::new(
+1|validation.rs|Arc::new(Default::default())
+1|validation.rs|Arc::new(Mutex::new(ValidationBudget::new(
+1|validation.rs|None => description.template.clone(),
+1|validation.rs|None | Some(Value::Null) => "empty".into(),
+1|validation.rs|Ok(Some(Value::Array(projected.into_values().collect())))
+1|validation.rs|Self::Index(index) => index.to_string(),
+1|validation.rs|Self::Key(key) => key.to_owned(),
+1|validation.rs|Some(Arc::from("The :attribute field must be an array."))
+1|validation.rs|Some(Value::Bool(value)) => value.to_string().into(),
+1|validation.rs|Some(Value::Number(value)) => php_number_text(value).into(),
+1|validation.rs|Some(Value::Object(_) | Value::Array(_)) => "array".into(),
+1|validation.rs|Some(Value::String(value)) => value.as_str().into(),
+2|validation.rs|ValidationPlan::prepare(state, only, rules, overrides).map(|p| vec![(String::new(), p)])
+1|validation.rs|Value::Array(vec![selected])
+1|validation.rs|Value::Null if !rules.has_rules() => Props::new(),
+1|validation.rs|Value::Object(Props::from_iter([(key.to_owned(), selected)]))
+1|validation.rs|_ => Props::new(),
+2|validation.rs|bag.push(message);
+1|validation.rs|budget: budget.cloned(),
+1|validation.rs|compound_input = Some(materialize(budget, input_bytes(&data.input), || Arc::new(data.input.as_ref().clone()))?);
+1|validation.rs|compound_input.clone()
+1|validation.rs|cx.failed_rules.entry(key).or_default().extend(names);
+1|validation.rs|data.public(&path.join("."))
+1|validation.rs|entry.rules.push(match declared {
+1|validation.rs|entry.rules.reserve_exact(field.rules.len());
+1|validation.rs|errors.push(message);
+1|validation.rs|explicit.insert(path.as_ref(), index);
+1|validation.rs|format!("No property found for validation: [{path}]")
+1|validation.rs|format!("{mantissa}{fraction}E{exponent:+}")
+1|validation.rs|format!("{prefix}.{name}")
+1|validation.rs|if path.len() > 1 && !self.fields.contains_key(&path[..1]) && roots.insert(&path[0]) {
+1|validation.rs|implicit.entry(path.as_ref()).or_insert(pattern.as_ref());
+1|validation.rs|keys().cloned().collect::<Arc<[String]>>()
+2|validation.rs|label.push(' ');
+1|validation.rs|label.push(c);
+1|validation.rs|label.to_lowercase()
+1|validation.rs|let budget = Arc::new(Mutex::new(ValidationBudget::unlimited()));
+1|validation.rs|let declared_label = attributes.label(&path);
+1|validation.rs|let encoded = budget.materialize(bytes, || segments.join("."))?;
+1|validation.rs|let entry = rules.fields.entry(Arc::clone(segments)).or_default();
+1|validation.rs|let errors = errors.entry(key).or_default();
+1|validation.rs|let key = materialize(budget, path_bytes(&path), || path.join("."))?;
+1|validation.rs|let ledger = Arc::new(Mutex::new(ordered::Ledger::default()));
+1|validation.rs|let mut label = String::new();
+1|validation.rs|let mut output = Output(&budget, Vec::new());
+1|validation.rs|let mut output = Props::new();
+1|validation.rs|let mut paths = Vec::new();
+1|validation.rs|let mut projected = Props::new();
+1|validation.rs|let mut validated = Props::new();
+1|validation.rs|let scientific = format!("{value:.13e}");
+1|validation.rs|let serialized = serde_json::to_writer(&mut output, state);
+1|validation.rs|let unique: indexmap::IndexSet<_> = std::mem::take(messages).into_iter().collect();
+1|validation.rs|let value = value.into();
+1|validation.rs|materialize(budget, path.len(), || (path.to_owned(), label.len()))
+1|validation.rs|merged.entry(field).or_default().extend(messages);
+1|validation.rs|messages.extend(unique);
+1|validation.rs|messages.message(&path, name, budget)?
+1|validation.rs|name.into()
+1|validation.rs|node = node.children.entry(key).or_default();
+1|validation.rs|output.insert(materialize(budget, key.len(), || key.to_owned())?, value);
+1|validation.rs|overrides: Props::new(),
+1|validation.rs|paths.push(prefix.iter().map(|segment| segment.owned()).collect());
+2|validation.rs|plan.input.extend(materialize(
+1|validation.rs|plans: Box::new(plans),
+1|validation.rs|prefix.into()
+1|validation.rs|prefix.push(segment);
+1|validation.rs|prefix: String::new(),
+1|validation.rs|projected.insert(materialize(budget, key.len(), || key.to_owned())?, value);
+1|validation.rs|rest.clone(),
+1|validation.rs|return format!("{value:.0}");
+1|validation.rs|return format!("{value:.places$}")
+1|validation.rs|return if value.is_sign_negative() { "-INF" } else { "INF" }.to_owned();
+1|validation.rs|return materialize(budget, value_bytes(value), || Some(value.clone()));
+1|validation.rs|return number.to_string();
+1|validation.rs|return resolved.into();
+1|validation.rs|return value.to_string();
+1|validation.rs|rule.clone()
+1|validation.rs|rule.clone().message("The :attribute field must be an array.")
+1|validation.rs|rule.clone().message(message)
+1|validation.rs|rule.message("The :attribute field must be an array.")
+1|validation.rs|rules = rules.label(key, label);
+1|validation.rs|rules = rules.label(path, label);
+1|validation.rs|rules.attributes.extend(defaults.attributes);
+1|validation.rs|rules.labels.push((key, budget.copy(label)?));
+1|validation.rs|rules.messages.extend(defaults.messages);
+2|validation.rs|scope(v, rest.clone(), budget)?;
+1|validation.rs|self.1.extend_from_slice(bytes);
+1|validation.rs|self.1.reserve_exact(capacity - self.1.len());
+1|validation.rs|self.after.push(Box::new(callback));
+1|validation.rs|self.attributes.extend(attributes);
+1|validation.rs|self.attributes.extend(declarations.attributes);
+1|validation.rs|self.attributes.insert(path.into(), label.into());
+1|validation.rs|self.field_mut(path.into())
+1|validation.rs|self.field_mut(path.into()).live = true;
+1|validation.rs|self.field_mut(path.into()).nullable = true;
+1|validation.rs|self.field_mut(path.into()).rules.extend(
+1|validation.rs|self.fields.push((path, FieldRules::default()));
+1|validation.rs|self.materialize(text.len(), || text.to_owned())
+1|validation.rs|self.messages.extend(declarations.messages);
+1|validation.rs|self.messages.extend(messages);
+1|validation.rs|self.messages.insert(key.into(), message.into());
+1|validation.rs|self.prefix = prefix.into();
+1|validation.rs|self.text.push_str(text);
+1|validation.rs|self.text.reserve_exact(text.len());
+1|validation.rs|serde_json::from_slice(&output.1)
+1|validation.rs|text: String::new(),
+1|validation.rs|validated.extend(data);
+1|validation.rs|values.insert(key.to_owned(), selected);
+1|validation.rs|vec![Rule::custom(ordered::Ordered {
+1|validation.rs|wildcards: Self::wildcard_indices(entries).into(),
+2|validation.rs||| overrides.clone(),
+
+# Resolve paths under the shared allowance. The schema projection and bridge reserve label, parameter, and message copies before native calls.
+1|validation/dependent.rs|*failure = failure.replace(encoded, display);
+1|validation/dependent.rs|.collect()
+1|validation/dependent.rs|.collect::<Result<_, _>>()?;
+1|validation/dependent.rs|.map(|parameter| parameter.split('.').map(str::to_owned).collect()),
+1|validation/dependent.rs|.map_or_else(|| field.other_label(path), |(_, label)| label.clone())
+1|validation/dependent.rs|.or_else(|| attributes.label(&public))
+1|validation/dependent.rs|Arc::new(Self {
+1|validation/dependent.rs|Err(RuleError::Invalid(message)) => Ok(vec![message]),
+2|validation/dependent.rs|Ok(()) => Ok(Vec::new()),
+1|validation/dependent.rs|Ok(data.rule_path(parameter).into_owned())
+1|validation/dependent.rs|Ok(invalid.errors().get(field.name).cloned().unwrap_or_default())
+1|validation/dependent.rs|Some(super::materialize(budget, label.len(), || label.to_owned())?)
+1|validation/dependent.rs|attributes: attributes.clone(),
+1|validation/dependent.rs|binary.borrow_mut().push((encoded.clone(), display));
+1|validation/dependent.rs|encoded.push('\0');
+1|validation/dependent.rs|format!("The {} field has an invalid validation parameter.", field.label())
+1|validation/dependent.rs|labels.push((parameter.as_str(), label));
+1|validation/dependent.rs|let _ = write!(display, "\\x{byte:02x}");
+1|validation/dependent.rs|let _ = write!(encoded, "{byte:02x}");
+1|validation/dependent.rs|let binary = RefCell::new(Vec::new());
+1|validation/dependent.rs|let concrete = match String::from_utf8(bytes) {
+1|validation/dependent.rs|let mut display = String::new();
+1|validation/dependent.rs|let mut encoded = prefix.to_owned();
+1|validation/dependent.rs|let mut labels = Vec::new();
+1|validation/dependent.rs|let mut prefix = format!("\0{}", self.data.value_marker(0));
+1|validation/dependent.rs|let native = super::materialize(budget, native_bytes, || field.other_label(parameter))?;
+1|validation/dependent.rs|let parameters = RefCell::new(Vec::new());
+1|validation/dependent.rs|let rule = (self.build)(&|path| self.context.data.rule_path(path).into_owned());
+1|validation/dependent.rs|messages: vec![if *tagged {
+1|validation/dependent.rs|parameters.borrow_mut().push(concrete.clone());
+1|validation/dependent.rs|prefix.push('_');
+1|validation/dependent.rs|rendered_labels.insert(
+6|validation/dependent.rs|return String::new();
+1|validation/dependent.rs|rule.clone()
+1|validation/dependent.rs|rule.clone().message("The :attribute field must be an array.")
+1|validation/dependent.rs|rule.clone().message(&bridge.template)
+1|validation/dependent.rs|rule.message(message)
+1|validation/dependent.rs|schema = schema.field(field.name, [rule]).label(field.name, field.label());
+1|validation/dependent.rs|schema = schema.label(*parameter, label);
+1|validation/dependent.rs|std::iter::once(Arc::from(path))
+1|validation/dependent.rs|super::materialize(budget, name.len(), || name.clone())?
+1|validation/dependent.rs|super::materialize(budget, parameter_bytes, || parameter.to_owned())?,
+1|validation/dependent.rs|wildcards: (&context.wildcard_labels[..]).into(),
+
+# Two literal input trees are prepaid by reserve_keys; restored keys can only shrink. Nonces and Debug discriminants have fixed size. Native rule inspection runs through the fallible Debug sink.
+1|validation/literal.rs|'*' => encoded.push_str(&data.star),
+1|validation/literal.rs|'.' => encoded.push_str(&data.dot),
+2|validation/literal.rs|.collect()
+1|validation/literal.rs|.collect::<Arc<[String]>>()
+1|validation/literal.rs|Arc::<str>::from(self.public(&path.join(".")))
+1|validation/literal.rs|Cow::Owned(path.replace("\\.", &self.dot))
+1|validation/literal.rs|Ok(Arc::new(RuleDescription {
+1|validation/literal.rs|Value::Array(values) => Value::Array(values.into_iter().map(|value| visit(value, key)).collect()),
+1|validation/literal.rs|Value::Array(values.iter().map(|value| visit(value, data)).collect())
+1|validation/literal.rs|Vec::new()
+1|validation/literal.rs|ch => encoded.push(ch),
+1|validation/literal.rs|data.original = Some(Arc::new(original));
+1|validation/literal.rs|dot: self.dot.clone(),
+1|validation/literal.rs|format!("__value_{}_{index}__", &self.dot["__dot__".len()..])
+1|validation/literal.rs|if let InputValue::Object(original) = InputValue::from(Value::Object(input.clone())) {
+1|validation/literal.rs|input: Cow::Owned(self.input.as_ref().clone()),
+1|validation/literal.rs|let _ = write!(&mut prefix, "{rule:?}");
+1|validation/literal.rs|let dot = format!("__dot__{hash}");
+1|validation/literal.rs|let hash = Alphanumeric.sample_string(&mut rand::rng(), 16);
+1|validation/literal.rs|let mut encoded = String::with_capacity(bytes);
+1|validation/literal.rs|let mut output = String::with_capacity(path.len());
+1|validation/literal.rs|let mut paths = Vec::new();
+1|validation/literal.rs|let star = format!("__asterisk__{hash}");
+1|validation/literal.rs|original: self.original.clone(),
+1|validation/literal.rs|output.push(value);
+1|validation/literal.rs|output.push_str(&path[consumed..]);
+1|validation/literal.rs|output.push_str(&path[consumed..at]);
+1|validation/literal.rs|path.replace(&self.dot, ".")
+1|validation/literal.rs|paths.push(path.value());
+1|validation/literal.rs|quoted_message(&format!("{rule:?}")).and_then(parse_message)
+1|validation/literal.rs|return Vec::new();
+1|validation/literal.rs|self.0.push(c);
+1|validation/literal.rs|star: self.star.clone(),
+1|validation/literal.rs|super::materialize(budget, root.len(), || Cow::Owned(root.replace("\\.", ".")))
+1|validation/literal.rs|value => value.clone(),
+
+# Marker components and titlecase of a scalar are fixed size. Template copies and replacement runs are prepaid by reserve_presentation or materialize.
+1|validation/message_case.rs|(Case::Lower, (*name).to_owned()),
+1|validation/message_case.rs|(Case::Upper, name.to_uppercase()),
+1|validation/message_case.rs|.to_owned()
+1|validation/message_case.rs|Case::Upper => std::borrow::Cow::Owned(value.to_uppercase()),
+1|validation/message_case.rs|String::new()
+1|validation/message_case.rs|_ => return first.to_uppercase().collect(),
+1|validation/message_case.rs|bridge.markers.push(Marker {
+1|validation/message_case.rs|bridge.template = bridge.template.replace(&token, &format!("{start}{native}{end}"));
+1|validation/message_case.rs|format!(":{name}")
+1|validation/message_case.rs|initial.push_str(chars.as_str());
+1|validation/message_case.rs|let end = format!("]{nonce}\0");
+1|validation/message_case.rs|let mut list = String::new();
+1|validation/message_case.rs|let mut start = format!("\0{nonce}[");
+1|validation/message_case.rs|let nonce = Alphanumeric.sample_string(&mut rand::rng(), 16);
+1|validation/message_case.rs|let token = format!(":{token}");
+1|validation/message_case.rs|let value = value.into_owned();
+1|validation/message_case.rs|list.push_str(" / ");
+1|validation/message_case.rs|list.push_str(&ucfirst(&label));
+1|validation/message_case.rs|markers: Vec::new(),
+1|validation/message_case.rs|message.replace_range(start..end + marker.end.len(), &value);
+1|validation/message_case.rs|return String::new();
+1|validation/message_case.rs|return char::from_u32(u32::from(first) | 8).unwrap_or(first).to_string();
+1|validation/message_case.rs|start.push('[');
+1|validation/message_case.rs|super::materialize(budget, bytes, || field.other_label(path))
+1|validation/message_case.rs|template: template.to_owned(),
+1|validation/message_case.rs|| '\u{1df95}' => return first.to_string(),
+1|validation/message_case.rs||| rule.clone().message(&bridge.template),
+
+# The ordered validator moves outcomes into its ledger, shares existing paths/request handles, and reserves retained spellings and reports.
+1|validation/ordered.rs|.insert(field.name.to_owned(), errors.into_iter().collect());
+1|validation/ordered.rs|errors.insert(message);
+1|validation/ordered.rs|errors.iter().map(String::as_str).collect::<String>()
+1|validation/ordered.rs|ledger.failed.insert(self.public.clone());
+1|validation/ordered.rs|ledger.implicit.insert(self.public.clone());
+1|validation/ordered.rs||| rule.native.clone(),
+
+# Formatting uses the byte reservation callback before output growth. Signed integer and floating-point temporaries have fixed bounds from type and precision caps.
+1|validation/parameter.rs|Ok(format!("{sign}{mantissa}{fraction}{exp}{exponent:+}"))
+1|validation/parameter.rs|b'X' => format!("{:X}", as_integer(capture) as u64),
+1|validation/parameter.rs|b'b' => format!("{:b}", as_integer(capture) as u64),
+1|validation/parameter.rs|b'd' => as_integer(capture).to_string(),
+1|validation/parameter.rs|b'd' if self.plus => format!("{:+}", as_integer(capture)),
+1|validation/parameter.rs|b'o' => format!("{:o}", as_integer(capture) as u64),
+1|validation/parameter.rs|b'u' => (as_integer(capture) as u64).to_string(),
+1|validation/parameter.rs|b'x' => format!("{:x}", as_integer(capture) as u64),
+1|validation/parameter.rs|bytes: Vec::new(),
+1|validation/parameter.rs|let fixed = format!("{number:.decimals$}");
+1|validation/parameter.rs|let format = parameter.replace('*', "%s");
+1|validation/parameter.rs|let mut debug = StringValue(String::new(), budget);
+1|validation/parameter.rs|let scientific = format!("{number:.digits$e}");
+1|validation/parameter.rs|return Ok(format!("{sign}{number:.precision$}"));
+1|validation/parameter.rs|return Ok(format!("{sign}{}", &fixed[..trim(&fixed)]));
+1|validation/parameter.rs|return Ok(if number.is_sign_negative() { "-INF" } else { "INF" }.into());
+1|validation/parameter.rs|self.0.push_str(text);
+1|validation/parameter.rs|self.bytes.extend(sign);
+2|validation/parameter.rs|self.bytes.extend(std::iter::repeat_n(pad, count));
+2|validation/parameter.rs|self.bytes.extend_from_slice(bytes);
+1|validation/parameter.rs|write!(&mut debug, "{value:?}").ok()?;

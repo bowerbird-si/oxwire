@@ -140,6 +140,7 @@ fn app(config: OxwireConfig) -> Result<Application> {
             routes.web(|routes| {
                 routes.get("/", oxwire::page::<AdmissionPage>().handler());
                 routes.get("/probe", oxwire::page::<DeadlineProbe>().handler());
+                routes.get("/poison-probe/{mode}", oxwire::page::<PoisonProbe>().handler());
                 routes.get("/authoring-limit", || async {
                     oxwire::view("admission::authoring-limit", ())
                 });
@@ -1297,11 +1298,9 @@ fn nested_children_share_the_configured_request_work_limit() -> Result<()> {
 fn validation_expansion_limit_is_request_wide_even_for_json_actions() -> Result<()> {
     oxwire::test::run(bounded(async {
         for (limit, expected) in [(1, 413), (2, 200)] {
-            let router = OxwireServiceProvider::router(app(OxwireConfig {
-                max_validation_paths: limit,
-                ..config()
-            })?)
-            .await?;
+            let router =
+                OxwireServiceProvider::router(app(config().with(|cfg| cfg.max_validation_paths = limit))?)
+                    .await?;
             let update = update_request(router.clone(), "validate_paths").await;
             assert_eq!(send(router, update).await.status(), expected);
         }
@@ -1313,15 +1312,12 @@ fn validation_expansion_limit_is_request_wide_even_for_json_actions() -> Result<
 fn a_swallowed_updated_hook_limit_stops_later_hooks_and_actions() -> Result<()> {
     oxwire::test::run(bounded(async {
         for (trigger, expected) in [("validation", 413), ("render", 413), ("allowed", 200)] {
-            let router = OxwireServiceProvider::router(app(OxwireConfig {
-                max_validation_paths: if trigger == "validation" { 1 } else { 2 },
-                max_output_bytes: if trigger == "render" {
-                    3000
-                } else {
-                    config().max_output_bytes
-                },
-                ..config()
-            })?)
+            let router = OxwireServiceProvider::router(app(config().with(|cfg| {
+                cfg.max_validation_paths = if trigger == "validation" { 1 } else { 2 };
+                if trigger == "render" {
+                    cfg.max_output_bytes = 3000;
+                }
+            }))?)
             .await?;
             let update = update_request(router.clone(), "after_limit").await;
             let (parts, body) = update.into_parts();
@@ -1513,6 +1509,240 @@ fn blade_authoring_and_output_limits_have_distinct_statuses_on_pages_and_updates
         assert_eq!(response.status(), 500);
         let body = to_bytes(response.into_body(), 2_000_000).await?;
         assert!(String::from_utf8_lossy(&body).contains("template directive expansion depth exceeded"));
+        Ok(())
+    }))
+}
+
+static POISON_TRIGGERED: AtomicUsize = AtomicUsize::new(0);
+static POISON_LATER: AtomicUsize = AtomicUsize::new(0);
+
+fn catch_hook_view_limit() {
+    let Err(err) = oxwire::render_hook_view(&laravel::view::view("admission::engine-work-limit", ())) else {
+        panic!("hook view must exhaust request work");
+    };
+    assert_eq!(err.status(), 413);
+    POISON_TRIGGERED.fetch_add(1, SeqCst);
+}
+
+#[oxwire::form]
+#[derive(Default, Serialize, Deserialize)]
+struct PoisonFirstForm {}
+
+impl oxwire::FormHooks for PoisonFirstForm {
+    fn boot(&mut self, cx: &mut oxwire::Cx) -> Result<()> {
+        if cx.page_url().ends_with("/form") {
+            catch_hook_view_limit();
+        }
+        Ok(())
+    }
+}
+
+#[oxwire::form]
+#[derive(Default, Serialize, Deserialize)]
+struct PoisonSecondForm {}
+
+impl oxwire::FormHooks for PoisonSecondForm {
+    fn boot(&mut self, cx: &mut oxwire::Cx) -> Result<()> {
+        if cx.page_url().ends_with("/form") {
+            POISON_LATER.fetch_add(1, SeqCst);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct PoisonFeature;
+
+impl oxwire::Feature<PoisonProbe> for PoisonFeature {
+    fn hook(&self, _: &mut PoisonProbe, phase: oxwire::Lifecycle<'_>, _: &mut oxwire::Cx) -> Result<()> {
+        if matches!(
+            phase,
+            oxwire::Lifecycle::Mount | oxwire::Lifecycle::Rendered(_) | oxwire::Lifecycle::Dehydrate
+        ) && POISON_TRIGGERED.load(SeqCst) != 0
+        {
+            POISON_LATER.fetch_add(1, SeqCst);
+        }
+        Ok(())
+    }
+}
+
+#[oxwire::component(template = "<i>poison probe</i>", features(PoisonFeature))]
+#[derive(Default, Serialize, Deserialize)]
+struct PoisonProbe {
+    mode: String,
+    first: PoisonFirstForm,
+    second: PoisonSecondForm,
+}
+
+impl oxwire::Hooks for PoisonProbe {
+    fn boot(&mut self, _: &mut oxwire::Cx) -> Result<()> {
+        if self.mode == "form" {
+            POISON_LATER.fetch_add(1, SeqCst);
+        }
+        Ok(())
+    }
+
+    fn rendered(&mut self, _: &str, _: &mut oxwire::Cx) {
+        if self.mode == "rendered" {
+            catch_hook_view_limit();
+        } else if POISON_TRIGGERED.load(SeqCst) != 0 {
+            POISON_LATER.fetch_add(1, SeqCst);
+        }
+    }
+
+    fn dehydrate(&mut self, _: &mut oxwire::Cx) {
+        if self.mode == "dehydrate" {
+            catch_hook_view_limit();
+        } else if POISON_TRIGGERED.load(SeqCst) != 0 {
+            POISON_LATER.fetch_add(1, SeqCst);
+        }
+    }
+
+    fn dehydrate_property(&mut self, _: &str, _: &mut oxwire::Cx) -> Result<()> {
+        if POISON_TRIGGERED.load(SeqCst) != 0 {
+            POISON_LATER.fetch_add(1, SeqCst);
+        }
+        Ok(())
+    }
+}
+
+struct PoisonRule(bool);
+
+impl laravel::validation::ValidationRule for PoisonRule {
+    async fn validate(
+        &self,
+        _: &laravel::validation::Field<'_>,
+    ) -> std::result::Result<(), laravel::validation::RuleError> {
+        if self.0 {
+            catch_hook_view_limit();
+        } else {
+            POISON_LATER.fetch_add(1, SeqCst);
+        }
+        Ok(())
+    }
+}
+
+#[oxwire::actions]
+impl PoisonProbe {
+    fn mount(&mut self, mode: String) {
+        self.mode = mode;
+        if self.mode == "mount" {
+            catch_hook_view_limit();
+        }
+    }
+
+    pub fn poison_action(&mut self) {
+        catch_hook_view_limit();
+    }
+
+    #[on("trigger-poison")]
+    pub fn poison_listener(&mut self) {
+        catch_hook_view_limit();
+    }
+
+    #[on("poison-listener")]
+    pub fn later_listener(&mut self) {
+        POISON_LATER.fetch_add(1, SeqCst);
+    }
+
+    pub fn later_action(&mut self) {
+        POISON_LATER.fetch_add(1, SeqCst);
+    }
+
+    pub async fn poison_validation(&mut self, #[cx] cx: &mut oxwire::Cx) -> Result<()> {
+        #[derive(Serialize, oxwire::Rules)]
+        struct Input {
+            name: &'static str,
+            other: &'static str,
+        }
+
+        cx.with_validator(|validator| {
+            validator.after(|_, _| {
+                POISON_LATER.fetch_add(1, SeqCst);
+            });
+        });
+        let rules = oxwire::ValidationRules::new()
+            .field("name", [("poison", oxwire::Rule::custom(PoisonRule(true)))])
+            .field("other", [("later", oxwire::Rule::custom(PoisonRule(false)))]);
+        let Err(error) = cx
+            .validate_with(
+                &Input {
+                    name: "name",
+                    other: "other",
+                },
+                rules,
+            )
+            .await
+        else {
+            panic!("poisoned rule must abort validation")
+        };
+        assert_eq!(error.status(), 413);
+        Ok(())
+    }
+
+    pub async fn poison_after(&mut self, #[cx] cx: &mut oxwire::Cx) -> Result<()> {
+        #[derive(Serialize, oxwire::Rules)]
+        struct Input {
+            name: &'static str,
+        }
+
+        cx.with_validator(|validator| {
+            validator.after(|_, _| catch_hook_view_limit());
+            validator.after(|_, _| {
+                POISON_LATER.fetch_add(1, SeqCst);
+            });
+        });
+        let rules = oxwire::ValidationRules::new().field("name", [("required", oxwire::Rule::required())]);
+        let Err(error) = cx.validate_with(&Input { name: "name" }, rules).await else {
+            panic!("poisoned after-callback must abort validation")
+        };
+        assert_eq!(error.status(), 413);
+        Ok(())
+    }
+}
+
+#[test]
+fn caught_request_poison_stops_each_following_callback() -> Result<()> {
+    oxwire::test::run(bounded(async {
+        let router = OxwireServiceProvider::router(app(config())?).await?;
+        for stage in ["form", "mount", "rendered", "dehydrate"] {
+            POISON_TRIGGERED.store(0, SeqCst);
+            POISON_LATER.store(0, SeqCst);
+            let (status, body) = request(router.clone(), &format!("/poison-probe/{stage}")).await;
+            assert_eq!(status, 413, "{stage}: {body}");
+            assert_eq!(POISON_TRIGGERED.load(SeqCst), 1, "{stage}");
+            assert_eq!(POISON_LATER.load(SeqCst), 0, "{stage}");
+        }
+
+        for stage in ["poison_action", "poison_validation", "poison_after", "__dispatch"] {
+            POISON_TRIGGERED.store(0, SeqCst);
+            POISON_LATER.store(0, SeqCst);
+            let response = send(
+                router.clone(),
+                Request::get("http://app.test/poison-probe/normal").body(Body::empty())?,
+            )
+            .await;
+            assert_eq!(response.status(), 200);
+            let (head, body) = response.into_parts();
+            let html = to_bytes(body, 2_000_000).await?;
+            let payload = payload_request(&String::from_utf8_lossy(&html), &head.headers, stage);
+            let (head, body) = payload.into_parts();
+            let mut payload: serde_json::Value = serde_json::from_slice(&to_bytes(body, 2_000_000).await?)?;
+            let calls = payload["components"][0]["calls"].as_array_mut().expect("calls");
+            if stage == "__dispatch" {
+                calls[0]["params"] = serde_json::json!(["trigger-poison", []]);
+            }
+            calls.push(serde_json::json!({"method":"__dispatch","params":["poison-listener",[]]}));
+            calls.push(serde_json::json!({"method":"later_action","params":[]}));
+            let response = send(
+                router.clone(),
+                Request::from_parts(head, Body::from(payload.to_string())),
+            )
+            .await;
+            assert_eq!(response.status(), 413, "{stage}");
+            assert_eq!(POISON_TRIGGERED.load(SeqCst), 1, "{stage}");
+            assert_eq!(POISON_LATER.load(SeqCst), 0, "{stage}");
+        }
         Ok(())
     }))
 }

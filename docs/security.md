@@ -160,8 +160,8 @@ The order matters when more than one check could reject an update.
    the envelope. Malformed input returns 404, or 500 for a bad call shape in
    debug mode. This includes edit-path syntax: a malformed browser edit
    path returns 404 here, before signature verification. Decoding budgets
-   return 413. The configurable component count, per-component call count
-   and path depth limits return 500.
+   return 413, including the configurable component count, per-component
+   call count and path depth limits.
    Ingress turns a 400 for invalid JSON into 404 on the way out.
 3. The handler waits for render admission (503 on timeout). This is before
    signature verification. Once admitted, the render deadline applies
