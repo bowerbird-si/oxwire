@@ -132,6 +132,20 @@ function slotBytes(string $html): array
     return array_map(static fn ($match) => [$match[1], $match[2]], $matches);
 }
 
+function slotState(string $html, array $snapshot): array
+{
+    return [
+        'fragments' => slotBytes($html),
+        'memo' => isset($snapshot['memo']['slots']) ? array_column($snapshot['memo']['slots'], 'name') : null,
+    ];
+}
+
+function slotChild(string $html, string $key): string
+{
+    preg_match('/<article [^>]*wire:key="'.preg_quote($key, '/').'"[^>]*>.*?<\/article>/s', $html, $match);
+    return $match[0] ?? throw new LogicException("missing $key mount");
+}
+
 function transportIndependent(string $html): string
 {
     $html = preg_replace('/ (?:wire:(?:snapshot|effects|id|name)|x-init)="[^"]*"/', '', $html);
@@ -271,13 +285,37 @@ foreach (['marked' => true, 'clean' => false] as $mode => $markers) {
         app('blade.compiler')->compile(app('view.finder')->find($fixture));
     }
     $whitespace = app('livewire')->mount('morph-oracle-whitespace-slots');
-    foreach (['spaced', 'nbsp', 'duplicate'] as $key) {
-        preg_match('/<article [^>]*wire:key="'.$key.'"[^>]*>.*?<\/article>/s', $whitespace, $match);
-        $child = $match[0] ?? throw new LogicException("missing $key mount");
+    $parent = json_decode(attribute($whitespace, 'wire:snapshot'), true, flags: JSON_THROW_ON_ERROR);
+    Livewire::flushState();
+    [, $retained] = app('livewire')->update($parent, [], []);
+
+    foreach (['absent', 'empty', 'paired', 'spaces', 'newline', 'nbsp', 'padded', 'mixed', 'duplicate'] as $key) {
+        $child = slotChild($whitespace, $key);
+        $pending = slotChild($whitespace, $key.'-lazy');
         $snapshot = json_decode(attribute($child, 'wire:snapshot'), true, flags: JSON_THROW_ON_ERROR);
+        $pendingSnapshot = json_decode(attribute($pending, 'wire:snapshot'), true, flags: JSON_THROW_ON_ERROR);
+        $retainedSlots = static function (array $childSnapshot) use ($retained): array {
+            $id = $childSnapshot['memo']['id'];
+            if (! str_contains($retained['html'], 'wire:id="'.$id.'"')) {
+                throw new LogicException("missing retained child $id");
+            }
+            return slotBytes(implode('', array_filter(
+                $retained['slotFragments'] ?? [],
+                static fn ($html) => str_contains($html, '|id='.$id.'|'),
+            )));
+        };
+
+        preg_match("/__lazyLoad\('([^']+)'\)/", attribute($pending, 'x-init'), $call);
+        Livewire::flushState();
+        [$resumedSnapshot, $resumed] = app('livewire')->update(
+            $pendingSnapshot, [], [['method' => '__lazyLoad', 'params' => [$call[1]]]],
+        );
         $result['slotWhitespace'][$mode][$key] = [
-            'fragments' => slotBytes($child),
-            'memo' => array_column($snapshot['memo']['slots'] ?? [], 'name'),
+            'mount' => slotState($child, $snapshot),
+            'retained' => $retainedSlots($snapshot),
+            'pending' => slotState($pending, $pendingSnapshot),
+            'retainedPending' => $retainedSlots($pendingSnapshot),
+            'lazyResume' => slotState($resumed['html'], $resumedSnapshot),
         ];
     }
 }

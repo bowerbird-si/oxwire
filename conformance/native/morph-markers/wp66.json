@@ -151,35 +151,372 @@
     },
     "slotWhitespace": {
         "marked": {
-            "spaced": {
-                "fragments": [
+            "absent": {
+                "mount": {
+                    "fragments": [],
+                    "memo": null
+                },
+                "retained": [],
+                "pending": {
+                    "fragments": [],
+                    "memo": null
+                },
+                "retainedPending": [],
+                "lazyResume": {
+                    "fragments": [],
+                    "memo": null
+                }
+            },
+            "empty": {
+                "mount": {
+                    "fragments": [
+                        [
+                            "default",
+                            ""
+                        ]
+                    ],
+                    "memo": [
+                        "default"
+                    ]
+                },
+                "retained": [
+                    [
+                        "default",
+                        ""
+                    ]
+                ],
+                "pending": {
+                    "fragments": [],
+                    "memo": [
+                        "default"
+                    ]
+                },
+                "retainedPending": [
+                    [
+                        "default",
+                        ""
+                    ]
+                ],
+                "lazyResume": {
+                    "fragments": [
+                        [
+                            "default",
+                            ""
+                        ]
+                    ],
+                    "memo": [
+                        "default"
+                    ]
+                }
+            },
+            "paired": {
+                "mount": {
+                    "fragments": [
+                        [
+                            "default",
+                            ""
+                        ]
+                    ],
+                    "memo": [
+                        "default"
+                    ]
+                },
+                "retained": [
+                    [
+                        "default",
+                        ""
+                    ]
+                ],
+                "pending": {
+                    "fragments": [],
+                    "memo": [
+                        "default"
+                    ]
+                },
+                "retainedPending": [
+                    [
+                        "default",
+                        ""
+                    ]
+                ],
+                "lazyResume": {
+                    "fragments": [
+                        [
+                            "default",
+                            ""
+                        ]
+                    ],
+                    "memo": [
+                        "default"
+                    ]
+                }
+            },
+            "spaces": {
+                "mount": {
+                    "fragments": [
+                        [
+                            "default",
+                            "   "
+                        ]
+                    ],
+                    "memo": [
+                        "default"
+                    ]
+                },
+                "retained": [
+                    [
+                        "default",
+                        "   "
+                    ]
+                ],
+                "pending": {
+                    "fragments": [],
+                    "memo": [
+                        "default"
+                    ]
+                },
+                "retainedPending": [
+                    [
+                        "default",
+                        "   "
+                    ]
+                ],
+                "lazyResume": {
+                    "fragments": [
+                        [
+                            "default",
+                            "   "
+                        ]
+                    ],
+                    "memo": [
+                        "default"
+                    ]
+                }
+            },
+            "newline": {
+                "mount": {
+                    "fragments": [
+                        [
+                            "default",
+                            "\n"
+                        ]
+                    ],
+                    "memo": [
+                        "default"
+                    ]
+                },
+                "retained": [
+                    [
+                        "default",
+                        "\n"
+                    ]
+                ],
+                "pending": {
+                    "fragments": [],
+                    "memo": [
+                        "default"
+                    ]
+                },
+                "retainedPending": [
+                    [
+                        "default",
+                        "\n"
+                    ]
+                ],
+                "lazyResume": {
+                    "fragments": [
+                        [
+                            "default",
+                            "\n"
+                        ]
+                    ],
+                    "memo": [
+                        "default"
+                    ]
+                }
+            },
+            "nbsp": {
+                "mount": {
+                    "fragments": [
+                        [
+                            "default",
+                            "\u00a0"
+                        ]
+                    ],
+                    "memo": [
+                        "default"
+                    ]
+                },
+                "retained": [
+                    [
+                        "default",
+                        "\u00a0"
+                    ]
+                ],
+                "pending": {
+                    "fragments": [],
+                    "memo": [
+                        "default"
+                    ]
+                },
+                "retainedPending": [
+                    [
+                        "default",
+                        "\u00a0"
+                    ]
+                ],
+                "lazyResume": {
+                    "fragments": [
+                        [
+                            "default",
+                            "\u00a0"
+                        ]
+                    ],
+                    "memo": [
+                        "default"
+                    ]
+                }
+            },
+            "padded": {
+                "mount": {
+                    "fragments": [
+                        [
+                            "default",
+                            "  text  "
+                        ]
+                    ],
+                    "memo": [
+                        "default"
+                    ]
+                },
+                "retained": [
+                    [
+                        "default",
+                        "  text  "
+                    ]
+                ],
+                "pending": {
+                    "fragments": [],
+                    "memo": [
+                        "default"
+                    ]
+                },
+                "retainedPending": [
+                    [
+                        "default",
+                        "  text  "
+                    ]
+                ],
+                "lazyResume": {
+                    "fragments": [
+                        [
+                            "default",
+                            "  text  "
+                        ]
+                    ],
+                    "memo": [
+                        "default"
+                    ]
+                }
+            },
+            "mixed": {
+                "mount": {
+                    "fragments": [
+                        [
+                            "slot",
+                            "S"
+                        ],
+                        [
+                            "caption",
+                            "C"
+                        ],
+                        [
+                            "default",
+                            "  A\n    B  "
+                        ]
+                    ],
+                    "memo": [
+                        "slot",
+                        "caption",
+                        "default"
+                    ]
+                },
+                "retained": [
+                    [
+                        "slot",
+                        "S"
+                    ],
                     [
                         "caption",
                         "C"
                     ],
                     [
                         "default",
-                        "  D"
+                        "  A\n    B  "
                     ]
                 ],
-                "memo": [
-                    "caption",
-                    "default"
-                ]
-            },
-            "nbsp": {
-                "fragments": [
+                "pending": {
+                    "fragments": [],
+                    "memo": [
+                        "slot",
+                        "caption",
+                        "default"
+                    ]
+                },
+                "retainedPending": [
+                    [
+                        "slot",
+                        "S"
+                    ],
+                    [
+                        "caption",
+                        "C"
+                    ],
                     [
                         "default",
-                        "\u00a0"
+                        "  A\n    B  "
                     ]
                 ],
-                "memo": [
-                    "default"
-                ]
+                "lazyResume": {
+                    "fragments": [
+                        [
+                            "slot",
+                            "S"
+                        ],
+                        [
+                            "caption",
+                            "C"
+                        ],
+                        [
+                            "default",
+                            "  A\n    B  "
+                        ]
+                    ],
+                    "memo": [
+                        "slot",
+                        "caption",
+                        "default"
+                    ]
+                }
             },
             "duplicate": {
-                "fragments": [
+                "mount": {
+                    "fragments": [
+                        [
+                            "caption",
+                            "later"
+                        ],
+                        [
+                            "default",
+                            "D"
+                        ]
+                    ],
+                    "memo": [
+                        "caption",
+                        "default"
+                    ]
+                },
+                "retained": [
                     [
                         "caption",
                         "later"
@@ -189,42 +526,408 @@
                         "D"
                     ]
                 ],
-                "memo": [
-                    "caption",
-                    "default"
-                ]
+                "pending": {
+                    "fragments": [],
+                    "memo": [
+                        "caption",
+                        "default"
+                    ]
+                },
+                "retainedPending": [
+                    [
+                        "caption",
+                        "later"
+                    ],
+                    [
+                        "default",
+                        "D"
+                    ]
+                ],
+                "lazyResume": {
+                    "fragments": [
+                        [
+                            "caption",
+                            "later"
+                        ],
+                        [
+                            "default",
+                            "D"
+                        ]
+                    ],
+                    "memo": [
+                        "caption",
+                        "default"
+                    ]
+                }
             }
         },
         "clean": {
-            "spaced": {
-                "fragments": [
+            "absent": {
+                "mount": {
+                    "fragments": [],
+                    "memo": null
+                },
+                "retained": [],
+                "pending": {
+                    "fragments": [],
+                    "memo": null
+                },
+                "retainedPending": [],
+                "lazyResume": {
+                    "fragments": [],
+                    "memo": null
+                }
+            },
+            "empty": {
+                "mount": {
+                    "fragments": [
+                        [
+                            "default",
+                            ""
+                        ]
+                    ],
+                    "memo": [
+                        "default"
+                    ]
+                },
+                "retained": [
+                    [
+                        "default",
+                        ""
+                    ]
+                ],
+                "pending": {
+                    "fragments": [],
+                    "memo": [
+                        "default"
+                    ]
+                },
+                "retainedPending": [
+                    [
+                        "default",
+                        ""
+                    ]
+                ],
+                "lazyResume": {
+                    "fragments": [
+                        [
+                            "default",
+                            ""
+                        ]
+                    ],
+                    "memo": [
+                        "default"
+                    ]
+                }
+            },
+            "paired": {
+                "mount": {
+                    "fragments": [
+                        [
+                            "default",
+                            ""
+                        ]
+                    ],
+                    "memo": [
+                        "default"
+                    ]
+                },
+                "retained": [
+                    [
+                        "default",
+                        ""
+                    ]
+                ],
+                "pending": {
+                    "fragments": [],
+                    "memo": [
+                        "default"
+                    ]
+                },
+                "retainedPending": [
+                    [
+                        "default",
+                        ""
+                    ]
+                ],
+                "lazyResume": {
+                    "fragments": [
+                        [
+                            "default",
+                            ""
+                        ]
+                    ],
+                    "memo": [
+                        "default"
+                    ]
+                }
+            },
+            "spaces": {
+                "mount": {
+                    "fragments": [
+                        [
+                            "default",
+                            "   "
+                        ]
+                    ],
+                    "memo": [
+                        "default"
+                    ]
+                },
+                "retained": [
+                    [
+                        "default",
+                        "   "
+                    ]
+                ],
+                "pending": {
+                    "fragments": [],
+                    "memo": [
+                        "default"
+                    ]
+                },
+                "retainedPending": [
+                    [
+                        "default",
+                        "   "
+                    ]
+                ],
+                "lazyResume": {
+                    "fragments": [
+                        [
+                            "default",
+                            "   "
+                        ]
+                    ],
+                    "memo": [
+                        "default"
+                    ]
+                }
+            },
+            "newline": {
+                "mount": {
+                    "fragments": [
+                        [
+                            "default",
+                            "\n"
+                        ]
+                    ],
+                    "memo": [
+                        "default"
+                    ]
+                },
+                "retained": [
+                    [
+                        "default",
+                        "\n"
+                    ]
+                ],
+                "pending": {
+                    "fragments": [],
+                    "memo": [
+                        "default"
+                    ]
+                },
+                "retainedPending": [
+                    [
+                        "default",
+                        "\n"
+                    ]
+                ],
+                "lazyResume": {
+                    "fragments": [
+                        [
+                            "default",
+                            "\n"
+                        ]
+                    ],
+                    "memo": [
+                        "default"
+                    ]
+                }
+            },
+            "nbsp": {
+                "mount": {
+                    "fragments": [
+                        [
+                            "default",
+                            "\u00a0"
+                        ]
+                    ],
+                    "memo": [
+                        "default"
+                    ]
+                },
+                "retained": [
+                    [
+                        "default",
+                        "\u00a0"
+                    ]
+                ],
+                "pending": {
+                    "fragments": [],
+                    "memo": [
+                        "default"
+                    ]
+                },
+                "retainedPending": [
+                    [
+                        "default",
+                        "\u00a0"
+                    ]
+                ],
+                "lazyResume": {
+                    "fragments": [
+                        [
+                            "default",
+                            "\u00a0"
+                        ]
+                    ],
+                    "memo": [
+                        "default"
+                    ]
+                }
+            },
+            "padded": {
+                "mount": {
+                    "fragments": [
+                        [
+                            "default",
+                            "  text  "
+                        ]
+                    ],
+                    "memo": [
+                        "default"
+                    ]
+                },
+                "retained": [
+                    [
+                        "default",
+                        "  text  "
+                    ]
+                ],
+                "pending": {
+                    "fragments": [],
+                    "memo": [
+                        "default"
+                    ]
+                },
+                "retainedPending": [
+                    [
+                        "default",
+                        "  text  "
+                    ]
+                ],
+                "lazyResume": {
+                    "fragments": [
+                        [
+                            "default",
+                            "  text  "
+                        ]
+                    ],
+                    "memo": [
+                        "default"
+                    ]
+                }
+            },
+            "mixed": {
+                "mount": {
+                    "fragments": [
+                        [
+                            "slot",
+                            "S"
+                        ],
+                        [
+                            "caption",
+                            "C"
+                        ],
+                        [
+                            "default",
+                            "  A\n    B  "
+                        ]
+                    ],
+                    "memo": [
+                        "slot",
+                        "caption",
+                        "default"
+                    ]
+                },
+                "retained": [
+                    [
+                        "slot",
+                        "S"
+                    ],
                     [
                         "caption",
                         "C"
                     ],
                     [
                         "default",
-                        "  D"
+                        "  A\n    B  "
                     ]
                 ],
-                "memo": [
-                    "caption",
-                    "default"
-                ]
-            },
-            "nbsp": {
-                "fragments": [
+                "pending": {
+                    "fragments": [],
+                    "memo": [
+                        "slot",
+                        "caption",
+                        "default"
+                    ]
+                },
+                "retainedPending": [
+                    [
+                        "slot",
+                        "S"
+                    ],
+                    [
+                        "caption",
+                        "C"
+                    ],
                     [
                         "default",
-                        "\u00a0"
+                        "  A\n    B  "
                     ]
                 ],
-                "memo": [
-                    "default"
-                ]
+                "lazyResume": {
+                    "fragments": [
+                        [
+                            "slot",
+                            "S"
+                        ],
+                        [
+                            "caption",
+                            "C"
+                        ],
+                        [
+                            "default",
+                            "  A\n    B  "
+                        ]
+                    ],
+                    "memo": [
+                        "slot",
+                        "caption",
+                        "default"
+                    ]
+                }
             },
             "duplicate": {
-                "fragments": [
+                "mount": {
+                    "fragments": [
+                        [
+                            "caption",
+                            "later"
+                        ],
+                        [
+                            "default",
+                            "D"
+                        ]
+                    ],
+                    "memo": [
+                        "caption",
+                        "default"
+                    ]
+                },
+                "retained": [
                     [
                         "caption",
                         "later"
@@ -234,10 +937,39 @@
                         "D"
                     ]
                 ],
-                "memo": [
-                    "caption",
-                    "default"
-                ]
+                "pending": {
+                    "fragments": [],
+                    "memo": [
+                        "caption",
+                        "default"
+                    ]
+                },
+                "retainedPending": [
+                    [
+                        "caption",
+                        "later"
+                    ],
+                    [
+                        "default",
+                        "D"
+                    ]
+                ],
+                "lazyResume": {
+                    "fragments": [
+                        [
+                            "caption",
+                            "later"
+                        ],
+                        [
+                            "default",
+                            "D"
+                        ]
+                    ],
+                    "memo": [
+                        "caption",
+                        "default"
+                    ]
+                }
             }
         }
     },

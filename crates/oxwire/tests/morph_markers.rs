@@ -80,7 +80,7 @@ impl MorphOracleLazy {
 }
 
 #[oxwire::component(
-    template = "<main>@if(true)<b>page</b>@endif</main><x-oxwire-layout-slot name=\"heading\">@if(true)<b>heading</b>@endif</x-oxwire-layout-slot>"
+    template = "<main>@if(true)<b>page</b>@endif</main><x-oxwire-layout-slot name=\"heading\">  @if(true)<b>heading</b>@endif  </x-oxwire-layout-slot>"
 )]
 #[derive(Serialize, Deserialize, Default)]
 struct MorphOraclePage {}
@@ -169,6 +169,10 @@ impl MorphOracleSlotReceiver {
     }
 }
 
+#[oxwire::component(view = "morph::whitespace-slots")]
+#[derive(Serialize, Deserialize, Default)]
+struct MorphOracleWhitespaceSlots {}
+
 async fn router(markers: bool) -> Result<Router> {
     router_with_iterations(markers, OxwireConfig::default().max_blade_iterations).await
 }
@@ -231,7 +235,7 @@ async fn router_with_iterations(markers: bool, max_blade_iterations: usize) -> R
                     oxwire::view("morph::named-slots-page", ())
                 });
                 routes.get("/whitespace", || async {
-                    oxwire::view("morph::whitespace-slots", ())
+                    oxwire::view("morph::whitespace-slots-page", ())
                 });
                 routes.get("/duplicate-budget", || async {
                     oxwire::view("morph::duplicate-budget", json!({"repeat": true}))
@@ -787,23 +791,13 @@ fn authored_slot_named_slot_does_not_replace_the_default_body() -> Result<()> {
                     json!([{"method":"__lazyLoad","params":[page.lazy_argument]}]),
                 )
                 .await?;
-            let mut expected = oracle()["namedSlotCollision"].clone();
-            if !markers {
-                // Main emits each retained mount's fragments in name order.
-                expected["retained"] = json!([
-                    ["default", "default eager"],
-                    ["slot", "named eager"],
-                    ["default", "default lazy"],
-                    ["slot", "named lazy"],
-                ]);
-            }
             assert_eq!(
                 json!({
                     "mount": slots(&page.html),
                     "retained": slots(&fragments),
                     "lazyResume": slots(resumed["effects"]["html"].as_str().unwrap()),
                 }),
-                expected,
+                oracle()["namedSlotCollision"],
                 "morph markers enabled: {markers}"
             );
         }
@@ -811,10 +805,14 @@ fn authored_slot_named_slot_does_not_replace_the_default_body() -> Result<()> {
     })
 }
 
-fn slot_case(html: &str, key: &str) -> Result<Value> {
-    let mount = html.split_once(&format!(r#"wire:key="{key}""#)).unwrap().1;
-    let mount = mount.split_once("</article>").unwrap().0;
-    let snapshot: Value = serde_json::from_str(&attr(mount, "wire:snapshot"))?;
+fn slot_child<'a>(html: &'a str, key: &str) -> &'a str {
+    let key_start = html.find(&format!(r#"wire:key="{key}""#)).unwrap();
+    let start = html[..key_start].rfind("<article ").unwrap();
+    let end = key_start + html[key_start..].find("</article>").unwrap();
+    &html[start..end + "</article>".len()]
+}
+
+fn slot_state(html: &str, snapshot: &Value) -> Value {
     let memo = snapshot["memo"].get("slots").map(|entries| {
         entries
             .as_array()
@@ -823,63 +821,87 @@ fn slot_case(html: &str, key: &str) -> Result<Value> {
             .map(|entry| &entry["name"])
             .collect::<Vec<_>>()
     });
-    Ok(json!({"fragments": slots(mount), "memo": memo}))
+    json!({"fragments": slots(html), "memo": memo})
 }
 
 #[test]
-fn markers_off_preserves_main_slot_trimming_and_omission() -> Result<()> {
+fn default_slot_presence_and_bytes_match_php_through_the_lifecycle() -> Result<()> {
     oxwire::test::run(async {
-        let page = Page::at(false, "/whitespace").await?;
-        // Main trimmed the enclosing body before removing the slot placeholder.
-        assert_eq!(
-            slot_case(&page.html, "padded")?,
-            json!({
-                "fragments": [["caption", "<b>named</b>"], ["default", "    <b>default</b>"]],
-                "memo": ["caption", "default"],
-            })
-        );
-        assert_eq!(
-            slot_case(&page.html, "spaced")?,
-            oracle()["slotWhitespace"]["clean"]["spaced"]
-        );
-        assert_eq!(
-            slot_case(&page.html, "empty")?,
-            json!({"fragments": [], "memo": null})
-        );
-        // PHP's trim() keeps a non-breaking space, so Livewire keeps the slot.
-        assert_eq!(
-            slot_case(&page.html, "nbsp")?,
-            oracle()["slotWhitespace"]["clean"]["nbsp"]
-        );
-        Ok(())
-    })
-}
-
-#[test]
-fn markers_on_slot_whitespace_matches_php() -> Result<()> {
-    oxwire::test::run(async {
-        let page = Page::at(true, "/whitespace").await?;
-        for key in ["spaced", "nbsp"] {
-            assert_eq!(
-                slot_case(&page.html, key)?,
-                oracle()["slotWhitespace"]["marked"][key]
-            );
+        let fixture = oracle();
+        for (mode, markers) in [("marked", true), ("clean", false)] {
+            let page = Page::at(markers, "/whitespace").await?;
+            let update = page.update(&page.parent, json!([])).await?;
+            let effects = &update["effects"];
+            let retained = |snapshot: &Value| {
+                let id = snapshot["memo"]["id"].as_str().unwrap();
+                assert!(
+                    effects["html"]
+                        .as_str()
+                        .unwrap()
+                        .contains(&format!(r#"wire:id="{id}""#)),
+                    "missing retained child {id}"
+                );
+                let fragments: String = effects["slotFragments"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|fragment| fragment.as_str().unwrap())
+                    .filter(|html| html.contains(&format!("|id={id}|")))
+                    .collect();
+                slots(&fragments)
+            };
+            // A self-closing tag has no default entry. Every paired tag has one,
+            // even when nothing was rendered or the body contains only whitespace.
+            for key in [
+                "absent",
+                "empty",
+                "paired",
+                "spaces",
+                "newline",
+                "nbsp",
+                "padded",
+                "mixed",
+                "duplicate",
+            ] {
+                let child = slot_child(&page.html, key);
+                let pending = slot_child(&page.html, &format!("{key}-lazy"));
+                let snapshot: Value = serde_json::from_str(&attr(child, "wire:snapshot"))?;
+                let pending_signed = attr(pending, "wire:snapshot");
+                let pending_snapshot: Value = serde_json::from_str(&pending_signed)?;
+                let expression = attr(pending, "x-init");
+                let argument = expression
+                    .strip_prefix("$wire.__lazyLoad('")
+                    .unwrap()
+                    .strip_suffix("')")
+                    .unwrap();
+                let resumed = page
+                    .update(
+                        &pending_signed,
+                        json!([{"method":"__lazyLoad","params":[argument]}]),
+                    )
+                    .await?;
+                let resumed_snapshot = serde_json::from_str(resumed["snapshot"].as_str().unwrap())?;
+                assert_eq!(
+                    json!({
+                        "mount": slot_state(child, &snapshot),
+                        "retained": retained(&snapshot),
+                        "pending": slot_state(pending, &pending_snapshot),
+                        "retainedPending": retained(&pending_snapshot),
+                        "lazyResume": slot_state(resumed["effects"]["html"].as_str().unwrap(), &resumed_snapshot),
+                    }),
+                    fixture["slotWhitespace"][mode][key],
+                    "{mode}: {key}"
+                );
+            }
         }
         Ok(())
     })
 }
 
 #[test]
-fn duplicate_named_slots_match_php_and_charge_both_bodies() -> Result<()> {
+fn duplicate_named_slots_charge_both_bodies() -> Result<()> {
     oxwire::test::run(async {
-        let fixture = oracle();
         for (mode, markers) in [("marked", true), ("clean", false)] {
-            let page = Page::at(markers, "/whitespace").await?;
-            assert_eq!(
-                slot_case(&page.html, "duplicate")?,
-                fixture["slotWhitespace"][mode]["duplicate"]
-            );
-
             let router = router_with_iterations(markers, 6).await?;
             for (path, status) in [
                 ("/duplicate-budget-control", StatusCode::OK),

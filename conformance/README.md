@@ -56,7 +56,10 @@ The HTTP test covers mount, an unchanged update, a state-changing update, and
 lazy resume. It compares root HTML, slot and island fragments, script bodies,
 asset bodies on lazy resume, and child keys. It removes signed transport attributes and substitutes
 per-instance fragment IDs and tokens. It does not reserialize or strip HTML
-comments. The reduced Rust probes isolate renderer behavior from Oxwire's
+comments. In both marker modes, the slot matrix compares default-slot
+presence and exact bytes on mount, retained parent update, and lazy resume.
+It also checks the slot names in the child snapshots. The reduced Rust
+probes isolate renderer behavior from Oxwire's
 lifecycle. The PHP oracle also checks that a Blade comment alone does not
 separate adjacent effect directives. See the
 [decision record](../design/decisions/0015-morph-markers-and-attributes.md)

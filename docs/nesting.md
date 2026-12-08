@@ -19,11 +19,13 @@ Put content between the mount tags for the default slot and use
 `<oxwire:slot name="caption">…</oxwire:slot>` for a named slot.
 The `<x-oxwire-…>` and `<x-oxwire-slot>` forms work the same way. The child
 prints `{{ slot }}` or `{{ slot_caption }}`. Slot content is rendered
-in the parent's scope. With morph markers enabled, slot content keeps its
-surrounding whitespace. With markers disabled, Oxwire trims the captures
-and omits a whitespace-only default slot. Named slots retain their authored
-case, so `pageTitle` is read as `slot_pageTitle`. If two slots on the same
-mount use the same name, the later body wins.
+in the parent's scope. A paired mount tag always passes a default slot,
+even if the body is empty. A self-closing mount tag passes no default slot.
+Slots keep their captured whitespace whether morph markers are on or off.
+Named slots retain their authored case, so `pageTitle` is read as
+`slot_pageTitle`. If two slots on the same mount use the same name, the
+later body wins.
+
 Only unclaimed scalar attributes go in the signed
 attribute bag. Known fields and mount parameters are consumed as props.
 Use `<section {{ attributes }}>` to print the bag, or use

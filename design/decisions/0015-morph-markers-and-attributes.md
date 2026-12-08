@@ -25,11 +25,12 @@ Date: 2026-12-08. GIN-3088. Uses the marked render APIs from
    attribute and `.toString()` returns only its value. Match Livewire's first
    prefix match in tag order. Keep Oxblade's stronger entity escaping for
    whole-attribute output.
-5. With markers enabled, register the Oxwire prefix with `preserve_slots`
-   and `preserve_closing_newline` to forward untrimmed bodies. With markers
-   disabled, trim the outer capture before removing named-slot placeholders,
-   then omit a whitespace-only default body. A repeated name keeps the later
-   body in either mode, and both bodies spend the shared render budget.
+5. Register the Oxwire prefix with `preserve_slots` in both modes. A paired
+   tag passes its captured default body unchanged, even when empty, and a
+   self-closing tag passes no default. Named slots are separate from that
+   capture. A repeated name keeps the later body in either mode, and both
+   bodies spend the shared render budget. Keep capture order, with the
+   default last. Marked renders also preserve paired closing newlines.
    Use `forward_copy` when assembling a separate slot fragment. A skipped
    mount stores the opaque v1 record as
    base64 only in its HMAC-signed snapshot. Restore only from a
