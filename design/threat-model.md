@@ -471,7 +471,7 @@ entry points are exposed only to `cargo fuzz` builds, through `oxwire::fuzzing` 
 | `stream` | frame fields and returned values | chunks are single-line ASCII JSON; the final payload is ASCII and never carries the stream marker |
 | `lazy` | containers, parameters, target instances, one changed byte | unsigned containers fail; signed ones load only into their own instance with exactly their parameters |
 | `island` | malformed grants, names and tokens, altered envelope, recipient instance | wrong-purpose, altered and cross-instance grants fail |
-| `date_input` | a zone selector byte and date or time input text | no panic in any zone; an accepted date formats to an ATOM string that parses back to the same second and offset, and survives serde; the typed wire edit agrees with `Date::parse`; an accepted time round-trips |
+| `date_input` | a zone selector byte and date or time input text | no panic in any zone; an accepted date formats to PHP's ATOM string (wall time kept, offset to the minute) that parses back to the same string; serde keeps the exact instant; the typed wire edit agrees with `Date::parse`; an accepted time round-trips |
 | `module_name` | module route names | decoded names are valid component names that re-encode exactly; every valid name decodes |
 | `update_request` | whole update requests against an in-process app (sessions, CSRF, rate limits, replay) | nothing panics; a forged snapshot reaches no application callback; returned snapshots keep locked values and never carry skipped fields |
 
@@ -481,38 +481,51 @@ minimised inputs (`cargo fuzz cmin`).
 
 ### Pre-release run, 8 December 2026
 
-All twelve targets ran at `c756b56` (`c47feae` plus the two fixes below) for 15 minutes 42 seconds each, as two
-471-second runs (`-max_total_time=470`) on a persistent work corpus, one target at a time. The toolchain was
-`nightly-2026-11-15` (the one CI pins) with `cargo-fuzz` 0.13.2, `cargo fuzz run -O`, AddressSanitizer,
-`-timeout=10` and `-rss_limit_mb=4096`. There were **no crashes, timeouts or out-of-memory stops** at that commit.
-The work corpora began as the corpora of earlier runs at `76e0b2c`, a base before `c47feae`, so the `cov` and `ft`
-numbers include what those runs found; only the runs at `c756b56` count as evidence.
+All twelve targets ran for 15 minutes 42 seconds each, as two 471-second runs (`-max_total_time=470`) on a persistent
+work corpus, one target at a time. The toolchain was `nightly-2026-11-15` (the one CI pins) with `cargo-fuzz` 0.13.2,
+`cargo fuzz run -O`, AddressSanitizer, `-timeout=10` and `-rss_limit_mb=4096`. There were **no crashes, timeouts or
+out-of-memory stops** at the counted commits. The work corpora began as the corpora of earlier runs on older bases, so
+the `cov` and `ft` numbers include what those runs found; only the runs at the commits below count as evidence.
 
-| Target | Run time | Executions | Edges (`cov`) | Features (`ft`) | Work corpus | Result |
-| --- | ---: | ---: | ---: | ---: | ---: | --- |
-| `snapshot` | 15m 42s | 8.19M | 4,211 | 13,663 | 2,092 | clean |
-| `snapshot_roundtrip` | 15m 42s | 0.29M | 10,674 | 23,544 | 1,365 | clean |
-| `update_path` | 15m 42s | 0.57M | 4,857 | 15,195 | 1,717 | clean |
-| `root` | 15m 42s | 8.38M | 1,105 | 5,800 | 1,678 | clean |
-| `arguments` | 15m 42s | 1.63M | 2,266 | 8,409 | 956 | clean |
-| `upload` | 15m 42s | 8.38M | 991 | 2,104 | 228 | clean |
-| `stream` | 15m 42s | 0.64M | 1,824 | 9,636 | 815 | clean |
-| `lazy` | 15m 42s | 0.45M | 2,290 | 12,153 | 798 | clean |
-| `module_name` | 15m 42s | 19.06M | 302 | 1,221 | 104 | clean |
-| `update_request` | 15m 42s | 0.06M | 45,772 | 94,988 | 1,159 | clean |
-| `island` | 15m 42s | 2.23M | 1,485 | 3,529 | 295 | clean |
-| `date_input` | 15m 42s | 24.64M | 2,726 | 4,431 | 358 | clean |
+Two commits are recorded, because Livewire parity changed how a date is written after the first pass:
+- `c756b56` (`c47feae` plus the offset-with-seconds and out-of-range-float fixes) for seven targets;
+- `8277521` (that plus the wire spelling below) for the five whose input reaches date or snapshot-value decoding:
+  `date_input`, `snapshot`, `snapshot_roundtrip`, `update_path` and `update_request`.
+
+The `8277521` change only affects how a date is written to the wire (`date::atom`) and what `is_atom` accepts when a
+tuple of type `cbn` is checked. The seven targets left at `c756b56` have no date field or date tuple in their input
+(`root`, `arguments`, `upload`, `stream`, `lazy`, `module_name` and `island` are string, handle or HTML parsers; none
+builds a `Date`, a `cbn` tuple or a `ScalarCodec::Date`). The two state-shaped targets that could reach it
+(`update_path`, `update_request`) were re-run too, even though their sample state has no date field.
+
+| Target | Commit | Run time | Executions | Edges (`cov`) | Features (`ft`) | Work corpus | Result |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `snapshot` | `8277521` | 15m 42s | 7.76M | 4,278 | 13,980 | 2,138 | clean |
+| `snapshot_roundtrip` | `8277521` | 15m 42s | 0.25M | 10,732 | 24,105 | 1,477 | clean |
+| `update_path` | `8277521` | 15m 42s | 0.53M | 4,930 | 15,945 | 1,876 | clean |
+| `update_request` | `8277521` | 15m 42s | 0.07M | 46,035 | 95,782 | 1,387 | clean |
+| `date_input` | `8277521` | 15m 42s | 25.39M | 2,739 | 4,425 | 353 | clean |
+| `root` | `c756b56` | 15m 42s | 8.38M | 1,105 | 5,800 | 1,678 | clean |
+| `arguments` | `c756b56` | 15m 42s | 1.63M | 2,266 | 8,409 | 956 | clean |
+| `upload` | `c756b56` | 15m 42s | 8.38M | 991 | 2,104 | 228 | clean |
+| `stream` | `c756b56` | 15m 42s | 0.64M | 1,824 | 9,636 | 815 | clean |
+| `lazy` | `c756b56` | 15m 42s | 0.45M | 2,290 | 12,153 | 798 | clean |
+| `module_name` | `c756b56` | 15m 42s | 19.06M | 302 | 1,221 | 104 | clean |
+| `island` | `c756b56` | 15m 42s | 2.23M | 1,485 | 3,529 | 295 | clean |
 
 Executions are the sum of the two runs and include each run's replay of the work corpus. The work corpus is the
 coverage-minimal set (`cargo fuzz cmin`) after the runs. Only `date_input` has a refreshed seed corpus: 64 inputs
-spread across the size range, together with the hand-written seeds and the inputs of the two findings below. The other
+spread across the size range, together with the hand-written seeds and the inputs of the findings below. The other
 committed corpora are unchanged.
 
-Findings of this campaign, both fixed with regression tests (found at `76e0b2c`, before the rebase):
+Findings of this campaign, all fixed with regression tests:
 - `date_input`: an offset with seconds, such as the local mean time of Lord Howe before 1895 (`+10:36:20`) or an
-  explicit `+02:03:59`, was written in full by `Date::atom` but refused by the parser, and the serde and wire-edit
-  strings rounded it to whole minutes, so the instant moved by the dropped seconds. Offsets with seconds now parse,
-  and are written without rounding (`date::tests::offsets_with_seconds_round_trip`).
+  explicit `+02:03:59`, was refused by the parser, and the serde and wire-edit strings rounded it to whole minutes, so
+  the instant moved by the dropped seconds. Offsets with seconds now parse, and serde and wire edits keep them exactly.
+  The snapshot string follows PHP's `DATE_ATOM`, as Livewire 4.4.11 does for all five date classes: the seconds are
+  dropped and the wall time kept, and a negative offset under a minute prints as `-00:00`. The PHP value-codecs oracle
+  (`conformance/php/record-value-codecs.php`) covers three such inputs
+  (`date::tests::offsets_with_seconds_follow_php_on_the_wire_and_stay_exact_inside`).
 - `snapshot`: a signed snapshot number with an exponent past the `f64` range (`1E1534901638`) hydrated as infinity,
   a state that `dehydrate` then refused. Hydration now refuses it
   (`transport::tests::out_of_range_floats_do_not_hydrate`).
