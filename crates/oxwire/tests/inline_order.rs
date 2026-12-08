@@ -165,10 +165,9 @@ async fn rust_cases() -> Result<Value> {
         // The native fixture deliberately uses raw PHP conditionals to
         // isolate lifecycle traces from structural marker compilation.
         .with_config(|config, _| {
-            config.set(oxwire::OxwireConfig {
-                inject_morph_markers: false,
-                ..Default::default()
-            });
+            config.set(oxwire::OxwireConfig::default().with(|config| {
+                config.inject_morph_markers = false;
+            }));
         })
         .with_providers(|providers| {
             providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));

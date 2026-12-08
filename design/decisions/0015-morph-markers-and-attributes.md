@@ -50,7 +50,7 @@ Date: 2026-12-08. GIN-3088. Uses the marked render APIs from
 
 ## Verification
 
-The exact-byte PHP recording in `conformance/native/morph-markers/wp66.json`
+The exact-byte PHP recording in `crates/oxwire/tests/fixtures/native/morph-markers/wp66.json`
 is generated with pinned Laravel and Livewire. The Rust test exercises a real
 GET and three update requests. It compares root markup, slot and island
 fragments, pagination, script and asset bodies, and retained child keys.

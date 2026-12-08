@@ -110,7 +110,7 @@ mod tests {
     #[test]
     fn placement_matches_native_page_injection_oracle() -> Result<()> {
         let oracle: Oracle = serde_json::from_str(include_str!(
-            "../../../../conformance/native/page-effects/injection.json"
+            "../../tests/fixtures/native/page-effects/injection.json"
         ))
         .unwrap_or_else(|error| panic!("{error}"));
         let head_assets = &oracle.head_assets;

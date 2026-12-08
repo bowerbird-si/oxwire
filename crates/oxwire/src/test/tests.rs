@@ -1561,7 +1561,7 @@ fn lazy_test_mounts_use_the_placeholder_until_the_signed_resume() {
     run(async {
         let app = app();
         let mut pending = test::<LazyTestPanel>(&app).mount(json!({"start": 2})).await;
-        let native = decode(include_str!("../../../../conformance/native/devtools/wp7.json"));
+        let native = decode(include_str!("../../tests/fixtures/native/devtools/wp7.json"));
         assert_eq!(json!(pending.is_lazy_pending()), native["lazy"]["pending"]);
         assert_eq!(
             pending.get("amount").as_ref(),
@@ -1725,7 +1725,7 @@ fn http_assertions_distinguish_validation_cookies_and_body_errors() {
 
 fn json_assertion_oracle() -> Value {
     decode(include_str!(
-        "../../../../conformance/native/devtools/http-assertions.json"
+        "../../tests/fixtures/native/devtools/http-assertions.json"
     ))
 }
 

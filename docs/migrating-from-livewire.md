@@ -125,7 +125,29 @@ including the notes on [hydration](../design/parity.md#hydration-boundary-differ
 [persistence](../design/parity.md#persistence-boundary-differences), and
 [hooks](../design/parity.md#hook-arguments-and-collection-ownership).
 
+## Partial support in 0.1
+
+Use these limits to decide which Livewire components to migrate first. The
+[parity ledger](../design/parity.md) links each group to its evidence.
+
+| Group | Remaining gap or migration limit |
+| --- | --- |
+| Properties | No arbitrary PHP class or global synth registry. Declare Rust codecs and supported types explicitly. |
+| Attributes | Tagged computed caches are unavailable. Async scheduling metadata is tested, but overlapping actions lack a differential case. |
+| Lifecycle | No automatic PHP trait-hook discovery. Compose features explicitly. Generic `Hooks::updated` omits the incoming value. |
+| Nesting | No configurable smart keys or full Illuminate slot and attribute-bag APIs. Supply stable keys and use the native slot and attribute APIs. |
+| Loading | Selected island renders do not retire nested children per region. Standalone renders do not capture enclosing Blade locals. |
+| Data | No lazy Eloquent hydration or PHP morph-map lookup. Declare identities, relations, and writable paths using the Rust model policy. |
+| Request context | HTTP payload-limit and cache behavior intentionally differ. See [decision 0012](../design/decisions/0012-http-and-limit-differences.md). |
+| Testing | No Inertia, fluent JSON builder, arbitrary HTTP redirect or download metadata assertions, or Dusk facade. |
+| Configuration | No `smart_wire_keys` switch, global `legacy_model_binding`, PHP-specific controls, or differential case for the full default set. |
+
 ### Component views and lifecycle
+
+- Wrap sibling root elements in one actual HTML element. Livewire 4.4.11
+  diagnoses multiple roots at mount when Laravel debug mode is on.
+  Oxwire rejects multiple roots in production too, on both mount and
+  update. Do not rely on disabling debug to make the view render.
 
 - For ordinary Blade routes with Oxwire tags, return `oxwire::view(name, data)`
   instead of Laravel's ordinary view response. Full-page `oxwire::page()`
@@ -180,6 +202,17 @@ including the notes on [hydration](../design/parity.md#hydration-boundary-differ
   and remount on expiry. Lazy grants are per occurrence and single-use
   per worker. Selected updates do not track removal of nested component
   IDs per region yet.
+- When a declaration is rendered more than once, Livewire may reuse the
+  same directive token, even in nested components. Oxwire gives each
+  occurrence a distinct token scoped to its component instance. Put an
+  action or poll inside a repeated island to target that occurrence.
+  For buttons outside the island, use `wire:island="name"` in the
+  intended component and give separately addressable regions distinct
+  names. Test which occurrence updates after reordering a list. Do not
+  store or compare raw comment tokens across backends.
+  Oxwire leaves island directives inside `@verbatim` untouched.
+  Livewire rewrites them there, so move active directives outside verbatim
+  text when migrating.
 
 ### State, calls and validation
 
@@ -218,7 +251,10 @@ including the notes on [hydration](../design/parity.md#hydration-boundary-differ
   enforces decoding and per-request render budgets. A snapshot signature
   failure returns 419 and counts against an IP quota. Component guards
   and session or strict snapshot binding are Oxwire opt-ins.
-  See [update endpoint checks](security.md#update-endpoint).
+  Request budgets (including Blade work ceilings) return 413 before
+  commitment. Blade template authoring limits return 500. Check these
+  separately in HTTP tests and monitoring. See
+  [update endpoint checks](security.md#update-endpoint).
 - Turning off the body limit does not remove the fixed framing limits.
   The envelope and call metadata still have a budget of 65,536 values
   and 16 MiB of encoded keys, strings and number tokens. Exceeding either
@@ -263,10 +299,19 @@ including the notes on [hydration](../design/parity.md#hydration-boundary-differ
 - The [console](console.md) generates Rust behavior separately from Blade
   files. Published stubs, configuration and Cargo tests are native files.
   Conversion lays out existing view files but does not translate PHP classes.
+  Scaffolding, conversion, and file publication require Unix. Run those
+  steps in a Unix development environment or CI, then transfer the
+  generated files. Serving the embedded browser assets does not require
+  publication. When migrating a missing-component fallback, use
+  `OxwireServiceProvider::resolve_missing_component` and return the name
+  of an already registered Rust component.
 - The [test client](testing.md) does not run JavaScript. Lazy mounts show
   their placeholder until you call `load_lazy`, unless you opt out with
   `without_lazy_loading`. Laravel-specific helpers such as Inertia assertions
-  and the fluent JSON builder are not forwarded. Use Playwright for browser
+  and the fluent JSON builder are not forwarded. Component redirect and
+  download assertions check Livewire effects, not arbitrary HTTP redirect or
+  download metadata. Use the prepared router's response for those assertions.
+  Use Playwright for browser
   behavior rather than Dusk's Livewire-specific facade.
 
 Read the [conformance guide](https://github.com/bowerbird-si/oxwire/tree/main/conformance)

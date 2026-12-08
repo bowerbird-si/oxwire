@@ -97,7 +97,9 @@ Oxwire is not affiliated with Livewire.
 
 ## Status and licence
 
-Pre-release and actively maintained. See [islands](docs/islands.md) for
+Pre-release and actively maintained. The 0.1 release scope is alpha and does not
+claim full Livewire parity. See the [migration guide](docs/migrating-from-livewire.md#partial-support-in-01)
+for gaps and [islands](docs/islands.md) for
 lazy fragments, targeted rendering and how updates resume on another worker.
 [Layout stacks](docs/components.md#scripts-assets-and-layout-stacks) work across initial component renders.
 

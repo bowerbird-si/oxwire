@@ -957,7 +957,7 @@ struct ExternalCard {}
             })
             .create();
         let native: serde_json::Value =
-            serde_json::from_str(include_str!("../../../conformance/native/devtools/wp7.json"))?;
+            serde_json::from_str(include_str!("../tests/fixtures/native/devtools/wp7.json"))?;
         let root = directory.0.join("custom/components");
         let single = root.join("⚡status-card.blade.html");
         let sidecar_test = root.join("⚡status-card.test.rs");
@@ -1155,7 +1155,7 @@ body { color: black; }
             }
             use sha2::{Digest as _, Sha384};
             let native: std::collections::BTreeMap<String, String> = serde_json::from_str(include_str!(
-                "../../../conformance/native/page-effects/published.json"
+                "../tests/fixtures/native/page-effects/published.json"
             ))?;
             for (name, expected) in native {
                 let bytes = tokio::fs::read(static_dir.join(&name)).await?;

@@ -865,11 +865,23 @@ impl Cx {
     }
 
     /// The original page URL without its query string, e.g. `https://app.test/counter`.
+    ///
+    /// ```
+    /// # fn origin(cx: &oxwire::Cx) -> &str {
+    /// cx.page_url()
+    /// # }
+    /// ```
     pub fn page_url(&self) -> &str {
         &self.page_url
     }
 
     /// The web session of the current request, if one is active.
+    ///
+    /// ```
+    /// # fn example(cx: &oxwire::Cx) {
+    /// let has_session = cx.session().is_some();
+    /// # }
+    /// ```
     pub fn session(&self) -> Option<Session> {
         self.request.extension::<Session>().cloned()
     }

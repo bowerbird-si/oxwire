@@ -35,15 +35,42 @@ pub trait LegacyPolicy: Send + 'static {
 
     /// Apply a declared application cast to edited values before validation or
     /// saving them. The default keeps raw input, including numeric text.
+    ///
+    /// ```
+    /// use oxwire::{LegacyPolicy, LegacyRules, PathError, Rule};
+    /// use serde_json::Value;
+    /// struct EditTitle;
+    /// impl LegacyPolicy for EditTitle {
+    ///     fn rules() -> LegacyRules { LegacyRules::default().field("title", [Rule::required()]) }
+    ///     fn cast(path: &str, value: Value) -> Result<Value, PathError> {
+    ///         match (path, value) {
+    ///             ("title", Value::String(title)) => Ok(Value::String(title.trim().into())),
+    ///             (_, value) => Ok(value),
+    ///         }
+    ///     }
+    /// }
+    /// ```
     fn cast(_path: &str, value: Value) -> std::result::Result<Value, PathError> {
         Ok(value)
     }
 
     /// Build matching validation and disclosure rules, e.g. for `comments.*.body`.
+    ///
+    /// ```
+    /// use oxwire::{LegacyPolicy, LegacyRules, Rule};
+    /// struct EditTitle;
+    /// impl LegacyPolicy for EditTitle {
+    ///     fn rules() -> LegacyRules { LegacyRules::default().field("title", [Rule::required()]) }
+    /// }
+    /// ```
     fn rules() -> LegacyRules;
 }
 
 /// Rules for one explicitly opted-in legacy model.
+///
+/// ```
+/// let rules = oxwire::LegacyRules::default().field("title", [oxwire::Rule::required()]);
+/// ```
 #[derive(Default)]
 pub struct LegacyRules {
     paths: Vec<String>,
@@ -52,6 +79,10 @@ pub struct LegacyRules {
 
 impl LegacyRules {
     /// Share a field and declare its validation, e.g. `.field("title", [Rule::required()])`.
+    ///
+    /// ```
+    /// let rules = oxwire::LegacyRules::default().field("comments.*.body", [oxwire::Rule::required()]);
+    /// ```
     #[must_use]
     pub fn field<M>(mut self, path: impl Into<String>, rules: impl IntoRules<M>) -> Self {
         let path = path.into();
@@ -61,6 +92,10 @@ impl LegacyRules {
     }
 
     /// Build the framework validator for the same set of paths.
+    ///
+    /// ```
+    /// let validator = oxwire::LegacyRules::default().field("title", [oxwire::Rule::required()]).into_validator();
+    /// ```
     pub fn into_validator(self) -> Rules {
         self.rules
     }
@@ -79,6 +114,25 @@ impl LegacyRules {
 /// Setting properties on this wrapper only edits its projection. Validate
 /// and save those values explicitly in an action. Unlike a normal `Model<T>`,
 /// each listed attribute or relation leaf is visible to the browser.
+///
+/// ```
+/// # use oxwire::{LegacyModel, LegacyModels, LegacyPolicy, LegacyRules, Result, Rule, WireModel};
+/// # #[derive(serde::Serialize)]
+/// # struct Note { id: u64, title: &'static str }
+/// # impl WireModel for Note {
+/// #     type Key = u64;
+/// #     fn wire_key(&self) -> u64 { self.id }
+/// #     async fn load(_: u64) -> Result<Option<Self>> { Ok(None) }
+/// # }
+/// # struct EditTitle;
+/// # impl LegacyPolicy for EditTitle {
+/// #     fn rules() -> LegacyRules { LegacyRules::default().field("title", [Rule::required()]) }
+/// # }
+/// # let row = Note { id: 1, title: "Draft" };
+/// let note = LegacyModel::<_, EditTitle>::new(row)?;
+/// assert_eq!(note.attributes()["title"], "Draft");
+/// # Ok::<(), laravel::Error>(())
+/// ```
 pub struct LegacyModel<T: WireModel + Serialize, P: LegacyPolicy> {
     model: Model<T>,
     attributes: Value,
@@ -88,6 +142,25 @@ pub struct LegacyModel<T: WireModel + Serialize, P: LegacyPolicy> {
 
 impl<T: WireModel + Serialize, P: LegacyPolicy> LegacyModel<T, P> {
     /// Build the rule-filtered projection from a loaded database row.
+    ///
+    /// ```
+    /// # use oxwire::{LegacyModel, LegacyModels, LegacyPolicy, LegacyRules, Result, Rule, WireModel};
+    /// # #[derive(serde::Serialize)]
+    /// # struct Note { id: u64, title: &'static str }
+    /// # impl WireModel for Note {
+    /// #     type Key = u64;
+    /// #     fn wire_key(&self) -> u64 { self.id }
+    /// #     async fn load(_: u64) -> Result<Option<Self>> { Ok(None) }
+    /// # }
+    /// # struct EditTitle;
+    /// # impl LegacyPolicy for EditTitle {
+    /// #     fn rules() -> LegacyRules { LegacyRules::default().field("title", [Rule::required()]) }
+    /// # }
+    /// # let row = Note { id: 1, title: "Draft" };
+    /// let note = LegacyModel::<_, EditTitle>::new(row)?;
+    /// assert_eq!(note.attributes()["title"], "Draft");
+    /// # Ok::<(), laravel::Error>(())
+    /// ```
     pub fn new(row: T) -> Result<Self> {
         let raw = serde_json::to_value(&row).map_err(|error| laravel::Error::new(500, error))?;
         let attributes = project_new(&P::rules(), &raw);
@@ -147,6 +220,25 @@ impl<T: WireModel + Serialize, P: LegacyPolicy> LegacyModel<T, P> {
     }
 
     /// Read one explicitly cast edited attribute for application use.
+    ///
+    /// ```
+    /// # use oxwire::{LegacyModel, LegacyModels, LegacyPolicy, LegacyRules, Result, Rule, WireModel};
+    /// # #[derive(serde::Serialize)]
+    /// # struct Note { id: u64, title: &'static str }
+    /// # impl WireModel for Note {
+    /// #     type Key = u64;
+    /// #     fn wire_key(&self) -> u64 { self.id }
+    /// #     async fn load(_: u64) -> Result<Option<Self>> { Ok(None) }
+    /// # }
+    /// # struct EditTitle;
+    /// # impl LegacyPolicy for EditTitle {
+    /// #     fn rules() -> LegacyRules { LegacyRules::default().field("title", [Rule::required()]) }
+    /// # }
+    /// # let row = Note { id: 1, title: "Draft" };
+    /// let note = LegacyModel::<_, EditTitle>::new(row)?;
+    /// assert_eq!(note.cast("title").unwrap(), "Draft");
+    /// # Ok::<(), laravel::Error>(())
+    /// ```
     pub fn cast(&self, path: &str) -> std::result::Result<Value, PathError> {
         let path = crate::Path::parse(path)?;
         if !P::rules().allows(&path.segments().iter().map(|s| (*s).into()).collect::<Vec<_>>()) {
@@ -157,11 +249,49 @@ impl<T: WireModel + Serialize, P: LegacyPolicy> LegacyModel<T, P> {
     }
 
     /// Get the original database record, independent of the edited attributes.
+    ///
+    /// ```
+    /// # use oxwire::{LegacyModel, LegacyModels, LegacyPolicy, LegacyRules, Result, Rule, WireModel};
+    /// # #[derive(serde::Serialize)]
+    /// # struct Note { id: u64, title: &'static str }
+    /// # impl WireModel for Note {
+    /// #     type Key = u64;
+    /// #     fn wire_key(&self) -> u64 { self.id }
+    /// #     async fn load(_: u64) -> Result<Option<Self>> { Ok(None) }
+    /// # }
+    /// # struct EditTitle;
+    /// # impl LegacyPolicy for EditTitle {
+    /// #     fn rules() -> LegacyRules { LegacyRules::default().field("title", [Rule::required()]) }
+    /// # }
+    /// # let row = Note { id: 1, title: "Draft" };
+    /// let note = LegacyModel::<_, EditTitle>::new(row)?;
+    /// assert_eq!(note.record()?.id, 1);
+    /// # Ok::<(), laravel::Error>(())
+    /// ```
     pub fn record(&self) -> Result<&T> {
         self.model.get()
     }
 
     /// View the rule-filtered attributes and relations, including unsaved edits.
+    ///
+    /// ```
+    /// # use oxwire::{LegacyModel, LegacyModels, LegacyPolicy, LegacyRules, Result, Rule, WireModel};
+    /// # #[derive(serde::Serialize)]
+    /// # struct Note { id: u64, title: &'static str }
+    /// # impl WireModel for Note {
+    /// #     type Key = u64;
+    /// #     fn wire_key(&self) -> u64 { self.id }
+    /// #     async fn load(_: u64) -> Result<Option<Self>> { Ok(None) }
+    /// # }
+    /// # struct EditTitle;
+    /// # impl LegacyPolicy for EditTitle {
+    /// #     fn rules() -> LegacyRules { LegacyRules::default().field("title", [Rule::required()]) }
+    /// # }
+    /// # let row = Note { id: 1, title: "Draft" };
+    /// let note = LegacyModel::<_, EditTitle>::new(row)?;
+    /// assert!(note.attributes().get("id").is_none());
+    /// # Ok::<(), laravel::Error>(())
+    /// ```
     pub fn attributes(&self) -> &Value {
         &self.attributes
     }
@@ -325,6 +455,25 @@ impl<T: WireModel + Serialize, P: LegacyPolicy> Clone for LegacyModel<T, P> {
 
 /// A rule-filtered editable model collection. Identity and membership remain
 /// server-owned. Missing rows are dropped during hydration.
+///
+/// ```
+/// # use oxwire::{LegacyModel, LegacyModels, LegacyPolicy, LegacyRules, Result, Rule, WireModel};
+/// # #[derive(serde::Serialize)]
+/// # struct Note { id: u64, title: &'static str }
+/// # impl WireModel for Note {
+/// #     type Key = u64;
+/// #     fn wire_key(&self) -> u64 { self.id }
+/// #     async fn load(_: u64) -> Result<Option<Self>> { Ok(None) }
+/// # }
+/// # struct EditTitle;
+/// # impl LegacyPolicy for EditTitle {
+/// #     fn rules() -> LegacyRules { LegacyRules::default().field("title", [Rule::required()]) }
+/// # }
+/// # let row = Note { id: 1, title: "Draft" };
+/// let notes = LegacyModels::<_, EditTitle>::from_rows([row])?;
+/// assert!(notes.entries().get(0).is_some());
+/// # Ok::<(), laravel::Error>(())
+/// ```
 pub struct LegacyModels<T: WireModel + Serialize, P: LegacyPolicy> {
     rows: PhpArray<LegacyModel<T, P>>,
     filtered: Arc<OnceLock<PhpArray<LegacyModel<T, P>>>>,
@@ -332,6 +481,25 @@ pub struct LegacyModels<T: WireModel + Serialize, P: LegacyPolicy> {
 
 impl<T: WireModel + Serialize, P: LegacyPolicy> LegacyModels<T, P> {
     /// Construct a collection from loaded rows in key order.
+    ///
+    /// ```
+    /// # use oxwire::{LegacyModel, LegacyModels, LegacyPolicy, LegacyRules, Result, Rule, WireModel};
+    /// # #[derive(serde::Serialize)]
+    /// # struct Note { id: u64, title: &'static str }
+    /// # impl WireModel for Note {
+    /// #     type Key = u64;
+    /// #     fn wire_key(&self) -> u64 { self.id }
+    /// #     async fn load(_: u64) -> Result<Option<Self>> { Ok(None) }
+    /// # }
+    /// # struct EditTitle;
+    /// # impl LegacyPolicy for EditTitle {
+    /// #     fn rules() -> LegacyRules { LegacyRules::default().field("title", [Rule::required()]) }
+    /// # }
+    /// # let row = Note { id: 1, title: "Draft" };
+    /// let notes = LegacyModels::<_, EditTitle>::from_rows([row])?;
+    /// assert!(notes.entries().get(0).is_some());
+    /// # Ok::<(), laravel::Error>(())
+    /// ```
     pub fn from_rows(rows: impl IntoIterator<Item = T>) -> Result<Self> {
         let mut entries = PhpArray::default();
         for (index, row) in rows.into_iter().enumerate() {
@@ -345,6 +513,25 @@ impl<T: WireModel + Serialize, P: LegacyPolicy> LegacyModels<T, P> {
     }
 
     /// Borrow the filtered collection of model edits.
+    ///
+    /// ```
+    /// # use oxwire::{LegacyModel, LegacyModels, LegacyPolicy, LegacyRules, Result, Rule, WireModel};
+    /// # #[derive(serde::Serialize)]
+    /// # struct Note { id: u64, title: &'static str }
+    /// # impl WireModel for Note {
+    /// #     type Key = u64;
+    /// #     fn wire_key(&self) -> u64 { self.id }
+    /// #     async fn load(_: u64) -> Result<Option<Self>> { Ok(None) }
+    /// # }
+    /// # struct EditTitle;
+    /// # impl LegacyPolicy for EditTitle {
+    /// #     fn rules() -> LegacyRules { LegacyRules::default().field("title", [Rule::required()]) }
+    /// # }
+    /// # let row = Note { id: 1, title: "Draft" };
+    /// let notes = LegacyModels::<_, EditTitle>::from_rows([row])?;
+    /// assert!(notes.entries().get(0).is_some());
+    /// # Ok::<(), laravel::Error>(())
+    /// ```
     pub fn entries(&self) -> &PhpArray<LegacyModel<T, P>> {
         self.filtered.get().unwrap_or(&self.rows)
     }

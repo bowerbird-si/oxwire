@@ -267,45 +267,39 @@ fn request_shape_and_budgets_are_validated_across_the_whole_envelope() {
     ));
     for (limits, status) in [
         (
-            Limits {
-                max_body_bytes: Some(bytes.len() - 1),
-                ..Limits::default()
-            },
+            Limits::default().with(|limits| {
+                limits.max_body_bytes = Some(bytes.len() - 1);
+            }),
             413,
         ),
         (
-            Limits {
-                max_calls: Some(0),
-                ..Limits::default()
-            },
+            Limits::default().with(|limits| {
+                limits.max_calls = Some(0);
+            }),
             500,
         ),
         (
-            Limits {
-                max_components: Some(1),
-                ..Limits::default()
-            },
+            Limits::default().with(|limits| {
+                limits.max_components = Some(1);
+            }),
             500,
         ),
         (
-            Limits {
-                max_path_depth: Some(1),
-                ..Limits::default()
-            },
+            Limits::default().with(|limits| {
+                limits.max_path_depth = Some(1);
+            }),
             500,
         ),
         (
-            Limits {
-                max_string_bytes: 3,
-                ..Limits::default()
-            },
+            Limits::default().with(|limits| {
+                limits.max_string_bytes = 3;
+            }),
             413,
         ),
         (
-            Limits {
-                max_container_entries: 0,
-                ..Limits::default()
-            },
+            Limits::default().with(|limits| {
+                limits.max_container_entries = 0;
+            }),
             413,
         ),
     ] {
@@ -471,13 +465,12 @@ fn livewire_limits_can_be_disabled_independently() {
     let deep = ["field"; 11].join(".");
     let payload = json!({"snapshot":"unparsed", "updates": {deep: 1}, "calls": calls});
     let bytes = serde_json::to_vec(&json!({"components": [payload, payload]})).unwrap();
-    let mut limits = Limits {
-        max_body_bytes: None,
-        max_components: None,
-        max_calls: None,
-        max_path_depth: None,
-        ..Limits::default()
-    };
+    let mut limits = Limits::default().with(|limits| {
+        limits.max_body_bytes = None;
+        limits.max_components = None;
+        limits.max_calls = None;
+        limits.max_path_depth = None;
+    });
     assert_eq!(UpdateRequest::parse(&bytes, &limits).unwrap().components.len(), 2);
     limits.max_calls = Some(51);
     assert!(UpdateRequest::parse(&bytes, &limits).is_ok());
@@ -505,11 +498,10 @@ fn action_argument_keys_must_be_named_or_a_contiguous_list() {
 
 #[test]
 fn small_payload_budget_does_not_count_update_protocol_framing() {
-    let limits = oxwire_core::Limits {
-        max_body_bytes: None,
-        max_container_entries: 2,
-        ..Default::default()
-    };
+    let limits = oxwire_core::Limits::default().with(|limits| {
+        limits.max_body_bytes = None;
+        limits.max_container_entries = 2;
+    });
     let empty = br#"{"_token":"csrf","components":[{"snapshot":"opaque","updates":{},"calls":[]}]}"#;
     assert!(oxwire_core::UpdateRequest::parse(empty, &limits).is_ok());
     let payload = br#"{"components":[{"snapshot":"opaque","updates":{"x":[1,2,3]},"calls":[]}]}"#;
@@ -526,12 +518,11 @@ fn small_payload_budget_does_not_count_update_protocol_framing() {
 
 #[test]
 fn update_framing_has_a_hard_budget_without_the_raw_cap() {
-    let limits = Limits {
-        max_body_bytes: None,
-        max_components: None,
-        max_calls: None,
-        ..Limits::default()
-    };
+    let limits = Limits::default().with(|limits| {
+        limits.max_body_bytes = None;
+        limits.max_components = None;
+        limits.max_calls = None;
+    });
     let wide = format!(
         r#"{{"components":[{{"snapshot":"s","updates":{{}},"calls":[{{"method":"x","params":[],"metadata":{{"wide":[{}null]}}}}]}}]}}"#,
         "null,".repeat(65_536)
@@ -554,11 +545,10 @@ fn update_framing_has_a_hard_budget_without_the_raw_cap() {
 
 #[test]
 fn rejects_bad_payload_roots_before_reading_children() {
-    let limits = Limits {
-        max_body_bytes: None,
-        max_container_entries: 0,
-        ..Limits::default()
-    };
+    let limits = Limits::default().with(|limits| {
+        limits.max_body_bytes = None;
+        limits.max_container_entries = 0;
+    });
     let invalid = [
         br#"{"components":[{"snapshot":"s","updates":"ignored","calls":[]}]}"#.as_slice(),
         br#"{"components":[{"snapshot":"s","updates":[null],"calls":[]}]}"#,

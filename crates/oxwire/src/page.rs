@@ -250,6 +250,10 @@ enum PageLoad {
 }
 
 /// Options for a full-page component. Create them with [`page`].
+///
+/// ```
+/// let page = oxwire::page_named("pages::orders").layout("layouts.app").title("Orders");
+/// ```
 pub struct Page<T> {
     name: String,
     layout: Option<String>,
@@ -261,6 +265,10 @@ pub struct Page<T> {
 
 impl<T: 'static> Page<T> {
     /// Override the component's layout with a Blade view, e.g. `layouts.dashboard`.
+    ///
+    /// ```
+    /// let page = oxwire::page_named("pages::orders").layout("layouts.dashboard");
+    /// ```
     #[must_use]
     pub fn layout(mut self, layout: impl Into<String>) -> Self {
         self.layout = Some(layout.into());
@@ -268,6 +276,10 @@ impl<T: 'static> Page<T> {
     }
 
     /// Override the title, available as `title` in the layout.
+    ///
+    /// ```
+    /// let page = oxwire::page_named("pages::orders").title("Open orders");
+    /// ```
     #[must_use]
     pub fn title(mut self, title: impl Into<String>) -> Self {
         self.title = Some(title.into());
@@ -275,6 +287,10 @@ impl<T: 'static> Page<T> {
     }
 
     /// Place the component in a layout slot other than the default `slot`.
+    ///
+    /// ```
+    /// let page = oxwire::page_named("pages::orders").slot("dashboard_body");
+    /// ```
     #[must_use]
     pub fn slot(mut self, name: impl Into<String>) -> Self {
         self.slot = name.into();
@@ -282,6 +298,10 @@ impl<T: 'static> Page<T> {
     }
 
     /// Wait for the page placeholder to intersect the viewport before mounting.
+    ///
+    /// ```
+    /// let page = oxwire::page_named("pages::orders").lazy();
+    /// ```
     #[must_use]
     pub fn lazy(mut self) -> Self {
         self.load = PageLoad::Lazy;
@@ -289,6 +309,10 @@ impl<T: 'static> Page<T> {
     }
 
     /// Mount this page after the browser initializes its placeholder.
+    ///
+    /// ```
+    /// let page = oxwire::page_named("pages::orders").defer();
+    /// ```
     #[must_use]
     pub fn defer(mut self) -> Self {
         self.load = PageLoad::Defer;
@@ -299,6 +323,12 @@ impl<T: 'static> Page<T> {
     ///
     /// Mount receives same-named route parameters. Use `#[route_model]` on a
     /// mount parameter to resolve the named parameter with Laravel's model binder.
+    ///
+    /// ```
+    /// # fn routes(router: &mut laravel::routing::Router) {
+    /// router.get("/orders", oxwire::page_named("pages::orders").handler());
+    /// # }
+    /// ```
     pub fn handler<M: 'static>(
         self,
     ) -> impl laravel::routing::Handler<(M, Request)> + laravel::routing::RouteHandler<(Request,)>

@@ -171,6 +171,13 @@ impl OxwireServiceProvider {
 
     /// Add or replace replay middleware whose type occurs on the original
     /// route. Unregistered middleware is skipped, as in Livewire.
+    ///
+    /// ```
+    /// use oxwire::{OxwireServiceProvider, PersistentMiddleware};
+    /// let provider = OxwireServiceProvider::default().persistent_middleware([
+    ///     PersistentMiddleware::native(laravel::auth::Authenticate),
+    /// ]);
+    /// ```
     pub fn persistent_middleware(
         mut self,
         middleware: impl IntoIterator<Item = PersistentMiddleware>,
@@ -340,6 +347,13 @@ impl OxwireServiceProvider {
     /// Mirror a route's explicit binding setting. Without an override, only
     /// child parameters with a custom key (such as `{post:slug}`) are scoped.
     /// Use the same HTTP method, URI template and domain as the page route.
+    ///
+    /// ```
+    /// use oxwire::{BindingScope, OxwireServiceProvider};
+    /// let provider = OxwireServiceProvider::default().binding_scope(
+    ///     laravel::http::Method::GET, "/teams/{team}/posts/{post}", None, BindingScope::Scoped,
+    /// );
+    /// ```
     pub fn binding_scope(
         mut self,
         method: Method,

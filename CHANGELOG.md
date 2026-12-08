@@ -6,6 +6,16 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+- **Breaking:** Build `OxwireConfig`, `UploadConfig`, `MakeCommand` and
+  `MakeWith` from defaults and set the fields you need instead of writing
+  a struct literal. Use `Limits::default().with(...)` for protocol budgets,
+  `QueryBinding::new` for custom URL bindings, and `LegacyRelation::one`
+  or `LegacyRelation::many` for relation metadata. For example, replace
+  `OxwireConfig { csp: true, ..Default::default() }` with
+  `OxwireConfig::default().with(|config| config.csp = true)`.
+  Matches on `UploadRule` and the extensible config, stream, island, model
+  and test-helper enums now need a wildcard arm.
+
 - **Breaking:** Requires `oxblade` and `oxblade-laravel` 0.4 from crates.io.
   Update the Blade dependencies in your application's manifest to `"0.4"`.
 - **Breaking:** Blade now defaults to 1,073,741,824 work units per render.
@@ -17,9 +27,7 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   work ceiling separately.
 
 - **Breaking:** Component responses emit structural morph markers by default.
-  Set `inject_morph_markers: false` to opt out. Add
-  `inject_morph_markers: true` to exhaustive `OxwireConfig` literals to keep
-  the new default, or use `..Default::default()`.
+  Set `config.inject_morph_markers = false` to opt out. The default is on.
 - **Breaking:** Component and island views expose forwarded scalar HTML
   attributes through the native `attributes` bag. Use
   `attributes.wire('model')` to inspect a directive. Rendering the directive
@@ -46,25 +54,25 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   replace the old per-mount concurrency and discovery budget settings.
   Replace `#[tokio::test]` and `#[laravel::test]` with plain `#[test]`
   and wrap the test body in `oxwire::test::run`.
-- **Breaking:** Exhaustive `OxwireConfig` literals must set `script_uri: None`
-  and `script_tag_attributes: Default::default()` for the default asset behavior,
-  or use `..Default::default()`.
-
+- Set `config.script_uri` to serve the script at a custom path. Leave it
+  unchanged for the bundled route.
 - **Breaking:** `oxwire:make` defaults to a single-file Blade component.
   Use `--class --test` to scaffold compiled Rust behavior and a Cargo test.
-  Generated class views now default to `resources/views/livewire`. Use
-  `..Default::default()` for the new fields in exhaustive config literals.
+  Generated class views now default to `resources/views/livewire`.
 
 - **Breaking:** Pass a `DeferredRuleKind` after the message name in manual
   `field_with_paths` declarations. Derived rules need no change.
 
-- Evaluated mount maps and attribute spreads accept declared props only.
+- **Breaking:** Evaluated mount maps and attribute spreads accept declared props only.
   Move forwarded HTML attributes, keys and mount directives onto the
-  component tag. Existing signed snapshots expire so they cannot replay
-  attributes admitted by the previous policy.
+  component tag. Existing signed snapshots expire with HTTP 419 so they
+  cannot replay attributes admitted by the previous policy. Reload open
+  pages after deploying to mount fresh components.
 
-- Blade template authoring limits now log and return 500. Request budget
-  limits still return 413.
+- **Breaking:** Blade template authoring limits now log and return HTTP 500.
+  Update assertions and monitoring that treated all Blade limit failures as
+  HTTP 413. Exhausting a request budget still returns HTTP 413 before the
+  response is committed.
 
 ### Added
 
@@ -189,8 +197,8 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 - **Breaking:** Blade limits now span the entire update bundle instead of resetting
   for each root. Before the response is committed, Blade limit errors return 413
   where they previously returned 500.
-- **Breaking:** Exhaustive `OxwireConfig` struct literals must supply `pagination_theme`.
-  Add `pagination_theme: PaginationTheme::Tailwind` or use `..Default::default()`.
+- The default pagination theme is `PaginationTheme::Tailwind`. Set
+  `config.pagination_theme` to choose another theme.
 - With cleanup enabled, successful local upload finalization opportunistically
   sweeps expired files and their metadata. The console cleanup command remains available.
 - End failed, already-committed streams cleanly without a final update, preserving

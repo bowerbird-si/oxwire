@@ -11,7 +11,7 @@ is in [`threat-model.md`](threat-model.md) and the open choices are decided in [
 - [Decisions at a glance](#decisions-at-a-glance)
 - [What Rust adds over Livewire](#what-rust-adds-over-livewire)
 - [Borrowed behaviour: the Livewire 4 protocol](#borrowed-behaviour-the-livewire-4-protocol)
-- [Parity: what "drop-in" means](#parity-what-drop-in-means)
+- [Parity and release scope](#parity-and-release-scope)
 - [Public API](#public-api)
 - [Configuration](#configuration)
 - [Behaviour at the edges](#behaviour-at-the-edges)
@@ -40,10 +40,10 @@ app.
 - Rust developers who want server-driven interactivity without writing a JavaScript front end.
 - Authors of UI kits built on Livewire, whose CSS and Alpine code carry over unchanged.
 
-**What v0.1 is.** A drop-in replacement for Livewire 4, written as idiomatic Rust rather than ported line by
-line ([decision 0009](decisions/0009-full-parity-idiomatic-rust.md)). Every Livewire 4 feature is in v0.1, and
-everything a user or the browser can observe behaves as in Livewire 4.4.11. [Parity](#parity-what-drop-in-means)
-defines that and how each feature is proven.
+**What v0.1 is.** An alpha implementation of Livewire 4.4.11's server protocol
+in idiomatic Rust. The pinned Livewire client runs unchanged. Only the flows
+identified in the [parity ledger](parity.md) have the evidence cited there.
+It is not a drop-in replacement.
 
 **What it does not do.**
 
@@ -61,16 +61,16 @@ defines that and how each feature is proven.
 | --- | --- |
 | Client | Livewire's prebuilt `livewire.min.js` and `livewire.csp.min.js`, byte for byte, from tag v4.4.11 (commit `53f6c77`, 1 December 2026). No WASM, no fork ([0002](decisions/0002-livewire-js-unchanged.md), [0003](decisions/0003-pin-livewire-4-4-11.md)). |
 | Protocol | Livewire 4's envelope, snapshot, memo, effects, markers and status codes. Oxwire's own checksum, which the client never reads. |
-| State | A plain Rust struct with serde. Types come from the struct, never from the wire. Containers go out in the `[value, {"s":"arr"}]` shape the client expects, with constant meta that Oxwire never reads ([0004](decisions/0004-transport-encoding.md)). |
+| State | A plain Rust struct with serde. Declared types select the codec. Containers and supported domain values use the tuple shapes the client expects ([0004](decisions/0004-transport-encoding.md), [0013](decisions/0013-php-value-types-in-rust.md)). |
 | Updates | A derive generates a typed setter and a write policy per field path. After batch structural validation, each write checks the live path and protected descendants before its own updating hook. |
 | Actions | A compile-time table of the `pub` methods in `#[oxwire::actions]`. Nothing else is callable. |
 | Signing | HMAC-SHA256 over the exact snapshot bytes ([0005](decisions/0005-byte-exact-snapshot-mac.md)), with keys derived from `APP_KEY` by HKDF, one label per purpose. Previous keys accepted, constant-time compare, failures rate-limited. |
 | Binding | Session binding is opt-in (`session`, `strict`) and off by default, for parity ([0006](decisions/0006-session-binding-opt-in.md)). |
 | Authorization on updates | Persistent middleware re-runs the listed policies on the original route on updates, as in Livewire, through executable route matching ([0007](decisions/0007-persistent-middleware-route-matching.md)). Component guards are an optional extra. |
-| Templates | oxblade. `<oxwire:counter :count="5" />` and `@oxwire('counter', {count: 5})`. Morph markers from an oxblade compile hook. Child mounts use a two-pass render ([0008](decisions/0008-two-pass-render.md)). |
+| Templates | oxblade. `<oxwire:counter :count="5" />` and `@oxwire('counter', {count: 5})`. Morph markers from an oxblade compile hook. Child mounts run inline ([0011](decisions/0011-laravel-stack-order.md)). |
 | Crates | `oxwire` (the Laravel for Rust adapter), `oxwire-core` (protocol, signing, paths; framework-free), `oxwire-macros`. One repository, lockstep versions. |
 | Drift | A differential suite drives the pinned JavaScript against a pinned Laravel 13 and Livewire 4.4.11 app and against Oxwire, with the same user interactions, and compares requests, HTML, snapshots, effects and status codes. A browser suite runs on every pull request. |
-| Scope | v0.1 is full Livewire 4 parity: every row of the parity matrix, each proven by a differential case. |
+| Scope | v0.1 ships documented and tested flows. Partial groups and intentional differences are not claims of parity. |
 
 ## What Rust adds over Livewire
 
@@ -79,8 +79,9 @@ are design expectations until `kit bench` measures them; the README makes no spe
 
 **Safety by construction**
 
-- **No wire-selected hydration.** Snapshots carry no class names. Types come from the struct, so the class of
-  bug behind CVE-2025-54068 can't occur, even with a leaked `APP_KEY` ([threat model](threat-model.md#the-cve-2025-54068-lesson)).
+- **No wire-selected hydration.** Static PHP-compatible labels can appear in tuple metadata, but never
+  select a class or codec. The Rust type declares what can be reconstructed
+  ([threat model](threat-model.md#the-cve-2025-54068-lesson)).
 - **Only declared actions are callable.** Each component has a compile-time action table. In Livewire every
   public method is an endpoint, including a forgotten helper.
 - **Locked fields at any depth** (`form.owner_id`, `items[n].price`). Livewire's `#[Locked]` only works on
@@ -91,25 +92,12 @@ are design expectations until `kit bench` measures them; the README makes no spe
 
 - **Typed state.** Renaming a field, changing its type or adding an enum variant is checked by the compiler.
   Enums with data are allowed; Livewire only supports backed enums.
-- **The `wire:` lint (v0.1).** Oxwire exports each component's action names, listener names and writable paths
-  to oxblade's `blade:check`, building on
-  [bowerbird-si/oxblade#40](https://github.com/bowerbird-si/oxblade/issues/40). The check then reports, before
-  deploy:
-  - `wire:click="incremnt"` (no such action);
-  - `wire:model="form.titel"` (no such path);
-  - `wire:model` on a locked or model field;
-  - `$wire.$set` on an unknown path;
-  - props that a component's `mount` doesn't take;
-  - `{{ }}` inside `wire:` and `x-` attribute values (the [escaping trap](#templates-and-directives)).
-
-  Livewire can't check any of these, because PHP has no static view of a component.
-
 **Runtime**
 
 - **No per-request framework boot.** PHP rebuilds the app on every request unless it runs Octane. Reading state
   is serde decoding, not reflection.
-- **Concurrency inside one request.** Child mounts run in parallel, models load in batches, and independent
-  components in a bundled request can be processed at the same time. Livewire does all of it one after another.
+- **Native render order.** A child mounts where Blade reaches its tag. Siblings run
+  in template order. Model fields can load in batches.
 - **Native async streaming.** Livewire's `stream()` flushes output buffers and doesn't work under Octane. In
   Oxwire it is an ordinary async response.
 - **Lower memory per connection**, which matters for polling and `wire:model.live` traffic.
@@ -251,25 +239,21 @@ whose second element is an object with an own `s` key is taken for a tuple, and 
 (`js/utils.js:402-424`, `js/component.js:29-39`, confirmed in the minified bundle). So plain JSON isn't safe: a
 user's `vec![x, None]` would break the page ([decision 0004](decisions/0004-transport-encoding.md)).
 
-Oxwire's transport encoding therefore mirrors PHP's shape, generated purely by the server:
+Oxwire generates the transport shape on the server from declared Rust types.
+Ordinary nested containers use `[value, {"s":"arr"}]`. Supported domain
+values use their corresponding client tuples. Backed enums, dates, ordered
+arrays, collections, forms, and custom typed codecs are covered by the
+[native value tests](../crates/oxwire/tests/value_codecs.rs) and
+[domain tests](../crates/oxwire/tests/domain_codecs.rs).
 
-- Every array and every object below the top level of `data` is emitted as `[value, {"s":"arr"}]`, which the
-  client unwraps exactly as it unwraps PHP's.
-- The meta is a constant. It never carries a type or a class, and Oxwire never reads it to decide how to decode
-  anything: the verified snapshot is decoded against the Rust struct, which expects the wrapping at every
-  container.
-- Leaves are plain JSON: strings, numbers, booleans and null. Dates are ISO 8601 strings; enums are their serde
-  form.
-- Integers outside JavaScript's safe range (±(2⁵³ − 1)) are a dehydrate error naming the field, unless the field is
-  marked `#[wire(as_string)]`.
-
-Two field kinds follow PHP's client-visible semantics:
-
-- A **model** field is `[null, {"s":"mdl","key":12}]`, so `$wire.post` is `null` as in Livewire, and the key
-  lives in the signed meta. This is the one meta value Oxwire reads, only from the verified snapshot, and only
-  decoded as that field's key type.
-- An **upload** field is an opaque handle string in Oxwire's own format ([threat model](threat-model.md#uploads)).
-  The client never parses PHP's `livewire-file:` prefix; it only forwards `paths` and `tmpFilenames`.
+- Snapshot hydration checks the verified tuple against the declared type.
+  Labels in metadata cannot select a PHP class or arbitrary Rust codec.
+  Browser writes are plain JSON and use the generated path policy.
+- Integers outside JavaScript's safe range (±(2⁵³ − 1)) fail dehydration unless
+  the field opts into `#[wire(as_string)]`.
+- Model properties carry signed identity metadata and project as `null` to
+  the client. Upload properties use authenticated handles. Neither is
+  directly writable by the browser.
 
 ### Signing
 
@@ -458,46 +442,21 @@ If every change is additive and the suites pass, it ships as an Oxwire patch rel
 Oxwire minor (breaking under the 0.x rule) with its own study. The kit's central daily run reports a new 4.x
 tag; there is no per-repository schedule.
 
-## Parity: what "drop-in" means
+## Parity and release scope
 
-**Definition.** For a Livewire 4.4.11 app moved to Oxwire (PHP classes rewritten as Rust components, Blade views
-migrated with oxblade's tool), the following hold:
+The [parity ledger](parity.md) is the implementation inventory. It links each
+group to differential cases, native PHP recordings, or Rust tests, and names
+what is missing from each partial group. Browser comparisons use both pinned
+bundles and compare the documented projection of requests, HTML, snapshots,
+effects, and status codes. See [how traces are compared](../conformance/README.md)
+for values normalized out of the comparison.
 
-1. The pinned JavaScript sees the same protocol.
-2. The page renders the same HTML.
-3. Every `wire:` attribute, `$wire` call, JavaScript hook and event behaves the same.
-4. Every server feature has a Rust equivalent with the same semantics.
-5. Error and status behaviour matches under production error handling.
-
-What differs is the server-side spelling: Rust types, attributes and a context parameter instead of PHP classes,
-magic method names and the container ([decision 0009](decisions/0009-full-parity-idiomatic-rust.md)).
-
-**The matrix** lives in `design/parity.md`, generated from the feature inventory of the protocol study, like
-oxblade's Blade parity table. Each row names the Livewire feature, the Oxwire spelling and the differential case
-ids that prove it. A row is done only when its cases pass against both backends. v0.1 ships when every row is
-done. The matrix has no "not applicable" rows.
-
-| Area | Livewire 4 features (all in v0.1) |
-| --- | --- |
-| Components | Class components; single- and multi-file components, with component-local `<script>` and `<style>` served as modules (`scriptModule`, `styleModule`, `globalStyleModule`); `render()` and inline templates, `with()`; placeholders; dynamic and recursive components; registration, namespaces and locations; the `oxwire:make`, `oxwire:form`, `oxwire:layout`, `oxwire:stubs` and `oxwire:convert` console commands |
-| Properties | Public state and all value kinds (scalars, enums, dates, collections, nested structs, forms, `Wireable`-style custom types through a `Synth`-like trait); nested paths and bracket notation; `__rm__`; type coercions; `fill`, `reset`, `reset_except`, `pull`, `only`, `except`, `all` |
-| Attributes | `#[Locked]`, `#[Computed]` (lazy, `persist`, `cache`, `unset`), `#[Url]` (`as`, `history`, `keep`, `except`, nullable), `#[Session]`, `#[Reactive]`, `#[Modelable]`, `#[Validate]`, `#[Renderless]`, `#[Async]`, `#[Js]`, `#[Json]`, `#[Isolate]`, `#[Lazy]`, `#[Defer]`, `#[Title]`, `#[Layout]`, `#[On]`, `#[Authorize]`, `#[Transition]` |
-| Actions | Positional and named params, injection, return values, magic actions (`$refresh`, `$set`, `$toggle`, `$commit`, `$sync`, `$parent`, `$dispatch*`), `skip_render`, `$this->js()`, the exception hook, lifecycle names blocked |
-| Lifecycle | `boot`, `booted`, `mount`, `hydrate`, `hydrate<Prop>`, `updating`, `updated` (and per path), `rendering`, `rendered`, `dehydrate`, `dehydrate<Prop>`, `exception`; trait-style hooks as composable `Hooks` impls; custom attributes as Oxwire `Feature`s |
-| Validation | Rules on fields and forms, `validate`, `validate_only`, live validation, messages, attribute names, `add_error`, `reset_validation`, the error bag in views and `$wire.$errors`; form objects |
-| Events | `dispatch` with `to`, `self`, `ref`, `el`; `#[On]` with dynamic names; `getListeners`; Echo channel names (`echo:`, `echo-private:`, `echo-presence:`); `@event` on child tags |
-| Nesting | Props, keys, stubs, reactive props and `skip`, modelable, slots, attribute forwarding, `wire:ref`, parent access |
-| Loading | `lazy`, `lazy="on-load"`, `defer`, `.bundle`, isolation, page-route `lazy()` and `defer()`, placeholders; islands with `lazy`, `defer`, `always`, `skip`, `with`, append and prepend, nested islands, island polling |
-| Pages | Full-page components on routes, layouts and titles, layout slots, route model binding into `mount`, `redirect` to a component |
-| Navigation | `wire:navigate`, `@persist`, `data-navigate-once` and `-track`, `redirectUsingNavigate`, progress bar settings |
-| Data | Models and model collections as fields (key only; `$wire` sees `null`), `WireModel` for custom stores; legacy model binding (opt-in, as Livewire's `legacy_model_binding`) |
-| Pagination | Length-aware, simple and cursor; several paginators; `#[Url]` page; Tailwind and Bootstrap views; a `WithoutUrlPagination` equivalent; page hooks |
-| Files | Uploads (single, multiple, local and S3 direct), previews, removal, cancellation events, rules, cleanup; downloads, including streamed downloads |
-| Streaming | `stream()` to `wire:stream` targets by name, element and ref; `replace`; island streams |
-| Assets | `@oxwireStyles`, `@oxwireScripts`, `@oxwireScriptConfig`, auto-injection, `@script`, `@assets`, `@this`, `@entangle`, `@teleport`, the CSP build and nonces, `data-no-progress-bar` |
-| Request context | Persistent middleware and `persistent_middleware([..])`, a custom update route and middleware, the locale in the memo, back-button cache headers, release tokens, payload limits with Livewire's defaults |
-| Testing | `oxwire::test` with every `Livewire::test` helper and assertion (see [testing](#testing)), plus `acting_as`, `with_query_params`, `with_cookies`, `with_headers`, `without_lazy_loading` |
-| Configuration | Every `config/livewire.php` key with a meaning on the server, under `oxwire.*`, with the same defaults |
+[Decision 0009](decisions/0009-full-parity-idiomatic-rust.md) records the long-term
+goal of matching observable Livewire behavior. For 0.1, the release scope is
+the documented subset. An implemented group means the named Rust flows exist
+with the evidence listed, not that every Livewire variant matches. Partial
+groups may ship when their limits and workarounds are explicit in the
+[migration guide](../docs/migrating-from-livewire.md#partial-support-in-01).
 
 ## Public API
 
@@ -712,8 +671,9 @@ consolidated update when keys, size or order change, so whole-value writes are n
 - Indices: writing at `len` appends; writing past `len` is refused. Map keys may be inserted. `null` sets an
   `Option` to `None`, and anything else decodes into `Some`.
 
-Decoding the **verified** snapshot is a separate, trusted path: a plain `Deserialize` of the whole struct. It is
-never used for browser input.
+Decoding the **verified** snapshot is a separate path. The decoder unwraps
+the signed tuples using the declared representation before constructing the
+Rust state. It is never used for unsigned browser writes.
 
 ```php
 #[Computed] public function total() { return $this->items->sum('price'); }
@@ -1143,8 +1103,7 @@ Oxwire doesn't accept the `livewire:` tag itself: the name belongs to Livewire.
 **The escaping trap**, documented prominently (it exists in Livewire too). `{{ }}` HTML-escapes, but a
 `wire:click` value is JavaScript. `wire:click="select('{{ name }}')"` is an injection when `name` holds
 `'); alert(1); ('`: the browser decodes `&#039;` back to `'` before Alpine evaluates it. The docs teach
-`wire:click="select(@js(name))"` or passing ids, and `blade:check` gets a lint for `{{ }}` inside `wire:` and
-`x-` attribute values.
+`wire:click="select(@js(name))"` or passing ids.
 
 ### Component guards
 
@@ -1207,7 +1166,7 @@ Every `config/livewire.php` key with a meaning on the server is available under 
 | `oxwire.inject_assets` | bool | `true` | Auto-injection of styles and scripts. |
 | `oxwire.navigate.show_progress_bar` | bool | `true` | |
 | `oxwire.navigate.progress_bar_color` | string | `"#2299dd"` | |
-| Livewire `inject_morph_markers` | — | — | Use explicit markers with the current Oxblade compiler. |
+| `oxwire.inject_morph_markers` | bool | `true` | Apply structural markers to Oxwire component views. |
 | Livewire `smart_wire_keys` | — | — | Use explicit keys for dynamic loops. |
 | `oxwire.pagination_theme` | string | `"tailwind"` | `"tailwind"` or `"bootstrap"`. |
 | `oxwire.release` | string | `"a"` | Livewire's `release_token`. Part of `memo.release`. |
@@ -1219,11 +1178,11 @@ Every `config/livewire.php` key with a meaning on the server is available under 
 | `oxwire.bind` | `"off"`, `"session"` or `"strict"` | `"off"` | Oxwire only. [Decision 0006](decisions/0006-session-binding-opt-in.md). |
 | `oxwire.download.max_bytes` | bytes | 10 MB | Oxwire only. |
 
-Oxwire also caps the length of each string and array in an update value, and, for the two-pass render, the
-number of children, the nesting depth, the concurrent mounts and the output bytes of one request. Each of these
-is configurable. Their defaults are set during implementation and recorded here; they stay above what any
-request within Livewire's payload limits needs. The initial limits are 200 mounts,
-10 nested levels, eight simultaneous mount invocations and 8 MiB of rendered output per request.
+Oxwire also caps string and array lengths in update values. An admitted render
+shares request-wide limits for child mounts, nesting, Blade iterations,
+collection expansions, and output. See [configuration](../docs/configuration.md)
+for defaults. Render admission limits concurrent page renders or update
+bundles, not sibling mounts inside one render.
 
 ## Behaviour at the edges
 
@@ -1234,6 +1193,8 @@ request within Livewire's payload limits needs. The initial limits are 200 mount
 | Missing `X-Livewire` header or wrong content type | 404 | as Livewire |
 | Malformed envelope, or `params` neither a list nor a string-keyed object | 404 | |
 | Body over `payload.max_size`, too many components or calls, a path too deep, an update value over its caps | 413 | |
+| Blade request budget or engine work limit exhausted before commitment | 413 | A committed stream ends without a final update |
+| Invalid template or template authoring limit exceeded | 500 | Logged as an application render error |
 | Too many MAC failures from one IP | 429 | checked before any MAC work |
 | Bad CSRF token | 419 | the framework's `PreventRequestForgery` |
 | Bad MAC, release mismatch, binding mismatch, unknown component | 419 | "page expired" |
@@ -1274,7 +1235,7 @@ the optional app-wide and component guards → child and parent descriptors (419
   limit bounds nesting inside values; per-string and per-array caps bound update values.
 - Integers outside ±(2⁵³ − 1) fail at dehydrate unless the field is `#[wire(as_string)]`.
 - Downloads are capped at `oxwire.download.max_bytes`.
-- The two-pass render has request-wide caps on child count, nesting depth, concurrent mounts and output bytes.
+- An admitted render shares request-wide caps on mount count, nesting depth and output bytes.
 
 ### Empty input
 
@@ -1307,59 +1268,25 @@ One repository, `bowerbird-si/oxwire`, kind `original`, `security_sensitive = tr
 
 ### oxblade integration
 
-What Oxwire needs from oxblade, against what oxblade 0.3.0 has:
+Oxwire registers its tag namespace and directive handlers with oxblade 0.4.
+The compiler applies structural morph markers to eligible component templates.
+The definitive single-root check runs on rendered HTML, including in
+production. The integration does not statically check component actions
+or model paths ([follow-up #83](https://github.com/bowerbird-si/oxwire/issues/83)).
 
-| Need | oxblade 0.3.0 | Change needed | For |
-| --- | --- | --- | --- |
-| `<oxwire:name …/>` tags | `tag_namespace("oxwire", "oxwire")` maps both tag spellings to the same prefix handler | none | — |
-| The handler records a mount and writes a placeholder | `component_prefix` with `PrefixComponentRender::Direct` and `Output::raw` does this; its callback gets the evaluated props, the attribute bag and the rendered slots | nothing | — |
-| Component views rendered with the component's own data | Oxwire renders them itself through the engine after the async phase | `PrefixComponentRender::ViewWith(name, data)` would allow a synchronous fast path for children without `mount` (additive; the enum is `non_exhaustive`) | later |
-| Block directives whose body Oxwire wraps | `block_directive_fn` captures the rendered body for `@script` and `@assets` and `DirectiveContext::site()` gives them stable default keys | none | v0.1 |
-| Request facts in the handler (session, errors, user, locale) | `DirectiveContext::request()` and `ComponentContext::request()` | none | — |
-| Per-render state for the handler (the child collector) | none | a `RequestContext` extensions slot, or a Tokio task-local set by Oxwire's middleware and visible during the render | v0.1 |
-| Root attributes and a single-root check | none | a static single-root lint for `blade:check`. The definitive check runs on the rendered HTML in Oxwire, which also splices the attributes into the first tag | lint later |
-| Morph markers | none | `EnvironmentBuilder::block_markers(open, close)`, inserting static text around conditional, loop, `while` and `switch` nodes, and an end marker before `@break` and `@continue` that is emitted only when that exit runs. Never inside a tag's attributes or a `<script>` or `<style>` body, and only while rendering an Oxwire component (Livewire's rules, `SupportMorphAwareBladeCompilation.php:167-246`). Part of the compile cache key | v0.1 |
-| Child `@push` / `@prepend` into layout stacks and shared `@once` keys | Shared `RenderState` during the final initial page render | See [decision 0011](decisions/0011-laravel-stack-order.md) | v0.1 |
-| `blade:check` knows package registrations | — | [bowerbird-si/oxblade#40](https://github.com/bowerbird-si/oxblade/issues/40) | v0.1 (the `wire:` lint) |
-| Island fragments rendered independently | `region_fn`, labeled arguments, lazy blocks and early region completion in oxblade 0.3.2 | render a trusted `RegionSelection` through the registered Laravel engine with an explicit request | v0.1 |
-| Lazy computed values and methods from the view | class components have `#[expose]`; no public way for a package to hand the renderer an object with callable methods | a public object bridge for package values, with method calls | v0.1 |
+**Async mounts inside a synchronous render.** One render admission permit
+covers the entire page or update bundle. The request task enters
+`block_in_place`. At each component tag, the handler either emits a retained
+child stub or mounts a new child inline. It drives async lifecycle steps
+through the runtime handle and shares Blade's `RenderState` for the nested
+render. The child finishes before the parent resumes. See
+[decision 0011](decisions/0011-laravel-stack-order.md).
 
-**Async mounts inside a synchronous render** ([decision 0008](decisions/0008-two-pass-render.md)). oxblade
-renders synchronously by design, but a child's `mount` may hit the database. Oxwire renders in two passes, with
-the API oxblade has today:
-
-1. The prefix handler mounts nothing. It records an owned `(name, props, key, slot HTML)` in a per-render
-   collector, writes a placeholder comment carrying a per-request random nonce and a unique id with
-   `Output::raw`, and returns `PrefixComponentRender::Direct`.
-2. After the render, Oxwire mounts the recorded children (concurrently, bounded), renders them and splices them
-   in, recursing for grandchildren.
-
-Details:
-
-- Slots render before the parent's callback, so a tag inside a slot is recorded first and replaced inside the
-  slot HTML; the splice handles that order.
-- Each placeholder is consumed exactly once. Anything else that looks like a placeholder is left alone, so user
-  content can't forge one.
-- Children already known to the parent never reach the collector: the handler emits their stub directly.
-- Nothing borrowed from a render crosses an `.await` (oxblade's budget holds an `Rc`, and slots borrow the
-  render context). Only owned inputs go into the async phase.
-- A nonce authenticates a placeholder but doesn't bound fan-out, and the adapter gives each render a fresh
-  output budget. So Oxwire enforces request-wide caps on child count, nesting depth, concurrent mounts and total
-  output bytes.
-- `@script` and `@assets` evaluate at each visited site. Script delivery is last capture per
-  component and site, and asset delivery is first claim per request, in component dehydrate
-  order followed by ordinary view assets.
-
-For initial pages, the splice is discovery only when the controller returns `oxwire::view()` or uses
-an Oxwire full-page route. The final body uses the prepared tree and shared render state as described in
-[decision 0011](decisions/0011-laravel-stack-order.md). The async phase runs in Oxwire's
-middleware, appended to the `web` group so that it runs inside `StartSession`. Mounts that write the session
-(the binding secret, flash data) finish before the session is saved. The same middleware does asset
-auto-injection.
-
-**Performance.** oxblade's adapter re-runs every `prepare_source` and precompiler on every render (only the
-final compile is cached), and template-defined directives aren't cached at all. So Oxwire registers only
-`directive_fn` directives and compile-time hooks, never a text precompiler.
+`@script` and `@assets` evaluate at each visited site. Script delivery is last
+capture per component and site, and asset delivery is first claim per request,
+in component dehydrate order followed by ordinary view assets. On initial
+pages, the middleware inside `StartSession` handles rendering and asset
+injection. Mounts that write the session finish before it is saved.
 
 ### Framework integration
 
@@ -1399,8 +1326,8 @@ final compile is cached), and template-defined directives aren't cached at all. 
 - **Serving.** Through the framework's asset route, `app.routing().assets("oxwire", embed!("assets/livewire"))`,
   at `/vendor/oxwire/livewire.min.js?id=<hash>`. The framework picks the bytes by path and computes the `id`
   hash itself (`url::vendor_asset`). A matching `id` gets `Cache-Control: public, max-age=31536000, immutable`,
-  and every response gets an `ETag` and answers 304 when it matches. An app can override the file in
-  `public/vendor/oxwire/`.
+  and every response gets an `ETag` and answers 304 when it matches. Files published
+  to `public/vendor/oxwire/` do not override the embedded bundle response.
 - **The CSP build.** `oxwire.csp = true` points the script tag at the other file,
   `/vendor/oxwire/livewire.csp.min.js?id=<its hash>`. A query suffix can't select different bytes, so it is a
   separate path.
@@ -1425,7 +1352,7 @@ compiles in CI, as a doc test or in `examples/`.
 
 **Demo** (`examples/demo`): a counter, a todo list with validation, a searchable paginated contacts table with
 URL state, an avatar upload with a preview, a lazy dashboard tile, two components talking through events, and a
-streaming "typing" response. The browser suite runs against this app.
+streaming "typing" response. CI checks the demo in-process. The browser suite uses the adapter’s counter/conformance app.
 
 ## Build order
 
@@ -1434,8 +1361,7 @@ Each milestone's exit criterion includes its security cases.
 1. **Groundwork.** The oxblade extension points above, documented in oxblade's spec with tests. Executable route
    matching passes five cases: a policy added after mount, a route that rematches differently, a record whose
    ownership changed, middleware that redirects, and a bundled request whose components come from different
-   original routes. The two-pass render, the task-local collector, the middleware inside `StartSession` and the
-   raw-body read are prototyped. A cached computed value is read from a synchronous view. Streamed-session
+   original routes. The inline renderer, middleware inside `StartSession`, and raw-body read are exercised. A cached computed value is read from a synchronous view. Streamed-session
    persistence is settled per session driver.
 2. **Protocol core.** `oxwire-core` (transport encoding, byte-exact signing, binding, the `Wire` derive with
    write policies, limits, root splice), the update endpoint, mount and render, persistent middleware, assets
@@ -1448,14 +1374,13 @@ Each milestone's exit criterion includes its security cases.
    validation and forms, events, redirects, `js` and `xjs`, `#[json]`, `#[async_action]`, isolation,
    `#[authorize]`, transitions, `@script`, `@assets`, `@teleport`, `@persist`, pages, layouts and titles, and
    `oxwire::test` with the full assertion set.
-4. **Composition and data.** Nested children with signed descriptors and stubs, the two-pass async mount with
-   request-wide caps, reactive and modelable, slots, attribute forwarding, `@event` on tags, `wire:ref`, dynamic
+4. **Composition and data.** Nested children with signed descriptors and stubs, inline async mounts with request-wide caps, reactive and modelable, slots, attribute forwarding, `@event` on tags, `wire:ref`, dynamic
    and recursive components, lazy, defer and bundles, islands, `Model` and `Models`, legacy model binding, and
    pagination.
 5. **Files, streams and modules.** Uploads (local and S3 direct, including a real S3-compatible PUT and
    finalize), previews, cleanup, downloads, streaming, component script and style modules, and the console
    commands.
-6. **Parity sweep and release.** Every parity row done, the threat model final, a fuzzing campaign, the docs
+6. **Parity sweep and release.** The parity ledger and migration guide reconciled for the shipped scope, the threat model final, a fuzzing campaign, the docs
    and the migration guide, the README, and an independent `review-port` audit and security review.
 
 ## Framework gaps

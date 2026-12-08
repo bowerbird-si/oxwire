@@ -154,11 +154,21 @@ pub struct WireString(String);
 
 impl WireString {
     /// Borrow the underlying string.
+    ///
+    /// ```
+    /// let name = oxwire_core::WireString::from("Orchard");
+    /// assert_eq!(name.as_str(), "Orchard");
+    /// ```
     pub fn as_str(&self) -> &str {
         &self.0
     }
 
     /// Take ownership of the underlying string.
+    ///
+    /// ```
+    /// let name = oxwire_core::WireString::from("Orchard");
+    /// assert_eq!(name.into_string(), "Orchard");
+    /// ```
     pub fn into_string(self) -> String {
         self.0
     }
@@ -191,6 +201,12 @@ impl Wire for WireString {
 }
 
 /// A PHP array key. Canonical decimal strings that fit in i64 are integer keys.
+///
+/// ```
+/// use oxwire_core::ArrayKey;
+/// assert_eq!(ArrayKey::from("1"), ArrayKey::Int(1));
+/// assert_eq!(ArrayKey::from("01"), ArrayKey::String("01".into()));
+/// ```
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub enum ArrayKey {
     /// A signed PHP integer key.
@@ -243,21 +259,42 @@ impl<T> Default for PhpArray<T> {
 
 impl<T> PhpArray<T> {
     /// Read an entry by its PHP key.
+    ///
+    /// ```
+    /// let entries = oxwire_core::PhpArray::from(["first"]);
+    /// assert_eq!(entries.get(0), Some(&"first"));
+    /// ```
     pub fn get(&self, key: impl Into<ArrayKey>) -> Option<&T> {
         self.0.get(&key.into().to_string())
     }
 
     /// Insert or replace an entry without renumbering.
+    ///
+    /// ```
+    /// let mut entries = oxwire_core::PhpArray::from(["first"]);
+    /// entries.insert("label", "featured");
+    /// assert_eq!(entries.get("label"), Some(&"featured"));
+    /// ```
     pub fn insert(&mut self, key: impl Into<ArrayKey>, value: T) -> Option<T> {
         self.0.insert(key.into().to_string(), value)
     }
 
     /// Remove an entry without renumbering.
+    ///
+    /// ```
+    /// let mut entries = oxwire_core::PhpArray::from(["first"]);
+    /// assert_eq!(entries.remove(0), Some("first"));
+    /// ```
     pub fn remove(&mut self, key: impl Into<ArrayKey>) -> Option<T> {
         self.0.shift_remove(&key.into().to_string())
     }
 
     /// Read entries in insertion order.
+    ///
+    /// ```
+    /// let entries = oxwire_core::PhpArray::from(["first"]);
+    /// assert_eq!(entries.iter().next(), Some((oxwire_core::ArrayKey::Int(0), &"first")));
+    /// ```
     pub fn iter(&self) -> impl Iterator<Item = (ArrayKey, &T)> {
         self.0.iter().map(|(key, value)| (key.as_str().into(), value))
     }
@@ -557,12 +594,25 @@ impl<T: Wire> Wire for PhpArray<T> {
 }
 
 /// Static label for a Laravel Collection-compatible type.
+///
+/// ```
+/// use oxwire_core::{Collection, CollectionClass};
+/// struct TagsCollection;
+/// impl CollectionClass for TagsCollection { const PHP_CLASS: &'static str = "App\\TagsCollection"; }
+/// let tags = Collection::<_, TagsCollection>::with_class(["rust"].into());
+/// assert_eq!(tags.items().get(0), Some(&"rust"));
+/// ```
 pub trait CollectionClass: 'static {
     /// PHP collection class name emitted as metadata.
     const PHP_CLASS: &'static str;
 }
 
 /// The base Illuminate collection class.
+///
+/// ```
+/// use oxwire_core::{CollectionClass, IlluminateCollection};
+/// assert_eq!(IlluminateCollection::PHP_CLASS, "Illuminate\\Support\\Collection");
+/// ```
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct IlluminateCollection;
 
@@ -586,6 +636,11 @@ pub struct Collection<T, C = IlluminateCollection>(PhpArray<T>, #[serde(skip)] P
 
 impl<T> Collection<T> {
     /// Wrap entries with the standard collection label.
+    ///
+    /// ```
+    /// let tags = oxwire_core::Collection::new(["rust"].into());
+    /// assert_eq!(tags.items().get(0), Some(&"rust"));
+    /// ```
     pub fn new(items: PhpArray<T>) -> Self {
         Self::with_class(items)
     }
@@ -593,16 +648,32 @@ impl<T> Collection<T> {
 
 impl<T, C: CollectionClass> Collection<T, C> {
     /// Wrap entries with the statically chosen collection label.
+    ///
+    /// ```
+    /// use oxwire_core::{Collection, IlluminateCollection};
+    /// let tags = Collection::<_, IlluminateCollection>::with_class(["rust"].into());
+    /// ```
     pub fn with_class(items: PhpArray<T>) -> Self {
         Self(items, PhantomData)
     }
 
     /// Borrow the ordered entries.
+    ///
+    /// ```
+    /// let tags = oxwire_core::Collection::new(["rust"].into());
+    /// assert_eq!(tags.items().get(0), Some(&"rust"));
+    /// ```
     pub fn items(&self) -> &PhpArray<T> {
         &self.0
     }
 
     /// Edit entries directly in server code.
+    ///
+    /// ```
+    /// let mut tags = oxwire_core::Collection::new(["rust"].into());
+    /// tags.items_mut().insert(1, "blade");
+    /// assert_eq!(tags.items().get(1), Some(&"blade"));
+    /// ```
     pub fn items_mut(&mut self) -> &mut PhpArray<T> {
         &mut self.0
     }
@@ -694,11 +765,22 @@ impl<T> Default for StdObject<T> {
 
 impl<T> StdObject<T> {
     /// Borrow the object's fields.
+    ///
+    /// ```
+    /// let object = oxwire_core::StdObject::<String>::default();
+    /// assert_eq!(object.fields().get("title"), None);
+    /// ```
     pub fn fields(&self) -> &PhpArray<T> {
         &self.0
     }
 
     /// Edit fields directly in server code.
+    ///
+    /// ```
+    /// let mut object = oxwire_core::StdObject::default();
+    /// object.fields_mut().insert("title", "Draft");
+    /// assert_eq!(object.fields().get("title"), Some(&"Draft"));
+    /// ```
     pub fn fields_mut(&mut self) -> &mut PhpArray<T> {
         &mut self.0
     }
@@ -831,6 +913,12 @@ impl<'de> Deserialize<'de> for PhpValue {
 impl PhpValue {
     /// Construct a plain PHP value from JS data. An object or array here
     /// is an array, even if it happens to contain tuple-like fields.
+    ///
+    /// ```
+    /// let state = oxwire_core::PhpValue::from_plain(serde_json::json!(true))?;
+    /// assert_eq!(state, oxwire_core::PhpValue::Bool(true));
+    /// # Ok::<(), oxwire_core::PathError>(())
+    /// ```
     pub fn from_plain(value: Value) -> Result<Self, PathError> {
         crate::wire::check_edit_depth(0, &value)?;
         Self::from_plain_inner(value)

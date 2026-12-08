@@ -25,7 +25,7 @@ fn context() -> Cx {
 
 fn fixture() -> Value {
     serde_json::from_str(include_str!(
-        "../../../../conformance/native/literal-validation/wildcards.json"
+        "../../tests/fixtures/native/literal-validation/wildcards.json"
     ))
     .unwrap_or_else(|error| panic!("{error}"))
 }

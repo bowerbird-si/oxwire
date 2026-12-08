@@ -39,12 +39,40 @@ pub trait WireModel: Sized + Send + Sync + 'static {
     const PHP_COLLECTION: &'static str = "Illuminate\\Database\\Eloquent\\Collection";
 
     /// Construct explicitly supported unsaved state, without querying for a key.
+    ///
+    /// ```
+    /// # use oxwire::{Result, WireModel};
+    /// # struct Note(Option<u64>);
+    /// # impl WireModel for Note {
+    /// #     type Key = u64;
+    /// #     fn wire_key(&self) -> u64 { self.0.unwrap_or_default() }
+    /// #     fn new_unsaved() -> Option<Self> { Some(Note(None)) }
+    /// #     async fn load(key: u64) -> Result<Option<Self>> { Ok((key == 5).then_some(Note(Some(key)))) }
+    /// # }
+    /// assert!(Note::new_unsaved().is_some());
+    /// ```
     fn new_unsaved() -> Option<Self> {
         None
     }
 
     /// Restore a legacy model graph through an application-declared loader.
     /// Override this to support a nondefault connection or eager relations.
+    ///
+    /// ```
+    /// # use oxwire::{Result, WireModel};
+    /// # struct Note(Option<u64>);
+    /// # impl WireModel for Note {
+    /// #     type Key = u64;
+    /// #     fn wire_key(&self) -> u64 { self.0.unwrap_or_default() }
+    /// #     fn new_unsaved() -> Option<Self> { Some(Note(None)) }
+    /// #     async fn load(key: u64) -> Result<Option<Self>> { Ok((key == 5).then_some(Note(Some(key)))) }
+    /// # }
+    /// # async fn example() -> oxwire::Result<()> {
+    /// let rows = Note::load_legacy(vec![5], None, &[]).await?;
+    /// assert_eq!(rows.len(), 1);
+    /// # Ok(())
+    /// # }
+    /// ```
     fn load_legacy(
         keys: Vec<Self::Key>,
         connection: Option<&'static str>,
@@ -59,9 +87,36 @@ pub trait WireModel: Sized + Send + Sync + 'static {
     }
 
     /// Read the database key. A custom route binding key is not used.
+    ///
+    /// ```
+    /// # use oxwire::{Result, WireModel};
+    /// # struct Note(Option<u64>);
+    /// # impl WireModel for Note {
+    /// #     type Key = u64;
+    /// #     fn wire_key(&self) -> u64 { self.0.unwrap_or_default() }
+    /// #     fn new_unsaved() -> Option<Self> { Some(Note(None)) }
+    /// #     async fn load(key: u64) -> Result<Option<Self>> { Ok((key == 5).then_some(Note(Some(key)))) }
+    /// # }
+    /// assert_eq!(Note(Some(5)).wire_key(), 5);
+    /// ```
     fn wire_key(&self) -> Self::Key;
 
     /// Restore one model, returning `None` if its row no longer exists.
+    ///
+    /// ```
+    /// # use oxwire::{Result, WireModel};
+    /// # struct Note(Option<u64>);
+    /// # impl WireModel for Note {
+    /// #     type Key = u64;
+    /// #     fn wire_key(&self) -> u64 { self.0.unwrap_or_default() }
+    /// #     fn new_unsaved() -> Option<Self> { Some(Note(None)) }
+    /// #     async fn load(key: u64) -> Result<Option<Self>> { Ok((key == 5).then_some(Note(Some(key)))) }
+    /// # }
+    /// # async fn example() -> oxwire::Result<()> {
+    /// assert!(Note::load(5).await?.is_some());
+    /// # Ok(())
+    /// # }
+    /// ```
     fn load(key: Self::Key) -> impl Future<Output = Result<Option<Self>>> + Send;
 
     /// Restore a batch. The default calls `load`. The framework model derive
@@ -71,6 +126,22 @@ pub trait WireModel: Sized + Send + Sync + 'static {
     /// override it, enforce applicable tenant and soft-delete visibility
     /// filters here too. Omit scoped-out rows so action binding treats them as
     /// missing (404), rather than revealing their existence with a later 403.
+    ///
+    /// ```
+    /// # use oxwire::{Result, WireModel};
+    /// # struct Note(Option<u64>);
+    /// # impl WireModel for Note {
+    /// #     type Key = u64;
+    /// #     fn wire_key(&self) -> u64 { self.0.unwrap_or_default() }
+    /// #     fn new_unsaved() -> Option<Self> { Some(Note(None)) }
+    /// #     async fn load(key: u64) -> Result<Option<Self>> { Ok((key == 5).then_some(Note(Some(key)))) }
+    /// # }
+    /// # async fn example() -> oxwire::Result<()> {
+    /// let rows = Note::load_many(vec![5, 6]).await?;
+    /// assert_eq!(rows.len(), 1);
+    /// # Ok(())
+    /// # }
+    /// ```
     fn load_many(keys: Vec<Self::Key>) -> impl Future<Output = Result<Vec<Self>>> + Send {
         async move {
             let mut rows = Vec::with_capacity(keys.len());
@@ -113,6 +184,18 @@ type Cell<T> = Arc<OnceLock<Arc<T>>>;
 ///
 /// Use `Option<Model<Post>>` in a component with a derived `Default`. Set it
 /// from a loaded row in `mount`, for example `self.post = Some(Model::new(post))`.
+///
+/// ```
+/// # use oxwire::{Model, Models, ModelState, Result, WireModel};
+/// # struct Note(u64);
+/// # impl WireModel for Note {
+/// #     type Key = u64;
+/// #     fn wire_key(&self) -> u64 { self.0 }
+/// #     async fn load(key: u64) -> Result<Option<Self>> { Ok(Some(Note(key))) }
+/// # }
+/// let note = Model::new(Note(42));
+/// assert_eq!(*note.key(), 42);
+/// ```
 pub struct Model<T: WireModel> {
     key: T::Key,
     cell: Cell<T>,
@@ -120,6 +203,18 @@ pub struct Model<T: WireModel> {
 
 impl<T: WireModel> Model<T> {
     /// Wrap an already loaded row, e.g. `Model::new(post)`.
+    ///
+    /// ```
+    /// # use oxwire::{Model, Models, ModelState, Result, WireModel};
+    /// # struct Note(u64);
+    /// # impl WireModel for Note {
+    /// #     type Key = u64;
+    /// #     fn wire_key(&self) -> u64 { self.0 }
+    /// #     async fn load(key: u64) -> Result<Option<Self>> { Ok(Some(Note(key))) }
+    /// # }
+    /// let note = Model::new(Note(42));
+    /// assert_eq!(*note.key(), 42);
+    /// ```
     pub fn new(row: T) -> Self {
         Self {
             key: row.wire_key(),
@@ -149,6 +244,18 @@ impl<T: WireModel> Model<T> {
     }
 
     /// Borrow the database key without loading the model.
+    ///
+    /// ```
+    /// # use oxwire::{Model, Models, ModelState, Result, WireModel};
+    /// # struct Note(u64);
+    /// # impl WireModel for Note {
+    /// #     type Key = u64;
+    /// #     fn wire_key(&self) -> u64 { self.0 }
+    /// #     async fn load(key: u64) -> Result<Option<Self>> { Ok(Some(Note(key))) }
+    /// # }
+    /// let note = Model::new(Note(42));
+    /// assert_eq!(*note.key(), 42);
+    /// ```
     pub fn key(&self) -> &T::Key {
         &self.key
     }
@@ -156,6 +263,19 @@ impl<T: WireModel> Model<T> {
     /// Borrow the row, e.g. `post.get()?.title`. Update hydration resolves
     /// model properties before hooks run. Action binding resolves model
     /// arguments before typed authorization policies and the action body.
+    ///
+    /// ```
+    /// # use oxwire::{Model, Models, ModelState, Result, WireModel};
+    /// # struct Note(u64);
+    /// # impl WireModel for Note {
+    /// #     type Key = u64;
+    /// #     fn wire_key(&self) -> u64 { self.0 }
+    /// #     async fn load(key: u64) -> Result<Option<Self>> { Ok(Some(Note(key))) }
+    /// # }
+    /// let note = Model::new(Note(42));
+    /// assert_eq!(note.get()?.0, 42);
+    /// # Ok::<(), laravel::Error>(())
+    /// ```
     pub fn get(&self) -> Result<&T> {
         self.cell
             .get()
@@ -230,6 +350,7 @@ impl<T: WireModel> Wire for Model<T> {
 /// let draft = ModelState::Unsaved(Draft);
 /// assert!(draft.key().is_none());
 /// ~~~
+#[non_exhaustive]
 pub enum ModelState<T: WireModel> {
     /// An existing row, resolved by primary key.
     Persisted(Model<T>),
@@ -239,6 +360,18 @@ pub enum ModelState<T: WireModel> {
 
 impl<T: WireModel> ModelState<T> {
     /// Read the key for persisted state.
+    ///
+    /// ```
+    /// # use oxwire::{Model, Models, ModelState, Result, WireModel};
+    /// # struct Note(u64);
+    /// # impl WireModel for Note {
+    /// #     type Key = u64;
+    /// #     fn wire_key(&self) -> u64 { self.0 }
+    /// #     async fn load(key: u64) -> Result<Option<Self>> { Ok(Some(Note(key))) }
+    /// # }
+    /// let note = ModelState::Persisted(Model::new(Note(42)));
+    /// assert_eq!(note.key(), Some(&42));
+    /// ```
     pub fn key(&self) -> Option<&T::Key> {
         match self {
             Self::Persisted(model) => Some(model.key()),
@@ -247,6 +380,19 @@ impl<T: WireModel> ModelState<T> {
     }
 
     /// Borrow either the preloaded row or the unsaved value.
+    ///
+    /// ```
+    /// # use oxwire::{Model, Models, ModelState, Result, WireModel};
+    /// # struct Note(u64);
+    /// # impl WireModel for Note {
+    /// #     type Key = u64;
+    /// #     fn wire_key(&self) -> u64 { self.0 }
+    /// #     async fn load(key: u64) -> Result<Option<Self>> { Ok(Some(Note(key))) }
+    /// # }
+    /// let note = ModelState::Unsaved(Note(0));
+    /// assert_eq!(note.get()?.0, 0);
+    /// # Ok::<(), laravel::Error>(())
+    /// ```
     pub fn get(&self) -> Result<&T> {
         match self {
             Self::Persisted(model) => model.get(),
@@ -317,6 +463,18 @@ pub struct Models<T: WireModel> {
 
 impl<T: WireModel> Models<T> {
     /// Wrap rows in the supplied order, for example `Models::from_rows(posts)`.
+    ///
+    /// ```
+    /// # use oxwire::{Model, Models, ModelState, Result, WireModel};
+    /// # struct Note(u64);
+    /// # impl WireModel for Note {
+    /// #     type Key = u64;
+    /// #     fn wire_key(&self) -> u64 { self.0 }
+    /// #     async fn load(key: u64) -> Result<Option<Self>> { Ok(Some(Note(key))) }
+    /// # }
+    /// let notes = Models::from_rows([Note(42), Note(9)]);
+    /// assert_eq!(*notes.entries()[0].key(), 42);
+    /// ```
     pub fn from_rows(rows: impl IntoIterator<Item = T>) -> Self {
         Self {
             rows: rows.into_iter().map(Model::new).collect(),
@@ -325,6 +483,18 @@ impl<T: WireModel> Models<T> {
     }
 
     /// Borrow the surviving model handles in their original order.
+    ///
+    /// ```
+    /// # use oxwire::{Model, Models, ModelState, Result, WireModel};
+    /// # struct Note(u64);
+    /// # impl WireModel for Note {
+    /// #     type Key = u64;
+    /// #     fn wire_key(&self) -> u64 { self.0 }
+    /// #     async fn load(key: u64) -> Result<Option<Self>> { Ok(Some(Note(key))) }
+    /// # }
+    /// let notes = Models::from_rows([Note(42), Note(9)]);
+    /// assert_eq!(notes.entries().len(), 2);
+    /// ```
     pub fn entries(&self) -> &[Model<T>] {
         self.filtered.get().unwrap_or(&self.rows)
     }

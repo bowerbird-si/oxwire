@@ -38,6 +38,11 @@ pub fn with_date_timezone<T>(zone: TimeZone, edit: impl FnOnce() -> T) -> T {
 }
 
 /// Static flavor of a Livewire DateTime value.
+///
+/// ```
+/// use oxwire_core::{DateKind, NativeDate};
+/// assert_eq!(NativeDate::PHP_KIND, "native");
+/// ```
 pub trait DateKind: 'static {
     /// Livewire's DateTime type tag.
     const PHP_KIND: &'static str;
@@ -78,11 +83,23 @@ pub struct Date<K: DateKind = IlluminateDate>(ZonedDateTime, PhantomData<K>);
 
 impl Date<IlluminateDate> {
     /// Construct a date of the default Illuminate flavor.
+    ///
+    /// ```
+    /// let elapsed = oxwire_core::Date::new("2026-03-08T10:00:00+00:00[UTC]".parse()?);
+    /// assert_eq!(elapsed.atom(), "2026-03-08T10:00:00+00:00");
+    /// # Ok::<(), jiff::Error>(())
+    /// ```
     pub fn new(value: ZonedDateTime) -> Self {
         Self::with_kind(value)
     }
 
     /// Parse an offset, local datetime or date-only input with the default flavor.
+    ///
+    /// ```
+    /// let date = oxwire_core::Date::parse("2026-03-08", &jiff::tz::TimeZone::UTC)?;
+    /// assert!(date.atom().starts_with("2026-03-08"));
+    /// # Ok::<(), oxwire_core::PathError>(())
+    /// ```
     pub fn parse(input: &str, zone: &TimeZone) -> Result<Self, PathError> {
         Self::parse_with_kind(input, zone)
     }
@@ -90,21 +107,49 @@ impl Date<IlluminateDate> {
 
 impl<K: DateKind> Date<K> {
     /// Construct a date with this field's declared flavor.
+    ///
+    /// ```
+    /// let date = oxwire_core::Date::<oxwire_core::CarbonDate>::with_kind(
+    ///     "2026-03-08T10:00:00+00:00[UTC]".parse()?,
+    /// );
+    /// assert!(date.atom().starts_with("2026-03-08"));
+    /// # Ok::<(), jiff::Error>(())
+    /// ```
     pub fn with_kind(value: ZonedDateTime) -> Self {
         Self(value, PhantomData)
     }
 
     /// Parse an offset datetime, local datetime, or date-only input.
+    ///
+    /// ```
+    /// let date = oxwire_core::Date::<oxwire_core::CarbonDate>::parse_with_kind(
+    ///     "2026-03-08", &jiff::tz::TimeZone::UTC,
+    /// )?;
+    /// assert!(date.atom().starts_with("2026-03-08"));
+    /// # Ok::<(), oxwire_core::PathError>(())
+    /// ```
     pub fn parse_with_kind(input: &str, zone: &TimeZone) -> Result<Self, PathError> {
         parse(input, zone).map(Self::with_kind)
     }
 
     /// Borrow the Rust date/time value.
+    ///
+    /// ```
+    /// let date = oxwire_core::Date::parse("2026-03-08", &jiff::tz::TimeZone::UTC)?;
+    /// assert_eq!(date.zoned().year(), 2026);
+    /// # Ok::<(), oxwire_core::PathError>(())
+    /// ```
     pub fn zoned(&self) -> &ZonedDateTime {
         &self.0
     }
 
     /// Render as PHP DateTime ATOM, including an explicit offset.
+    ///
+    /// ```
+    /// let date = oxwire_core::Date::parse("2026-03-08", &jiff::tz::TimeZone::UTC)?;
+    /// assert_eq!(date.atom(), "2026-03-08T00:00:00+00:00");
+    /// # Ok::<(), oxwire_core::PathError>(())
+    /// ```
     pub fn atom(&self) -> String {
         atom(&self.0)
     }
@@ -254,6 +299,12 @@ pub struct WireTime(civil::Time);
 
 impl WireTime {
     /// Borrow the civil time value.
+    ///
+    /// ```
+    /// let time: oxwire_core::WireTime = "13:45:00".parse()?;
+    /// assert_eq!(time.civil().hour(), 13);
+    /// # Ok::<(), oxwire_core::PathError>(())
+    /// ```
     pub fn civil(&self) -> civil::Time {
         self.0
     }

@@ -160,10 +160,9 @@ pub use config::{BindMode, MakeCommand, MakeFormat, MakeWith, OxwireConfig};
 /// Recommended starting allowance for opt-in Blade work metering.
 ///
 /// ```
-/// let config = oxwire::OxwireConfig {
-///     work_limit: Some(oxwire::RECOMMENDED_WORK_LIMIT),
-///     ..Default::default()
-/// };
+/// let config = oxwire::OxwireConfig::default().with(|config| {
+///     config.work_limit = Some(oxwire::RECOMMENDED_WORK_LIMIT);
+/// });
 /// ```
 pub use oxblade::engine::RECOMMENDED_WORK_LIMIT;
 pub use page::{

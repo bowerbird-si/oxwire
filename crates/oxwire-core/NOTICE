@@ -1,1 +1,3 @@
-../../NOTICE
+Parts of oxwire-core follow the behaviour of Livewire v4.4.11 (MIT,
+Copyright (c) Caleb Porzio) and say so in a provenance comment next to the
+code. Livewire's licence text is kept, unchanged, in LICENSE-livewire.md.

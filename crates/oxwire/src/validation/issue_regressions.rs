@@ -21,7 +21,7 @@ async fn check(input: Value, rules: ValidationRules, expected: &Value) -> Result
 #[tokio::test]
 async fn validation_issue_regressions_match_laravel() -> Result<()> {
     let oracle: Value = serde_json::from_str(include_str!(
-        "../../../../conformance/native/literal-validation/issue-regressions.json"
+        "../../tests/fixtures/native/literal-validation/issue-regressions.json"
     ))?;
     for (id, value, keys) in [
         ("literal-dot", json!({"camelCase.x": "x"}), vec!["camelCase.x"]),

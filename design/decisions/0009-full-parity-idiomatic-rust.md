@@ -2,6 +2,14 @@
 
 Date: 2026-12-05
 
+## Release scope amendment (2026-12-08)
+
+For 0.1.0, full parity remains a design goal, not a release claim. The first
+release is alpha and ships the documented subset in the [parity ledger](../parity.md).
+Each partial group must state its remaining gap in the
+[migration guide](../../docs/migrating-from-livewire.md#partial-support-in-01).
+The original decision is kept below as the compatibility target.
+
 ## Context
 
 Earlier drafts of the design split Livewire's features between v0.1 and later releases. A partial

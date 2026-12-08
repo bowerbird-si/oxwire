@@ -15,6 +15,13 @@ mod modules;
 
 /// Restore framework models by their database key. The default field is
 /// `id`; use `#[wire_model(key = field)]` for another primary key.
+///
+/// ```ignore
+/// use laravel::model::model;
+/// #[model]
+/// #[derive(oxwire::WireModel)]
+/// struct Note { id: i64 }
+/// ```
 #[proc_macro_derive(WireModel, attributes(wire_model, wire))]
 pub fn derive_wire_model(input: TokenStream) -> TokenStream {
     model::expand(parse_macro_input!(input as DeriveInput))
@@ -46,6 +53,15 @@ pub fn derive_backed_enum(input: TokenStream) -> TokenStream {
 /// with protected state. With this standalone derive, pair `#[wire(skip)]` with
 /// `#[serde(skip)]` so trusted hydration restores the field's default. The
 /// component attribute adds `#[serde(skip)]` before the derives expand.
+///
+/// ```ignore
+/// #[derive(oxwire::Wire, serde::Serialize, serde::Deserialize)]
+/// struct Line {
+///     #[locked]
+///     id: u64,
+///     quantity: u32,
+/// }
+/// ```
 #[proc_macro_derive(Wire, attributes(wire, locked))]
 pub fn derive_wire(input: TokenStream) -> TokenStream {
     expand(&parse_macro_input!(input as DeriveInput))

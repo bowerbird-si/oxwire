@@ -5,11 +5,23 @@ use sha2::Sha256;
 use crate::{Error, json as strict};
 
 /// Persisted value format version, included in deployment snapshot tokens.
+///
+/// ```
+/// assert_eq!(oxwire_core::PERSISTED_FORMAT, 1);
+/// ```
 pub const PERSISTED_FORMAT: u8 = 1;
 const MAX_PAYLOAD_BYTES: usize = 1024 * 1024;
 
 /// Purpose-specific signer for server-side computed and session values.
 /// Holds no keys usable for signing snapshots or uploads.
+///
+/// ```
+/// let keys = oxwire_core::SnapshotKeys::new(&[7; 32], &[])?.persisted();
+/// let value = serde_json::json!({"count": 2});
+/// let sealed = keys.seal("counter", "draft", "counter.v1", &value)?;
+/// assert_eq!(keys.open("counter", "draft", "counter.v1", &sealed), Some(value));
+/// # Ok::<(), oxwire_core::Error>(())
+/// ```
 #[derive(Clone)]
 pub struct PersistedKeys {
     pub(crate) current: [u8; 32],
@@ -39,6 +51,14 @@ impl PersistedKeys {
 
     /// Check the version and MAC before parsing any stored value. None is a
     /// stale or invalid entry, not a decoded null.
+    ///
+    /// ```
+    /// let keys = oxwire_core::SnapshotKeys::new(&[7; 32], &[])?.persisted();
+    /// let value = serde_json::json!({"count": 2});
+    /// let sealed = keys.seal("counter", "draft", "counter.v1", &value)?;
+    /// assert_eq!(keys.open("counter", "draft", "counter.v1", &sealed), Some(value));
+    /// # Ok::<(), oxwire_core::Error>(())
+    /// ```
     pub fn open(&self, domain: &str, key: &str, kind: &str, sealed: &Value) -> Option<Value> {
         let sealed = sealed.as_object()?;
         if sealed.len() != 3 || sealed.get("v")?.as_u64()? != u64::from(PERSISTED_FORMAT) {

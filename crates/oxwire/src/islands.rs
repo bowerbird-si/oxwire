@@ -531,7 +531,13 @@ impl Inline {
 pub(super) struct Selected(pub Island);
 
 /// How an island response changes its current DOM range.
+///
+/// ```
+/// use oxwire::{Island, IslandMode};
+/// let incoming = Island::new("activity").mode(IslandMode::Append);
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum IslandMode {
     /// Morph the current content, preserving existing matching elements.
     #[default]

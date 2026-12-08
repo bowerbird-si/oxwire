@@ -1,1 +1,2 @@
-../../NOTICE
+Oxwire’s adapter and protocol core carry Livewire notices in their respective packages.
+No Livewire JavaScript, views or protocol code is bundled in this crate.

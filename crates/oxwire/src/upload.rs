@@ -36,6 +36,7 @@ const MAX_FILES: usize = 20;
 /// let rules = [UploadRule::Image, UploadRule::MaxKilobytes(1024)];
 /// ```
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub enum UploadRule {
     /// Require that the multipart part is a file.
     File,
@@ -67,6 +68,7 @@ impl UploadRule {
 /// config.temporary_file_upload.rules.push(oxwire::UploadRule::MaxKilobytes(2048));
 /// ```
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct UploadConfig {
     /// Private temporary disk. `None` selects the app's configured default.
     pub disk: Option<String>,
@@ -173,21 +175,45 @@ pub struct TemporaryUpload {
 
 impl TemporaryUpload {
     /// The original filename, e.g. `avatar.png`. Never use it as an unchecked storage path.
+    ///
+    /// ```
+    /// # fn label(file: &oxwire::TemporaryUpload) -> String {
+    /// format!("Selected: {}", file.client_name())
+    /// # }
+    /// ```
     pub fn client_name(&self) -> &str {
         &self.meta.name
     }
 
     /// Verified file length, in bytes.
+    ///
+    /// ```
+    /// # fn size_in_kib(file: &oxwire::TemporaryUpload) -> u64 {
+    /// file.size().div_ceil(1024)
+    /// # }
+    /// ```
     pub fn size(&self) -> u64 {
         self.meta.size
     }
 
     /// Detected media type, or `application/octet-stream` for unrecognized bytes.
+    ///
+    /// ```
+    /// # fn is_png(file: &oxwire::TemporaryUpload) -> bool {
+    /// file.content_type() == "image/png"
+    /// # }
+    /// ```
     pub fn content_type(&self) -> &str {
         &self.meta.content_type
     }
 
     /// Copy the file to a generated name in `directory`, e.g. `file.store("avatars").await`.
+    ///
+    /// ```
+    /// # async fn action(file: &oxwire::TemporaryUpload) -> oxwire::Result<String> {
+    /// file.store("avatars").await
+    /// # }
+    /// ```
     pub fn store(&self, directory: impl Into<String>) -> UploadStore<'_> {
         let mut name = random_name();
         if let Some(ext) = &self.meta.extension
@@ -200,6 +226,12 @@ impl TemporaryUpload {
     }
 
     /// Copy the file under an application-chosen name, e.g. `file.store_as("avatars", "user.png").await`.
+    ///
+    /// ```
+    /// # async fn action(file: &oxwire::TemporaryUpload) -> oxwire::Result<String> {
+    /// file.store_as("avatars", "user-42.png").await
+    /// # }
+    /// ```
     pub fn store_as(&self, directory: impl Into<String>, name: impl Into<String>) -> UploadStore<'_> {
         UploadStore {
             file: self,
@@ -210,6 +242,12 @@ impl TemporaryUpload {
     }
 
     /// Delete the temporary file and its validation metadata.
+    ///
+    /// ```
+    /// # async fn action(file: &oxwire::TemporaryUpload) -> oxwire::Result<()> {
+    /// file.delete().await
+    /// # }
+    /// ```
     pub async fn delete(&self) -> Result<()> {
         let config = laravel::config();
         let settings = &config.section::<crate::OxwireConfig>().temporary_file_upload;
@@ -264,6 +302,12 @@ pub struct UploadStore<'a> {
 
 impl UploadStore<'_> {
     /// Choose a named destination disk, e.g. `.disk("public")`.
+    ///
+    /// ```
+    /// # async fn action(file: &oxwire::TemporaryUpload) -> oxwire::Result<String> {
+    /// file.store("avatars").disk("public").await
+    /// # }
+    /// ```
     pub fn disk(mut self, disk: impl Into<String>) -> Self {
         self.disk = Some(disk.into());
         self

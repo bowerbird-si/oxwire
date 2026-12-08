@@ -196,10 +196,9 @@ async fn request(router: Router, path: &str) -> (StatusCode, String) {
 }
 
 fn config() -> OxwireConfig {
-    OxwireConfig {
-        component_layout: "admission::layout".into(),
-        ..Default::default()
-    }
+    OxwireConfig::default().with(|config| {
+        config.component_layout = "admission::layout".into();
+    })
 }
 
 #[test]
@@ -423,12 +422,11 @@ async fn get_with(router: Router, path: &str, gates: Gates) -> StatusCode {
 }
 
 fn limited() -> OxwireConfig {
-    OxwireConfig {
-        render_concurrency: Some(1),
-        admission_timeout: Duration::from_millis(80),
-        render_timeout: Duration::from_millis(500),
-        ..config()
-    }
+    config().with(|config| {
+        config.render_concurrency = Some(1);
+        config.admission_timeout = Duration::from_millis(80);
+        config.render_timeout = Duration::from_millis(500);
+    })
 }
 
 #[test]
@@ -492,10 +490,9 @@ fn boot_rejects_zero_and_insufficient_headroom() -> Result<()> {
     let runtime = oxwire::build_runtime(builder, 8).map_err(|error| laravel::Error::new(500, error))?;
     runtime.block_on(bounded(async {
         for cap in [0, 6, 9] {
-            let config = OxwireConfig {
-                render_concurrency: Some(cap),
-                ..config()
-            };
+            let config = config().with(|config| {
+                config.render_concurrency = Some(cap);
+            });
             let app = app(config)?;
             let Err(error) = app.boot().await else {
                 panic!("boot accepted cap {cap}")
@@ -503,10 +500,9 @@ fn boot_rejects_zero_and_insufficient_headroom() -> Result<()> {
             assert!(error.to_string().contains("render concurrency"), "{error}");
         }
         for cap in [1, 5] {
-            app(OxwireConfig {
-                render_concurrency: Some(cap),
-                ..config()
-            })?
+            app(config().with(|config| {
+                config.render_concurrency = Some(cap);
+            }))?
             .boot()
             .await?;
         }
@@ -523,10 +519,9 @@ fn tracked_blocking_jobs_hold_capacity_until_they_exit() -> Result<()> {
     builder.worker_threads(2).enable_all();
     let runtime = oxwire::build_runtime(builder, 5).map_err(|error| laravel::Error::new(500, error))?;
     runtime.block_on(bounded(async {
-        let config = OxwireConfig {
-            render_concurrency: Some(2),
-            ..limited()
-        };
+        let config = limited().with(|config| {
+            config.render_concurrency = Some(2);
+        });
         let router = OxwireServiceProvider::router(app(config)?).await?;
         let request = |path| tokio::spawn(get_with(router.clone(), path, Gates::default()));
         let join = |error| laravel::Error::new(500, error);
@@ -617,11 +612,10 @@ fn dropping_non_island_stream_releases_admission_before_the_deadline() -> Result
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     oxwire::test::run(bounded(async {
-        let router = OxwireServiceProvider::router(app(OxwireConfig {
-            render_timeout: Duration::from_secs(30),
-            admission_timeout: Duration::from_secs(1),
-            ..limited()
-        })?)
+        let router = OxwireServiceProvider::router(app(limited().with(|config| {
+            config.render_timeout = Duration::from_secs(30);
+            config.admission_timeout = Duration::from_secs(1);
+        }))?)
         .await?;
         let gates = Gates::default();
         let mut update = update_request(router.clone(), "after_commit").await;
@@ -758,10 +752,9 @@ fn queued_request_holding_connection_does_not_deadlock_admitted_mount() -> Resul
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     oxwire::test::run(bounded(async {
-        let config = OxwireConfig {
-            admission_timeout: Duration::from_secs(5),
-            ..limited()
-        };
+        let config = limited().with(|config| {
+            config.admission_timeout = Duration::from_secs(5);
+        });
         let router = OxwireServiceProvider::router(app(config)?).await?;
         let holder = Gates::default();
         let db_owner = tokio::spawn(get_with(router.clone(), "/db-holder", holder.clone()));
@@ -786,10 +779,9 @@ fn dropping_queued_request_consumes_no_permit() -> Result<()> {
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     oxwire::test::run(bounded(async {
-        let config = OxwireConfig {
-            admission_timeout: Duration::from_secs(5),
-            ..limited()
-        };
+        let config = limited().with(|config| {
+            config.admission_timeout = Duration::from_secs(5);
+        });
         let router = OxwireServiceProvider::router(app(config)?).await?;
         let held = Gates::default();
         let active = tokio::spawn(get_with(router.clone(), "/probe/queued", held.clone()));
@@ -912,45 +904,39 @@ fn boot_rejects_zero_timeouts_and_blade_limits() -> Result<()> {
         for (setting, config) in [
             (
                 "admission_timeout",
-                OxwireConfig {
-                    admission_timeout: Duration::ZERO,
-                    ..config()
-                },
+                config().with(|config| {
+                    config.admission_timeout = Duration::ZERO;
+                }),
             ),
             (
                 "render_timeout",
-                OxwireConfig {
-                    render_timeout: Duration::ZERO,
-                    ..config()
-                },
+                config().with(|config| {
+                    config.render_timeout = Duration::ZERO;
+                }),
             ),
             (
                 "work_limit",
-                OxwireConfig {
-                    work_limit: Some(0),
-                    ..config()
-                },
+                config().with(|config| {
+                    config.work_limit = Some(0);
+                }),
             ),
             (
                 "max_output_bytes",
-                OxwireConfig {
-                    max_output_bytes: 0,
-                    ..config()
-                },
+                config().with(|config| {
+                    config.max_output_bytes = 0;
+                }),
             ),
             (
                 "max_blade_iterations",
-                OxwireConfig {
-                    max_blade_iterations: 0,
-                    ..config()
-                },
+                config().with(|config| {
+                    config.max_blade_iterations = 0;
+                }),
             ),
             (
                 "max_blade_expansions",
-                OxwireConfig {
-                    max_blade_expansions: 0,
-                    ..config()
-                },
+                config().with(|config| {
+                    config.max_blade_expansions = 0;
+                }),
             ),
         ] {
             let app = app(config)?;
@@ -1218,10 +1204,9 @@ impl BudgetHook {
 #[test]
 fn parent_and_nested_children_share_output_limit() -> Result<()> {
     oxwire::test::run(async {
-        let router = OxwireServiceProvider::router(app(OxwireConfig {
-            max_output_bytes: 18_000,
-            ..config()
-        })?)
+        let router = OxwireServiceProvider::router(app(config().with(|config| {
+            config.max_output_bytes = 18_000;
+        }))?)
         .await?;
         for path in ["/budget/one", "/budget/other"] {
             let (status, html) = request(router.clone(), path).await;
@@ -1236,11 +1221,10 @@ fn parent_and_nested_children_share_output_limit() -> Result<()> {
 #[test]
 fn hook_rendered_view_spends_the_same_output_allowance() -> Result<()> {
     oxwire::test::run(async {
-        let router = OxwireServiceProvider::router(app(OxwireConfig {
+        let router = OxwireServiceProvider::router(app(config().with(|config| {
             // The marked path also charges wrapper and terminal copies.
-            max_output_bytes: 10_000,
-            ..config()
-        })?)
+            config.max_output_bytes = 10_000;
+        }))?)
         .await?;
         assert_eq!(request(router.clone(), "/budget/hook").await.0, 200);
         assert_eq!(request(router.clone(), "/budget/hook-view-alone").await.0, 200);
@@ -1252,10 +1236,9 @@ fn hook_rendered_view_spends_the_same_output_allowance() -> Result<()> {
 #[test]
 fn nested_children_share_the_configured_request_work_limit() -> Result<()> {
     oxwire::test::run(async {
-        let capped = OxwireServiceProvider::router(app(OxwireConfig {
-            work_limit: Some(34_000),
-            ..config()
-        })?)
+        let capped = OxwireServiceProvider::router(app(config().with(|config| {
+            config.work_limit = Some(34_000);
+        }))?)
         .await?;
         let (status, html) = request(capped.clone(), "/budget/one").await;
         assert_eq!(status, 200, "{html}");
@@ -1282,10 +1265,9 @@ fn exceeding_default_blade_work_limit_returns_413() -> Result<()> {
 #[test]
 fn update_roots_share_work_and_each_update_gets_a_fresh_budget() -> Result<()> {
     oxwire::test::run(async {
-        let router = OxwireServiceProvider::router(app(OxwireConfig {
-            work_limit: Some(34_000),
-            ..config()
-        })?)
+        let router = OxwireServiceProvider::router(app(config().with(|config| {
+            config.work_limit = Some(34_000);
+        }))?)
         .await?;
         let initial = send(
             router.clone(),
@@ -1336,10 +1318,9 @@ fn hook_views_require_admission_and_render_from_update_actions() -> Result<()> {
 #[test]
 fn streaming_blade_limit_returns_413_before_commit_and_clean_eof_after_commit() -> Result<()> {
     oxwire::test::run(bounded(async {
-        let router = OxwireServiceProvider::router(app(OxwireConfig {
-            max_output_bytes: 3000,
-            ..config()
-        })?)
+        let router = OxwireServiceProvider::router(app(config().with(|config| {
+            config.max_output_bytes = 3000;
+        }))?)
         .await?;
         let update = update_request(router.clone(), "render_hook").await;
         let response = send(router.clone(), update).await;
@@ -1362,17 +1343,15 @@ fn update_roots_share_blade_iterations_and_expansions() -> Result<()> {
     oxwire::test::run(bounded(async {
         for (config, limit) in [
             (
-                OxwireConfig {
-                    max_blade_iterations: 6,
-                    ..config()
-                },
+                config().with(|config| {
+                    config.max_blade_iterations = 6;
+                }),
                 "loop iteration",
             ),
             (
-                OxwireConfig {
-                    max_blade_expansions: 12,
-                    ..config()
-                },
+                config().with(|config| {
+                    config.max_blade_expansions = 12;
+                }),
                 "collection expansion",
             ),
         ] {
@@ -1401,11 +1380,10 @@ fn update_roots_share_blade_iterations_and_expansions() -> Result<()> {
 #[test]
 fn lazy_placeholders_share_the_page_blade_allowance() -> Result<()> {
     oxwire::test::run(bounded(async {
-        let router = OxwireServiceProvider::router(app(OxwireConfig {
-            max_blade_iterations: 6,
-            component_placeholder: Some("admission::budget-placeholder".into()),
-            ..config()
-        })?)
+        let router = OxwireServiceProvider::router(app(config().with(|config| {
+            config.max_blade_iterations = 6;
+            config.component_placeholder = Some("admission::budget-placeholder".into());
+        }))?)
         .await?;
         let (status, html) = request(router.clone(), "/budget/lazy-one").await;
         assert_eq!(status, 200, "{html}");
@@ -1429,10 +1407,9 @@ fn lazy_placeholders_share_the_page_blade_allowance() -> Result<()> {
 #[test]
 fn blade_authoring_and_output_limits_have_distinct_statuses_on_pages_and_updates() -> Result<()> {
     oxwire::test::run(bounded(async {
-        let router = OxwireServiceProvider::router(app(OxwireConfig {
-            max_output_bytes: 3000,
-            ..config()
-        })?)
+        let router = OxwireServiceProvider::router(app(config().with(|config| {
+            config.max_output_bytes = 3000;
+        }))?)
         .await?;
         assert_eq!(request(router.clone(), "/budget/hook").await.0, 413);
         let update = update_request(router.clone(), "render_hook").await;

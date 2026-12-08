@@ -14,6 +14,7 @@ use crate::{Component, escape_attribute};
 /// assert_eq!(required, ErrorExpectation::Rule("form.title", "required"));
 /// ```
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[non_exhaustive]
 pub enum ErrorExpectation<'a> {
     /// Any failure for this field, e.g. `Field("title")`.
     Field(&'a str),
@@ -321,6 +322,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Check a property with a predicate, e.g. `.assert_set_where("count", |x| x.is_number())`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_set_where("count", |value| value.as_u64().is_some_and(|count| count > 0));
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_set_where(&mut self, path: &str, check: impl FnOnce(&Value) -> bool) -> &mut Self {
         assert!(
@@ -331,6 +338,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Check snapshot data with a predicate, e.g. `.assert_snapshot_set_where("count", |x| x.is_number())`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_snapshot_set_where("count", |value| value.is_number());
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_snapshot_set_where(&mut self, path: &str, check: impl FnOnce(&Value) -> bool) -> &mut Self {
         assert!(
@@ -341,6 +354,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Negate a snapshot predicate, e.g. `.assert_snapshot_not_set_where("count", |x| x.is_null())`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_snapshot_not_set_where("count", |value| value.is_null());
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_snapshot_not_set_where(
         &mut self,
@@ -351,6 +370,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Check a collection's size, e.g. `.assert_count("items", 2)`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_count("items", 2);
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_count(&mut self, path: &str, expected: usize) -> &mut Self {
         let count = match self.get(path) {
@@ -363,6 +388,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Assert a successful update emitted no HTML, e.g. `.assert_render_skipped()`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_render_skipped();
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_render_skipped(&mut self) -> &mut Self {
         self.assert_ok();
@@ -375,6 +406,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Assert a successful mount or update rendered HTML, e.g. `.assert_render_not_skipped()`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_render_not_skipped();
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_render_not_skipped(&mut self) -> &mut Self {
         self.assert_ok();
@@ -383,6 +420,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Look for escaped content, excluding the initial snapshot and effects, e.g. `.assert_see("<draft>")`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_see("Saved & ready");
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_see(&mut self, text: &str) -> &mut Self {
         assert!(
@@ -393,6 +436,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Assert escaped content is absent, e.g. `.assert_dont_see("deleted")`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_dont_see("Out of stock");
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_dont_see(&mut self, text: &str) -> &mut Self {
         assert!(
@@ -403,6 +452,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Look for exact markup, e.g. `.assert_see_html("<p>Draft</p>")`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_see_html("<strong>Paid</strong>");
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_see_html(&mut self, html: &str) -> &mut Self {
         assert!(self.html().contains(html), "did not see HTML {html:?}");
@@ -410,6 +465,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Assert markup is absent, e.g. `.assert_dont_see_html("<p>Deleted</p>")`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_dont_see_html("<div class=\"error\">");
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_dont_see_html(&mut self, html: &str) -> &mut Self {
         assert!(!self.html().contains(html), "unexpectedly saw HTML {html:?}");
@@ -417,6 +478,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Look for markup in sequence, e.g. `.assert_see_html_in_order(["<b>First</b>", "<i>Second</i>"])`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_see_html_in_order(["<h1>Orders</h1>", "<footer>Summary</footer>"]);
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_see_html_in_order(
         &mut self,
@@ -434,6 +501,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Look for text without matching tags or attributes, e.g. `.assert_see_text("<draft>")`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_see_text("Paid");
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_see_text(&mut self, text: &str) -> &mut Self {
         assert!(
@@ -444,6 +517,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Assert text is absent, e.g. `.assert_dont_see_text("deleted")`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_dont_see_text("Payment failed");
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_dont_see_text(&mut self, text: &str) -> &mut Self {
         assert!(
@@ -454,6 +533,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Check the first action return value, e.g. `.assert_returned(5)`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_returned(serde_json::json!({"id": 42}));
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_returned(&mut self, value: impl Serialize) -> &mut Self {
         let value = encode(value);
@@ -461,6 +546,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Check an action return with a predicate, e.g. `.assert_returned_where(|x| x.is_object())`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_returned_where(|value| value["id"].is_number());
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_returned_where(&mut self, check: impl FnOnce(&Value) -> bool) -> &mut Self {
         assert!(
@@ -479,12 +570,24 @@ impl<T: Component> Testable<T> {
     }
 
     /// Check the event name, e.g. `.assert_dispatched("saved")`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_dispatched("saved");
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_dispatched(&mut self, name: &str) -> &mut Self {
         self.assert_dispatched_where(name, |_| true)
     }
 
     /// Check event parameters, e.g. `.assert_dispatched_with("saved", json!({"id": 5}))`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_dispatched_with("saved", serde_json::json!({"id": 42}));
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_dispatched_with(&mut self, name: &str, params: impl Serialize) -> &mut Self {
         let params = encode(params);
@@ -492,6 +595,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Check an event with a predicate, e.g. `.assert_dispatched_where("saved", |p| p["id"] == 5)`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_dispatched_where("saved", |params| params["id"] == 42);
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_dispatched_where(
         &mut self,
@@ -506,6 +615,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Assert no event of this name was sent, e.g. `.assert_not_dispatched("saved")`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_not_dispatched("save-failed");
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_not_dispatched(&mut self, name: &str) -> &mut Self {
         assert!(
@@ -516,6 +631,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Check an event specifically targeted a registered component name, e.g. `.assert_dispatched_to("summary", "saved")`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_dispatched_to("post-list", "saved");
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_dispatched_to(&mut self, target: &str, event: &str) -> &mut Self {
         assert!(
@@ -526,6 +647,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Assert errors by field, message or rule, e.g. `.assert_has_errors(["form.title"])`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_has_errors(["title"]);
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_has_errors<'a>(
         &mut self,
@@ -536,6 +663,12 @@ impl<T: Component> Testable<T> {
 
     /// Check the specified errors and reject additional error fields,
     /// e.g. `.assert_only_has_errors([ErrorExpectation::Rule("form.title", "required")])`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_only_has_errors(["title"]);
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_only_has_errors<'a>(
         &mut self,
@@ -592,6 +725,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Check the error bag is empty, e.g. `.assert_has_no_errors()`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_has_no_errors();
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_has_no_errors(&mut self) -> &mut Self {
         let errors = &self.state["memo"]["errors"];
@@ -614,6 +753,12 @@ impl<T: Component> Testable<T> {
 
     /// Assert a Livewire or HTTP redirect. Pass a path or URL, e.g. `.assert_redirect("/posts")`,
     /// or use `.assert_redirect(None)` to accept any destination.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_redirect("/posts");
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_redirect<'a>(&mut self, destination: impl Into<Option<&'a str>>) -> &mut Self {
         let actual = self
@@ -629,6 +774,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Check part of the destination, e.g. `.assert_redirect_contains("page=2")`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_redirect_contains("/posts/");
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_redirect_contains(&mut self, text: &str) -> &mut Self {
         assert!(
@@ -640,6 +791,13 @@ impl<T: Component> Testable<T> {
 
     /// Resolve a Laravel route and compare its destination, e.g.
     /// `.assert_redirect_to_route(index, ()).await`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// async fn posts() {}
+    /// component.assert_redirect_to_route(posts, ()).await;
+    /// # }
+    /// ```
     pub async fn assert_redirect_to_route<H, P>(&mut self, handler: H, params: impl RouteParams) -> &mut Self
     where
         H: RouteHandler<P>,
@@ -653,6 +811,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Assert there is no redirect, e.g. `.assert_no_redirect()`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_no_redirect();
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_no_redirect(&mut self) -> &mut Self {
         assert!(
@@ -664,6 +828,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Check a JavaScript effect, e.g. `.assert_js("console.log(message)", ["saved"])`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_js("notify", ["Saved"]);
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_js(&mut self, expression: &str, params: impl Serialize) -> &mut Self {
         let params = encode(params);
@@ -679,6 +849,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Assert no JavaScript effects, e.g. `.assert_no_js()`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_no_js();
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_no_js(&mut self) -> &mut Self {
         assert!(
@@ -690,6 +866,12 @@ impl<T: Component> Testable<T> {
 
     /// Check the filename, e.g. `.assert_file_downloaded("report.csv")`.
     /// Pass `None` to accept any download.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_file_downloaded("report.csv");
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_file_downloaded<'a>(&mut self, filename: impl Into<Option<&'a str>>) -> &mut Self {
         self.assert_file_downloaded_with(filename.into(), None, None)
@@ -697,6 +879,12 @@ impl<T: Component> Testable<T> {
 
     /// Check a download's name, bytes and/or media type,
     /// e.g. `.assert_file_downloaded_with(Some("note.txt"), Some(b"hi"), Some("text/plain"))`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_file_downloaded_with(Some("report.csv"), Some(b"id,name\n"), Some("text/csv"));
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_file_downloaded_with(
         &mut self,
@@ -726,6 +914,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Assert no download effect, e.g. `.assert_no_file_downloaded()`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_no_file_downloaded();
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_no_file_downloaded(&mut self) -> &mut Self {
         assert!(self.effects["download"].is_null(), "unexpected file download");
@@ -733,6 +927,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Check the latest HTTP status, e.g. `.assert_status(419)`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_status(422);
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_status(&mut self, expected: impl IntoStatusCode) -> &mut Self {
         assert_eq!(
@@ -744,6 +944,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Check for a 2xx response, e.g. `.assert_successful()`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_successful();
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_successful(&mut self) -> &mut Self {
         assert!(
@@ -755,6 +961,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Check the stock CSRF rejection from `.cross_site_commit().await` (HTTP 419).
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_csrf_rejected();
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_csrf_rejected(&mut self) -> &mut Self {
         self.assert_status(419)
@@ -866,6 +1078,12 @@ impl<T: Component> Testable<T> {
     );
 
     /// Assert an empty HTTP 204 response, e.g. `.assert_no_content()`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_no_content();
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_no_content(&mut self) -> &mut Self {
         self.assert_status(204);
@@ -877,6 +1095,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Check for a 4xx response, e.g. `.assert_client_error()`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_client_error();
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_client_error(&mut self) -> &mut Self {
         assert!(
@@ -887,6 +1111,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Check for a 5xx response, e.g. `.assert_server_error()`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_server_error();
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_server_error(&mut self) -> &mut Self {
         assert!(

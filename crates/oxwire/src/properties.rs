@@ -21,6 +21,14 @@ use crate::{Path, PathError, Wire};
 /// ```
 pub trait Properties: Wire + Default {
     /// Read all wire properties as an insertion-ordered map.
+    ///
+    /// ```
+    /// # use oxwire::{Properties, Wire};
+    /// # #[derive(Default, Wire, serde::Serialize, serde::Deserialize)]
+    /// # struct Draft { title: String, count: u32 }
+    /// let draft = Draft { title: "New".into(), count: 1 };
+    /// assert_eq!(draft.all().unwrap()["title"], "New");
+    /// ```
     fn all(&self) -> Result<Map<String, Value>, PathError> {
         match self.read(&[])? {
             Value::Object(data) => Ok(data),
@@ -29,6 +37,14 @@ pub trait Properties: Wire + Default {
     }
 
     /// Read the listed dot paths, using null for absent paths.
+    ///
+    /// ```
+    /// # use oxwire::{Properties, Wire};
+    /// # #[derive(Default, Wire, serde::Serialize, serde::Deserialize)]
+    /// # struct Draft { title: String, count: u32 }
+    /// let draft = Draft { title: "New".into(), count: 1 };
+    /// assert_eq!(draft.only(&["title"]).unwrap().len(), 1);
+    /// ```
     fn only(&self, paths: &[&str]) -> Result<Map<String, Value>, PathError> {
         paths
             .iter()
@@ -45,6 +61,14 @@ pub trait Properties: Wire + Default {
     }
 
     /// Read the top-level wire properties other than the listed ones.
+    ///
+    /// ```
+    /// # use oxwire::{Properties, Wire};
+    /// # #[derive(Default, Wire, serde::Serialize, serde::Deserialize)]
+    /// # struct Draft { title: String, count: u32 }
+    /// let draft = Draft { title: "New".into(), count: 1 };
+    /// assert_eq!(draft.except(&["title"]).unwrap()["count"], 1);
+    /// ```
     fn except(&self, names: &[&str]) -> Result<Map<String, Value>, PathError> {
         let mut data = self.all()?;
         for name in names {
@@ -54,6 +78,15 @@ pub trait Properties: Wire + Default {
     }
 
     /// Apply recognized paths in order, ignoring names that are not public properties.
+    ///
+    /// ```
+    /// # use oxwire::{Properties, Wire};
+    /// # #[derive(Default, Wire, serde::Serialize, serde::Deserialize)]
+    /// # struct Draft { title: String, count: u32 }
+    /// let mut draft = Draft { title: "New".into(), count: 1 };
+    /// draft.fill([("count", serde_json::json!(2))]).unwrap();
+    /// assert_eq!(draft.count, 2);
+    /// ```
     fn fill<K: AsRef<str>>(&mut self, values: impl IntoIterator<Item = (K, Value)>) -> Result<(), PathError> {
         let shape = Self::shape();
         for (name, value) in values {
@@ -72,6 +105,15 @@ pub trait Properties: Wire + Default {
     }
 
     /// Reset the listed paths to `Default`, or reset all writable fields for an empty list.
+    ///
+    /// ```
+    /// # use oxwire::{Properties, Wire};
+    /// # #[derive(Default, Wire, serde::Serialize, serde::Deserialize)]
+    /// # struct Draft { title: String, count: u32 }
+    /// let mut draft = Draft { title: "New".into(), count: 1 };
+    /// draft.reset(&["title"]).unwrap();
+    /// assert!(draft.title.is_empty());
+    /// ```
     fn reset(&mut self, paths: &[&str]) -> Result<(), PathError> {
         let defaults = Self::default();
         if paths.is_empty() {
@@ -90,11 +132,29 @@ pub trait Properties: Wire + Default {
     }
 
     /// Reset writable top-level fields other than the named fields.
+    ///
+    /// ```
+    /// # use oxwire::{Properties, Wire};
+    /// # #[derive(Default, Wire, serde::Serialize, serde::Deserialize)]
+    /// # struct Draft { title: String, count: u32 }
+    /// let mut draft = Draft { title: "New".into(), count: 1 };
+    /// draft.reset_except(&["title"]).unwrap();
+    /// assert_eq!(draft.count, 0);
+    /// ```
     fn reset_except(&mut self, names: &[&str]) -> Result<(), PathError> {
         reset_top(self, &Self::default(), names)
     }
 
     /// Read and reset the listed paths, or all writable fields for an empty list.
+    ///
+    /// ```
+    /// # use oxwire::{Properties, Wire};
+    /// # #[derive(Default, Wire, serde::Serialize, serde::Deserialize)]
+    /// # struct Draft { title: String, count: u32 }
+    /// let mut draft = Draft { title: "New".into(), count: 1 };
+    /// assert_eq!(draft.pull(&["count"]).unwrap()["count"], 1);
+    /// assert_eq!(draft.count, 0);
+    /// ```
     fn pull(&mut self, paths: &[&str]) -> Result<Map<String, Value>, PathError> {
         let result = if paths.is_empty() {
             self.all()?
@@ -106,6 +166,15 @@ pub trait Properties: Wire + Default {
     }
 
     /// Read a single value and reset its path.
+    ///
+    /// ```
+    /// # use oxwire::{Properties, Wire};
+    /// # #[derive(Default, Wire, serde::Serialize, serde::Deserialize)]
+    /// # struct Draft { title: String, count: u32 }
+    /// let mut draft = Draft { title: "New".into(), count: 1 };
+    /// assert_eq!(draft.pull_one("count").unwrap(), 1);
+    /// assert_eq!(draft.count, 0);
+    /// ```
     fn pull_one(&mut self, path: &str) -> Result<Value, PathError> {
         let value = match self.get(&Path::parse(path)?) {
             Ok(value) => value,

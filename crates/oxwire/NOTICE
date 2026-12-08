@@ -1,1 +1,16 @@
-../../NOTICE
+Oxwire uses the unmodified Livewire 4.4.11 JavaScript bundles (MIT).
+Their source tag, commit, and file hashes are recorded in
+assets/livewire/PROVENANCE.toml.
+
+The bundles include Alpine.js and its anchor, collapse, CSP, focus, intersect,
+mask, morph, persist, resize, and sort packages, Vue reactivity and shared,
+NProgress, Floating UI core, DOM, and utils, SortableJS, focus-trap, and tabbable.
+The upstream lock file identifies these dependencies as MIT. Their pinned
+versions and license texts ship with the bundles in
+assets/livewire/THIRD-PARTY-NOTICES.txt.
+
+The pagination views in assets/pagination translate the
+Tailwind and Bootstrap views from Livewire v4.4.11 (MIT), with provenance
+in each template.
+
+The Livewire licence is included in assets/livewire/LICENSE-livewire.md.

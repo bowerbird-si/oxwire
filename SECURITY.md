@@ -8,6 +8,12 @@ the organisation's [SECURITY.md](https://github.com/bowerbird-si/package-kit/blo
 
 ## Supported versions
 
+The following policy applies starting with the 0.1.0 release.
+
 | Version | Supported until |
 | --- | --- |
-| unreleased | — |
+| 0.1.x | While it is the latest minor |
+
+The latest minor gets fixes. If a Laravel for Rust minor forces a breaking
+Oxwire release, the previous line gets security fixes for three months.
+Its end date will be listed here.

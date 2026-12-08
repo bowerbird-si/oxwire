@@ -22,27 +22,57 @@ pub struct Dispatch<'a> {
 
 impl Dispatch<'_> {
     /// Set positional (array) or named (object) event payload.
+    ///
+    /// ```
+    /// # fn action(cx: &mut oxwire::Cx) {
+    /// cx.dispatch("saved").with(serde_json::json!({"id": 42}));
+    /// # }
+    /// ```
     pub fn with(mut self, params: impl Into<Value>) -> Self {
         self.event.insert("params".into(), params.into());
         self
     }
 
     /// Target all instances of a registered component.
+    ///
+    /// ```
+    /// # fn action<PostList: oxwire::Component>(cx: &mut oxwire::Cx) {
+    /// cx.dispatch("saved").to::<PostList>();
+    /// # }
+    /// ```
     pub fn to<T: Component>(mut self) {
         self.event.insert("component".into(), json!(T::NAME));
     }
 
     /// Target only this component's root.
+    ///
+    /// ```
+    /// # fn action(cx: &mut oxwire::Cx) {
+    /// cx.dispatch("saved").to_self();
+    /// # }
+    /// ```
     pub fn to_self(mut self) {
         self.event.insert("self".into(), json!(true));
     }
 
     /// Target an element marked with a Livewire reference, e.g. `wire:ref="editor"`.
+    ///
+    /// ```
+    /// # fn action(cx: &mut oxwire::Cx) {
+    /// cx.dispatch("saved").to_ref("post-list");
+    /// # }
+    /// ```
     pub fn to_ref(mut self, name: impl Into<String>) {
         self.event.insert("ref".into(), json!(name.into()));
     }
 
     /// Target an element by CSS selector.
+    ///
+    /// ```
+    /// # fn action(cx: &mut oxwire::Cx) {
+    /// cx.dispatch("saved").to_el("#post-list");
+    /// # }
+    /// ```
     pub fn to_el(mut self, selector: impl Into<String>) {
         self.event.insert("el".into(), json!(selector.into()));
     }
@@ -67,6 +97,12 @@ pub struct Redirect<'a>(pub(crate) &'a mut Effects);
 
 impl Redirect<'_> {
     /// Follow the redirect through the client's navigation system.
+    ///
+    /// ```
+    /// # fn action(cx: &mut oxwire::Cx) {
+    /// cx.redirect("/posts").navigate();
+    /// # }
+    /// ```
     pub fn navigate(self) {
         self.0.redirect_using_navigate = true;
     }
@@ -92,6 +128,10 @@ enum DownloadContents {
 
 impl Download {
     /// Create a download with its suggested name and raw bytes.
+    ///
+    /// ```
+    /// let download = oxwire::Download::new("receipt.txt", b"Paid".to_vec());
+    /// ```
     pub fn new(name: impl Into<String>, bytes: impl Into<Vec<u8>>) -> Self {
         Self {
             name: name.into(),
@@ -115,6 +155,11 @@ impl Download {
     }
 
     /// Like the streaming constructor, but stop the download if its producer fails.
+    ///
+    /// ```
+    /// let rows = laravel::stream::iter([Ok(b"id,name\n".as_slice()), Ok(b"1,Orchard\n".as_slice())]);
+    /// let download = oxwire::Download::try_stream("rows.csv", rows);
+    /// ```
     pub fn try_stream<S, B>(name: impl Into<String>, chunks: S) -> Self
     where
         S: Stream<Item = Result<B>> + Send + 'static,
@@ -163,6 +208,10 @@ impl Download {
     }
 
     /// Set the MIME type, e.g. `text/plain`.
+    ///
+    /// ```
+    /// let csv = oxwire::Download::new("rows.csv", b"id,name\n".to_vec()).content_type("text/csv");
+    /// ```
     #[must_use]
     pub fn content_type(mut self, content_type: impl Into<String>) -> Self {
         self.content_type = content_type.into();

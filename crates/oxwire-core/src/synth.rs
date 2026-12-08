@@ -29,11 +29,47 @@ pub trait Synth: Sized + 'static {
     const PHP_CLASS: Option<&'static str> = None;
 
     /// Convert to a typed wire representation.
+    ///
+    /// ```
+    /// # use oxwire_core::{PathError, PhpArray, Synth};
+    /// # struct Tags(PhpArray<String>);
+    /// # impl Synth for Tags {
+    /// #     type Repr = PhpArray<String>;
+    /// #     fn to_wire(&self) -> Result<Self::Repr, PathError> { Ok(self.0.clone()) }
+    /// #     fn from_wire(value: Self::Repr) -> Result<Self, PathError> { Ok(Self(value)) }
+    /// # }
+    /// assert_eq!(Tags(["rust".into()].into()).to_wire()?.get(0).map(String::as_str), Some("rust"));
+    /// # Ok::<(), PathError>(())
+    /// ```
     fn to_wire(&self) -> Result<Self::Repr, PathError>;
     /// Restore and validate the representation.
+    ///
+    /// ```
+    /// # use oxwire_core::{PathError, PhpArray, Synth};
+    /// # struct Tags(PhpArray<String>);
+    /// # impl Synth for Tags {
+    /// #     type Repr = PhpArray<String>;
+    /// #     fn to_wire(&self) -> Result<Self::Repr, PathError> { Ok(self.0.clone()) }
+    /// #     fn from_wire(value: Self::Repr) -> Result<Self, PathError> { Ok(Self(value)) }
+    /// # }
+    /// let tags = Tags::from_wire(["rust".into()].into())?;
+    /// assert_eq!(tags.0.get(0).map(String::as_str), Some("rust"));
+    /// # Ok::<(), PathError>(())
+    /// ```
     fn from_wire(value: Self::Repr) -> Result<Self, PathError>;
 
     /// Opt in to direct child deletion. Stock Wireable has no unset method.
+    ///
+    /// ```
+    /// # use oxwire_core::{PathError, PhpArray, Synth};
+    /// # struct Tags(PhpArray<String>);
+    /// # impl Synth for Tags {
+    /// #     type Repr = PhpArray<String>;
+    /// #     fn to_wire(&self) -> Result<Self::Repr, PathError> { Ok(self.0.clone()) }
+    /// #     fn from_wire(value: Self::Repr) -> Result<Self, PathError> { Ok(Self(value)) }
+    /// # }
+    /// assert!(!Tags::supports_unset());
+    /// ```
     fn supports_unset() -> bool {
         false
     }
@@ -41,20 +77,68 @@ pub trait Synth: Sized + 'static {
 
 /// Opt a field into its custom synth. Reading exposes the plain projection.
 /// Snapshot restore validates the declared representation before constructing T.
+///
+/// ```
+/// # use oxwire_core::{PhpArray, Synth, SynthValue, PathError};
+/// # struct Tags(PhpArray<String>);
+/// # impl Synth for Tags {
+/// #     type Repr = PhpArray<String>;
+/// #     fn to_wire(&self) -> Result<Self::Repr, PathError> { Ok(self.0.clone()) }
+/// #     fn from_wire(value: Self::Repr) -> Result<Self, PathError> { Ok(Self(value)) }
+/// # }
+/// let tags = SynthValue::new(Tags(["rust".into()].into()));
+/// assert_eq!(tags.get().0.get(0).map(String::as_str), Some("rust"));
+/// ```
 pub struct SynthValue<T: Synth>(T);
 
 impl<T: Synth> SynthValue<T> {
     /// Wrap an app-owned value for synthesis.
+    ///
+    /// ```
+    /// # use oxwire_core::{PhpArray, Synth, SynthValue, PathError};
+    /// # struct Tags(PhpArray<String>);
+    /// # impl Synth for Tags {
+    /// #     type Repr = PhpArray<String>;
+    /// #     fn to_wire(&self) -> Result<Self::Repr, PathError> { Ok(self.0.clone()) }
+    /// #     fn from_wire(value: Self::Repr) -> Result<Self, PathError> { Ok(Self(value)) }
+    /// # }
+    /// let tags = SynthValue::new(Tags(["rust".into()].into()));
+    /// assert_eq!(tags.get().0.get(0).map(String::as_str), Some("rust"));
+    /// ```
     pub fn new(value: T) -> Self {
         Self(value)
     }
 
     /// Borrow the typed value for server use.
+    ///
+    /// ```
+    /// # use oxwire_core::{PhpArray, Synth, SynthValue, PathError};
+    /// # struct Tags(PhpArray<String>);
+    /// # impl Synth for Tags {
+    /// #     type Repr = PhpArray<String>;
+    /// #     fn to_wire(&self) -> Result<Self::Repr, PathError> { Ok(self.0.clone()) }
+    /// #     fn from_wire(value: Self::Repr) -> Result<Self, PathError> { Ok(Self(value)) }
+    /// # }
+    /// let tags = SynthValue::new(Tags(["rust".into()].into()));
+    /// assert_eq!(tags.get().0.get(0).map(String::as_str), Some("rust"));
+    /// ```
     pub fn get(&self) -> &T {
         &self.0
     }
 
     /// Extract the typed value.
+    ///
+    /// ```
+    /// # use oxwire_core::{PhpArray, Synth, SynthValue, PathError};
+    /// # struct Tags(PhpArray<String>);
+    /// # impl Synth for Tags {
+    /// #     type Repr = PhpArray<String>;
+    /// #     fn to_wire(&self) -> Result<Self::Repr, PathError> { Ok(self.0.clone()) }
+    /// #     fn from_wire(value: Self::Repr) -> Result<Self, PathError> { Ok(Self(value)) }
+    /// # }
+    /// let tags = SynthValue::new(Tags(["rust".into()].into())).into_inner();
+    /// assert_eq!(tags.0.get(0).map(String::as_str), Some("rust"));
+    /// ```
     pub fn into_inner(self) -> T {
         self.0
     }
@@ -132,6 +216,19 @@ pub(crate) fn default_label<T>() -> &'static str {
 }
 
 /// Construct a new typed representation from a plain browser value.
+///
+/// ```
+/// # use oxwire_core::{PhpArray, Synth, SynthValue, PathError};
+/// # struct Tags(PhpArray<String>);
+/// # impl Synth for Tags {
+/// #     type Repr = PhpArray<String>;
+/// #     fn to_wire(&self) -> Result<Self::Repr, PathError> { Ok(self.0.clone()) }
+/// #     fn from_wire(value: Self::Repr) -> Result<Self, PathError> { Ok(Self(value)) }
+/// # }
+/// let digest = oxwire_core::synth_from_plain::<Tags>(serde_json::json!(["rust"]))?;
+/// assert_eq!(digest.get().0.get(0).map(String::as_str), Some("rust"));
+/// # Ok::<(), PathError>(())
+/// ```
 pub fn synth_from_plain<T: Synth>(value: Value) -> Result<SynthValue<T>, PathError> {
     let repr = decode_new(T::Repr::shape(), value)?;
     T::from_wire(repr).map(SynthValue)
@@ -202,7 +299,14 @@ impl ModelCodec {
 }
 
 /// Explicit PHP metadata for a direct, loaded legacy model relation.
+///
+/// ```
+/// let comments = oxwire_core::LegacyRelation::many(
+///     "comments", "id", "Comment", "Comment", "Illuminate\\Database\\Eloquent\\Collection",
+/// );
+/// ```
 #[derive(Clone, Copy)]
+#[non_exhaustive]
 pub struct LegacyRelation {
     /// Relation member in the serialized row supplied by the app.
     pub name: &'static str,
@@ -214,6 +318,10 @@ pub struct LegacyRelation {
 
 impl LegacyRelation {
     /// Describe a single relation with a static PHP class or morph label.
+    ///
+    /// ```
+    /// let author = oxwire_core::LegacyRelation::one("author", "id", "App\\Models\\User");
+    /// ```
     pub const fn one(name: &'static str, key: &'static str, alias: &'static str) -> Self {
         Self {
             name,
@@ -227,6 +335,12 @@ impl LegacyRelation {
     }
 
     /// Describe an ordered relation collection.
+    ///
+    /// ```
+    /// let comments = oxwire_core::LegacyRelation::many(
+    ///     "comments", "id", "Comment", "Comment", "Illuminate\\Database\\Eloquent\\Collection",
+    /// );
+    /// ```
     pub const fn many(
         name: &'static str,
         key: &'static str,
@@ -248,6 +362,10 @@ impl LegacyRelation {
     }
 
     /// Set the same optional connection marker the PHP synth emits.
+    ///
+    /// ```
+    /// let comments = oxwire_core::LegacyRelation::one("author", "id", "User").with_connection(Some("archive"));
+    /// ```
     pub const fn with_connection(mut self, connection: Option<&'static str>) -> Self {
         self.codec.connection = Some(connection);
         self

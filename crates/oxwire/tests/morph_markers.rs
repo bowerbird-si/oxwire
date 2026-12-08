@@ -202,14 +202,13 @@ async fn configured_router(
         .with_env("APP_URL", "http://app.test")
         .with_env("APP_KEY", KEY)
         .with_config(move |config, _| {
-            config.set(OxwireConfig {
-                inject_morph_markers: markers,
-                max_blade_iterations,
-                component_placeholder: Some("morph::placeholder".into()),
-                component_aliases: [("slot-receiver-alias".into(), "morph-oracle-slot-receiver".into())]
-                    .into(),
-                ..OxwireConfig::default()
-            });
+            config.set(OxwireConfig::default().with(|wire| {
+                wire.inject_morph_markers = markers;
+                wire.max_blade_iterations = max_blade_iterations;
+                wire.component_placeholder = Some("morph::placeholder".into());
+                wire.component_aliases =
+                    [("slot-receiver-alias".into(), "morph-oracle-slot-receiver".into())].into();
+            }));
         })
         .with_errors(configure_errors)
         .with_providers(|providers| {
@@ -556,9 +555,7 @@ async fn cases(markers: bool) -> Result<Value> {
 fn mount_update_and_lazy_resume_match_php_marker_bytes() -> Result<()> {
     oxwire::test::run(async {
         let actual = cases(true).await?;
-        let fixture: Value = serde_json::from_str(include_str!(
-            "../../../conformance/native/morph-markers/wp66.json"
-        ))?;
+        let fixture: Value = serde_json::from_str(include_str!("fixtures/native/morph-markers/wp66.json"))?;
         let mut differences = Vec::new();
         for phase in ["mount", "same", "update", "resume"] {
             if actual[phase] != fixture[phase] {
@@ -690,10 +687,7 @@ fn laravel_fragment_operation_replays_component_markers() -> Result<()> {
 }
 
 fn oracle() -> Value {
-    serde_json::from_str(include_str!(
-        "../../../conformance/native/morph-markers/wp66.json"
-    ))
-    .unwrap()
+    serde_json::from_str(include_str!("fixtures/native/morph-markers/wp66.json")).unwrap()
 }
 
 fn assert_bytes(actual: &str, expected: &str, label: &str) {

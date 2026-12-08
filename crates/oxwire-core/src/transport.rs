@@ -6,6 +6,10 @@ use crate::{
 };
 
 /// Largest integer that round-trips safely through a JavaScript number.
+///
+/// ```
+/// assert_eq!(oxwire_core::MAX_SAFE_INTEGER, 9_007_199_254_740_991);
+/// ```
 pub const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
 
 /// Serialize typed state to a snapshot data object, wrapping all nested containers.

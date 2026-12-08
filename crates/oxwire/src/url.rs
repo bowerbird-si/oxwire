@@ -6,6 +6,12 @@ use serde_json::{Map, Value};
 use crate::{Cx, Path, Result, Wire};
 
 /// Options for one generated or runtime URL-bound property.
+///
+/// ```
+/// let binding = oxwire::QueryBinding::legacy("filters.query");
+/// let options: oxwire::Url = binding.options;
+/// assert!(options.history);
+/// ```
 pub struct Url {
     /// Alternate query key.
     pub alias: Option<&'static str>,
@@ -21,10 +27,22 @@ pub struct Url {
 
 impl Url {
     /// Read one URL-bound path at mount and register its browser effect.
+    ///
+    /// ```
+    /// # fn mount(cx: &mut oxwire::Cx, state: &mut impl oxwire::Wire) -> oxwire::Result<()> {
+    /// oxwire::QueryBinding::legacy("page").options.mount(cx, "page", state)
+    /// # }
+    /// ```
     pub fn mount(self, cx: &mut Cx, name: &str, state: &mut impl Wire) -> Result<()> {
         self.mount_with_mode(cx, name, state, false)
     }
 
+    ///
+    /// ```
+    /// # fn mount(cx: &mut oxwire::Cx, state: &mut impl oxwire::Wire) -> oxwire::Result<()> {
+    /// oxwire::QueryBinding::legacy("query").options.mount_raw(cx, "query", state)
+    /// # }
+    /// ```
     #[doc(hidden)]
     pub fn mount_raw(self, cx: &mut Cx, name: &str, state: &mut impl Wire) -> Result<()> {
         self.mount_with_mode(cx, name, state, true)
@@ -360,6 +378,12 @@ fn insert(slot: &mut Value, remaining: &[&str], value: Value, max_entries: usize
 }
 
 /// An explicitly registered legacy query-string binding.
+///
+/// ```
+/// let binding = oxwire::QueryBinding::form("filters.query");
+/// assert_eq!(binding.path, "filters.query");
+/// ```
+#[non_exhaustive]
 pub struct QueryBinding {
     /// Declared component or nested form path.
     pub path: &'static str,
@@ -368,7 +392,24 @@ pub struct QueryBinding {
 }
 
 impl QueryBinding {
+    /// Bind a declared path with explicit query options.
+    ///
+    /// ```
+    /// let mut binding = oxwire::QueryBinding::form("filters.query");
+    /// binding.options.alias = Some("q");
+    /// let binding = oxwire::QueryBinding::new("filters.query", binding.options);
+    /// assert_eq!(binding.options.alias, Some("q"));
+    /// ```
+    pub fn new(path: &'static str, options: Url) -> Self {
+        Self { path, options }
+    }
+
     /// Bind a nested form field with the field name as its default alias.
+    ///
+    /// ```
+    /// let binding = oxwire::QueryBinding::form("filters.query");
+    /// assert_eq!(binding.path, "filters.query");
+    /// ```
     pub fn form(path: &'static str) -> Self {
         Self {
             path,
@@ -383,6 +424,11 @@ impl QueryBinding {
     }
 
     /// Laravel's legacy defaults use push history and the full path as alias.
+    ///
+    /// ```
+    /// let binding = oxwire::QueryBinding::legacy("filters.query");
+    /// assert!(binding.options.history);
+    /// ```
     pub fn legacy(path: &'static str) -> Self {
         Self {
             path,
@@ -399,13 +445,40 @@ impl QueryBinding {
 
 /// Opt into runtime query contributions. Feature registrations merge in
 /// order, then component registrations override options for the same path.
+///
+/// ```
+/// use oxwire::{QueryBinding, QueryString, Wire};
+/// #[derive(Wire, serde::Serialize, serde::Deserialize)]
+/// struct Search { query: String }
+/// impl QueryString for Search {
+///     fn query_string(&self) -> Vec<QueryBinding> { vec![QueryBinding::legacy("query")] }
+/// }
+/// ```
 pub trait QueryString: Wire {
     /// Trait-equivalent contributions in registration order.
+    ///
+    /// ```
+    /// use oxwire::{QueryBinding, QueryString, Wire};
+    /// #[derive(Wire, serde::Serialize, serde::Deserialize)]
+    /// struct Search { query: String }
+    /// impl QueryString for Search {
+    ///     fn query_features(&self) -> Vec<QueryBinding> { vec![QueryBinding::legacy("query")] }
+    /// }
+    /// ```
     fn query_features(&self) -> Vec<QueryBinding> {
         Vec::new()
     }
 
     /// Final component overrides.
+    ///
+    /// ```
+    /// use oxwire::{QueryBinding, QueryString, Wire};
+    /// #[derive(Wire, serde::Serialize, serde::Deserialize)]
+    /// struct Search { query: String }
+    /// impl QueryString for Search {
+    ///     fn query_string(&self) -> Vec<QueryBinding> { vec![QueryBinding::legacy("query")] }
+    /// }
+    /// ```
     fn query_string(&self) -> Vec<QueryBinding> {
         Vec::new()
     }
@@ -481,10 +554,9 @@ mod tests {
         assert_eq!(query["q"], "at-limit");
         assert!(!query.contains_key("late"));
 
-        let limits = crate::Limits {
-            max_string_bytes: uri.query().unwrap().len() - 1,
-            ..limits
-        };
+        let limits = limits.with(|limits| {
+            limits.max_string_bytes = uri.query().unwrap().len() - 1;
+        });
         assert!(literal_query(&uri, &limits).is_empty());
     }
 
@@ -501,10 +573,9 @@ mod tests {
 
     #[test]
     fn brackets_and_json_obey_the_same_entry_limit() {
-        let limits = crate::Limits {
-            max_container_entries: 1,
-            ..Default::default()
-        };
+        let limits = crate::Limits::default().with(|limits| {
+            limits.max_container_entries = 1;
+        });
         let over = "/?q%5Ba%5D=first&q%5Bb%5D=second".parse().unwrap();
         assert!(!component_query(&over, false, &limits).contains_key("q"));
         let within = "/?q%5Ba%5D=first&q%5Ba%5D=last".parse().unwrap();
@@ -526,10 +597,9 @@ mod tests {
             decode(Value::String(r#"{"a":1}"#.into()), &crate::Limits::default()),
             serde_json::json!({"a":1})
         );
-        let limits = crate::Limits {
-            max_container_entries: 1,
-            ..Default::default()
-        };
+        let limits = crate::Limits::default().with(|limits| {
+            limits.max_container_entries = 1;
+        });
         let oversized = Value::String(r#"{"a":1,"b":2}"#.into());
         assert_eq!(decode(oversized.clone(), &limits), oversized);
     }

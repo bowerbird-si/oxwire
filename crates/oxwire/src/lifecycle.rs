@@ -31,44 +31,158 @@ pub enum Handled {
 /// ```
 pub trait Hooks {
     /// Start a mount or update, before the corresponding lifecycle callback.
+    ///
+    /// ```
+    /// use oxwire::{Cx, Hooks, Result};
+    /// struct Cart { labels: Vec<String> }
+    /// impl Hooks for Cart {
+    ///     fn boot(&mut self, _: &mut Cx) -> Result<()> {
+    ///         self.labels.clear();
+    ///         Ok(())
+    ///     }
+    /// }
+    /// ```
     fn boot(&mut self, _cx: &mut Cx) -> Result<()> {
         Ok(())
     }
     /// Run after mount or hydration and before rendering or updates, respectively.
+    ///
+    /// ```
+    /// use oxwire::{Cx, Hooks, Result};
+    /// struct Cart { limit: usize }
+    /// impl Hooks for Cart {
+    ///     fn booted(&mut self, _: &mut Cx) -> Result<()> {
+    ///         self.limit = self.limit.max(1);
+    ///         Ok(())
+    ///     }
+    /// }
+    /// ```
     fn booted(&mut self, _cx: &mut Cx) -> Result<()> {
         Ok(())
     }
     /// Run after restoring the authenticated snapshot and before accepting updates.
+    ///
+    /// ```
+    /// use oxwire::{Cx, Hooks, Result};
+    /// struct Cart { hydrated: bool }
+    /// impl Hooks for Cart {
+    ///     fn hydrate(&mut self, _: &mut Cx) -> Result<()> {
+    ///         self.hydrated = true;
+    ///         Ok(())
+    ///     }
+    /// }
+    /// ```
     fn hydrate(&mut self, _cx: &mut Cx) -> Result<()> {
         Ok(())
     }
     /// Run for each wire property after the global hydrate callback.
+    ///
+    /// ```
+    /// use oxwire::{Cx, Hooks, Result};
+    /// struct Cart { title: String }
+    /// impl Hooks for Cart {
+    ///     fn hydrate_property(&mut self, property: &str, _: &mut Cx) -> Result<()> {
+    ///         if property == "title" { self.title = self.title.trim().into(); }
+    ///         Ok(())
+    ///     }
+    /// }
+    /// ```
     fn hydrate_property(&mut self, _property: &str, _cx: &mut Cx) -> Result<()> {
         Ok(())
     }
     /// Observe an incoming update immediately before its write.
+    ///
+    /// ```
+    /// use oxwire::{Cx, Hooks, Result};
+    /// struct Cart;
+    /// impl Hooks for Cart {
+    ///     fn updating(&mut self, path: &oxwire::Path<'_>, value: &serde_json::Value, _: &mut Cx) -> Result<()> {
+    ///         if path.segments() == ["quantity"] && value.as_i64().is_some_and(|n| n < 0) {
+    ///             return Err(laravel::abort_with(422, "Quantity cannot be negative"));
+    ///         }
+    ///         Ok(())
+    ///     }
+    /// }
+    /// ```
     fn updating(&mut self, _path: &Path<'_>, _value: &Value, _cx: &mut Cx) -> Result<()> {
         Ok(())
     }
     /// Observe a written path after the update batch has been applied.
     /// Use [`Cx::updated_value`] to read the incoming hook value.
+    ///
+    /// ```
+    /// use oxwire::{Cx, Hooks, Result};
+    /// struct Cart { dirty: bool }
+    /// impl Hooks for Cart {
+    ///     fn updated(&mut self, path: &oxwire::Path<'_>, _: &mut Cx) -> Result<()> {
+    ///         self.dirty |= path.segments().first() == Some(&"quantity");
+    ///         Ok(())
+    ///     }
+    /// }
+    /// ```
     fn updated(&mut self, _path: &Path<'_>, _cx: &mut Cx) -> Result<()> {
         Ok(())
     }
     /// Run before rendering the component view.
+    ///
+    /// ```
+    /// use oxwire::{Cx, Hooks};
+    /// struct Cart { lines: Vec<String> }
+    /// impl Hooks for Cart {
+    ///     fn rendering(&mut self, _: &mut Cx) { self.lines.sort(); }
+    /// }
+    /// ```
     fn rendering(&mut self, _cx: &mut Cx) {}
     /// Run with the component markup before dehydration.
     ///
     /// The root has `wire:id` and `wire:name`, before render finishers like
     /// `wire:ref` or mount attributes decorate it. Nested children are complete.
+    ///
+    /// ```
+    /// use oxwire::{Cx, Hooks};
+    /// struct Cart { rendered_bytes: usize }
+    /// impl Hooks for Cart {
+    ///     fn rendered(&mut self, html: &str, _: &mut Cx) { self.rendered_bytes = html.len(); }
+    /// }
+    /// ```
     fn rendered(&mut self, _html: &str, _cx: &mut Cx) {}
     /// Run before the component is serialized into its next snapshot.
+    ///
+    /// ```
+    /// use oxwire::{Cx, Hooks};
+    /// struct Cart { transient: Vec<String> }
+    /// impl Hooks for Cart {
+    ///     fn dehydrate(&mut self, _: &mut Cx) { self.transient.clear(); }
+    /// }
+    /// ```
     fn dehydrate(&mut self, _cx: &mut Cx) {}
     /// Run for each wire property after the global dehydrate callback.
+    ///
+    /// ```
+    /// use oxwire::{Cx, Hooks, Result};
+    /// struct Cart { title: String }
+    /// impl Hooks for Cart {
+    ///     fn dehydrate_property(&mut self, property: &str, _: &mut Cx) -> Result<()> {
+    ///         if property == "title" { self.title = self.title.trim().into(); }
+    ///         Ok(())
+    ///     }
+    /// }
+    /// ```
     fn dehydrate_property(&mut self, _property: &str, _cx: &mut Cx) -> Result<()> {
         Ok(())
     }
     /// Observe a component callback error. Return `Handled::Yes` to stop propagation.
+    ///
+    /// ```
+    /// use oxwire::{Cx, Hooks};
+    /// struct Cart;
+    /// impl Hooks for Cart {
+    ///     fn exception(&mut self, error: &laravel::Error, _: &mut Cx) -> oxwire::Handled {
+    ///         tracing::debug!(%error, "Cart callback failed");
+    ///         oxwire::Handled::No
+    ///     }
+    /// }
+    /// ```
     fn exception(&mut self, _error: &laravel::Error, _cx: &mut Cx) -> Handled {
         Handled::No
     }
@@ -129,6 +243,17 @@ pub enum Lifecycle<'a> {
 /// ```
 pub trait Feature<T> {
     /// Observe or modify server-side component state at this step.
+    ///
+    /// ```
+    /// use oxwire::{Cx, Feature, Lifecycle, Result};
+    /// struct TrimTitle;
+    /// impl Feature<String> for TrimTitle {
+    ///     fn hook(&self, title: &mut String, step: Lifecycle<'_>, _: &mut Cx) -> Result<()> {
+    ///         if let Lifecycle::Dehydrate = step { *title = title.trim().into(); }
+    ///         Ok(())
+    ///     }
+    /// }
+    /// ```
     fn hook(&self, _state: &mut T, _step: Lifecycle<'_>, _cx: &mut Cx) -> Result<()> {
         Ok(())
     }
@@ -151,6 +276,17 @@ pub trait Feature<T> {
     }
 
     /// Observe an application error if no previous handler stopped propagation.
+    ///
+    /// ```
+    /// use oxwire::{Cx, Feature, Handled};
+    /// struct Report;
+    /// impl<T> Feature<T> for Report {
+    ///     fn exception(&self, _: &mut T, error: &laravel::Error, _: &mut Cx) -> Handled {
+    ///         tracing::debug!(%error, "Component callback failed");
+    ///         Handled::No
+    ///     }
+    /// }
+    /// ```
     fn exception(&self, _state: &mut T, _error: &laravel::Error, _cx: &mut Cx) -> Handled {
         Handled::No
     }

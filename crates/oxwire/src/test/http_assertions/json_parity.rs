@@ -311,7 +311,7 @@ mod tests {
     #[test]
     fn numeric_string_order_matches_php() {
         let cases: Value = serde_json::from_str(include_str!(
-            "../../../../../conformance/native/devtools/http-assertions.json"
+            "../../../tests/fixtures/native/devtools/http-assertions.json"
         ))
         .unwrap();
         for (name, case) in cases.as_object().unwrap() {

@@ -22,10 +22,9 @@ use crate::{Cx, PathError, Result, Wire};
 /// Theme used by the `oxwirePaginationView` Blade helper.
 ///
 /// ```
-/// let config = oxwire::OxwireConfig {
-///     pagination_theme: oxwire::PaginationTheme::Bootstrap,
-///     ..Default::default()
-/// };
+/// let config = oxwire::OxwireConfig::default().with(|config| {
+///     config.pagination_theme = oxwire::PaginationTheme::Bootstrap;
+/// });
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
@@ -73,21 +72,44 @@ pub struct Paginators(Mutex<BTreeMap<String, Position>>);
 
 impl Paginators {
     /// Select a numbered page, e.g. `pages.set_page(2, "orders")`.
+    ///
+    /// ```
+    /// let pages = oxwire::Paginators::default();
+    /// pages.set_page(3, "comments");
+    /// assert_eq!(pages.page("comments"), 3);
+    /// ```
     pub fn set_page(&self, page: u64, name: &str) {
         self.goto_page(page, name);
     }
 
     /// Set the cursor for a named paginator, e.g. `pages.set_cursor("", "orders")`.
+    ///
+    /// ```
+    /// let pages = oxwire::Paginators::default();
+    /// pages.set_cursor("previously-issued-cursor", "orders");
+    /// ```
     pub fn set_cursor(&self, cursor: impl Into<String>, name: &str) {
         self.set(name, Position::Cursor(cursor.into()));
     }
 
     /// Reset a numbered paginator to page one, e.g. `pages.reset_page("orders")`.
+    ///
+    /// ```
+    /// let pages = oxwire::Paginators::default();
+    /// pages.set_page(3, "comments");
+    /// pages.reset_page("comments");
+    /// assert_eq!(pages.page("comments"), 1);
+    /// ```
     pub fn reset_page(&self, name: &str) {
         self.reset(name);
     }
 
     /// Read the current positive page, defaulting to page 1.
+    ///
+    /// ```
+    /// let pages = oxwire::Paginators::default();
+    /// assert_eq!(pages.page("comments"), 1);
+    /// ```
     pub fn page(&self, name: &str) -> u64 {
         match self.0.lock().unwrap_or_else(PoisonError::into_inner).get(name) {
             Some(Position::Page(page)) => (*page).max(1),
@@ -96,6 +118,13 @@ impl Paginators {
     }
 
     /// Reset a paginator to its first page.
+    ///
+    /// ```
+    /// let pages = oxwire::Paginators::default();
+    /// pages.set_page(3, "comments");
+    /// pages.reset("comments");
+    /// assert_eq!(pages.page("comments"), 1);
+    /// ```
     pub fn reset(&self, name: &str) {
         self.set(name, Position::Page(1));
     }
@@ -110,6 +139,13 @@ impl Paginators {
     }
 
     /// Initialize a numbered paginator from the page query and return its current page.
+    ///
+    /// ```
+    /// # fn example(cx: &mut oxwire::Cx, pages: &oxwire::Paginators) -> oxwire::Result<()> {
+    /// let number = pages.resolve_page(cx, "orders")?;
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn resolve_page(&self, cx: &mut Cx, name: &str) -> Result<u64> {
         if let Position::Cursor(text) = self.position(cx, name, false)? {
             self.goto_page(text.parse::<u64>().unwrap_or(1), name);
@@ -118,6 +154,13 @@ impl Paginators {
     }
 
     /// Initialize a cursor paginator from the page query and return its current cursor.
+    ///
+    /// ```
+    /// # fn example(cx: &mut oxwire::Cx, pages: &oxwire::Paginators) -> oxwire::Result<()> {
+    /// let cursor = pages.resolve_cursor(cx, "orders")?;
+    /// # Ok(())
+    /// # }
+    /// ```
     pub fn resolve_cursor(&self, cx: &mut Cx, name: &str) -> Result<String> {
         Ok(match self.position(cx, name, true)? {
             Position::Cursor(cursor) => cursor,
@@ -224,6 +267,15 @@ impl Wire for Paginators {
 ))]
 impl Cx {
     /// Fetch a length-aware paginator using the default `page` query parameter.
+    ///
+    /// ```
+    /// # use laravel::{db::Builder, model::Model};
+    /// # async fn example<T: Model>(cx: &mut oxwire::Cx, pages: &oxwire::Paginators, query: Builder<T>)
+    /// #     -> oxwire::Result<()> {
+    /// let results = cx.paginate(pages, query, 20).await?;
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn paginate<T: Model>(
         &mut self,
         state: &Paginators,
@@ -234,6 +286,15 @@ impl Cx {
     }
 
     /// Fetch a length-aware paginator using a caller-named query parameter.
+    ///
+    /// ```
+    /// # use laravel::{db::Builder, model::Model};
+    /// # async fn example<T: Model>(cx: &mut oxwire::Cx, pages: &oxwire::Paginators, query: Builder<T>)
+    /// #     -> oxwire::Result<()> {
+    /// let results = cx.paginate_named(pages, query, 20, "orders").await?;
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn paginate_named<T: Model>(
         &mut self,
         state: &Paginators,
@@ -250,6 +311,15 @@ impl Cx {
     }
 
     /// Fetch a count-free paginator using a caller-named query parameter.
+    ///
+    /// ```
+    /// # use laravel::{db::Builder, model::Model};
+    /// # async fn example<T: Model>(cx: &mut oxwire::Cx, pages: &oxwire::Paginators, query: Builder<T>)
+    /// #     -> oxwire::Result<()> {
+    /// let results = cx.simple_paginate(pages, query, 20, "orders").await?;
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn simple_paginate<T: Model>(
         &mut self,
         state: &Paginators,
@@ -268,6 +338,15 @@ impl Cx {
     /// Fetch a cursor paginator using a caller-named query parameter.
     /// The query must supply a stable ordering, for example by primary key.
     /// Qualified ordering keys (e.g. `posts.id`) are kept in the cursor.
+    ///
+    /// ```
+    /// # use laravel::{db::Builder, model::Model};
+    /// # async fn example<T: Model>(cx: &mut oxwire::Cx, pages: &oxwire::Paginators, query: Builder<T>)
+    /// #     -> oxwire::Result<()> {
+    /// let results = cx.cursor_paginate(pages, query, 20, "orders").await?;
+    /// # Ok(())
+    /// # }
+    /// ```
     pub async fn cursor_paginate<T: Model>(
         &mut self,
         state: &Paginators,
@@ -286,16 +365,35 @@ impl Cx {
 
 impl Paginators {
     /// Select a numbered page, clamping values below one.
+    ///
+    /// ```
+    /// let pages = oxwire::Paginators::default();
+    /// pages.goto_page(3, "comments");
+    /// assert_eq!(pages.page("comments"), 3);
+    /// ```
     pub fn goto_page(&self, page: u64, name: &str) {
         self.set(name, Position::Page(page.max(1)));
     }
 
     /// Advance a numbered paginator one page.
+    ///
+    /// ```
+    /// let pages = oxwire::Paginators::default();
+    /// pages.next_page("comments");
+    /// assert_eq!(pages.page("comments"), 2);
+    /// ```
     pub fn next_page(&self, name: &str) {
         self.goto_page(self.page(name).saturating_add(1), name);
     }
 
     /// Go back one numbered page without going below one.
+    ///
+    /// ```
+    /// let pages = oxwire::Paginators::default();
+    /// pages.set_page(2, "comments");
+    /// pages.previous_page("comments");
+    /// assert_eq!(pages.page("comments"), 1);
+    /// ```
     pub fn previous_page(&self, name: &str) {
         self.goto_page(self.page(name).saturating_sub(1), name);
     }

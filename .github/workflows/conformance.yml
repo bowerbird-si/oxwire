@@ -57,15 +57,15 @@ jobs:
       - name: Check native morph marker and wire directive bytes
         run: |
           php conformance/php/morph-markers-oracle.php > "$RUNNER_TEMP/oxwire-wp66.json"
-          cmp conformance/native/morph-markers/wp66.json "$RUNNER_TEMP/oxwire-wp66.json"
+          cmp crates/oxwire/tests/fixtures/native/morph-markers/wp66.json "$RUNNER_TEMP/oxwire-wp66.json"
       - name: Record and compare native developer tooling
         run: |
           php conformance/php/devtools-oracle.php > "$RUNNER_TEMP/oxwire-devtools.json"
-          cmp conformance/native/devtools/wp7.json "$RUNNER_TEMP/oxwire-devtools.json"
+          cmp crates/oxwire/tests/fixtures/native/devtools/wp7.json "$RUNNER_TEMP/oxwire-devtools.json"
       - name: Compare native Laravel JSON assertion verdicts
         run: |
           php conformance/php/http-assertions-oracle.php > "$RUNNER_TEMP/oxwire-http-assertions.json"
-          cmp conformance/native/devtools/http-assertions.json "$RUNNER_TEMP/oxwire-http-assertions.json"
+          cmp crates/oxwire/tests/fixtures/native/devtools/http-assertions.json "$RUNNER_TEMP/oxwire-http-assertions.json"
       - name: Compare root attribute splicing against native Livewire
         run: |
           php conformance/php/root-attributes-oracle.php > "$RUNNER_TEMP/oxwire-root-attributes.json"
@@ -94,9 +94,9 @@ jobs:
       - name: Compare literal wildcard validation against Laravel and Livewire
         run: |
           php conformance/php/literal-validation-oracle.php > "$RUNNER_TEMP/oxwire-literal-validation.json"
-          cmp conformance/native/literal-validation/wildcards.json "$RUNNER_TEMP/oxwire-literal-validation.json"
+          cmp crates/oxwire/tests/fixtures/native/literal-validation/wildcards.json "$RUNNER_TEMP/oxwire-literal-validation.json"
           php conformance/php/validation-issue-oracle.php > "$RUNNER_TEMP/oxwire-validation-issues.json"
-          cmp conformance/native/literal-validation/issue-regressions.json "$RUNNER_TEMP/oxwire-validation-issues.json"
+          cmp crates/oxwire/tests/fixtures/native/literal-validation/issue-regressions.json "$RUNNER_TEMP/oxwire-validation-issues.json"
           cargo test --locked -p oxwire --lib literal_wildcard_validation_matches_laravel
           cargo test --locked -p oxwire --lib validation_issue_regressions_match_laravel
       - name: Compare repeated island script and asset sites against Livewire
@@ -116,9 +116,9 @@ jobs:
       - name: Compare native PHP page injection and published assets
         run: |
           php conformance/php/page-injection-oracle.php > "$RUNNER_TEMP/oxwire-injection.json"
-          cmp conformance/native/page-effects/injection.json "$RUNNER_TEMP/oxwire-injection.json"
+          cmp crates/oxwire/tests/fixtures/native/page-effects/injection.json "$RUNNER_TEMP/oxwire-injection.json"
           php conformance/php/page-assets-oracle.php > "$RUNNER_TEMP/oxwire-published.json"
-          cmp conformance/native/page-effects/published.json "$RUNNER_TEMP/oxwire-published.json"
+          cmp crates/oxwire/tests/fixtures/native/page-effects/published.json "$RUNNER_TEMP/oxwire-published.json"
       - run: npm exec --prefix conformance/driver -- playwright install --with-deps --only-shell chromium
       - name: Record and compare the PHP oracle
         run: |

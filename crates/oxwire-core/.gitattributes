@@ -1,0 +1,2 @@
+# Keep the vendored upstream license bytes, including CRLF.
+LICENSE-livewire.md -text whitespace=cr-at-eol

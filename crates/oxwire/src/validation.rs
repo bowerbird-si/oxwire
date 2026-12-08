@@ -39,6 +39,12 @@ pub type ValidationErrors = indexmap::IndexMap<String, Vec<String>>;
 /// ```
 pub trait Rules: Serialize {
     /// Build framework rules for the type's static declarations.
+    ///
+    /// ```
+    /// # fn example<T: oxwire::Rules>(form: &T) {
+    /// let rules = <T as oxwire::Rules>::rules();
+    /// # }
+    /// ```
     fn rules() -> FrameworkRules {
         Self::definitions()
             .compile(&ParsedData::new(&Props::new()), None, false)
@@ -47,6 +53,12 @@ pub trait Rules: Serialize {
     }
 
     /// Build rules for this instance, including any runtime declarations.
+    ///
+    /// ```
+    /// # fn example<T: oxwire::Rules>(form: &T) {
+    /// let rules = form.validation_rules();
+    /// # }
+    /// ```
     fn validation_rules(&self) -> ValidationRules {
         Self::definitions()
     }
@@ -106,21 +118,67 @@ impl<T: Rules> Rules for Option<T> {
 /// ```
 pub trait ValidationHooks {
     /// Supply this instance's typed rule definitions.
+    ///
+    /// ```
+    /// use oxwire::{Rule, ValidationHooks, ValidationRules};
+    /// struct Cart { requires_shipping: bool }
+    /// impl ValidationHooks for Cart {
+    ///     fn rules(&self) -> ValidationRules {
+    ///         if self.requires_shipping {
+    ///             ValidationRules::new().field("address", [("required", Rule::required())])
+    ///         } else {
+    ///             ValidationRules::new()
+    ///         }
+    ///     }
+    /// }
+    /// ```
     fn rules(&self) -> ValidationRules {
         ValidationRules::new()
     }
 
     /// Supply rule messages keyed by `field.rule`, including wildcard paths.
+    ///
+    /// ```
+    /// use std::collections::BTreeMap;
+    /// struct Cart;
+    /// impl oxwire::ValidationHooks for Cart {
+    ///     fn messages(&self) -> BTreeMap<String, String> {
+    ///         BTreeMap::from([("address.required".into(), "Enter a shipping address.".into())])
+    ///     }
+    /// }
+    /// ```
     fn messages(&self) -> BTreeMap<String, String> {
         BTreeMap::new()
     }
 
     /// Supply display names keyed by field path, including wildcard paths.
+    ///
+    /// ```
+    /// use std::collections::BTreeMap;
+    /// struct Cart;
+    /// impl oxwire::ValidationHooks for Cart {
+    ///     fn validation_attributes(&self) -> BTreeMap<String, String> {
+    ///         BTreeMap::from([("address".into(), "shipping address".into())])
+    ///     }
+    /// }
+    /// ```
     fn validation_attributes(&self) -> BTreeMap<String, String> {
         BTreeMap::new()
     }
 
     /// Prepare a copy of the input without modifying the component.
+    ///
+    /// ```
+    /// use serde_json::{Map, Value};
+    /// struct Cart;
+    /// impl oxwire::ValidationHooks for Cart {
+    ///     fn prepare_for_validation(&self, input: &mut Map<String, Value>) {
+    ///         if let Some(Value::String(address)) = input.get_mut("address") {
+    ///             *address = address.trim().into();
+    ///         }
+    ///     }
+    /// }
+    /// ```
     fn prepare_for_validation(&self, _: &mut Props) {}
 }
 
@@ -228,6 +286,10 @@ pub struct ValidationRules {
 
 impl ValidationRules {
     /// Start with no rules.
+    ///
+    /// ```
+    /// let rules = oxwire::ValidationRules::new();
+    /// ```
     pub fn new() -> Self {
         Self::default()
     }
@@ -237,6 +299,10 @@ impl ValidationRules {
     /// The Laravel rule names `array` and `list` select only validated descendants when
     /// descendant rules expand under that path. Use `allowed_keys` for a keyed array rule
     /// (`array:a,b` in PHP), which validates the key allowlist and keeps the whole value.
+    ///
+    /// ```
+    /// let rules = oxwire::ValidationRules::new().field("title", [("required", oxwire::Rule::required())]);
+    /// ```
     #[must_use]
     pub fn field<N: Into<String>>(
         mut self,
@@ -286,6 +352,11 @@ impl ValidationRules {
     }
 
     /// Revalidate updates to this path or any path beneath it.
+    ///
+    /// ```
+    /// let rules = oxwire::ValidationRules::new()
+    ///     .field("title", [("required", oxwire::Rule::required())]).live("title");
+    /// ```
     #[must_use]
     pub fn live(mut self, path: impl Into<String>) -> Self {
         self.field_mut(path.into()).live = true;
@@ -293,6 +364,11 @@ impl ValidationRules {
     }
 
     /// Skip non-implicit rules on a null value.
+    ///
+    /// ```
+    /// let rules = oxwire::ValidationRules::new()
+    ///     .field("title", [("min", oxwire::Rule::min_length(5))]).nullable("title");
+    /// ```
     #[must_use]
     pub fn nullable(mut self, path: impl Into<String>) -> Self {
         self.field_mut(path.into()).nullable = true;
@@ -300,6 +376,10 @@ impl ValidationRules {
     }
 
     /// Set a message for a named rule, using a `path.rule` key.
+    ///
+    /// ```
+    /// let rules = oxwire::ValidationRules::new().message("title.required", "Enter a title.");
+    /// ```
     #[must_use]
     pub fn message(mut self, key: impl Into<String>, message: impl Into<String>) -> Self {
         self.messages.insert(key.into(), message.into());
@@ -307,6 +387,10 @@ impl ValidationRules {
     }
 
     /// Set the label used for `:attribute` in the field's messages.
+    ///
+    /// ```
+    /// let rules = oxwire::ValidationRules::new().attribute("title", "post title");
+    /// ```
     #[must_use]
     pub fn attribute(mut self, path: impl Into<String>, label: impl Into<String>) -> Self {
         self.attributes.insert(path.into(), label.into());
@@ -314,6 +398,12 @@ impl ValidationRules {
     }
 
     /// Add a map of message overrides.
+    ///
+    /// ```
+    /// let rules = oxwire::ValidationRules::new().messages(
+    ///     [("title.required".into(), "Enter a title.".into())].into(),
+    /// );
+    /// ```
     #[must_use]
     pub fn messages(mut self, messages: BTreeMap<String, String>) -> Self {
         self.messages.extend(messages);
@@ -321,6 +411,12 @@ impl ValidationRules {
     }
 
     /// Add a map of display name overrides.
+    ///
+    /// ```
+    /// let rules = oxwire::ValidationRules::new().attributes(
+    ///     [("title".into(), "post title".into())].into(),
+    /// );
+    /// ```
     #[must_use]
     pub fn attributes(mut self, attributes: BTreeMap<String, String>) -> Self {
         self.attributes.extend(attributes);
@@ -1029,6 +1125,16 @@ pub struct Validator {
 
 impl Validator {
     /// Run once after built-in rules and edit the resulting message bag.
+    ///
+    /// ```
+    /// # fn customize(validator: &mut oxwire::Validator) {
+    /// validator.after(|data, errors| {
+    ///     if data["title"] == "reserved" {
+    ///         errors.entry("title".into()).or_default().push("Title is reserved.".into());
+    ///     }
+    /// });
+    /// # }
+    /// ```
     pub fn after(&mut self, callback: impl FnOnce(&Props, &mut ValidationErrors) + Send + 'static) {
         self.after.push(Box::new(callback));
     }
@@ -1097,6 +1203,13 @@ impl<'a> Validate<'a> {
     }
 
     /// Prefix message keys with a form or property path, such as `form.title`.
+    ///
+    /// ```
+    /// # async fn validate<T: oxwire::Rules>(cx: &mut oxwire::Cx, form: &T) -> oxwire::Result<()> {
+    /// let fields = cx.validate(form).prefix("details").await?;
+    /// # Ok(())
+    /// # }
+    /// ```
     #[must_use]
     pub fn prefix(mut self, prefix: impl Into<String>) -> Self {
         self.prefix = prefix.into();
@@ -1104,6 +1217,14 @@ impl<'a> Validate<'a> {
     }
 
     /// Overlay values on the validation input without changing component state.
+    ///
+    /// ```
+    /// # async fn validate<T: oxwire::Rules>(cx: &mut oxwire::Cx, form: &T) -> oxwire::Result<()> {
+    /// let values = [("title".into(), serde_json::json!("Draft"))].into_iter().collect();
+    /// let fields = cx.validate(form).data_overrides(values).await?;
+    /// # Ok(())
+    /// # }
+    /// ```
     #[must_use]
     pub fn data_overrides(mut self, overrides: Props) -> Self {
         self.overrides = overrides;
@@ -1631,7 +1752,7 @@ mod tests {
         }
 
         let oracle: Value = serde_json::from_str(include_str!(
-            "../../../conformance/native/literal-validation/wildcards.json"
+            "../tests/fixtures/native/literal-validation/wildcards.json"
         ))
         .unwrap_or_else(|error| panic!("{error}"));
         for (case, valid) in [("invalid", false), ("valid", true)] {
@@ -1755,7 +1876,7 @@ mod tests {
         }
 
         let oracle: Value = serde_json::from_str(include_str!(
-            "../../../conformance/native/literal-validation/wildcards.json"
+            "../tests/fixtures/native/literal-validation/wildcards.json"
         ))
         .unwrap_or_else(|error| panic!("{error}"));
         let input = Props::from_iter([

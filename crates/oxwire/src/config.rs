@@ -7,7 +7,14 @@ use crate::Limits;
 /// Default format for `make:oxwire`.
 ///
 /// For example, set `config.make_command.kind = MakeFormat::Mfc` for directories.
+///
+/// ```
+/// use oxwire::{MakeFormat, OxwireConfig};
+/// let config = OxwireConfig::default().with(|wire| wire.make_command.kind = MakeFormat::Mfc);
+/// assert_eq!(config.make_command.kind, MakeFormat::Mfc);
+/// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum)]
+#[non_exhaustive]
 pub enum MakeFormat {
     /// Single-file Blade component (the default).
     #[default]
@@ -21,7 +28,14 @@ pub enum MakeFormat {
 /// Optional files created by the generator.
 ///
 /// For example, set `config.make_command.with.test = true` to always emit a smoke test.
+///
+/// ```
+/// let mut files = oxwire::MakeWith::default();
+/// files.test = true;
+/// assert!(files.test);
+/// ```
 #[derive(Clone, Debug, Default)]
+#[non_exhaustive]
 pub struct MakeWith {
     /// Generate JavaScript for multi-file components.
     pub js: bool,
@@ -39,6 +53,7 @@ pub struct MakeWith {
 /// assert!(!options.with.test);
 /// ```
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct MakeCommand {
     /// Default component type. Rust uses `kind` for Livewire's `type` key.
     pub kind: MakeFormat,
@@ -67,6 +82,7 @@ impl Default for MakeCommand {
 /// assert_eq!(config.path, "/oxwire");
 /// ```
 #[derive(Clone, Debug)]
+#[non_exhaustive]
 pub struct OxwireConfig {
     /// Mount prefix for the Oxwire endpoints, such as `"/oxwire"`.
     pub path: String,
@@ -116,7 +132,7 @@ pub struct OxwireConfig {
     /// Emit Livewire structural morph comments in Blade component responses.
     ///
     /// ```
-    /// let config = oxwire::OxwireConfig { inject_morph_markers: false, ..Default::default() };
+    /// let config = oxwire::OxwireConfig::default().with(|config| config.inject_morph_markers = false);
     /// assert!(!config.inject_morph_markers);
     /// ```
     pub inject_morph_markers: bool,
@@ -142,10 +158,9 @@ pub struct OxwireConfig {
     /// (finite by default) still applies to each render.
     ///
     /// ```
-    /// let config = oxwire::OxwireConfig {
-    ///     work_limit: Some(oxwire::RECOMMENDED_WORK_LIMIT),
-    ///     ..Default::default()
-    /// };
+    /// let config = oxwire::OxwireConfig::default().with(|config| {
+    ///     config.work_limit = Some(oxwire::RECOMMENDED_WORK_LIMIT);
+    /// });
     /// assert_eq!(config.work_limit, Some(1_073_741_824));
     /// ```
     pub work_limit: Option<usize>,
@@ -163,7 +178,7 @@ pub struct OxwireConfig {
     /// Total Blade loop iterations across an admitted request. Must be nonzero.
     ///
     /// ```
-    /// let config = oxwire::OxwireConfig { max_blade_iterations: 50_000, ..Default::default() };
+    /// let config = oxwire::OxwireConfig::default().with(|config| config.max_blade_iterations = 50_000);
     /// assert_eq!(config.max_blade_iterations, 50_000);
     /// ```
     pub max_blade_iterations: usize,
@@ -171,7 +186,7 @@ pub struct OxwireConfig {
     /// Total Blade collection expansion entries across an admitted request. Must be nonzero.
     ///
     /// ```
-    /// let config = oxwire::OxwireConfig { max_blade_expansions: 50_000, ..Default::default() };
+    /// let config = oxwire::OxwireConfig::default().with(|config| config.max_blade_expansions = 50_000);
     /// assert_eq!(config.max_blade_expansions, 50_000);
     /// ```
     pub max_blade_expansions: usize,
@@ -227,10 +242,31 @@ impl Default for OxwireConfig {
 }
 
 impl OxwireConfig {
+    /// Apply field overrides to this configuration and return it.
+    ///
+    /// ```
+    /// let config = oxwire::OxwireConfig::default().with(|config| {
+    ///     config.csp = true;
+    ///     config.temporary_file_upload.requests_per_minute = 30;
+    /// });
+    /// assert!(config.csp);
+    /// ```
+    #[must_use]
+    pub fn with(mut self, configure: impl FnOnce(&mut Self)) -> Self {
+        configure(&mut self);
+        self
+    }
+
     /// Apply Laravel environment defaults before application overrides.
     ///
     /// For example, set `LIVEWIRE_TEMPORARY_FILE_UPLOAD_DISK` to a configured
     /// private disk. An explicit assignment to `temporary_file_upload.disk` wins.
+    ///
+    /// ```
+    /// use laravel::config::Env;
+    /// let wire = oxwire::OxwireConfig::from_env(&Env::default());
+    /// assert_eq!(wire.path, "/oxwire");
+    /// ```
     pub fn from_env(env: &laravel::config::Env) -> Self {
         let mut config = Self::default();
         config.temporary_file_upload.disk = env
@@ -242,7 +278,7 @@ impl OxwireConfig {
     /// The configured update path pattern, before parameter substitution.
     ///
     /// ```
-    /// let config = oxwire::OxwireConfig { update_uri: Some("/actions".into()), ..Default::default() };
+    /// let config = oxwire::OxwireConfig::default().with(|config| config.update_uri = Some("/actions".into()));
     /// assert_eq!(config.update_path(), "/actions");
     /// ```
     pub fn update_path(&self) -> String {
@@ -340,11 +376,12 @@ pub(crate) fn resolve_endpoint(
 ///
 /// ```
 /// use oxwire::{BindMode, OxwireConfig};
-/// let config = OxwireConfig { bind: BindMode::Session, ..Default::default() };
+/// let config = OxwireConfig::default().with(|config| config.bind = BindMode::Session);
 /// assert_eq!(config.bind, BindMode::Session);
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
+#[non_exhaustive]
 pub enum BindMode {
     /// Omit the binding tag and accept only unbound snapshots.
     #[default]

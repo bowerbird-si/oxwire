@@ -7,7 +7,8 @@ import subprocess
 import tomllib
 import urllib.request
 
-assets = Path(__file__).resolve().parents[1] / "crates/oxwire/assets/livewire"
+root = Path(__file__).resolve().parents[1]
+assets = root / "crates/oxwire/assets/livewire"
 pin = tomllib.loads((assets / "PROVENANCE.toml").read_text())
 tag = f"refs/tags/{pin['tag']}"
 refs = subprocess.check_output(
@@ -39,3 +40,8 @@ for name, path in paths.items():
     if remote != expected:
         raise SystemExit(f"{name}: upstream SHA-384 {remote} does not match {expected}")
     print(f"{name}: matches {pin['tag']} ({expected})")
+
+core_notice = root / "crates/oxwire-core/LICENSE-livewire.md"
+if core_notice.read_bytes() != (assets / "LICENSE-livewire.md").read_bytes():
+    raise SystemExit("oxwire-core's upstream licence does not match the verified adapter copy")
+print("oxwire-core: upstream licence matches the adapter")

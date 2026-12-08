@@ -12,6 +12,10 @@ one render. It also checks request-local and shared cache invalidation.
 
 ## Native view module oracle
 
+Native goldens consumed by adapter unit tests live in
+`crates/oxwire/tests/fixtures/native/` so they are available in the crate
+archive. The oracle compares its output directly with those same files.
+
 The WP4 module recording is in `native/view-preparation/`, not `fixtures/`. It records the
 exact PHP asset bodies and effect names without a browser scenario. To check
 the recording and then compare the Rust router against it:
@@ -48,7 +52,7 @@ Record the locked Laravel and Livewire responses without a browser:
 
 ```sh
 php conformance/php/morph-markers-oracle.php > /tmp/oxwire-wp66.json
-cmp conformance/native/morph-markers/wp66.json /tmp/oxwire-wp66.json
+cmp crates/oxwire/tests/fixtures/native/morph-markers/wp66.json /tmp/oxwire-wp66.json
 cargo test --locked -p oxwire --features testing --test morph_markers --test morph_gaps
 ```
 
@@ -73,9 +77,9 @@ helper's lazy and eager initial mounts.
 
 ```sh
 php conformance/php/devtools-oracle.php > /tmp/oxwire-devtools.json
-cmp conformance/native/devtools/wp7.json /tmp/oxwire-devtools.json
+cmp crates/oxwire/tests/fixtures/native/devtools/wp7.json /tmp/oxwire-devtools.json
 php conformance/php/http-assertions-oracle.php > /tmp/oxwire-http-assertions.json
-cmp conformance/native/devtools/http-assertions.json /tmp/oxwire-http-assertions.json
+cmp crates/oxwire/tests/fixtures/native/devtools/http-assertions.json /tmp/oxwire-http-assertions.json
 cargo test --locked -p oxwire --features testing --lib
 ```
 
@@ -348,9 +352,9 @@ PHP_BIN=php8.4 node conformance/driver/record-php.mjs conformance/fixtures/page-
 node conformance/driver/record-rust.mjs /tmp/oxwire-rust-page-effects.json target/debug/examples/counter page-effects
 node conformance/driver/compare.mjs conformance/fixtures/page-effects.json /tmp/oxwire-rust-page-effects.json
 php8.4 conformance/php/page-injection-oracle.php > /tmp/oxwire-injection.json
-cmp conformance/native/page-effects/injection.json /tmp/oxwire-injection.json
+cmp crates/oxwire/tests/fixtures/native/page-effects/injection.json /tmp/oxwire-injection.json
 php8.4 conformance/php/page-assets-oracle.php > /tmp/oxwire-published.json
-cmp conformance/native/page-effects/published.json /tmp/oxwire-published.json
+cmp crates/oxwire/tests/fixtures/native/page-effects/published.json /tmp/oxwire-published.json
 ```
 
 The publishing oracle runs Livewire's publish command into an isolated

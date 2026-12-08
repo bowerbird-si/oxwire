@@ -54,6 +54,23 @@ use crate::{Memo, Result, page::PageRender};
 pub trait PersistentPolicy: Send + Sync + 'static {
     /// Allow with `Ok(None)`, or stop replay with an HTTP response or error.
     /// Use `request.model::<T>(name)` to load a bound model for the matched route.
+    ///
+    /// ```
+    /// use laravel::http::{Request, Response};
+    /// use oxwire::PersistentPolicy;
+    ///
+    /// struct CheckTeam;
+    /// impl PersistentPolicy for CheckTeam {
+    ///     async fn check(&self, request: &Request) -> oxwire::Result<Option<Response>> {
+    ///         let permitted = request.session()?.get::<String>("team");
+    ///         if permitted.is_some() && permitted.as_deref() == request.route("team") {
+    ///             Ok(None)
+    ///         } else {
+    ///             Err(laravel::abort(403))
+    ///         }
+    ///     }
+    /// }
+    /// ```
     fn check(&self, request: &Request) -> impl Future<Output = Result<Option<Response>>> + Send;
 }
 
@@ -84,6 +101,17 @@ pub struct PersistentMiddleware {
 
 impl PersistentMiddleware {
     /// Replay `policy` wherever the route lists middleware type `M`.
+    ///
+    /// ```
+    /// # struct CheckTeam;
+    /// # struct TeamMiddleware;
+    /// # impl oxwire::PersistentPolicy for CheckTeam {
+    /// #     async fn check(&self, _: &laravel::http::Request) -> oxwire::Result<Option<laravel::http::Response>> {
+    /// #         Ok(None)
+    /// #     }
+    /// # }
+    /// let replay = oxwire::PersistentMiddleware::new::<TeamMiddleware>(CheckTeam);
+    /// ```
     pub fn new<M: 'static>(policy: impl PersistentPolicy) -> Self {
         Self {
             name: type_name::<M>(),
@@ -93,6 +121,10 @@ impl PersistentMiddleware {
 
     /// Replay middleware itself when it is safe to run on a bodyless request.
     /// Supply the same configuration as the original route.
+    ///
+    /// ```
+    /// let replay = oxwire::PersistentMiddleware::native(laravel::auth::Authenticate);
+    /// ```
     pub fn native<M: Middleware>(middleware: M) -> Self {
         Self {
             name: type_name::<M>(),
@@ -102,6 +134,12 @@ impl PersistentMiddleware {
 
     /// Replay the same guard as `Authenticate::via::<G>()` on a page route.
     /// Each request guard has a distinct middleware type and must be listed.
+    ///
+    /// ```
+    /// # fn register<G: laravel::auth::RequestGuard>() {
+    /// let replay = oxwire::PersistentMiddleware::guard::<G>();
+    /// # }
+    /// ```
     pub fn guard<G: RequestGuard>() -> Self {
         Self::native(Authenticate::via::<G>())
     }

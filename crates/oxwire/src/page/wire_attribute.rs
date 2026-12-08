@@ -190,7 +190,7 @@ mod tests {
     #[test]
     fn scalar_conversions_match_php() {
         let fixture: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../conformance/native/morph-markers/wp66.json"
+            "../../tests/fixtures/native/morph-markers/wp66.json"
         ))
         .unwrap();
         for case in fixture["wireFloats"].as_array().unwrap() {

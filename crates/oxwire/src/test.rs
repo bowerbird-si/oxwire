@@ -182,6 +182,12 @@ pub fn test<T: Component>(app: &Application) -> TestBuilder<T> {
 
 /// Options for mounting a component in a fresh test browser.
 /// See [`test()`] for a complete example.
+///
+/// ```
+/// # fn example<T: oxwire::Component>(app: &laravel::Application) {
+/// let test = oxwire::test::<T>(app).with_query_params(serde_json::json!({"page": 2}));
+/// # }
+/// ```
 #[must_use]
 pub struct TestBuilder<T> {
     app: Application,
@@ -199,6 +205,15 @@ impl<T: Component> TestBuilder<T> {
     ///
     /// The guard's user provider must be able to reload the supplied user on
     /// subsequent requests. For example, `oxwire::test::<Profile>(&app).acting_as(&user)`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component, U: laravel::auth::Authenticatable>(
+    /// #     test: oxwire::test::TestBuilder<T>, user: &U,
+    /// # ) {
+    /// let mut mounted = test.acting_as(user).mount(serde_json::json!({})).await;
+    /// mounted.assert_successful();
+    /// # }
+    /// ```
     pub fn acting_as<U: Authenticatable>(mut self, user: &U) -> Self {
         let user = user.clone();
         self.login = Some(Arc::new(move |request| {
@@ -216,12 +231,24 @@ impl<T: Component> TestBuilder<T> {
     }
 
     /// Set the initial query string, e.g. `.with_query_params(json!({"q": "draft"}))`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(test: oxwire::test::TestBuilder<T>) {
+    /// test.with_query_params(serde_json::json!({"q": "draft"}));
+    /// # }
+    /// ```
     pub fn with_query_params(mut self, query: impl Serialize) -> Self {
         self.query.extend(object(encode(query)));
         self
     }
 
     /// Alias for [`Self::with_query_params`], e.g. `.with_url_params(json!({"page": 2}))`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(test: oxwire::test::TestBuilder<T>) {
+    /// test.with_url_params(serde_json::json!({"page": 2}));
+    /// # }
+    /// ```
     pub fn with_url_params(self, query: impl Serialize) -> Self {
         self.with_query_params(query)
     }
@@ -229,6 +256,12 @@ impl<T: Component> TestBuilder<T> {
     /// Supply named parameters on the synthetic page route so the app's
     /// update URL resolver can read them with `request.route(name)`.
     /// For example, `.with_route_params([("tenant", "orchard")])`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(test: oxwire::test::TestBuilder<T>) {
+    /// test.with_route_params([("tenant", "orchard")]);
+    /// # }
+    /// ```
     pub fn with_route_params(
         mut self,
         params: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>,
@@ -239,6 +272,12 @@ impl<T: Component> TestBuilder<T> {
     }
 
     /// Seed plaintext cookies, e.g. `.with_cookies([("theme", "dark")])`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(test: oxwire::test::TestBuilder<T>) {
+    /// test.with_cookies([("theme", "dark"), ("region", "eu")]);
+    /// # }
+    /// ```
     pub fn with_cookies(
         mut self,
         cookies: impl IntoIterator<Item = (impl Into<String>, impl Into<String>)>,
@@ -249,6 +288,12 @@ impl<T: Component> TestBuilder<T> {
     }
 
     /// Send headers on every request, e.g. `.with_headers([("x-tenant", "demo")])`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(test: oxwire::test::TestBuilder<T>) {
+    /// test.with_headers([("accept-language", "nl")]);
+    /// # }
+    /// ```
     pub fn with_headers(
         mut self,
         headers: impl IntoIterator<Item = (impl AsRef<str>, impl AsRef<str>)>,
@@ -268,6 +313,12 @@ impl<T: Component> TestBuilder<T> {
     }
 
     /// Seed one cookie, e.g. `.with_cookie("theme", "dark")`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(test: oxwire::test::TestBuilder<T>) {
+    /// test.with_cookie("theme", "dark");
+    /// # }
+    /// ```
     pub fn with_cookie(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
         self.cookies.insert(name.into(), value.into());
         self
@@ -275,6 +326,12 @@ impl<T: Component> TestBuilder<T> {
 
     /// Mount the test component and its children eagerly.
     /// For example, `.without_lazy_loading().mount(()).await`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(test: oxwire::test::TestBuilder<T>) {
+    /// test.without_lazy_loading();
+    /// # }
+    /// ```
     pub fn without_lazy_loading(mut self) -> Self {
         self.eager = true;
         self
@@ -282,6 +339,13 @@ impl<T: Component> TestBuilder<T> {
 
     /// Boot the prepared router and mount through web middleware.
     /// Pass `()` for no props or an object such as `json!({"start": 5})`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(test: oxwire::test::TestBuilder<T>) {
+    /// let mut mounted = test.mount(serde_json::json!({"title": "Draft"})).await;
+    /// mounted.assert_successful();
+    /// # }
+    /// ```
     pub async fn mount(self, props: impl Serialize) -> Testable<T> {
         let config = self.app.config().section::<OxwireConfig>().clone();
         let uri: Uri = self
@@ -532,6 +596,13 @@ impl Browser {
 
 /// The last response from the prepared router.
 /// For example, `component.response().headers().get("content-type")`.
+///
+/// ```
+/// # fn example<T: oxwire::Component>(component: &oxwire::test::Testable<T>) {
+/// let response = component.response();
+/// assert_eq!(response.status().as_u16(), 200);
+/// # }
+/// ```
 #[derive(Debug)]
 pub struct Response {
     status: StatusCode,
@@ -562,17 +633,35 @@ impl Drop for Response {
 
 impl Response {
     /// HTTP status, e.g. `component.response().status().as_u16()`.
+    ///
+    /// ```
+    /// # fn example(response: &oxwire::test::Response) {
+    /// assert_eq!(response.status().as_u16(), 200);
+    /// # }
+    /// ```
     pub fn status(&self) -> StatusCode {
         self.status
     }
 
     /// HTTP headers, e.g. `component.response().headers().get("location")`.
+    ///
+    /// ```
+    /// # fn example(response: &oxwire::test::Response) {
+    /// assert!(response.headers().contains_key("content-type"));
+    /// # }
+    /// ```
     pub fn headers(&self) -> &HeaderMap {
         &self.headers
     }
 
     /// Response body, e.g. `component.response().body().contains("components")`.
     /// Invalid UTF-8 is replaced for display. JSON assertions use the original bytes.
+    ///
+    /// ```
+    /// # fn example(response: &oxwire::test::Response) {
+    /// assert!(response.body().contains("Order confirmed"));
+    /// # }
+    /// ```
     pub fn body(&self) -> &str {
         std::str::from_utf8(&self.body).unwrap_or_else(|_| {
             self.lossy_body
@@ -594,6 +683,10 @@ pub struct Upload {
 
 impl Upload {
     /// Construct a file with a name and exact bytes.
+    ///
+    /// ```
+    /// let file = oxwire::test::Upload::new("note.txt", b"Ready".to_vec());
+    /// ```
     pub fn new(name: impl Into<String>, contents: impl Into<Vec<u8>>) -> Self {
         Self {
             name: name.into(),
@@ -603,6 +696,10 @@ impl Upload {
     }
 
     /// Set the browser-declared MIME type. This does not bypass content detection.
+    ///
+    /// ```
+    /// let file = oxwire::test::Upload::new("note.txt", b"Ready".to_vec()).content_type("text/plain");
+    /// ```
     pub fn content_type(mut self, content_type: impl Into<String>) -> Self {
         self.content_type = content_type.into();
         self
@@ -643,6 +740,13 @@ fn multipart_request(url: &str, csrf: &str, files: &[Upload]) -> Result<Request<
 
 /// A mounted component and the simulated browser driving it.
 /// See [`test()`] for a complete example.
+///
+/// ```
+/// # async fn example<T: oxwire::Component>(app: &laravel::Application) {
+/// let mut mounted = oxwire::test::<T>(app).mount(serde_json::json!({})).await;
+/// mounted.assert_successful();
+/// # }
+/// ```
 pub struct Testable<T> {
     app: Application,
     browser: Browser,
@@ -777,6 +881,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Set a dot-separated property path, e.g. `.set("form.title", "Draft").await`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.set("title", "Draft").await;
+    /// # }
+    /// ```
     pub async fn set(&mut self, path: &str, value: impl Serialize) -> &mut Self {
         self.change(
             Props::from_iter([(path.to_owned(), encode(value))]),
@@ -787,17 +897,36 @@ impl<T: Component> Testable<T> {
     }
 
     /// Send ordered property updates in one browser commit.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.set_batch(serde_json::json!({"title": "Draft", "published": false})).await;
+    /// # }
+    /// ```
     pub async fn set_batch(&mut self, values: impl Serialize) -> &mut Self {
         self.change(object(encode(values)), json!([]), false).await
     }
 
     /// Send ordered property updates and calls in the same browser commit.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.commit_batch(serde_json::json!({"title": "Draft"}),
+    ///     serde_json::json!([{"method": "save", "params": []}])).await;
+    /// # }
+    /// ```
     pub async fn commit_batch(&mut self, values: impl Serialize, calls: impl Serialize) -> &mut Self {
         self.change(object(encode(values)), encode(calls), false).await
     }
 
     /// Set several properties in order, e.g. `.set_many(json!({"a": 1, "b": 2})).await`.
     /// Like Livewire, this sends one request per property.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.set_many(serde_json::json!({"title": "Draft", "published": false})).await;
+    /// # }
+    /// ```
     pub async fn set_many(&mut self, values: impl Serialize) -> &mut Self {
         for (path, value) in object(encode(values)) {
             self.set(&path, value).await;
@@ -806,11 +935,23 @@ impl<T: Component> Testable<T> {
     }
 
     /// Fill several properties, e.g. `.fill(json!({"title": "Draft"})).await`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.fill(serde_json::json!({"title": "Draft", "published": false})).await;
+    /// # }
+    /// ```
     pub async fn fill(&mut self, values: impl Serialize) -> &mut Self {
         self.set_many(values).await
     }
 
     /// Invert a boolean property, e.g. `.toggle("open").await`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.toggle("published").await;
+    /// # }
+    /// ```
     pub async fn toggle(&mut self, path: &str) -> &mut Self {
         let value = self
             .get(path)
@@ -821,6 +962,12 @@ impl<T: Component> Testable<T> {
 
     /// Invoke an action with positional, named or no arguments.
     /// For example, `.call("increment", [2]).await` or `.call("save", ()).await`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.call("select", [42]).await;
+    /// # }
+    /// ```
     pub async fn call(&mut self, action: &str, arguments: impl Serialize) -> &mut Self {
         let args = encode(arguments);
         let args = if args.is_null() { json!([]) } else { args };
@@ -841,6 +988,12 @@ impl<T: Component> Testable<T> {
 
     /// Whether the last snapshot still represents a lazy or deferred placeholder.
     /// For example, `assert!(component.is_lazy_pending())` before calling `load_lazy`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// assert!(component.is_lazy_pending());
+    /// # }
+    /// ```
     pub fn is_lazy_pending(&self) -> bool {
         self.state["memo"]["lazyLoaded"] == Value::Bool(false)
     }
@@ -848,6 +1001,13 @@ impl<T: Component> Testable<T> {
     /// Simulate the browser's lazy or deferred trigger for this component.
     /// For example, `component.load_lazy().await.assert_see("Loaded")`.
     /// Panics if the component has no pending lazy mount.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.load_lazy().await;
+    /// assert!(!component.is_lazy_pending());
+    /// # }
+    /// ```
     pub async fn load_lazy(&mut self) -> &mut Self {
         assert!(
             self.is_lazy_pending(),
@@ -858,16 +1018,34 @@ impl<T: Component> Testable<T> {
     }
 
     /// Commit without changing properties, e.g. `.commit().await.assert_ok()`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.commit().await;
+    /// # }
+    /// ```
     pub async fn commit(&mut self) -> &mut Self {
         self.change(Props::new(), json!([]), false).await
     }
 
     /// Render again, e.g. `.refresh().await.assert_render_not_skipped()`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.refresh().await;
+    /// # }
+    /// ```
     pub async fn refresh(&mut self) -> &mut Self {
         self.commit().await
     }
 
     /// Send a browser event, e.g. `.dispatch("saved", json!({"id": 5})).await`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.dispatch("post-selected", serde_json::json!({"id": 42})).await;
+    /// # }
+    /// ```
     pub async fn dispatch(&mut self, event: &str, arguments: impl Serialize) -> &mut Self {
         let args = encode(arguments);
         let args = if args.is_null() { json!([]) } else { args };
@@ -922,23 +1100,47 @@ impl<T: Component> Testable<T> {
 
     /// Attempt a cross-site POST with a real snapshot and session but no CSRF token.
     /// For example, `.cross_site_commit().await.assert_csrf_rejected()`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.cross_site_commit().await.assert_csrf_rejected();
+    /// # }
+    /// ```
     pub async fn cross_site_commit(&mut self) -> &mut Self {
         self.change(Props::new(), json!([]), true).await
     }
 
     /// Read a property from the instance, e.g. `component.get("form.title")`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// assert_eq!(component.get("title"), Some(serde_json::json!("Draft")));
+    /// # }
+    /// ```
     pub fn get(&self, path: &str) -> Option<Value> {
         let path = Path::parse(path).ok()?;
         self.instance.as_ref()?.get(&path).ok()
     }
 
     /// Read the last rendered HTML, e.g. `component.html().contains("<output")`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// assert!(component.html().contains("<article"));
+    /// # }
+    /// ```
     pub fn html(&self) -> &str {
         &self.html
     }
 
     /// Borrow the actual last successful server-side component, including
     /// skipped fields. For example, `component.instance().count`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// let state: &T = component.instance();
+    /// # }
+    /// ```
     pub fn instance(&self) -> &T {
         self.instance
             .as_ref()
@@ -946,11 +1148,23 @@ impl<T: Component> Testable<T> {
     }
 
     /// Inspect the last view's serializable data, e.g. `component.view_data()["title"]`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// assert_eq!(component.view_data()["heading"], "Drafts");
+    /// # }
+    /// ```
     pub fn view_data(&self) -> &Value {
         &self.view_data
     }
 
     /// Read the mounted identifier, e.g. `assert!(!component.id().is_empty())`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// assert!(!component.id().is_empty());
+    /// # }
+    /// ```
     pub fn id(&self) -> &str {
         self.state["memo"]["id"]
             .as_str()
@@ -958,6 +1172,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Inspect the latest HTTP response, e.g. `component.response().status()`.
+    ///
+    /// ```
+    /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// assert_eq!(component.response().status().as_u16(), 200);
+    /// # }
+    /// ```
     pub fn response(&self) -> &Response {
         self.response
             .as_ref()

@@ -28,11 +28,20 @@ const MAX_EDIT_DEPTH: usize = 48;
 
 impl<'a> Path<'a> {
     /// Parse a path using the default maximum depth.
+    ///
+    /// ```
+    /// assert_eq!(oxwire_core::Path::parse("form.title")?.segments(), &["form", "title"]);
+    /// # Ok::<(), oxwire_core::PathError>(())
+    /// ```
     pub fn parse(path: &'a str) -> Result<Self, PathError> {
         Self::parse_with_limit(path, Limits::default().max_path_depth.unwrap_or(usize::MAX))
     }
 
     /// Parse a path with a caller-provided maximum depth.
+    ///
+    /// ```
+    /// assert!(oxwire_core::Path::parse_with_limit("form.title", 1).is_err());
+    /// ```
     pub fn parse_with_limit(path: &'a str, max_depth: usize) -> Result<Self, PathError> {
         let mut segments = Vec::new();
         for segment in path.split('.') {
@@ -48,6 +57,12 @@ impl<'a> Path<'a> {
     }
 
     /// The segments in the order they are traversed.
+    ///
+    /// ```
+    /// let path = oxwire_core::Path::parse("items.0")?;
+    /// assert_eq!(path.segments(), &["items", "0"]);
+    /// # Ok::<(), oxwire_core::PathError>(())
+    /// ```
     pub fn segments(&self) -> &[&'a str] {
         &self.0
     }
@@ -57,17 +72,39 @@ impl<'a> Path<'a> {
 ///
 /// The generated policy resolves fields before decoding their values. State can also use built-in
 /// primitives, `Option`, `Vec`, and maps with string keys.
+///
+/// ```
+/// use oxwire_core::{Path, Wire};
+/// let mut values = vec![3_u32, 4];
+/// values.set(&Path::parse("0")?, serde_json::json!(8))?;
+/// assert_eq!(values, [8, 4]);
+/// # Ok::<(), oxwire_core::PathError>(())
+/// ```
 pub trait Wire: Serialize + DeserializeOwned + 'static {
     /// Static metadata for early integer checks. Handwritten implementations defer by default.
     #[doc(hidden)]
     const __STATIC_SHAPE: StaticShape = StaticShape::DEFERRED;
 
     /// Read a path as a plain browser value.
+    ///
+    /// ```
+    /// use oxwire_core::{Path, Wire};
+    /// assert_eq!(Wire::get(&vec![3_u32], &Path::parse("0")?)?, 3);
+    /// # Ok::<(), oxwire_core::PathError>(())
+    /// ```
     fn get(&self, path: &Path<'_>) -> Result<Value, PathError> {
         self.read(path.segments())
     }
 
     /// Write a typed path. For a nested entry, the exact string `"__rm__"` requests a removal.
+    ///
+    /// ```
+    /// use oxwire_core::{Path, Wire};
+    /// let mut counts = vec![3_u32];
+    /// counts.set(&Path::parse("0")?, serde_json::json!(8))?;
+    /// assert_eq!(counts, [8]);
+    /// # Ok::<(), oxwire_core::PathError>(())
+    /// ```
     fn set(&mut self, path: &Path<'_>, value: Value) -> Result<(), PathError> {
         if path.segments().len() > 1 && value.as_str() == Some("__rm__") {
             return self.unset(path);
@@ -76,6 +113,14 @@ pub trait Wire: Serialize + DeserializeOwned + 'static {
     }
 
     /// Assign plain data without treating a string as a removal operation.
+    ///
+    /// ```
+    /// use oxwire_core::{Path, Wire};
+    /// let mut labels = vec![String::from("first")];
+    /// labels.assign(&Path::parse("0")?, serde_json::json!("next"))?;
+    /// assert_eq!(labels, ["next"]);
+    /// # Ok::<(), oxwire_core::PathError>(())
+    /// ```
     fn assign(&mut self, path: &Path<'_>, value: Value) -> Result<(), PathError> {
         Self::shape().check_path(path.segments())?;
         check_edit_depth(path.segments().len(), &value)?;
@@ -84,6 +129,14 @@ pub trait Wire: Serialize + DeserializeOwned + 'static {
     }
 
     /// Remove an optional field, map entry, or list element if the policy allows it.
+    ///
+    /// ```
+    /// use oxwire_core::{Path, Wire};
+    /// let mut labels = vec![String::from("first")];
+    /// labels.unset(&Path::parse("0")?)?;
+    /// assert!(labels.is_empty());
+    /// # Ok::<(), oxwire_core::PathError>(())
+    /// ```
     fn unset(&mut self, path: &Path<'_>) -> Result<(), PathError> {
         Self::shape().check_path(path.segments())?;
         self.edit(path.segments(), None)?(self);
@@ -93,6 +146,12 @@ pub trait Wire: Serialize + DeserializeOwned + 'static {
     /// Whether a path (including an unknown path) is statically denied.
     ///
     /// Containers with protected descendants can still admit a policy-preserving merge.
+    ///
+    /// ```
+    /// use oxwire_core::{Path, Wire};
+    /// assert!(Vec::<String>::locked(&Path::parse("unknown")?));
+    /// # Ok::<(), oxwire_core::PathError>(())
+    /// ```
     fn locked(path: &Path<'_>) -> bool {
         Self::shape().check_path(path.segments()).is_err()
     }
@@ -1540,6 +1599,12 @@ impl<K: Serialize + DeserializeOwned + 'static> Wire for ModelKey<K> {
 }
 
 /// An opaque upload handle. Creation and validation are the adapter's responsibility.
+///
+/// ```
+/// let handle = oxwire_core::UploadHandle("server-issued-handle".into());
+/// assert_eq!(serde_json::to_value(handle)?, "server-issued-handle");
+/// # Ok::<(), serde_json::Error>(())
+/// ```
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(transparent)]
 pub struct UploadHandle(

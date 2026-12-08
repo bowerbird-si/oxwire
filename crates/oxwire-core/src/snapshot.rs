@@ -15,6 +15,10 @@ type Mac = Hmac<Sha256>;
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
 /// Independently derived keys available to Oxwire features.
+///
+/// ```
+/// let purpose = oxwire_core::KeyPurpose::Snapshot;
+/// ```
 pub enum KeyPurpose {
     /// Signed component snapshots.
     Snapshot,
@@ -33,6 +37,11 @@ pub enum KeyPurpose {
 }
 
 /// Per-purpose keys derived from one application key. Not printable.
+///
+/// ```
+/// let keys = oxwire_core::DerivedKeys::new(&[7; 32])?;
+/// # Ok::<(), oxwire_core::Error>(())
+/// ```
 pub struct DerivedKeys([[u8; 32]; 7]);
 
 impl DerivedKeys {
@@ -61,6 +70,12 @@ impl DerivedKeys {
     }
 
     /// Borrow the key reserved for one protocol purpose.
+    ///
+    /// ```
+    /// let keys = oxwire_core::DerivedKeys::new(&[7; 32])?;
+    /// assert_eq!(keys.get(oxwire_core::KeyPurpose::Snapshot).len(), 32);
+    /// # Ok::<(), oxwire_core::Error>(())
+    /// ```
     pub fn get(&self, purpose: KeyPurpose) -> &[u8; 32] {
         &self.0[match purpose {
             KeyPurpose::Snapshot => 0,
@@ -75,6 +90,16 @@ impl DerivedKeys {
 }
 
 /// Snapshot signer and verifier. Signing always uses the current key.
+///
+/// ```
+/// use oxwire_core::{Memo, SnapshotKeys};
+/// let keys = SnapshotKeys::new(&[7; 32], &[])?;
+/// let memo = Memo { name: "counter".into(), ..Memo::default() };
+/// let data = [("count".into(), serde_json::json!(2))].into_iter().collect();
+/// let signed = keys.sign(&memo, &Default::default(), &data)?;
+/// assert!(keys.verify(&signed).is_ok());
+/// # Ok::<(), oxwire_core::Error>(())
+/// ```
 pub struct SnapshotKeys {
     current: DerivedKeys,
     previous: Vec<DerivedKeys>,
@@ -82,6 +107,11 @@ pub struct SnapshotKeys {
 
 impl SnapshotKeys {
     /// Derive snapshot keys once from current and previous application key bytes.
+    ///
+    /// ```
+    /// let keys = oxwire_core::SnapshotKeys::new(&[7; 32], &[&[6; 32]])?;
+    /// # Ok::<(), oxwire_core::Error>(())
+    /// ```
     pub fn new(current: &[u8], previous: &[&[u8]]) -> Result<Self, Error> {
         Ok(Self {
             current: DerivedKeys::new(current)?,
@@ -93,6 +123,12 @@ impl SnapshotKeys {
     }
 
     /// Extract only the independent server-persistence key material.
+    ///
+    /// ```
+    /// let keys = oxwire_core::SnapshotKeys::new(&[7; 32], &[])?;
+    /// let session_keys = keys.persisted();
+    /// # Ok::<(), oxwire_core::Error>(())
+    /// ```
     pub fn persisted(&self) -> crate::PersistedKeys {
         crate::PersistedKeys {
             current: *self.current.get(KeyPurpose::Persisted),
@@ -145,6 +181,16 @@ impl SnapshotKeys {
     /// Verify the original bytes before parsing the signed state or unsigned child hints.
     ///
     /// At the HTTP boundary first check the request size and failure quota.
+    ///
+    /// ```
+    /// use oxwire_core::{Memo, SnapshotKeys};
+    /// let keys = SnapshotKeys::new(&[7; 32], &[])?;
+    /// let memo = Memo { name: "counter".into(), ..Memo::default() };
+    /// let data = [("count".into(), serde_json::json!(2))].into_iter().collect();
+    /// let signed = keys.sign(&memo, &Default::default(), &data)?;
+    /// assert_eq!(keys.verify(&signed)?.memo().name, "counter");
+    /// # Ok::<(), oxwire_core::Error>(())
+    /// ```
     pub fn verify(&self, snapshot: &str) -> Result<VerifiedSnapshot, Error> {
         let suffix_len = SUFFIX.len() + 64 + 2;
         let (body, suffix) = snapshot
@@ -236,11 +282,25 @@ impl SnapshotKeys {
     /// Sign a temporary upload reference with an application-supplied scope.
     ///
     /// The scope must cover the purpose, session, component instance, field and expiry.
+    ///
+    /// ```
+    /// let keys = oxwire_core::SnapshotKeys::new(&[7; 32], &[])?;
+    /// let tag = keys.sign_upload(b"server-encoded upload context")?;
+    /// # Ok::<(), oxwire_core::Error>(())
+    /// ```
     pub fn sign_upload(&self, scope: &[u8]) -> Result<String, Error> {
         sign_scope(&self.current, KeyPurpose::Upload, scope)
     }
 
     /// Verify a full-length upload MAC against the current and previous keys.
+    ///
+    /// ```
+    /// let keys = oxwire_core::SnapshotKeys::new(&[7; 32], &[])?;
+    /// let scope = b"server-encoded upload context";
+    /// let tag = keys.sign_upload(scope)?;
+    /// assert!(keys.verify_upload(scope, &tag));
+    /// # Ok::<(), oxwire_core::Error>(())
+    /// ```
     pub fn verify_upload(&self, scope: &[u8], tag: &str) -> bool {
         self.verify_scope(KeyPurpose::Upload, scope, tag)
     }
@@ -277,6 +337,13 @@ impl SnapshotKeys {
     ///
     /// Callers must also verify the component snapshot and check that its
     /// signed `lazyLoaded` field is still false.
+    ///
+    /// ```
+    /// let keys = oxwire_core::SnapshotKeys::new(&[7; 32], &[])?;
+    /// let token = keys.sign_lazy("counter-1", "counter", &Default::default())?;
+    /// assert!(keys.verify_lazy(&token, "counter-1", "counter")?.is_empty());
+    /// # Ok::<(), oxwire_core::Error>(())
+    /// ```
     pub fn verify_lazy(&self, container: &str, id: &str, name: &str) -> Result<Map<String, Value>, Error> {
         let (body, tag) = container.rsplit_once('.').ok_or(Error::Checksum)?;
         let tag = decode_tag(tag).ok_or(Error::Checksum)?;
@@ -379,6 +446,17 @@ pub fn encode_child_key(key: &str) -> String {
 }
 
 /// A snapshot whose signed state has passed MAC and duplicate-key validation.
+///
+/// ```
+/// use oxwire_core::{Memo, SnapshotKeys};
+/// let keys = SnapshotKeys::new(&[7; 32], &[])?;
+/// let memo = Memo { name: "counter".into(), ..Memo::default() };
+/// let data = [("count".into(), serde_json::json!(2))].into_iter().collect();
+/// let signed = keys.sign(&memo, &Default::default(), &data)?;
+/// let verified = keys.verify(&signed)?;
+/// assert_eq!(verified.memo().name, "counter");
+/// # Ok::<(), oxwire_core::Error>(())
+/// ```
 #[derive(Debug)]
 pub struct VerifiedSnapshot {
     memo: Memo,
@@ -388,16 +466,49 @@ pub struct VerifiedSnapshot {
 
 impl VerifiedSnapshot {
     /// Borrow the signed instance metadata.
+    ///
+    /// ```
+    /// use oxwire_core::{Memo, SnapshotKeys};
+    /// let keys = SnapshotKeys::new(&[7; 32], &[])?;
+    /// let memo = Memo { name: "counter".into(), ..Memo::default() };
+    /// let data = [("count".into(), serde_json::json!(2))].into_iter().collect();
+    /// let signed = keys.sign(&memo, &Default::default(), &data)?;
+    /// let verified = keys.verify(&signed)?;
+    /// assert_eq!(verified.memo().name, "counter");
+    /// # Ok::<(), oxwire_core::Error>(())
+    /// ```
     pub fn memo(&self) -> &Memo {
         &self.memo
     }
 
     /// Borrow the untrusted client map. Never use its tags for rendering.
+    ///
+    /// ```
+    /// use oxwire_core::{Memo, SnapshotKeys};
+    /// let keys = SnapshotKeys::new(&[7; 32], &[])?;
+    /// let memo = Memo { name: "counter".into(), ..Memo::default() };
+    /// let data = [("count".into(), serde_json::json!(2))].into_iter().collect();
+    /// let signed = keys.sign(&memo, &Default::default(), &data)?;
+    /// let verified = keys.verify(&signed)?;
+    /// assert!(verified.child_hints().is_empty());
+    /// # Ok::<(), oxwire_core::Error>(())
+    /// ```
     pub fn child_hints(&self) -> &BTreeMap<String, ChildHint> {
         &self.children
     }
 
     /// Select signed children that the client still has, ignoring all client tags.
+    ///
+    /// ```
+    /// use oxwire_core::{Memo, SnapshotKeys};
+    /// let keys = SnapshotKeys::new(&[7; 32], &[])?;
+    /// let memo = Memo { name: "counter".into(), ..Memo::default() };
+    /// let data = [("count".into(), serde_json::json!(2))].into_iter().collect();
+    /// let signed = keys.sign(&memo, &Default::default(), &data)?;
+    /// let verified = keys.verify(&signed)?;
+    /// assert_eq!(verified.retained_children().count(), 0);
+    /// # Ok::<(), oxwire_core::Error>(())
+    /// ```
     pub fn retained_children(&self) -> impl Iterator<Item = (&str, &ChildDescriptor)> {
         self.children.iter().filter_map(|(key, ChildHint(_, id))| {
             self.memo
@@ -409,11 +520,34 @@ impl VerifiedSnapshot {
     }
 
     /// Borrow the authenticated, tuple-encoded data object.
+    ///
+    /// ```
+    /// use oxwire_core::{Memo, SnapshotKeys};
+    /// let keys = SnapshotKeys::new(&[7; 32], &[])?;
+    /// let memo = Memo { name: "counter".into(), ..Memo::default() };
+    /// let data = [("count".into(), serde_json::json!(2))].into_iter().collect();
+    /// let signed = keys.sign(&memo, &Default::default(), &data)?;
+    /// let verified = keys.verify(&signed)?;
+    /// assert_eq!(verified.encoded_data()["count"], 2);
+    /// # Ok::<(), oxwire_core::Error>(())
+    /// ```
     pub fn encoded_data(&self) -> &Map<String, Value> {
         &self.data
     }
 
     /// Hydrate only into the state type selected by the application.
+    ///
+    /// ```
+    /// use oxwire_core::{Memo, SnapshotKeys};
+    /// let keys = SnapshotKeys::new(&[7; 32], &[])?;
+    /// let memo = Memo { name: "counter".into(), ..Memo::default() };
+    /// let data = [("count".into(), serde_json::json!(2))].into_iter().collect();
+    /// let signed = keys.sign(&memo, &Default::default(), &data)?;
+    /// let verified = keys.verify(&signed)?;
+    /// let state: std::collections::BTreeMap<String, u32> = verified.hydrate()?;
+    /// assert_eq!(state["count"], 2);
+    /// # Ok::<(), oxwire_core::Error>(())
+    /// ```
     pub fn hydrate<T: Wire>(&self) -> Result<T, Error> {
         transport::hydrate(self.data.clone())
     }

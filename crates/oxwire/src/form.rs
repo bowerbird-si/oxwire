@@ -15,6 +15,17 @@ use crate::{Cx, Result};
 /// ~~~
 pub trait FormHooks {
     /// Boot a populated form. This does not run again on a consolidated edit.
+    ///
+    /// ```
+    /// use oxwire::{Cx, FormHooks, Result};
+    /// struct Address { city: String }
+    /// impl FormHooks for Address {
+    ///     fn boot(&mut self, _: &mut Cx) -> Result<()> {
+    ///         self.city = self.city.trim().into();
+    ///         Ok(())
+    ///     }
+    /// }
+    /// ```
     fn boot(&mut self, _: &mut Cx) -> Result<()> {
         Ok(())
     }
@@ -36,6 +47,17 @@ pub trait FormHooks {
     }
 
     /// Observe a written relative path after all writes in the batch.
+    ///
+    /// ```
+    /// use oxwire::{Cx, FormHooks, Result};
+    /// struct Address { dirty: bool }
+    /// impl FormHooks for Address {
+    ///     fn updated(&mut self, path: &str, _: &mut Cx) -> Result<()> {
+    ///         self.dirty |= path == "city";
+    ///         Ok(())
+    ///     }
+    /// }
+    /// ```
     fn updated(&mut self, _: &str, _: &mut Cx) -> Result<()> {
         Ok(())
     }

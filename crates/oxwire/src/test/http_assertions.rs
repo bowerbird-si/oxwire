@@ -23,6 +23,12 @@ impl Response {
 
     /// The HTTP response as JSON, e.g. `response.json()["components"].is_array()`.
     /// Panics if reading failed or Laravel would reject the JSON body.
+    ///
+    /// ```
+    /// # fn example(response: &mut oxwire::test::Response) {
+    /// assert_eq!(response.json()["status"], "ready");
+    /// # }
+    /// ```
     #[track_caller]
     pub fn json(&self) -> Value {
         match self.try_json() {
@@ -111,6 +117,12 @@ impl Response {
     }
 
     /// Read a value saved in the web session, e.g. `response.session("cart.0.id")`.
+    ///
+    /// ```
+    /// # fn example(response: &mut oxwire::test::Response) {
+    /// assert_eq!(response.session("status"), Some(&serde_json::json!("ready")));
+    /// # }
+    /// ```
     pub fn session(&self, path: &str) -> Option<&Value> {
         at(self.session.as_ref()?, path)
     }
@@ -634,6 +646,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Assert and inspect the HTML head, e.g. `.assert_head().title("Products")`.
+    ///
+    /// ```
+    /// # fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// let head = component.assert_head();
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_head(&self) -> laravel::head::AssertableHead {
         use laravel_http::head::AssertableHeadInternals as _;
@@ -649,6 +667,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Assert that JSON at a path passes a typed predicate, e.g. `.assert_json_path_where("count", |n: u32| n > 0)`.
+    ///
+    /// ```
+    /// # fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_json_path_where("data.count", |count: u32| count >= 1);
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_json_path_where<V: DeserializeOwned>(
         &mut self,
@@ -668,6 +692,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Assert a view value passes a typed predicate, e.g. `.assert_view_where("count", |n: u32| n > 0)`.
+    ///
+    /// ```
+    /// # fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_view_where("heading", |heading: String| !heading.is_empty());
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_view_where<V: DeserializeOwned>(
         &mut self,
@@ -686,6 +716,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Assert a session value passes a typed predicate, e.g. `.assert_session_where("seen", |n: u32| n > 0)`.
+    ///
+    /// ```
+    /// # fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_session_where("attempts", |attempts: u32| attempts < 3);
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_session_where<V: DeserializeOwned>(
         &mut self,
@@ -704,12 +740,24 @@ impl<T: Component> Testable<T> {
     }
 
     /// Assert the application handled this error type, e.g. `.assert_error::<MyError>()`.
+    ///
+    /// ```
+    /// # fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_error::<std::io::Error>();
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_error<E: Error + Send + Sync + 'static>(&mut self) -> &mut Self {
         self.assert_error_where(|_: &E| true)
     }
 
     /// Assert a handled error passes a predicate, e.g. `.assert_error_where(|err: &MyError| err.retriable())`.
+    ///
+    /// ```
+    /// # fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_error_where(|error: &std::io::Error| error.kind() == std::io::ErrorKind::NotFound);
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_error_where<E: Error + Send + Sync + 'static>(
         &mut self,
@@ -728,6 +776,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Assert the application reported an error by type, e.g. `.assert_reported::<MyError>()`.
+    ///
+    /// ```
+    /// # fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_reported::<std::io::Error>();
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_reported<E: Error + Send + Sync + 'static>(&mut self) -> &mut Self {
         let response = self.response();
@@ -742,6 +796,12 @@ impl<T: Component> Testable<T> {
     }
 
     /// Assert the application did not report this error type, e.g. `.assert_not_reported::<MyError>()`.
+    ///
+    /// ```
+    /// # fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
+    /// component.assert_not_reported::<std::io::Error>();
+    /// # }
+    /// ```
     #[track_caller]
     pub fn assert_not_reported<E: Error + Send + Sync + 'static>(&mut self) -> &mut Self {
         let response = self.response();

@@ -11,6 +11,7 @@ use crate::{Error, Path, VerifiedSnapshot, json};
 /// assert_eq!(oxwire_core::Limits::default().max_components, Some(200));
 /// ```
 #[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
 pub struct Limits {
     /// Maximum raw request size in bytes, or `None` to disable.
     pub max_body_bytes: Option<usize>,
@@ -39,7 +40,27 @@ impl Default for Limits {
     }
 }
 
+impl Limits {
+    /// Apply field overrides to a set of protocol limits.
+    ///
+    /// ```
+    /// let limits = oxwire_core::Limits::default().with(|limits| limits.max_calls = Some(10));
+    /// assert_eq!(limits.max_calls, Some(10));
+    /// ```
+    #[must_use]
+    pub fn with(mut self, customize: impl FnOnce(&mut Self)) -> Self {
+        customize(&mut self);
+        self
+    }
+}
+
 /// Parse bounded input using the wire protocol's strict JSON grammar.
+///
+/// ```
+/// let parsed = oxwire_core::parse_input_json(br#"{"quantity":2}"#, &Default::default())?;
+/// assert_eq!(parsed["quantity"], 2);
+/// # Ok::<(), oxwire_core::Error>(())
+/// ```
 pub fn parse_input_json(bytes: &[u8], limits: &Limits) -> Result<Value, Error> {
     if limits.max_body_bytes.is_some_and(|max| bytes.len() > max) {
         return Err(Error::Limit);
@@ -59,6 +80,15 @@ fn input_error(error: json::Invalid) -> Error {
 }
 
 /// Incoming update envelope. Use [`UpdateRequest::parse`] at the request boundary.
+///
+/// ```
+/// let request = oxwire_core::UpdateRequest::parse(
+///     br#"{"_token":"csrf","components":[{"snapshot":"opaque","updates":{},"calls":[]}]}"#,
+///     &Default::default(),
+/// )?;
+/// assert_eq!(request.components.len(), 1);
+/// # Ok::<(), oxwire_core::Error>(())
+/// ```
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct UpdateRequest {
     /// CSRF token from the JSON body.
@@ -221,6 +251,13 @@ fn check_value(value: &Value, limits: &Limits) -> Result<(), Error> {
 }
 
 /// Updates and calls for one component.
+///
+/// ```
+/// let update: oxwire_core::ComponentUpdate =
+///     serde_json::from_str(r#"{"snapshot":"opaque","updates":{},"calls":[]}"#)?;
+/// assert!(update.updates.is_empty());
+/// # Ok::<(), serde_json::Error>(())
+/// ```
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct ComponentUpdate {
     /// Original snapshot JSON string, with a client-replaced children map.
@@ -232,6 +269,15 @@ pub struct ComponentUpdate {
 }
 
 /// An incoming component method invocation.
+///
+/// ```
+/// let call = oxwire_core::Call {
+///     method: "select".into(),
+///     params: oxwire_core::CallParams::Positional(vec![serde_json::json!(42)]),
+///     metadata: Default::default(),
+/// };
+/// assert_eq!(call.method, "select");
+/// ```
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Call {
     /// Method name, resolved by the adapter's allowlist.
@@ -243,6 +289,12 @@ pub struct Call {
 }
 
 /// The two shapes accepted for call arguments.
+///
+/// ```
+/// let args = oxwire_core::CallParams::Positional(vec![serde_json::json!(42)]);
+/// assert_eq!(serde_json::to_value(args)?, serde_json::json!([42]));
+/// # Ok::<(), serde_json::Error>(())
+/// ```
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum CallParams {
@@ -253,6 +305,12 @@ pub enum CallParams {
 }
 
 /// A successful update, including any page-level assets.
+///
+/// ```
+/// let response = oxwire_core::UpdateResponse::default();
+/// assert_eq!(serde_json::to_value(response)?["assets"], serde_json::json!([]));
+/// # Ok::<(), serde_json::Error>(())
+/// ```
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct UpdateResponse {
     /// Updated or skipped components.
@@ -262,6 +320,14 @@ pub struct UpdateResponse {
 }
 
 /// A normal update or a skipped child.
+///
+/// ```
+/// let updated = oxwire_core::ComponentResponse::Updated {
+///     snapshot: "signed snapshot".into(), effects: Box::default(),
+/// };
+/// assert_eq!(serde_json::to_value(updated)?["snapshot"], "signed snapshot");
+/// # Ok::<(), serde_json::Error>(())
+/// ```
 #[derive(Clone, Debug)]
 pub enum ComponentResponse {
     /// A component processed successfully.
@@ -297,6 +363,12 @@ impl Serialize for ComponentResponse {
 }
 
 /// HTML assets keyed by their registered identifiers.
+///
+/// ```
+/// let assets = oxwire_core::Assets::default();
+/// assert_eq!(serde_json::to_value(assets)?, serde_json::json!([]));
+/// # Ok::<(), serde_json::Error>(())
+/// ```
 #[derive(Clone, Debug, Default)]
 pub struct Assets(pub BTreeMap<String, String>);
 
@@ -380,6 +452,12 @@ const fn is_false(value: &bool) -> bool {
 }
 
 /// Client child map values, in the order `[tag, id]`. Never trust the supplied tag.
+///
+/// ```
+/// let hint: oxwire_core::ChildHint = serde_json::from_str(r#"["div","child-1"]"#)?;
+/// assert_eq!(hint.1, "child-1");
+/// # Ok::<(), serde_json::Error>(())
+/// ```
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct ChildHint(
     /// Client-provided tag.
@@ -389,6 +467,14 @@ pub struct ChildHint(
 );
 
 /// A server-signed child descriptor.
+///
+/// ```
+/// let child = oxwire_core::ChildDescriptor {
+///     id: "child-1".into(), name: "line-item".into(), tag: "li".into(),
+/// };
+/// assert_eq!(serde_json::to_value(child)?["tag"], "li");
+/// # Ok::<(), serde_json::Error>(())
+/// ```
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct ChildDescriptor {
     /// Child component ID.
@@ -400,6 +486,12 @@ pub struct ChildDescriptor {
 }
 
 /// A server-signed parent link, represented as `[parentId, key]`.
+///
+/// ```
+/// let parent = oxwire_core::ParentLink("cart-1".into(), "item-42".into());
+/// assert_eq!(serde_json::to_value(parent)?, serde_json::json!(["cart-1", "item-42"]));
+/// # Ok::<(), serde_json::Error>(())
+/// ```
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct ParentLink(
     /// Parent component ID.

@@ -196,6 +196,7 @@ pub(crate) fn final_payload(body: &str) -> String {
 /// use oxwire::StreamTarget;
 /// let target = StreamTarget::Ref("summary");
 /// ```
+#[non_exhaustive]
 pub enum StreamTarget<'a> {
     /// Target a wire:stream or wire:stream.replace directive by name.
     Name(&'a str),
@@ -225,6 +226,13 @@ pub struct Stream<'a> {
 
 impl Cx {
     /// Stream to a directive by name, or pass a [`StreamTarget`] for a CSS selector or ref.
+    ///
+    /// ```
+    /// # async fn action(cx: &oxwire::Cx) -> oxwire::Result<()> {
+    /// let progress = cx.stream(oxwire::StreamTarget::Ref("progress"));
+    /// progress.replace("Ready").await
+    /// # }
+    /// ```
     pub fn stream<'a>(&self, target: impl Into<StreamTarget<'a>>) -> Stream<'a> {
         Stream {
             id: self.computed_state.id.clone(),
@@ -236,21 +244,45 @@ impl Cx {
 
 impl Stream<'_> {
     /// Append HTML-escaped text to the target.
+    ///
+    /// ```
+    /// # async fn action(cx: &oxwire::Cx) -> oxwire::Result<()> {
+    /// cx.stream("log").append("Import finished").await
+    /// # }
+    /// ```
     pub async fn append(self, text: impl AsRef<str>) -> Result<()> {
         self.send(&oxblade::encode::e(text.as_ref()), "default").await
     }
 
     /// Replace the target's contents with HTML-escaped text.
+    ///
+    /// ```
+    /// # async fn action(cx: &oxwire::Cx) -> oxwire::Result<()> {
+    /// cx.stream("progress").replace("100%").await
+    /// # }
+    /// ```
     pub async fn replace(self, text: impl AsRef<str>) -> Result<()> {
         self.send(&oxblade::encode::e(text.as_ref()), "replace").await
     }
 
     /// Append markup explicitly trusted by application code.
+    ///
+    /// ```
+    /// # async fn action(cx: &oxwire::Cx) -> oxwire::Result<()> {
+    /// cx.stream("log").append_html(oxblade::Html::new("<br>")).await
+    /// # }
+    /// ```
     pub async fn append_html(self, markup: oxblade::Html) -> Result<()> {
         self.send(markup.as_str(), "default").await
     }
 
     /// Replace the target's contents with markup explicitly trusted by application code.
+    ///
+    /// ```
+    /// # async fn action(cx: &oxwire::Cx) -> oxwire::Result<()> {
+    /// cx.stream("progress").replace_html(oxblade::Html::new("<strong>Done</strong>")).await
+    /// # }
+    /// ```
     pub async fn replace_html(self, markup: oxblade::Html) -> Result<()> {
         self.send(markup.as_str(), "replace").await
     }

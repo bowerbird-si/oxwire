@@ -6,6 +6,19 @@ Change `config.section_mut::<OxwireConfig>()` in your
 `Application::configure().with_config(...)` hook.
 The dotted names below describe fields, not environment variable names.
 
+When constructing the section yourself, start from `OxwireConfig::default()`
+or `OxwireConfig::from_env(env)`, then set the fields you need. The same
+pattern works for upload and scaffold options. For example:
+
+```rust
+use oxwire::{OxwireConfig, UploadRule};
+
+let config = OxwireConfig::default().with(|wire| {
+    wire.csp = true;
+    wire.temporary_file_upload.rules = vec![UploadRule::Image, UploadRule::MaxKilobytes(2_048)];
+});
+```
+
 ## Adapter
 
 | Field | Default | Use |

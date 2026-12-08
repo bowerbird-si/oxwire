@@ -1,6 +1,11 @@
 use std::fmt;
 
 /// A rejected wire path or value.
+///
+/// ```
+/// let error = oxwire_core::Path::parse_with_limit("form.title", 1).unwrap_err();
+/// assert!(matches!(error, oxwire_core::PathError::Depth));
+/// ```
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum PathError {
@@ -46,6 +51,11 @@ impl fmt::Display for PathError {
 impl std::error::Error for PathError {}
 
 /// Protocol failure, with the HTTP status an adapter should return.
+///
+/// ```
+/// let result = oxwire_core::UpdateRequest::parse(b"not JSON", &Default::default());
+/// assert!(matches!(result, Err(oxwire_core::Error::Malformed)));
+/// ```
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum Error {
