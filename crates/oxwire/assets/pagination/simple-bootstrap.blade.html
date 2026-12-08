@@ -21,6 +21,7 @@
                             <button type="button" dusk="previousPage{{ options.suffix }}" class="page-link" wire:click="previousPage('{{ options.name }}')" x-on:click="{{ options.scroll }}" wire:loading.attr="disabled">{{ __('pagination.previous') }}</button>
                         </li>
                     @endif                @endif
+
                 {{-- Next Page Link --}}
                 @if (paginator.has_more_pages())
                     @if((paginator.current_page() ?? 0) == 0)

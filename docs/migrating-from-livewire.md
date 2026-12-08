@@ -143,6 +143,11 @@ including the notes on [hydration](../design/parity.md#hydration-boundary-differ
   spreads can set declared props only. Forward scalar HTML attributes
   on the tag and put passive defaults in `oxwireAttributes`. The latter
   accepts only the names listed in [nesting](nesting.md).
+- Use `attributes.wire('model')` to read a forwarded wire directive. Oxwire
+  escapes the complete attribute entry when it renders `wire()` or
+  `toHtml()`. PHP's Livewire delegates that path to its attribute bag.
+  Keep the default escaping and use `value()` if you only need the
+  directive value.
 - With both `wire:ref` and `wire:model` on a child mount, Oxwire
   intentionally matches Livewire 4.4.11's missing generated root
   model attributes. Use one or the other for a modelable child.

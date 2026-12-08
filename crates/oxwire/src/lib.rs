@@ -138,6 +138,7 @@ mod endpoint;
 mod finder;
 mod page;
 mod pagination;
+mod php_scalar;
 mod provider;
 mod routes;
 mod runtime;

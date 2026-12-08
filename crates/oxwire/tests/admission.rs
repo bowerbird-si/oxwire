@@ -1399,7 +1399,8 @@ fn lazy_placeholders_share_the_page_blade_allowance() -> Result<()> {
         let (status, html) = request(router.clone(), "/budget/lazy-one").await;
         assert_eq!(status, 200, "{html}");
         assert!(html.contains("__lazyLoad"));
-        assert!(html.contains("pending <!--[if BLOCK]><![endif]-->1234<!--[if ENDBLOCK]><![endif]-->"));
+        assert!(html.contains("pending 1234"));
+        assert!(!html.contains("<!--[if BLOCK]"));
         let (status, body) = request(router, "/budget/lazy-two").await;
         assert_eq!(
             status,

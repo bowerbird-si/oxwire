@@ -961,10 +961,7 @@ fn strict_update_url_is_only_resolved_when_the_page_uses_it() -> TestResult {
         assert_eq!(status, 200);
         assert_eq!(
             body.trim(),
-            concat!(
-                "<!doctype html><html><head></head><body><p>Help</p>",
-                "<!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></body></html>"
-            )
+            "<!doctype html><html><head></head><body><p>Help</p></body></html>"
         );
         assert_eq!(resolutions.load(Ordering::SeqCst), 0);
 

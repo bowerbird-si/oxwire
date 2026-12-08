@@ -208,8 +208,11 @@ The order matters when more than one check could reject an update.
    loading. A missing model returns 404. After decoding it can skip an
    unchanged reactive child. Otherwise it runs lifecycle hooks, applies
    browser edits, spends reserved island grants before dispatching calls,
-   renders and signs the next snapshot. A later error does not roll back
-   earlier writes.
+   renders and signs the next snapshot. A pending lazy render decodes its
+   slot bodies from the authenticated memo at render time. A corrupt or
+   old-format record returns 419. A slot that exceeds the budget returns
+   413. Neither error can override a guard denial. A later error does not
+   roll back earlier writes.
 10. Oxwire clears newly flashed values if no component redirected. It
     assembles the response in the original bundle order, runs response
     hooks and applies cache headers. The middleware unwinds before the

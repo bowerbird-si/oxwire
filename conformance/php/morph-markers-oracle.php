@@ -8,6 +8,7 @@ use Livewire\Livewire;
 
 $app = require __DIR__.'/bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
+app('view')->addNamespace('morph-vendor-pagination', __DIR__.'/vendor/livewire/livewire/src/Features/SupportPagination/views');
 
 final class MorphOracleParent extends Component
 {
@@ -41,9 +42,52 @@ final class MorphOracleLazy extends Component
     public function render() { return view('morph-oracle-lazy'); }
 }
 
+final class MorphOracleScope extends Component
+{
+    public function render() { return view('morph-oracle-scope'); }
+}
+
+final class MorphOraclePagination extends Component
+{
+    public int $page = 1;
+
+    public function advance(): void { $this->page = 2; }
+
+    public function render()
+    {
+        return view('morph-oracle-bundled-pagination', [
+            'numbered' => new LengthAwarePaginator([$this->page], 2, 1, $this->page),
+            'simple' => new \Illuminate\Pagination\Paginator($this->page === 1 ? [1, 2] : [2], 1, $this->page),
+        ]);
+    }
+}
+
+final class MorphOracleIncludes extends Component
+{
+    public function refreshProbe(): void { $this->renderIsland('includes'); }
+
+    public function render() { return view('morph-oracle-includes'); }
+}
+
+final class MorphOracleNamedSlots extends Component
+{
+    public function render() { return view('morph-oracle-named-slots'); }
+}
+
+final class MorphOracleSlotReceiver extends Component
+{
+    public function placeholder(): string { return '<article></article>'; }
+    public function render() { return view('morph-oracle-slot-receiver'); }
+}
+
 Livewire::component('morph-oracle-parent', MorphOracleParent::class);
 Livewire::component('morph-oracle-child', MorphOracleChild::class);
 Livewire::component('morph-oracle-lazy', MorphOracleLazy::class);
+Livewire::component('morph-oracle-scope', MorphOracleScope::class);
+Livewire::component('morph-oracle-pagination', MorphOraclePagination::class);
+Livewire::component('morph-oracle-includes', MorphOracleIncludes::class);
+Livewire::component('morph-oracle-named-slots', MorphOracleNamedSlots::class);
+Livewire::component('morph-oracle-slot-receiver', MorphOracleSlotReceiver::class);
 
 function attribute(string $html, string $name): string
 {
@@ -139,4 +183,78 @@ if ($result['assetDirectiveIsLiteral'] !== ['adjacent' => true, 'separated' => f
 $raw = new \Illuminate\View\ComponentAttributeBag(['wire:model.live' => 'x"<&']);
 $result['wireRaw'] = [$raw->wire('model')->toHtml(), (string) $raw->wire('model')];
 
-echo json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR), "\n";
+// Keep the same component, layout and host templates for plain and
+// wrapped renders. Only the component's own condition may emit markers.
+foreach ([false, true] as $mounted) {
+    Livewire::flushState();
+    $component = $mounted ? app('livewire')->mount('morph-oracle-scope') : '';
+    $key = $mounted ? 'wrapped' : 'plain';
+    $result['scope'][$key] = [
+        'host' => transportIndependent(view('morph-oracle-host', ['mounted' => $mounted])->render()),
+        'layout' => transportIndependent(view('morph-oracle-layout', ['slot' => new \Illuminate\Support\HtmlString(trim($component))])->render()),
+    ];
+}
+
+// A lazy mount's placeholder runs before the component's render hook.
+config(['livewire.component_placeholder' => 'morph-oracle-placeholder']);
+Livewire::flushState();
+$placeholder = app('livewire')->mount('morph-oracle-scope', ['defer' => true]);
+$result['scope']['placeholder'] = output($placeholder, 'pending');
+config(['livewire.component_placeholder' => null]);
+
+Livewire::flushState();
+$pagination = app('livewire')->mount('morph-oracle-pagination');
+$paginationSnapshot = json_decode(attribute($pagination, 'wire:snapshot'), true, flags: JSON_THROW_ON_ERROR);
+Livewire::flushState();
+[, $paginationUpdate] = app('livewire')->update($paginationSnapshot, [], [['method' => 'advance', 'params' => []]]);
+foreach (['mount' => $pagination, 'update' => $paginationUpdate['html']] as $phase => $body) {
+    $result['bundledPagination'][$phase] = [
+        'tailwind' => output($body, 'numbered-tailwind'),
+        'simpleBootstrap' => output($body, 'simple-bootstrap'),
+    ];
+}
+
+Livewire::flushState();
+$includes = app('livewire')->mount('morph-oracle-includes', ['data-label' => 'from-tag']);
+$includesSnapshot = json_decode(attribute($includes, 'wire:snapshot'), true, flags: JSON_THROW_ON_ERROR);
+Livewire::flushState();
+[, $includesUpdate] = app('livewire')->update($includesSnapshot, [], [['method' => 'refreshProbe', 'params' => []]]);
+$result['includes'] = [
+    'component' => output($includes, 'root-include'),
+    'inlineIsland' => output($includes, 'island-include'),
+    'selectedIsland' => output($includesUpdate['islandFragments'][0], 'island-include'),
+];
+
+Livewire::flushState();
+$named = app('livewire')->mount('morph-oracle-named-slots');
+$namedSnapshot = json_decode(attribute($named, 'wire:snapshot'), true, flags: JSON_THROW_ON_ERROR);
+$lazyNamed = substr($named, strrpos($named, '<article '));
+$lazyNamedSnapshot = json_decode(attribute($lazyNamed, 'wire:snapshot'), true, flags: JSON_THROW_ON_ERROR);
+preg_match("/__lazyLoad\('([^']+)'\)/", attribute($lazyNamed, 'x-init'), $lazyNamedCall);
+Livewire::flushState();
+[, $namedUpdate] = app('livewire')->update($namedSnapshot, [], []);
+Livewire::flushState();
+[, $lazyNamedResume] = app('livewire')->update($lazyNamedSnapshot, [], [['method' => '__lazyLoad', 'params' => [$lazyNamedCall[1]]]]);
+$result['namedSlotCollision'] = [
+    'mount' => slotBytes($named),
+    'retained' => slotBytes(implode('', $namedUpdate['slotFragments'])),
+    'lazyResume' => slotBytes($lazyNamedResume['html']),
+];
+
+foreach ([1.0, -0.0, 0.0001, 0.00001, 1e13, 1e14, 9.999999999999999e13, 1.23456789012345, 1.23456789012345e14, 1.23456789012345e-7] as $value) {
+    $bag = new \Illuminate\View\ComponentAttributeBag(['wire:probe.01' => $value]);
+    $result['wireFloats'][] = [$value, $bag->wire('probe')->toString()];
+}
+foreach ([
+    ['01', ['1', 1, 1.0, ' 1 ', '1e0', true, false, null, '1x']],
+    ['01.live.0', ['live', 'LIVE', '0', 0]],
+    ['9007199254740993', ['9007199254740992', 9007199254740992, 9007199254740992.0]],
+    ['9223372036854775808', ['9223372036854775809', '9.223372036854775808e18', PHP_INT_MAX]],
+    ['1e999', ['1e999', '2e999']],
+] as [$modifiers, $needles]) {
+    $bag = new \Illuminate\View\ComponentAttributeBag(['wire:probe.'.$modifiers => 1.0]);
+    $wire = $bag->wire('probe');
+    $result['wireModifiers'][] = [$modifiers, $needles, array_map($wire->hasModifier(...), $needles)];
+}
+
+echo json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR), "\n";

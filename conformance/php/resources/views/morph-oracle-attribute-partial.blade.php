@@ -1,0 +1,1 @@
+{{ isset($attributes) ? $attributes->get('data-label', 'absent') : 'missing' }}

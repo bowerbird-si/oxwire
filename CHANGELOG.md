@@ -6,6 +6,18 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+- **Breaking:** Component responses emit structural morph markers by default.
+  Set `inject_morph_markers: false` to opt out. Add
+  `inject_morph_markers: true` to exhaustive `OxwireConfig` literals to keep
+  the new default, or use `..Default::default()`.
+- **Breaking:** Component and island views expose forwarded scalar HTML
+  attributes through the native `attributes` bag. Use
+  `attributes.wire('model')` to inspect a directive. Rendering the directive
+  as HTML escapes the full attribute entry.
+- **Breaking:** Pending lazy components with old-format slot snapshots need
+  a page reload after deployment. Remount them to get the new signed slot
+  records.
+
 - **Breaking:** Mount child components inline on the request task. Use
   `oxwire::view` for ordinary Blade pages with component tags. Set status,
   headers, and fragments on that response instead of using `recorded_view`.

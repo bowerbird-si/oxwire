@@ -82,5 +82,192 @@
     "wireRaw": [
         "wire:model.live=\"x\\\"<&\"",
         "x\"<&"
+    ],
+    "scope": {
+        "plain": {
+            "host": "<main><b>host</b></main>\n",
+            "layout": "<main><b>layout</b></main>\n"
+        },
+        "wrapped": {
+            "host": "<main><b>host</b><article wire:key=\"lw-1111709788-0\"><!--[if BLOCK]><![endif]--><b>component</b><!--[if ENDBLOCK]><![endif]--></article>\n</main>\n",
+            "layout": "<main><b>layout</b><article><!--[if BLOCK]><![endif]--><b>component</b><!--[if ENDBLOCK]><![endif]--></article></main>\n"
+        },
+        "placeholder": "pending 1234"
+    },
+    "bundledPagination": {
+        "mount": {
+            "tailwind": "<div>\n    <!--[if BLOCK]><![endif]-->        <nav role=\"navigation\" aria-label=\"Pagination Navigation\" class=\"flex items-center justify-between\">\n            <div class=\"flex justify-between flex-1 sm:hidden\">\n                <span>\n                    <!--[if BLOCK]><![endif]-->                        <span class=\"relative inline-flex items-center px-4 py-2 text-sm font-medium text-gray-500 bg-white border border-gray-300 cursor-default leading-5 rounded-md dark:bg-gray-800 dark:border-gray-600 dark:text-gray-300 dark:focus:border-blue-700 dark:active:bg-gray-700 dark:active:text-gray-300\">\n                            &laquo; Previous\n                        </span>\n                    <!--[if ENDBLOCK]><![endif]-->                </span>\n\n                <span>\n                    <!--[if BLOCK]><![endif]-->                        <button type=\"button\" wire:click=\"nextPage('page')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\" wire:loading.attr=\"disabled\" dusk=\"nextPage.before\" class=\"relative inline-flex items-center px-4 py-2 ml-3 text-sm font-medium text-gray-700 bg-white border border-gray-300 leading-5 rounded-md hover:text-gray-500 focus:outline-none focus:ring ring-blue-300 focus:border-blue-300 active:bg-gray-100 active:text-gray-700 transition ease-in-out duration-150 dark:bg-gray-800 dark:border-gray-600 dark:text-gray-300 dark:focus:border-blue-700 dark:active:bg-gray-700 dark:active:text-gray-300\">\n                            Next &raquo;\n                        </button>\n                    <!--[if ENDBLOCK]><![endif]-->                </span>\n            </div>\n\n            <div class=\"hidden sm:flex-1 sm:flex sm:items-center sm:justify-between\">\n                <div>\n                    <p class=\"text-sm text-gray-700 leading-5 dark:text-gray-400\">\n                        <span>Showing</span>\n                        <span class=\"font-medium\">1</span>\n                        <span>to</span>\n                        <span class=\"font-medium\">1</span>\n                        <span>of</span>\n                        <span class=\"font-medium\">2</span>\n                        <span>results</span>\n                    </p>\n                </div>\n\n                <div>\n                    <span class=\"relative z-0 inline-flex rtl:flex-row-reverse rounded-md shadow-sm\">\n                        <span>\n                            \n                            <!--[if BLOCK]><![endif]-->                                <span aria-disabled=\"true\" aria-label=\"&amp;laquo; Previous\">\n                                    <span class=\"relative inline-flex items-center px-2 py-2 text-sm font-medium text-gray-500 bg-white border border-gray-300 cursor-default rounded-l-md leading-5 dark:bg-gray-800 dark:border-gray-600\" aria-hidden=\"true\">\n                                        <svg class=\"w-5 h-5\" fill=\"currentColor\" viewBox=\"0 0 20 20\">\n                                            <path fill-rule=\"evenodd\" d=\"M12.707 5.293a1 1 0 010 1.414L9.414 10l3.293 3.293a1 1 0 01-1.414 1.414l-4-4a1 1 0 010-1.414l4-4a1 1 0 011.414 0z\" clip-rule=\"evenodd\" />\n                                        </svg>\n                                    </span>\n                                </span>\n                            <!--[if ENDBLOCK]><![endif]-->                        </span>\n\n                        \n                        <!--[if BLOCK]><![endif]-->                            \n                            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->\n                            \n                            <!--[if BLOCK]><![endif]-->                                <!--[if BLOCK]><![endif]-->                                    <span wire:key=\"paginator-page-page1\">\n                                        <!--[if BLOCK]><![endif]-->                                            <span aria-current=\"page\">\n                                                <span class=\"relative inline-flex items-center px-4 py-2 -ml-px text-sm font-medium text-gray-500 bg-white border border-gray-300 cursor-default leading-5 dark:bg-gray-800 dark:border-gray-600\">1</span>\n                                            </span>\n                                        <!--[if ENDBLOCK]><![endif]-->                                    </span>\n                                                                    <span wire:key=\"paginator-page-page2\">\n                                        <!--[if BLOCK]><![endif]-->                                            <button type=\"button\" wire:click=\"gotoPage(2, 'page')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\" class=\"relative inline-flex items-center px-4 py-2 -ml-px text-sm font-medium text-gray-700 bg-white border border-gray-300 leading-5 hover:text-gray-500 focus:z-10 focus:outline-none focus:border-blue-300 focus:ring ring-blue-300 active:bg-gray-100 active:text-gray-700 transition ease-in-out duration-150 dark:bg-gray-800 dark:border-gray-600 dark:text-gray-400 dark:hover:text-gray-300 dark:active:bg-gray-700 dark:focus:border-blue-800\" aria-label=\"Go to page 2\">\n                                                2\n                                            </button>\n                                        <!--[if ENDBLOCK]><![endif]-->                                    </span>\n                                <!--[if ENDBLOCK]><![endif]-->                            <!--[if ENDBLOCK]><![endif]-->                        <!--[if ENDBLOCK]><![endif]-->\n                        <span>\n                            \n                            <!--[if BLOCK]><![endif]-->                                <button type=\"button\" wire:click=\"nextPage('page')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\" dusk=\"nextPage.after\" class=\"relative inline-flex items-center px-2 py-2 -ml-px text-sm font-medium text-gray-500 bg-white border border-gray-300 rounded-r-md leading-5 hover:text-gray-400 focus:z-10 focus:outline-none focus:border-blue-300 focus:ring ring-blue-300 active:bg-gray-100 active:text-gray-500 transition ease-in-out duration-150 dark:bg-gray-800 dark:border-gray-600 dark:active:bg-gray-700 dark:focus:border-blue-800\" aria-label=\"Next &amp;raquo;\">\n                                    <svg class=\"w-5 h-5\" fill=\"currentColor\" viewBox=\"0 0 20 20\">\n                                        <path fill-rule=\"evenodd\" d=\"M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z\" clip-rule=\"evenodd\" />\n                                    </svg>\n                                </button>\n                            <!--[if ENDBLOCK]><![endif]-->                        </span>\n                    </span>\n                </div>\n            </div>\n        </nav>\n    <!--[if ENDBLOCK]><![endif]--></div>\n",
+            "simpleBootstrap": "<div>\n    <!--[if BLOCK]><![endif]-->        <nav>\n            <ul class=\"pagination\">\n                \n                <!--[if BLOCK]><![endif]-->                    <li class=\"page-item disabled\" aria-disabled=\"true\">\n                        <span class=\"page-link\">&laquo; Previous</span>\n                    </li>\n                <!--[if ENDBLOCK]><![endif]-->\n                \n                <!--[if BLOCK]><![endif]-->                    <!--[if BLOCK]><![endif]-->                        <li class=\"page-item\">\n                            <button type=\"button\" dusk=\"nextPage\" class=\"page-link\" wire:click=\"nextPage('page')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\" wire:loading.attr=\"disabled\">Next &raquo;</button>\n                        </li>\n                    <!--[if ENDBLOCK]><![endif]-->                <!--[if ENDBLOCK]><![endif]-->            </ul>\n        </nav>\n    <!--[if ENDBLOCK]><![endif]--></div>\n"
+        },
+        "update": {
+            "tailwind": "<div>\n    <!--[if BLOCK]><![endif]-->        <nav role=\"navigation\" aria-label=\"Pagination Navigation\" class=\"flex items-center justify-between\">\n            <div class=\"flex justify-between flex-1 sm:hidden\">\n                <span>\n                    <!--[if BLOCK]><![endif]-->                        <button type=\"button\" wire:click=\"previousPage('page')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\" wire:loading.attr=\"disabled\" dusk=\"previousPage.before\" class=\"relative inline-flex items-center px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 leading-5 rounded-md hover:text-gray-500 focus:outline-none focus:ring ring-blue-300 focus:border-blue-300 active:bg-gray-100 active:text-gray-700 transition ease-in-out duration-150 dark:bg-gray-800 dark:border-gray-600 dark:text-gray-300 dark:focus:border-blue-700 dark:active:bg-gray-700 dark:active:text-gray-300\">\n                            &laquo; Previous\n                        </button>\n                    <!--[if ENDBLOCK]><![endif]-->                </span>\n\n                <span>\n                    <!--[if BLOCK]><![endif]-->                        <span class=\"relative inline-flex items-center px-4 py-2 ml-3 text-sm font-medium text-gray-500 bg-white border border-gray-300 cursor-default leading-5 rounded-md dark:text-gray-600 dark:bg-gray-800 dark:border-gray-600\">\n                            Next &raquo;\n                        </span>\n                    <!--[if ENDBLOCK]><![endif]-->                </span>\n            </div>\n\n            <div class=\"hidden sm:flex-1 sm:flex sm:items-center sm:justify-between\">\n                <div>\n                    <p class=\"text-sm text-gray-700 leading-5 dark:text-gray-400\">\n                        <span>Showing</span>\n                        <span class=\"font-medium\">2</span>\n                        <span>to</span>\n                        <span class=\"font-medium\">2</span>\n                        <span>of</span>\n                        <span class=\"font-medium\">2</span>\n                        <span>results</span>\n                    </p>\n                </div>\n\n                <div>\n                    <span class=\"relative z-0 inline-flex rtl:flex-row-reverse rounded-md shadow-sm\">\n                        <span>\n                            \n                            <!--[if BLOCK]><![endif]-->                                <button type=\"button\" wire:click=\"previousPage('page')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\" dusk=\"previousPage.after\" class=\"relative inline-flex items-center px-2 py-2 text-sm font-medium text-gray-500 bg-white border border-gray-300 rounded-l-md leading-5 hover:text-gray-400 focus:z-10 focus:outline-none focus:border-blue-300 focus:ring ring-blue-300 active:bg-gray-100 active:text-gray-500 transition ease-in-out duration-150 dark:bg-gray-800 dark:border-gray-600 dark:active:bg-gray-700 dark:focus:border-blue-800\" aria-label=\"&amp;laquo; Previous\">\n                                    <svg class=\"w-5 h-5\" fill=\"currentColor\" viewBox=\"0 0 20 20\">\n                                        <path fill-rule=\"evenodd\" d=\"M12.707 5.293a1 1 0 010 1.414L9.414 10l3.293 3.293a1 1 0 01-1.414 1.414l-4-4a1 1 0 010-1.414l4-4a1 1 0 011.414 0z\" clip-rule=\"evenodd\" />\n                                    </svg>\n                                </button>\n                            <!--[if ENDBLOCK]><![endif]-->                        </span>\n\n                        \n                        <!--[if BLOCK]><![endif]-->                            \n                            <!--[if BLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->\n                            \n                            <!--[if BLOCK]><![endif]-->                                <!--[if BLOCK]><![endif]-->                                    <span wire:key=\"paginator-page-page1\">\n                                        <!--[if BLOCK]><![endif]-->                                            <button type=\"button\" wire:click=\"gotoPage(1, 'page')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\" class=\"relative inline-flex items-center px-4 py-2 -ml-px text-sm font-medium text-gray-700 bg-white border border-gray-300 leading-5 hover:text-gray-500 focus:z-10 focus:outline-none focus:border-blue-300 focus:ring ring-blue-300 active:bg-gray-100 active:text-gray-700 transition ease-in-out duration-150 dark:bg-gray-800 dark:border-gray-600 dark:text-gray-400 dark:hover:text-gray-300 dark:active:bg-gray-700 dark:focus:border-blue-800\" aria-label=\"Go to page 1\">\n                                                1\n                                            </button>\n                                        <!--[if ENDBLOCK]><![endif]-->                                    </span>\n                                                                    <span wire:key=\"paginator-page-page2\">\n                                        <!--[if BLOCK]><![endif]-->                                            <span aria-current=\"page\">\n                                                <span class=\"relative inline-flex items-center px-4 py-2 -ml-px text-sm font-medium text-gray-500 bg-white border border-gray-300 cursor-default leading-5 dark:bg-gray-800 dark:border-gray-600\">2</span>\n                                            </span>\n                                        <!--[if ENDBLOCK]><![endif]-->                                    </span>\n                                <!--[if ENDBLOCK]><![endif]-->                            <!--[if ENDBLOCK]><![endif]-->                        <!--[if ENDBLOCK]><![endif]-->\n                        <span>\n                            \n                            <!--[if BLOCK]><![endif]-->                                <span aria-disabled=\"true\" aria-label=\"Next &amp;raquo;\">\n                                    <span class=\"relative inline-flex items-center px-2 py-2 -ml-px text-sm font-medium text-gray-500 bg-white border border-gray-300 cursor-default rounded-r-md leading-5 dark:bg-gray-800 dark:border-gray-600\" aria-hidden=\"true\">\n                                        <svg class=\"w-5 h-5\" fill=\"currentColor\" viewBox=\"0 0 20 20\">\n                                            <path fill-rule=\"evenodd\" d=\"M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z\" clip-rule=\"evenodd\" />\n                                        </svg>\n                                    </span>\n                                </span>\n                            <!--[if ENDBLOCK]><![endif]-->                        </span>\n                    </span>\n                </div>\n            </div>\n        </nav>\n    <!--[if ENDBLOCK]><![endif]--></div>\n",
+            "simpleBootstrap": "<div>\n    <!--[if BLOCK]><![endif]-->        <nav>\n            <ul class=\"pagination\">\n                \n                <!--[if BLOCK]><![endif]-->                    <!--[if BLOCK]><![endif]-->                        <li class=\"page-item\">\n                            <button type=\"button\" dusk=\"previousPage\" class=\"page-link\" wire:click=\"previousPage('page')\" x-on:click=\"   ($el.closest(&#039;body&#039;) || document.querySelector(&#039;body&#039;)).scrollIntoView()\" wire:loading.attr=\"disabled\">&laquo; Previous</button>\n                        </li>\n                    <!--[if ENDBLOCK]><![endif]-->                <!--[if ENDBLOCK]><![endif]-->\n                \n                <!--[if BLOCK]><![endif]-->                    <li class=\"page-item disabled\" aria-disabled=\"true\">\n                        <span class=\"page-link\">Next &raquo;</span>\n                    </li>\n                <!--[if ENDBLOCK]><![endif]-->            </ul>\n        </nav>\n    <!--[if ENDBLOCK]><![endif]--></div>\n"
+        }
+    },
+    "includes": {
+        "component": "from-tag|explicit",
+        "inlineIsland": "from-tag|explicit",
+        "selectedIsland": "from-tag|explicit"
+    },
+    "namedSlotCollision": {
+        "mount": [
+            [
+                "slot",
+                "named eager"
+            ],
+            [
+                "default",
+                "default eager"
+            ]
+        ],
+        "retained": [
+            [
+                "slot",
+                "named eager"
+            ],
+            [
+                "default",
+                "default eager"
+            ],
+            [
+                "slot",
+                "named lazy"
+            ],
+            [
+                "default",
+                "default lazy"
+            ]
+        ],
+        "lazyResume": [
+            [
+                "slot",
+                "named lazy"
+            ],
+            [
+                "default",
+                "default lazy"
+            ]
+        ]
+    },
+    "wireFloats": [
+        [
+            1.0,
+            "1"
+        ],
+        [
+            -0.0,
+            "-0"
+        ],
+        [
+            0.0001,
+            "0.0001"
+        ],
+        [
+            1.0e-5,
+            "1.0E-5"
+        ],
+        [
+            10000000000000.0,
+            "10000000000000"
+        ],
+        [
+            100000000000000.0,
+            "1.0E+14"
+        ],
+        [
+            99999999999999.98,
+            "1.0E+14"
+        ],
+        [
+            1.23456789012345,
+            "1.2345678901235"
+        ],
+        [
+            123456789012345.0,
+            "1.2345678901234E+14"
+        ],
+        [
+            1.23456789012345e-7,
+            "1.2345678901234E-7"
+        ]
+    ],
+    "wireModifiers": [
+        [
+            "01",
+            [
+                "1",
+                1,
+                1.0,
+                " 1 ",
+                "1e0",
+                true,
+                false,
+                null,
+                "1x"
+            ],
+            [
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                false,
+                false,
+                false
+            ]
+        ],
+        [
+            "01.live.0",
+            [
+                "live",
+                "LIVE",
+                "0",
+                0
+            ],
+            [
+                true,
+                false,
+                false,
+                false
+            ]
+        ],
+        [
+            "9007199254740993",
+            [
+                "9007199254740992",
+                9007199254740992,
+                9007199254740992.0
+            ],
+            [
+                false,
+                false,
+                true
+            ]
+        ],
+        [
+            "9223372036854775808",
+            [
+                "9223372036854775809",
+                "9.223372036854775808e18",
+                9223372036854775807
+            ],
+            [
+                false,
+                true,
+                true
+            ]
+        ],
+        [
+            "1e999",
+            [
+                "1e999",
+                "2e999"
+            ],
+            [
+                true,
+                false
+            ]
+        ]
     ]
 }

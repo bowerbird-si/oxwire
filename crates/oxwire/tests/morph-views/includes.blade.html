@@ -1,0 +1,4 @@
+<div>
+<output id="root-include">@include('morph::attribute-partial')|@include('morph::attribute-partial', {attributes: attributes.except(['data-label']).merge({'data-label': 'explicit'})})</output>
+@island(name: 'includes')<output id="island-include">@include('morph::attribute-partial')|@include('morph::attribute-partial', {attributes: attributes.except(['data-label']).merge({'data-label': 'explicit'})})</output>@endisland
+</div>

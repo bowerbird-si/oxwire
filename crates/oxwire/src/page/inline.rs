@@ -1,5 +1,7 @@
 //! Synchronous Blade frames alternate with asynchronous lifecycle stages on the request task.
 
+use std::borrow::Cow;
+
 use laravel::context::Context;
 use oxblade::engine::{RenderBudget, RenderState};
 use oxblade::extend::StructuralRender;
@@ -174,6 +176,40 @@ fn blade_request(markers: bool) -> Result<RequestContext<'static>> {
     })
 }
 
+fn component_request<'r, 'a>(
+    request: &'r RequestContext<'a>,
+    config: &OxwireConfig,
+) -> Result<Cow<'r, RequestContext<'a>>> {
+    if config.inject_morph_markers == writes_markers(request) {
+        return Ok(Cow::Borrowed(request));
+    }
+    let mut scoped = request.clone();
+    scoped.budget = Some(
+        request_budget(request)?
+            .clone()
+            .with_extension(StructuralRender::new().markers(config.inject_morph_markers)),
+    );
+    Ok(Cow::Owned(scoped))
+}
+
+pub(super) fn markers_enabled() -> bool {
+    FRAME
+        .try_with(|frame| {
+            frame
+                .borrow()
+                .dispatch
+                .as_ref()
+                .is_some_and(|dispatch| dispatch.request.runtime.config.inject_morph_markers)
+        })
+        .unwrap_or_default()
+}
+
+fn writes_markers(request: &RequestContext<'_>) -> bool {
+    request
+        .extension::<StructuralRender>()
+        .is_some_and(StructuralRender::__adapter_writes_markers)
+}
+
 pub(super) fn render_blade(view: &View, request: &RequestContext<'_>) -> Result<RenderedView> {
     render_view_with_request(view, request).map_err(blade_failure)
 }
@@ -313,10 +349,10 @@ pub(super) fn page(
             security_request: frame.security_request.take(),
             security_context: None,
         });
-        let request = blade_request(runtime.config.inject_morph_markers)?;
+        let request = blade_request(false)?;
         let blade_budget = request_budget(&request)?;
-        let (view, native, mutator) = match document {
-            Document::View(view, _) => (*view, BladeValues::new(), None),
+        let (view, mutator) = match document {
+            Document::View(view, _) => (*view, None),
             Document::Full(options) => {
                 let memo = frame.mount_memo(memo.clone())?;
                 budget.next_mount().ok_or_else(|| protocol(Error::Limit))?;
@@ -339,9 +375,17 @@ pub(super) fn page(
                     &request,
                 )?;
                 let mutator = presentation.response.clone();
-                let markup = trim_page_markup(markup, &request)?;
-                let (view, native) = layout_view(&options, &runtime.config, presentation, markup, slots)?;
-                (view, native, mutator)
+                let component_request = component_request(&request, &runtime.config)?;
+                let markup = trim_page_markup(markup, &component_request)?;
+                let view = layout_view(
+                    &options,
+                    &runtime.config,
+                    presentation,
+                    markup,
+                    slots,
+                    blade_budget,
+                )?;
+                (view, mutator)
             }
             #[cfg(feature = "testing")]
             Document::Test(name, props) => {
@@ -370,7 +414,9 @@ pub(super) fn page(
         };
         frame.dispatch = Some(FrameState::new(state, memo, 1, None));
         let (rendered, mut frame) = render_view(frame, || {
-            finalize(render_marked(&view, &request, native)?, blade_budget)
+            render_blade(&view, &request)
+                .and_then(html)
+                .map(Html::into_string)
         });
         let html = rendered?;
         budget.effects.stage(std::mem::take(&mut frame.captures), None)?;
@@ -427,7 +473,7 @@ pub(super) fn tag(
     template_attributes: bool,
     forwarded: BTreeSet<String>,
     request: &RequestContext<'_>,
-) -> oxblade::error::Result<MarkedHtml> {
+) -> oxblade::error::Result<TagMarkup> {
     if crate::runtime::in_lifecycle() {
         return Err(blade_error(
             "Oxwire component tags cannot render inside a lifecycle hook",
@@ -496,7 +542,7 @@ pub(super) fn tag(
         })
         .map_err(|_| blade_error("Oxwire tags must render in its web middleware"))??;
     // No FRAME borrow is held across child hooks or nested rendering.
-    let result = (|| -> Result<MarkedHtml> {
+    let result = (|| -> Result<TagMarkup> {
         check()?;
         let blade_budget = request_budget(request)?;
         let memo = FRAME.with(|frame| frame.borrow().mount_memo(memo))?;
@@ -588,7 +634,13 @@ pub(super) fn tag(
                 Ok(())
             })?;
         }
-        Ok(markup)
+        // The enclosing host is outside Livewire's component render scope.
+        // Deliver the child's response before entering the unmarked view.
+        if state.runtime.config.inject_morph_markers && !writes_markers(request) {
+            Ok(TagMarkup::Host(finalize(markup, blade_budget)?))
+        } else {
+            Ok(TagMarkup::Component(markup))
+        }
     })();
     result.map_err(|error| {
         FRAME.with(|frame| {
@@ -677,6 +729,9 @@ fn mount(
             Children::default(),
         )
     } else {
+        // Livewire enters component scope on its render event, not while
+        // evaluating a lazy placeholder. A placeholder inherits its caller.
+        let request = component_request(request, &state.runtime.config)?;
         let prepared = wait(Render::prepare_component_view(instance, &mut mounted.cx))?;
         component_view(
             state,
@@ -688,7 +743,7 @@ fn mount(
             &mounted.slots,
             Kids::new(),
             depth + 1,
-            request,
+            &request,
             None,
         )?
     };
@@ -978,7 +1033,7 @@ impl Render<'_> {
         instance: Box<dyn Instance>,
         cx: &mut Cx,
         memo: &mut Memo,
-        slots: &TagSlots,
+        lazy_snapshot: Option<&crate::VerifiedSnapshot>,
         mut retained: Kids,
         send_listeners: bool,
         resolved: &mut Resolved,
@@ -1008,6 +1063,10 @@ impl Render<'_> {
                     resolved,
                     islands,
                 )?;
+                let slots = lazy_snapshot
+                    .map(|snapshot| restore_slots(snapshot, blade_budget))
+                    .transpose()?
+                    .unwrap_or_default();
                 let (view, children) = component_view(
                     &state,
                     self,
@@ -1015,7 +1074,7 @@ impl Render<'_> {
                     prepared,
                     cx,
                     memo,
-                    slots,
+                    &slots,
                     retained.clone(),
                     1,
                     &request,

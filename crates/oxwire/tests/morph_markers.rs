@@ -61,7 +61,14 @@ impl MorphOracleParent {
 #[derive(Serialize, Deserialize, Default)]
 struct MorphOracleChild {}
 
-#[oxwire::component(view = "morph::lazy")]
+async fn guard_lazy(cx: &mut oxwire::GuardCx) -> Result<()> {
+    if cx.request().header("x-deny-lazy") == Some("1") {
+        return Err(laravel::abort(403));
+    }
+    Ok(())
+}
+
+#[oxwire::component(view = "morph::lazy", guard = guard_lazy)]
 #[derive(Serialize, Deserialize, Default)]
 struct MorphOracleLazy {}
 
@@ -78,6 +85,82 @@ impl MorphOracleLazy {
 #[derive(Serialize, Deserialize, Default)]
 struct MorphOraclePage {}
 
+#[oxwire::component(view = "morph::scope")]
+#[derive(Serialize, Deserialize, Default)]
+struct MorphOracleScope {}
+
+#[oxwire::component(view = "morph::bundled-pagination")]
+#[derive(Serialize, Deserialize)]
+struct MorphOraclePagination {
+    page: u64,
+}
+
+impl Default for MorphOraclePagination {
+    fn default() -> Self {
+        Self { page: 1 }
+    }
+}
+
+#[oxwire::actions]
+impl MorphOraclePagination {
+    fn with(&self) -> Result<ComponentViewData> {
+        Ok(ComponentViewData::default()
+            .with(
+                "numbered",
+                serde_json::to_value(laravel::pagination::Paginator::new(
+                    vec![self.page],
+                    2,
+                    1,
+                    self.page,
+                ))?,
+            )
+            .with(
+                "simple",
+                json!({
+                    "current_page": self.page,
+                    "data": [self.page],
+                    "from": self.page,
+                    "to": self.page,
+                    "per_page": 1,
+                    "path": "/",
+                    "first_page_url": "/?page=1",
+                    "prev_page_url": (self.page > 1).then_some("/?page=1"),
+                    "next_page_url": (self.page < 2).then_some("/?page=2")
+                }),
+            ))
+    }
+
+    pub fn advance(&mut self) {
+        self.page = 2;
+    }
+}
+
+#[oxwire::component(view = "morph::includes")]
+#[derive(Serialize, Deserialize, Default)]
+struct MorphOracleIncludes {}
+
+#[oxwire::actions]
+impl MorphOracleIncludes {
+    pub fn refresh_probe(&mut self, #[cx] cx: &mut Cx) {
+        cx.render_island(Island::new("includes"));
+    }
+}
+
+#[oxwire::component(view = "morph::named-slots")]
+#[derive(Serialize, Deserialize, Default)]
+struct MorphOracleNamedSlots {}
+
+#[oxwire::component(view = "morph::slot-receiver")]
+#[derive(Serialize, Deserialize, Default)]
+struct MorphOracleSlotReceiver {}
+
+#[oxwire::actions]
+impl MorphOracleSlotReceiver {
+    fn placeholder() -> &'static str {
+        "<article></article>"
+    }
+}
+
 async fn router(markers: bool) -> Result<Router> {
     let app = Application::configure()
         .replace_env(Env::default())
@@ -86,6 +169,7 @@ async fn router(markers: bool) -> Result<Router> {
         .with_config(move |config, _| {
             config.set(OxwireConfig {
                 inject_morph_markers: markers,
+                component_placeholder: Some("morph::placeholder".into()),
                 ..OxwireConfig::default()
             });
         })
@@ -105,6 +189,34 @@ async fn router(markers: bool) -> Result<Router> {
                         .layout("morph::layout")
                         .handler(),
                 );
+                routes.get("/scope-placeholder", || async {
+                    oxwire::view("morph::placeholder-page", ())
+                });
+                routes.get("/scope-host", || async {
+                    oxwire::view("morph::host", json!({"mounted": false}))
+                });
+                routes.get("/scope-host-mounted", || async {
+                    oxwire::view("morph::host", json!({"mounted": true}))
+                });
+                routes.get("/scope-layout", || async {
+                    oxwire::view("morph::scope-layout", json!({"slot": ""}))
+                });
+                routes.get(
+                    "/scope-layout-mounted",
+                    oxwire::page::<MorphOracleScope>()
+                        .layout("morph::scope-layout")
+                        .handler(),
+                );
+                routes.get("/bundled-pagination", || async {
+                    oxwire::view("morph::pagination-page", ())
+                });
+                routes.get("/includes", || async { oxwire::view("morph::includes-page", ()) });
+                routes.get("/named-slots", || async {
+                    oxwire::view("morph::named-slots-page", ())
+                });
+                routes.get("/whitespace", || async {
+                    oxwire::view("morph::whitespace-slots", ())
+                });
                 routes.get("/fragment", || async {
                     oxwire::view("morph::fragment", ()).fragment("panel")
                 });
@@ -193,10 +305,14 @@ struct Page {
 
 impl Page {
     async fn mount(markers: bool) -> Result<Self> {
+        Self::at(markers, "/").await
+    }
+
+    async fn at(markers: bool, path: &str) -> Result<Self> {
         let router = router(markers).await?;
         let response = router
             .clone()
-            .oneshot(Request::get("http://app.test/").body(Body::empty())?)
+            .oneshot(Request::get(format!("http://app.test{path}")).body(Body::empty())?)
             .await?;
         let status = response.status();
         let cookies = response
@@ -208,27 +324,45 @@ impl Page {
             .join("; ");
         let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
         assert_eq!(status, StatusCode::OK, "{html}");
-        let lazy = html.split_once("<article ").unwrap().1;
-        let argument = attr(lazy, "x-init");
-        let lazy_argument = argument
-            .strip_prefix("$wire.__lazyLoad('")
-            .unwrap()
-            .strip_suffix("')")
-            .unwrap()
-            .into();
+        let (lazy, lazy_argument) = if let Some((_, lazy)) =
+            html.rsplit_once("<article ").filter(|(_, tail)| {
+                tail.split_once('>')
+                    .is_some_and(|(tag, _)| tag.contains(" x-init=\""))
+            }) {
+            let argument = attr(lazy, "x-init");
+            let lazy_argument = argument
+                .strip_prefix("$wire.__lazyLoad('")
+                .unwrap()
+                .strip_suffix("')")
+                .unwrap()
+                .into();
+            (attr(lazy, "wire:snapshot"), lazy_argument)
+        } else {
+            (String::new(), String::new())
+        };
         Ok(Self {
             router,
             cookies,
             token: attr(&html, "data-csrf"),
             parent: attr(&html, "wire:snapshot"),
-            lazy: attr(lazy, "wire:snapshot"),
+            lazy,
             lazy_argument,
             html,
         })
     }
 
     async fn send(&self, snapshot: &str, calls: Value) -> Result<(StatusCode, String)> {
+        self.send_with_guard(snapshot, calls, false).await
+    }
+
+    async fn send_with_guard(
+        &self,
+        snapshot: &str,
+        calls: Value,
+        deny: bool,
+    ) -> Result<(StatusCode, String)> {
         let request = Request::post("http://app.test/oxwire/update")
+            .header("x-deny-lazy", if deny { "1" } else { "0" })
             .header(header::COOKIE, &self.cookies)
             .header(header::CONTENT_TYPE, "application/json")
             .header("x-livewire", "1")
@@ -378,10 +512,17 @@ fn tampered_and_unsupported_lazy_slot_records_are_419() -> Result<()> {
         let unsigned_change = page.lazy.replacen(&original, &encoded, 1);
         assert_ne!(unsigned_change, page.lazy);
         let calls = json!([{"method":"__lazyLoad","params":[page.lazy_argument]}]);
-        assert_eq!(page.send(&unsigned_change, calls.clone()).await?.0.as_u16(), 419);
+        assert_eq!(
+            page.send_with_guard(&unsigned_change, calls.clone(), true)
+                .await?
+                .0
+                .as_u16(),
+            419
+        );
         *entry = json!(encoded);
         let signed = keys.sign(&memo, verified.child_hints(), verified.encoded_data())?;
-        assert_eq!(page.send(&signed, calls).await?.0.as_u16(), 419);
+        assert_eq!(page.send(&signed, calls.clone()).await?.0.as_u16(), 419);
+        assert_eq!(page.send_with_guard(&signed, calls, true).await?.0.as_u16(), 403);
         Ok(())
     })
 }
@@ -451,6 +592,168 @@ fn laravel_fragment_operation_replays_component_markers() -> Result<()> {
             body.contains("<!--[if BLOCK]><![endif]--><b>page</b><!--[if ENDBLOCK]><![endif]-->"),
             "{body}"
         );
+        Ok(())
+    })
+}
+
+fn oracle() -> Value {
+    serde_json::from_str(include_str!(
+        "../../../conformance/native/morph-markers/wp66.json"
+    ))
+    .unwrap()
+}
+
+fn assert_bytes(actual: &str, expected: &str, label: &str) {
+    if actual != expected {
+        let first = actual
+            .chars()
+            .zip(expected.chars())
+            .take_while(|(a, b)| a == b)
+            .count();
+        let preview = |text: &str| {
+            text.chars()
+                .skip(first.saturating_sub(24))
+                .take(130)
+                .collect::<String>()
+        };
+        panic!(
+            "{label}, first differing character {first} (Rust len {}, PHP len {}):\nRust {:?}\nPHP  {:?}",
+            actual.len(),
+            expected.len(),
+            preview(actual),
+            preview(expected)
+        );
+    }
+}
+
+#[test]
+fn scope_of_host_and_layout_markers_matches_php() -> Result<()> {
+    oxwire::test::run(async {
+        let fixture = oracle();
+        let router = router(true).await?;
+        let generated_key = Regex::new(r#" wire:key="lw-[^"]+""#)?;
+        for (phase, kind, path) in [
+            ("plain", "host", "/scope-host"),
+            ("wrapped", "host", "/scope-host-mounted"),
+            ("plain", "layout", "/scope-layout"),
+            ("wrapped", "layout", "/scope-layout-mounted"),
+        ] {
+            let response = router
+                .clone()
+                .oneshot(Request::get(format!("http://app.test{path}")).body(Body::empty())?)
+                .await?;
+            let status = response.status();
+            let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
+            assert_eq!(status, StatusCode::OK, "{html}");
+            let actual = transport_independent(html.split_once("</main>").unwrap().0);
+            let expected = fixture["scope"][phase][kind].as_str().unwrap();
+            let expected = expected.split_once("</main>").unwrap().0;
+            assert_bytes(
+                &generated_key.replace_all(&actual, ""),
+                &generated_key.replace_all(expected, ""),
+                path,
+            );
+        }
+        let response = router
+            .oneshot(Request::get("http://app.test/scope-placeholder").body(Body::empty())?)
+            .await?;
+        assert_eq!(response.status(), StatusCode::OK);
+        let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
+        assert!(html.contains("__lazyLoad"));
+        assert_eq!(content(&html, "pending"), fixture["scope"]["placeholder"]);
+        Ok(())
+    })
+}
+
+#[test]
+fn bundled_pagination_matches_php_on_mount_and_update() -> Result<()> {
+    oxwire::test::run(async {
+        let page = Page::at(true, "/bundled-pagination").await?;
+        let updated = page
+            .update(&page.parent, json!([{"method":"advance","params":[]}]))
+            .await?;
+        let fixture = oracle();
+        for (phase, body) in [
+            ("mount", page.html.as_str()),
+            ("update", updated["effects"]["html"].as_str().unwrap()),
+        ] {
+            for (id, key) in [
+                ("numbered-tailwind", "tailwind"),
+                ("simple-bootstrap", "simpleBootstrap"),
+            ] {
+                assert_bytes(
+                    content(body, id),
+                    fixture["bundledPagination"][phase][key].as_str().unwrap(),
+                    &format!("{phase} {id}"),
+                );
+            }
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn attributes_reach_ordinary_includes_in_component_and_island_views() -> Result<()> {
+    oxwire::test::run(async {
+        let page = Page::at(true, "/includes").await?;
+        let updated = page
+            .update(&page.parent, json!([{"method":"refresh_probe","params":[]}]))
+            .await?;
+        let fixture = oracle();
+        let fragment = updated["effects"]["islandFragments"][0].as_str().unwrap();
+        assert_eq!(
+            json!({
+                "component": content(&page.html, "root-include"),
+                "inlineIsland": content(&page.html, "island-include"),
+                "selectedIsland": content(fragment, "island-include"),
+            }),
+            fixture["includes"]
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn authored_slot_named_slot_does_not_replace_the_default_body() -> Result<()> {
+    oxwire::test::run(async {
+        let page = Page::at(true, "/named-slots").await?;
+        let updated = page.update(&page.parent, json!([])).await?;
+        let fragments: String = updated["effects"]["slotFragments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|value| value.as_str().unwrap())
+            .collect();
+        let resumed = page
+            .update(
+                &page.lazy,
+                json!([{"method":"__lazyLoad","params":[page.lazy_argument]}]),
+            )
+            .await?;
+        assert_eq!(
+            json!({
+                "mount": slots(&page.html),
+                "retained": slots(&fragments),
+                "lazyResume": slots(resumed["effects"]["html"].as_str().unwrap()),
+            }),
+            oracle()["namedSlotCollision"]
+        );
+        Ok(())
+    })
+}
+
+#[test]
+fn markers_off_preserves_main_slot_trimming_and_omission() -> Result<()> {
+    oxwire::test::run(async {
+        let page = Page::at(false, "/whitespace").await?;
+        let html = &page.html;
+        assert_eq!(
+            slots(html),
+            json!([["caption", "<b>named</b>"], ["default", "<b>default</b>"]])
+        );
+        let empty = html.split_once("wire:key=\"empty\"").unwrap().1;
+        let snapshot: Value = serde_json::from_str(&attr(empty, "wire:snapshot"))?;
+        assert!(snapshot["memo"].get("slots").is_none());
         Ok(())
     })
 }
