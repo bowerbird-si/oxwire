@@ -282,6 +282,11 @@ fn application(provider: OxwireServiceProvider) -> ApplicationBuilder {
                                 r#"<blade-only:attribute-child :attributes="attributes" />"#,
                             )
                             .unwrap_or_else(|error| panic!("invalid test directive: {error}"))
+                            .directive(
+                                "mountAttributeChild",
+                                r#"<widgets:attribute-child label="declared" />"#,
+                            )
+                            .unwrap_or_else(|error| panic!("invalid test directive: {error}"))
                     })
                     .helper(
                         "testAttributeObject",
@@ -441,22 +446,28 @@ fn component(page: &Page, updates: Value, calls: Value) -> Value {
     json!({ "snapshot": page.snapshot, "updates": updates, "calls": calls })
 }
 
+fn update_request(page: &Page, token: &str, components: Vec<Value>) -> TestResult<HttpRequest<Body>> {
+    // No X-CSRF-TOKEN or Sec-Fetch-Site header. The CSRF check must get
+    // its token from the JSON body.
+    Ok(HttpRequest::post(format!("{ORIGIN}/oxwire/update"))
+        .header(header::COOKIE, &page.cookies)
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("x-livewire", "1")
+        .body(Body::from(
+            json!({ "_token": token, "components": components }).to_string(),
+        ))?)
+}
+
 async fn send(
     router: &axum::Router,
     page: &Page,
     token: &str,
     components: Vec<Value>,
 ) -> TestResult<axum::response::Response> {
-    // No X-CSRF-TOKEN or Sec-Fetch-Site header. The CSRF check must get
-    // its token from the JSON body.
-    let request = HttpRequest::post(format!("{ORIGIN}/oxwire/update"))
-        .header(header::COOKIE, &page.cookies)
-        .header(header::CONTENT_TYPE, "application/json")
-        .header("x-livewire", "1")
-        .body(Body::from(
-            json!({ "_token": token, "components": components }).to_string(),
-        ))?;
-    Ok(router.clone().oneshot(request).await?)
+    Ok(router
+        .clone()
+        .oneshot(update_request(page, token, components)?)
+        .await?)
 }
 
 async fn update(router: &axum::Router, page: &Page, components: Vec<Value>) -> TestResult<Value> {
@@ -2293,18 +2304,31 @@ fn mount_requires_a_record_of_the_opener_and_native_spreads() -> TestResult {
         let mount =
             |mode: &str, options| component(&initial, json!({"mode":mode,"options":options}), json!([]));
 
-        // No post-expansion hook in Blade 0.5. Even a generated opener with
-        // only declared keys must fail until its provenance can be verified.
-        for options in [json!({"label":"declared"}), json!({"title":"forwarded"})] {
-            let response = send(
-                &router,
-                &initial,
-                &initial.token,
-                vec![mount("generated", options)],
-            )
-            .await?;
-            assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        // A directive-generated opener lacks provenance even without a spread.
+        for (mode, options) in [
+            ("generated", json!({"label":"declared"})),
+            ("generated", json!({"title":"forwarded"})),
+            ("generated-no-spread", json!({})),
+        ] {
+            let mut request = update_request(&initial, &initial.token, vec![mount(mode, options)])?;
+            request
+                .headers_mut()
+                .insert(header::ACCEPT, "application/json".parse()?);
+            let response = router.clone().oneshot(request).await?;
+            assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY, "{mode}");
+            let body = to_bytes(response.into_body(), 2_000_000).await?;
+            let diagnostic: Value = serde_json::from_slice(&body)?;
+            assert_eq!(
+                diagnostic["message"], "missing Oxwire mount attribute provenance",
+                "{mode}"
+            );
         }
+
+        let result = update(&router, &initial, vec![mount("authored-no-spread", json!({}))]).await?;
+        let html = result["components"][0]["effects"]["html"]
+            .as_str()
+            .ok_or("missing HTML")?;
+        assert!(html.contains(">declared</i>"), "{html}");
 
         let response = send(
             &router,

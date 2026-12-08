@@ -1,0 +1,41 @@
+tagline = "Server-driven Blade components for Laravel for Rust."
+lead = "Write component state and actions in Rust and render views with Oxblade. The browser runs Livewire's unchanged JavaScript."
+
+[[feature]]
+title = "State and actions in Rust"
+text = "Store state in a Rust struct. Use `wire:click` in the Blade template to call an action."
+
+[[feature]]
+title = "Mount in a Blade view"
+text = "Add component tags to an existing Blade view and return it with `oxwire::view(...)`."
+
+[[feature]]
+title = "Livewire in the browser"
+text = "Oxwire implements the server side of the Livewire 4.4.11 wire protocol."
+
+[[feature]]
+title = "Render work limits"
+text = "Set `oxwire.work_limit` to cap Blade work across a page or update request."
+
+[[example]]
+title = "A counter"
+text = "Add this component to a Laravel for Rust app with the Blade and Oxwire service providers. Mount it with `<x-oxwire-counter />` in a Blade view."
+lang = "rust"
+code = '''
+use oxwire::prelude::*;
+
+#[oxwire::component(
+    template = r#"<section><h2>Counter</h2><button wire:click="increment">Count: {{ count }}</button></section>"#
+)]
+#[derive(Serialize, Deserialize, Default)]
+pub struct Counter {
+    count: i32,
+}
+
+#[oxwire::actions]
+impl Counter {
+    pub fn increment(&mut self) {
+        self.count += 1;
+    }
+}
+'''

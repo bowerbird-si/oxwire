@@ -22,6 +22,10 @@
 <blade-only:attribute-child {{ attributes.offset_set('oxwire-forwarded-attributes-(0', []) }} />
 @elseif(mode == 'generated')
 @generatedOxwireMount
+@elseif(mode == 'generated-no-spread')
+@mountAttributeChild
+@elseif(mode == 'authored-no-spread')
+<widgets:attribute-child label="declared" />
 @elseif(mode == 'non-native-bag')
 <blade-only:attribute-child {{ testAttributeObject() }} />
 @elseif(mode == 'dynamic-only-spread')
