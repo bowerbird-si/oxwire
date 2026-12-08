@@ -216,6 +216,10 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ### Fixed
 
+- Treat slot bodies and page markup as whitespace-only with PHP's `trim()`
+  rules, as in Livewire. A default slot holding only a non-breaking space now
+  renders as a slot fragment.
+
 - Report unsupported Tokio runtime flavor or identity when building the HTTP router, before the first render.
 
 - Inject root attributes when a descendant has a browser-tolerated empty

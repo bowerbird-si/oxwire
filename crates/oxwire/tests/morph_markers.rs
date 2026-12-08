@@ -842,12 +842,15 @@ fn markers_off_preserves_main_slot_trimming_and_omission() -> Result<()> {
             slot_case(&page.html, "spaced")?,
             oracle()["slotWhitespace"]["clean"]["spaced"]
         );
-        for key in ["empty", "nbsp"] {
-            assert_eq!(
-                slot_case(&page.html, key)?,
-                json!({"fragments": [], "memo": null})
-            );
-        }
+        assert_eq!(
+            slot_case(&page.html, "empty")?,
+            json!({"fragments": [], "memo": null})
+        );
+        // PHP's trim() keeps a non-breaking space, so Livewire keeps the slot.
+        assert_eq!(
+            slot_case(&page.html, "nbsp")?,
+            oracle()["slotWhitespace"]["clean"]["nbsp"]
+        );
         Ok(())
     })
 }

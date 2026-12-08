@@ -1040,6 +1040,12 @@ fn marked_tag_slots(
     Ok(captured)
 }
 
+/// PHP's default `trim()` strips only space, tab, LF, CR, NUL and vertical
+/// tab. Rust's `str::trim` also strips Unicode whitespace such as NBSP.
+fn php_trim(text: &str) -> &str {
+    text.trim_matches(|c| matches!(c, ' ' | '\t' | '\n' | '\r' | '\0' | '\x0B'))
+}
+
 fn clean_slot_prefix(frame: &Frame) -> String {
     format!("<!--oxwire-slot:{}:", frame.budget.nonce)
 }
@@ -1068,7 +1074,7 @@ fn clean_tag_slots(content: String, budget: &RenderBudget) -> oxblade::error::Re
                 named.insert(name, slot);
                 body.push_str(rest);
             }
-            if !body.trim().is_empty() {
+            if !php_trim(&body).is_empty() {
                 let mut writer = MarkedResponse::new(budget);
                 writer.write_html(&BladeHtml::new(body))?;
                 named.insert("default".into(), writer.into_marked_html());
@@ -2497,14 +2503,14 @@ fn trim_page_markup(markup: MarkedHtml, request: &RequestContext<'_>) -> Result<
     use oxblade::{engine::Environment, extend::StructuralRender, loader::MemoryLoader};
 
     let clean = markup.html().as_str();
-    if clean.trim() == clean {
+    if php_trim(clean) == clean {
         return Ok(markup);
     }
     if !request
         .extension::<StructuralRender>()
         .is_some_and(StructuralRender::__adapter_writes_markers)
     {
-        return clean_html(clean.trim(), inline::request_budget(request)?);
+        return clean_html(php_trim(clean), inline::request_budget(request)?);
     }
     static TRIM: OnceLock<oxblade::error::Result<Environment<MemoryLoader>>> = OnceLock::new();
     let env = TRIM

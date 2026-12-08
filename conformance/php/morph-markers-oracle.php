@@ -265,6 +265,11 @@ $result['namedSlotCollision'] = [
 foreach (['marked' => true, 'clean' => false] as $mode => $markers) {
     config(['livewire.inject_morph_markers' => $markers]);
     Livewire::flushState();
+    // Compiled views are cached per path, so recompile both fixture views
+    // under the current marker setting before rendering them.
+    foreach (['morph-oracle-whitespace-slots', 'morph-oracle-slot-receiver'] as $fixture) {
+        app('blade.compiler')->compile(app('view.finder')->find($fixture));
+    }
     $whitespace = app('livewire')->mount('morph-oracle-whitespace-slots');
     foreach (['spaced', 'nbsp', 'duplicate'] as $key) {
         preg_match('/<article [^>]*wire:key="'.$key.'"[^>]*>.*?<\/article>/s', $whitespace, $match);
