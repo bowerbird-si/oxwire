@@ -1,5 +1,5 @@
 use std::{
-    any::type_name,
+    any::{TypeId, type_name},
     collections::{BTreeSet, HashMap},
     fmt::Write,
     future::Future,
@@ -10,7 +10,10 @@ use std::{
     },
 };
 
-use axum::{body::Body, http::Uri};
+use axum::{
+    body::Body,
+    http::{Extensions, Uri},
+};
 use futures_util::future::BoxFuture;
 use laravel::{
     Application,
@@ -563,11 +566,33 @@ pub(crate) enum ReplayOutcome {
     Denied(Response),
 }
 
+type CopyExtension = fn(&Extensions, &mut Extensions);
+
+#[derive(Clone, Default)]
+pub(crate) struct ReplayExtensions(HashMap<TypeId, CopyExtension>);
+
+impl ReplayExtensions {
+    pub(crate) fn insert<T: Clone + Send + Sync + 'static>(&mut self) {
+        self.0.insert(TypeId::of::<T>(), |source, destination| {
+            if let Some(value) = source.get::<T>() {
+                destination.insert(value.clone());
+            }
+        });
+    }
+
+    fn copy(&self, source: &Extensions, destination: &mut Extensions) {
+        for copy in self.0.values() {
+            copy(source, destination);
+        }
+    }
+}
+
 pub(crate) struct Replay {
     matcher: Matcher,
     update: usize,
     shadow: axum::Router,
     real: axum::Router,
+    extensions: ReplayExtensions,
 }
 
 impl Replay {
@@ -575,6 +600,7 @@ impl Replay {
         app: Application,
         policies: &HashMap<&'static str, MiddlewareGroup>,
         scopes: &Scopes,
+        extensions: ReplayExtensions,
     ) -> Result<Self> {
         let table = app.routes();
         let update_route = table
@@ -658,6 +684,7 @@ impl Replay {
             update,
             shadow,
             real,
+            extensions,
         })
     }
 
@@ -767,6 +794,7 @@ impl Replay {
             let host = authority.as_str().parse().map_err(|_| laravel::abort(404))?;
             request.headers_mut().insert(header::HOST, host);
         }
+        self.extensions.copy(&source.extensions, request.extensions_mut());
         if let Some(session) = source.extensions.get::<Session>() {
             request.extensions_mut().insert(session.clone());
         }

@@ -2844,3 +2844,106 @@ fn finder_names_are_consistent_in_dynamic_tags_named_pages_and_updates() -> Test
         Ok(())
     })
 }
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct EmbeddedActor(&'static str);
+
+#[derive(Clone)]
+struct UnlistedContext;
+
+struct ReadEmbedMount;
+
+impl Middleware for ReadEmbedMount {
+    async fn handle(&self, request: Request, next: Next) -> Result<Response> {
+        assert_eq!(
+            request.extension::<EmbeddedActor>(),
+            Some(&EmbeddedActor("mount"))
+        );
+        assert!(request.extension::<UnlistedContext>().is_some());
+        Ok(next.run(request).await)
+    }
+}
+
+struct ReadEmbedReplay(bool);
+
+impl PersistentPolicy for ReadEmbedReplay {
+    async fn check(&self, request: &Request) -> Result<Option<Response>> {
+        assert_eq!(request.method(), "GET");
+        assert_eq!(request.path(), "/embedded");
+        assert!(request.extension::<UnlistedContext>().is_none());
+        let expected = self.0.then_some(&EmbeddedActor("update"));
+        assert_eq!(request.extension::<EmbeddedActor>(), expected);
+        Ok(None)
+    }
+}
+
+#[oxwire::component(template = "<article>embedded</article>")]
+#[derive(Serialize, Deserialize, Default)]
+struct EmbeddedProbe {}
+
+#[oxwire::actions]
+impl EmbeddedProbe {
+    pub async fn read(&mut self, #[cx] cx: &mut Cx) -> Result<String> {
+        let axum::Extension(actor) = cx.extract::<axum::Extension<EmbeddedActor>>().await?;
+        let _ = cx.extract::<axum::Extension<UnlistedContext>>().await?;
+        Ok(actor.0.to_owned())
+    }
+}
+
+#[test]
+fn replay_projects_only_opted_in_extensions_from_the_actual_update() -> TestResult {
+    oxwire::test::run(async {
+        for enabled in [false, true] {
+            let provider =
+                OxwireServiceProvider::default().persistent_middleware([PersistentMiddleware::new::<
+                    ReadEmbedMount,
+                >(ReadEmbedReplay(
+                    enabled,
+                ))]);
+            let provider = if enabled {
+                provider.replay_extension::<EmbeddedActor>()
+            } else {
+                provider
+            };
+            let app = application(provider)
+                .with_routing(|routes, _| {
+                    routes.web(|routes| {
+                        routes
+                            .get(
+                                "/embedded",
+                                oxwire::page::<EmbeddedProbe>()
+                                    .layout("oxwire-test::lazy-layout")
+                                    .handler(),
+                            )
+                            .middleware(ReadEmbedMount);
+                    });
+                })
+                .try_create()?;
+            let router = OxwireServiceProvider::router(app)
+                .await?
+                .layer(axum::middleware::from_fn(
+                    |mut request: axum::extract::Request, next: axum::middleware::Next| async move {
+                        let stage = if request.method() == "GET" {
+                            "mount"
+                        } else {
+                            "update"
+                        };
+                        request.extensions_mut().insert(EmbeddedActor(stage));
+                        request.extensions_mut().insert(UnlistedContext);
+                        next.run(request).await
+                    },
+                ));
+            let page = page(&router, "/embedded", None).await?;
+            let snapshot: Value = serde_json::from_str(&page.snapshot)?;
+            assert_eq!(snapshot["data"], json!({}));
+            let response = update(
+                &router,
+                &page,
+                vec![component(&page, json!({}), json!([action("read", json!([]))]))],
+            )
+            .await?;
+            assert_eq!(response["components"][0]["effects"]["returns"], json!(["update"]));
+        }
+        Ok(())
+    })
+}

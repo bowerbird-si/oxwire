@@ -69,6 +69,14 @@ unscoped route model binding, mirror the page setting with
 `OxwireServiceProvider::binding_scope`. Action context extractors see
 the update request, not the rebuilt page request.
 
+By default Oxwire does not carry arbitrary request extensions into replay.
+Opt in to each app-owned type with `OxwireServiceProvider::replay_extension::<T>()`.
+The value is cloned from the current update request, not the page mount
+or the snapshot. An extension missing on the update stays missing on replay.
+Register only trusted context produced by your server. Do not register body,
+transport or route-match state. Derive or revalidate identity on every update,
+and still apply the original route's authorization checks.
+
 The request and response hooks are trusted application code. Do not copy
 untrusted input into HTML effects or weaken a gate from a request hook.
 Request hooks never bypass snapshot authentication or replay.

@@ -46,6 +46,7 @@ type ResponseHook = Arc<dyn Fn(&mut serde_json::Value) -> Result<()> + Send + Sy
 /// ```
 pub struct OxwireServiceProvider {
     persistent: HashMap<&'static str, MiddlewareGroup>,
+    replay_extensions: routes::ReplayExtensions,
     scopes: routes::Scopes,
     update_middleware: MiddlewareGroup,
     update_parameter: Option<UpdateParameter>,
@@ -64,6 +65,7 @@ impl Default for OxwireServiceProvider {
     fn default() -> Self {
         Self {
             persistent: routes::defaults(),
+            replay_extensions: Default::default(),
             scopes: routes::Scopes::new(),
             update_middleware: MiddlewareGroup::default(),
             update_parameter: None,
@@ -151,6 +153,21 @@ impl OxwireServiceProvider {
     ) -> Self {
         self.persistent
             .extend(middleware.into_iter().map(PersistentMiddleware::into_entry));
+        self
+    }
+
+    /// Copy an app-owned extension from the actual update into original-route replay.
+    ///
+    /// Register only trusted request context, not transport, body or route-match
+    /// metadata. Missing values stay missing. Nothing is stored in the snapshot.
+    ///
+    /// ```
+    /// #[derive(Clone)]
+    /// struct AccountContext(String);
+    /// let provider = oxwire::OxwireServiceProvider::default().replay_extension::<AccountContext>();
+    /// ```
+    pub fn replay_extension<T: Clone + Send + Sync + 'static>(mut self) -> Self {
+        self.replay_extensions.insert::<T>();
         self
     }
 
@@ -328,8 +345,13 @@ impl OxwireServiceProvider {
             });
         })
         .await;
-        Ok(routes::Replay::new(app, &runtime.persistent, &runtime.scopes)?
-            .router(runtime.config.max_output_bytes))
+        Ok(routes::Replay::new(
+            app,
+            &runtime.persistent,
+            &runtime.scopes,
+            runtime.replay_extensions.clone(),
+        )?
+        .router(runtime.config.max_output_bytes))
     }
 }
 
@@ -375,6 +397,7 @@ pub(crate) struct Runtime {
     catalogue: std::result::Result<Catalogue, String>,
     scopes: routes::Scopes,
     persistent: HashMap<&'static str, MiddlewareGroup>,
+    replay_extensions: routes::ReplayExtensions,
     keys: OnceLock<SnapshotKeys>,
     pub default_guard: Option<guard::DefaultGuard>,
     pub guard_models: OnceLock<guard::GuardModels>,
@@ -496,6 +519,7 @@ impl ServiceProvider for OxwireServiceProvider {
             update_parameter: self.update_parameter.clone(),
             catalogue,
             persistent: self.persistent.clone(),
+            replay_extensions: self.replay_extensions.clone(),
             keys: OnceLock::new(),
             scopes: self.scopes.clone(),
             default_guard: self.default_guard.clone(),

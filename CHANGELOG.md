@@ -35,6 +35,9 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ### Added
 
+- Opt in to cloning trusted request extensions from the actual update into
+  original-route replay with `OxwireServiceProvider::replay_extension::<T>()`.
+
 - Opt into literal decoded query text on `String` and `Option<String>`
   fields with `#[url(raw)]`, without changing browser history effects.
 
