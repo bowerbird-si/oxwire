@@ -58,7 +58,10 @@ See [runtime and render capacity](docs/configuration.md#tokio-runtime-and-render
 
 ## Compatibility
 
-Oxwire uses crates.io releases of `oxblade` and `oxblade-laravel` 0.4.
+Oxwire uses crates.io releases of `oxblade` and `oxblade-laravel` 0.5.
+Keep any direct Blade dependencies in your application on the same minor version.
+Oxwire requests Oxblade's `structural` feature for morph markers.
+The 0.5 Laravel adapter also enables Oxblade's default features.
 
 <!-- kit:compatibility -->
 | Crate | Framework | MSRV |

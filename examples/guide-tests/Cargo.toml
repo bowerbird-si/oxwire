@@ -13,7 +13,7 @@ path = "lib.rs"
 axum = "0.8"
 laravel = { package = "laravel-rust", version = "0.2", default-features = false, features = ["database-sqlite"] }
 laravel-http = { package = "laravel-rust-http", version = "0.2", default-features = false }
-oxblade-laravel = "0.4.1"
+oxblade-laravel = "0.5"
 oxwire = { version = "0.1.0", path = "../../crates/oxwire", features = ["testing"] }
 serde.workspace = true
 serde_json.workspace = true

@@ -6,6 +6,12 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** Require `oxblade` and `oxblade-laravel` 0.5 from crates.io. If your application
+  also depends on Blade directly, update those dependencies to `"0.5"` so it uses
+  the same Blade engine as Oxwire.
+
 ## [0.1.0] - 2026-12-08
 
 - **Breaking:** Build `OxwireConfig`, `UploadConfig`, `MakeCommand` and
