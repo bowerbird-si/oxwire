@@ -47,6 +47,21 @@ Use named attributes on the tag to forward attributes. The helper escapes
 attribute values. A supplied value wins over an ordinary default. Default and supplied
 classes are combined. False and null attributes do not render.
 
+### Register a tag namespace
+
+To write `<widgets:counter />` in your templates, add the alias to
+`OxwireServiceProvider` when you configure your application's providers.
+
+```rust
+let provider = oxwire::OxwireServiceProvider::default().tag_namespace("widgets")?;
+```
+
+The alias works like `oxwire:`, including `<widgets:dynamic-component>`,
+`<widgets:slot>`, and validation of props supplied by attribute spreads.
+Keep the alias registered on the Oxwire provider. Registering it only
+through `BladeEngine::tag_namespace` makes Blade recognize the tag, but
+Oxwire rejects the mount and logs a missing attribute provenance error.
+
 ### Read a wire directive from the bag
 
 For a child mounted with `wire:model.live="query"`, the following prints

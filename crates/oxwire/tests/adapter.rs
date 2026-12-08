@@ -250,7 +250,11 @@ fn application(provider: OxwireServiceProvider) -> ApplicationBuilder {
         .with_env("APP_ENV", "production")
         .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
         .with_providers(|providers| {
-            providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+            providers.add(BladeServiceProvider::new(|_| {
+                BladeEngine::new()
+                    .tag_namespace("blade-only", "oxwire")
+                    .unwrap_or_else(|error| panic!("invalid test namespace: {error}"))
+            }));
             providers.add(provider);
         })
         .with_views(|views, _| {
@@ -290,7 +294,8 @@ async fn router(policy: Option<Policy>, static_route: bool, use_directive: bool)
         Policy::CheckParameter => PersistentMiddleware::new::<Policy>(CheckParameter),
         _ => PersistentMiddleware::native(policy),
     });
-    let application = application(OxwireServiceProvider::default().persistent_middleware(configured))
+    let provider = OxwireServiceProvider::default().tag_namespace("widgets")?;
+    let application = application(provider.persistent_middleware(configured))
         .with_routing(move |routing, _| {
             routing.web(move |routes| {
                 let page = move || async move {
@@ -2089,7 +2094,7 @@ struct AttributeParent {
 }
 
 #[oxwire::component(
-    template = r#"<section {{ attributes }}><i {{ oxwireAttributes({class: 'default'}) }}>{{ label }}</i></section>"#
+    template = r#"<section {{ attributes }}><i {{ oxwireAttributes({class: 'default'}) }}>{{ label }}</i><small>{{ slot_sample ?? '' }}</small></section>"#
 )]
 #[derive(Serialize, Deserialize, Default)]
 struct AttributeChild {
@@ -2200,6 +2205,50 @@ fn mount_attribute_names_cannot_come_from_hydrated_props() -> TestResult {
                 );
             }
         }
+        Ok(())
+    })
+}
+
+#[test]
+fn registered_tag_namespaces_validate_forwarded_mount_props() -> TestResult {
+    oxwire::test::run(async {
+        let router = router(None, false, false).await?;
+        let initial = page(&router, "/attribute-parent", None).await?;
+
+        for mode in ["spread", "dynamic-spread", "custom-bound", "custom-echo"] {
+            let mount = |options| component(&initial, json!({"mode":mode,"options":options}), json!([]));
+            let result = update(&router, &initial, vec![mount(json!({"label":"declared"}))]).await?;
+            let html = result["components"][0]["effects"]["html"]
+                .as_str()
+                .ok_or("missing HTML")?;
+            assert!(html.contains(">declared</i>"), "{mode}: {html}");
+            assert!(html.contains(r#"title="local""#), "{mode}: {html}");
+            if mode == "custom-bound" {
+                assert!(
+                    html.contains("name=sample|type=slot") && html.contains("-->caption<!--"),
+                    "{html}"
+                );
+            }
+
+            let response = send(
+                &router,
+                &initial,
+                &initial.token,
+                vec![mount(json!({"label":"declared","title":"forwarded"}))],
+            )
+            .await?;
+            assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY, "{mode}");
+        }
+
+        // Registering through Blade alone recognizes the tag but cannot give
+        // Oxwire the spread provenance it needs to render the mount.
+        let input = component(
+            &initial,
+            json!({"mode":"blade-only","options":{"label":"declared"}}),
+            json!([]),
+        );
+        let response = send(&router, &initial, &initial.token, vec![input]).await?;
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
         Ok(())
     })
 }

@@ -2,6 +2,14 @@
 <oxwire:attribute-child :attributes="attributes" title="local" wire:key="mixed" />
 @elseif(mode == 'dynamic-spread')
 <oxwire:dynamic-component :is="'attribute-child'" :label="'local default'" {{ attributes }} :attributes="attributes" title="local" wire:key="mixed" />
+@elseif(mode == 'custom-bound')
+<widgets:attribute-child :attributes="attributes" title="local">
+<widgets:slot name="sample">caption</widgets:slot>
+</widgets:attribute-child>
+@elseif(mode == 'custom-echo')
+<widgets:dynamic-component :is="'attribute-child'" {{ attributes }} title="local" />
+@elseif(mode == 'blade-only')
+<blade-only:attribute-child :attributes="attributes" />
 @elseif(mode == 'dynamic-only-spread')
 <oxwire:dynamic-component :attributes="attributes" />
 @endif

@@ -29,6 +29,7 @@ use oxblade::{
     attributes::{AttributeBag, AttributeValue},
     error::{Error as BladeError, ErrorKind},
     extend::{DirectiveArgs, DirectiveContext, PrefixComponentOptions, PrefixComponentRender},
+    lexer::{DirectiveTable, TagNamespace},
     value::Value as BladeValue,
 };
 use oxblade_laravel::BladeExtensions;
@@ -1067,9 +1068,16 @@ fn render_tag(
 
 // Oxblade merges named and forwarded attributes before calling us. Track
 // the forwarded names so they can be validated as mount props after the merge.
+pub(crate) const OXWIRE_PREFIX: &str = "oxwire";
+const MOUNT_ATTRIBUTE_PROOF: &str = "oxwire-static-attributes";
 const FORWARDED_ATTRIBUTE_PREFIX: &str = "oxwire-forwarded-attributes-";
 
-fn mark_template_attributes(source: &str, table: &oxblade::lexer::DirectiveTable) -> String {
+fn is_oxwire_tag(name: &str) -> bool {
+    name.strip_prefix(OXWIRE_PREFIX)
+        .is_some_and(|suffix| suffix.starts_with('-'))
+}
+
+fn mark_template_attributes(source: &str, table: &DirectiveTable) -> String {
     use oxblade::{
         ast::{ComponentAttrKind, NodeKind},
         lexer::{Mode, TokenKind},
@@ -1085,19 +1093,13 @@ fn mark_template_attributes(source: &str, table: &oxblade::lexer::DirectiveTable
         };
         if tag.name == "oxwire-slot" {
             let at = token.span.start as usize + if tag.closing { 2 } else { 1 };
-            let Some(original) = source[at..]
-                .strip_prefix("x-oxwire-slot")
-                .map(|_| "x-oxwire-slot")
-                .or_else(|| source[at..].strip_prefix("oxwire:slot").map(|_| "oxwire:slot"))
-            else {
-                continue;
-            };
-            marked.replace_range(at..at + original.len(), "x-slot");
+            marked.replace_range(at..tag.attributes.start as usize, "x-slot");
             continue;
         }
-        if tag.closing || !tag.name.starts_with("oxwire-") {
+        if tag.closing || !is_oxwire_tag(&tag.name) {
             continue;
         }
+        let offset = tag.attributes.start as usize;
         // Parse just this opener with the same attribute grammar as Oxblade.
         tag.self_closing = true;
         let parsed = oxblade::parser::parse_tokens(file, source, &[token], Vec::new());
@@ -1126,6 +1128,13 @@ fn mark_template_attributes(source: &str, table: &oxblade::lexer::DirectiveTable
             let wrapped = format!("{{{{ oxwireForwardedAttributes(({expr}), {index}) }}}}");
             marked.replace_range(attr.span.start as usize..attr.span.end as usize, &wrapped);
         }
+        // A zero count proves that the precompiler saw an opener with no
+        // spreads. A missing proof is not equivalent to a zero count.
+        let count = spreads.len();
+        marked.insert_str(
+            offset,
+            &format!(r#" :{MOUNT_ATTRIBUTE_PROOF}="oxwireMountAttributeProof({count})" "#),
+        );
     }
     marked
 }
@@ -1166,28 +1175,49 @@ fn forwarded_attributes<'a>(args: &[BladeValue<'a>]) -> oxblade::error::Result<B
     .ok_or_else(|| blade_error("Oxwire spread requires an attribute bag"))?
 }
 
+fn mount_attribute_proof<'a>(args: &[BladeValue<'a>]) -> oxblade::error::Result<BladeValue<'a>> {
+    let [BladeValue::Int(count)] = args else {
+        return Err(blade_error("invalid Oxwire mount attribute provenance"));
+    };
+    FRAME
+        .try_with(|frame| BladeValue::string(format!("{}:{count}", frame.borrow().budget.nonce)))
+        .map_err(|_| blade_error("Oxwire tags require its web middleware"))
+}
+
 fn take_forwarded_attribute_names(props: &mut Props) -> oxblade::error::Result<BTreeSet<String>> {
-    let markers = props
-        .keys()
-        .filter(|name| name.starts_with(FORWARDED_ATTRIBUTE_PREFIX))
-        .cloned()
-        .collect::<Vec<_>>();
-    let mut forwarded = BTreeSet::new();
-    if markers.is_empty() {
-        return Ok(forwarded);
-    }
+    let proof = props.shift_remove(MOUNT_ATTRIBUTE_PROOF).ok_or_else(|| {
+        const MESSAGE: &str = "missing Oxwire mount attribute provenance. Register Oxwire tag namespaces through OxwireServiceProvider::tag_namespace";
+        tracing::error!("{MESSAGE}");
+        blade_error(MESSAGE)
+    })?;
     FRAME
         .try_with(|frame| {
             let frame = frame.borrow();
-            for marker in markers {
-                let value = props.shift_remove(&marker);
-                let names = value
+            let nonce = frame.budget.nonce.as_str();
+            let invalid = || blade_error("invalid Oxwire mount attribute provenance");
+            let count = proof
+                .as_str()
+                .and_then(|proof| proof.split_once(':'))
+                .filter(|(token, _)| *token == nonce)
+                .and_then(|(_, count)| count.parse::<usize>().ok())
+                .filter(|count| {
+                    *count
+                        == props
+                            .keys()
+                            .filter(|name| name.starts_with(FORWARDED_ATTRIBUTE_PREFIX))
+                            .count()
+                })
+                .ok_or_else(invalid)?;
+            let mut forwarded = BTreeSet::new();
+            for index in 0..count {
+                let proof = props.shift_remove(&format!("{FORWARDED_ATTRIBUTE_PREFIX}{index}"));
+                let names = proof
                     .as_ref()
                     .and_then(Value::as_str)
-                    .and_then(|value| value.split_once(':'))
-                    .filter(|(token, _)| *token == frame.budget.nonce)
+                    .and_then(|proof| proof.split_once(':'))
+                    .filter(|(token, _)| *token == nonce)
                     .map(|(_, names)| names)
-                    .ok_or_else(|| blade_error("invalid Oxwire mount attribute provenance"))?;
+                    .ok_or_else(invalid)?;
                 forwarded.extend(
                     names
                         .split(',')
@@ -1301,21 +1331,15 @@ fn attribute(value: &AttributeValue) -> Value {
     }
 }
 
-pub(crate) fn extensions(builder: BladeExtensions, config: &laravel::config::Config) -> BladeExtensions {
-    // The 0.3 Laravel adapter still requires an infallible package configurator.
-    // Report registration conflicts at boot, with the original Blade diagnostic.
-    try_extensions(builder, config)
-        .unwrap_or_else(|error| panic!("Oxwire Blade registration failed: {error}"))
-}
-
 fn morph_instrumentation() -> StructuralInstrumentation {
     StructuralInstrumentation::new(oxblade::region::Registration::new("oxwire.morph", "1"))
         .markers("<!--[if BLOCK]><![endif]-->", "<!--[if ENDBLOCK]><![endif]-->")
 }
 
-fn try_extensions(
+pub(crate) fn extensions(
     mut builder: BladeExtensions,
     config: &laravel::config::Config,
+    tag_namespaces: &[TagNamespace],
 ) -> oxblade::error::Result<BladeExtensions> {
     // CurrentComponent is a request-local receiver rather than owned
     // view data. Bind it through Oxblade's service layer in the active frame.
@@ -1354,8 +1378,13 @@ fn try_extensions(
                 .map_or_else(|| format!("{view_path}.{}", entry.name), str::to_owned),
         );
     }
-    let mut tags = oxblade::lexer::DirectiveTable::new();
-    tags.register_tag_namespace(oxblade::lexer::TagNamespace::new("oxwire", "oxwire")?);
+    let mut tags = DirectiveTable::new();
+    // Install each namespace in both the precompiler lexer and Blade's renderer.
+    let default_namespace = TagNamespace::new(OXWIRE_PREFIX, OXWIRE_PREFIX)?;
+    for registration in std::iter::once(default_namespace).chain(tag_namespaces.iter().cloned()) {
+        tags.register_tag_namespace(registration.clone());
+        builder = builder.with_tag_namespace(registration);
+    }
     let style_options = config.section::<OxwireConfig>().clone();
     let markers = style_options.inject_morph_markers;
     builder = builder.precompiler(move |source| mark_template_attributes(source, &tags));
@@ -1471,10 +1500,10 @@ fn try_extensions(
                 Ok(BladeValue::string(cursor.to_owned()))
             }),
         )
+        .helper("oxwireMountAttributeProof", Arc::new(mount_attribute_proof))
         .helper("oxwireForwardedAttributes", Arc::new(forwarded_attributes))
-        .tag_namespace("oxwire", "oxwire")?
         .component_prefix_with_options(
-            "oxwire",
+            OXWIRE_PREFIX,
             PrefixComponentOptions::new()
                 .preserve_slots(true)
                 .preserve_closing_newline(markers),
@@ -1485,7 +1514,7 @@ fn try_extensions(
                 }
                 // Rust invocations have no template opener. Treat their props
                 // like the @oxwire directive, without HTML attributes or a body.
-                let template_attributes = opener.is_some_and(|tag| tag.name().starts_with("oxwire-"));
+                let template_attributes = opener.is_some_and(|tag| is_oxwire_tag(tag.name()));
                 let paired = opener.is_some_and(|tag| !tag.self_closing());
                 let mut props: Props = context
                     .attributes()
@@ -2800,7 +2829,7 @@ fn valid_mount_prop_name(name: &str) -> bool {
         && name
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
-        && !["key", "lazy", "defer", "oxwire-static-attributes"]
+        && !["key", "lazy", "defer", MOUNT_ATTRIBUTE_PROOF]
             .iter()
             .any(|reserved| name.eq_ignore_ascii_case(reserved))
         && !name.to_ascii_lowercase().starts_with(FORWARDED_ATTRIBUTE_PREFIX)

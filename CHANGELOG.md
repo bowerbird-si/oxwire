@@ -29,6 +29,10 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   `<x-dynamic-component :component="name" />` with
   `<oxwire:dynamic-component :is="name" />` and remove any `oxwire-` prefix
   from the name.
+- Register extra Oxwire tag namespaces through `OxwireServiceProvider::tag_namespace`.
+  Their attribute spreads validate against declared mount props just like `oxwire:`.
+  Oxwire rejects aliases registered only with Blade because they cannot prove which
+  attributes came from a spread.
 - Named mount slots with the same name now use the last body instead of
   returning a duplicate-slot error, matching Laravel and Livewire.
 - **Breaking:** Pending lazy components with old-format slot snapshots need

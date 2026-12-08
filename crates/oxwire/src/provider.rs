@@ -13,6 +13,8 @@ use laravel::{
     http::{IntoMiddleware, Method, MiddlewareGroup, middleware::LimitBody},
 };
 
+use oxblade::lexer::TagNamespace;
+
 use crate::{
     BindMode, BindingScope, GuardCx, GuardFuture, OxwireConfig, PersistentMiddleware, ReplayExtension,
     Result, SnapshotKeys, binding,
@@ -20,7 +22,7 @@ use crate::{
     endpoint::{Ingress, ReplayIngress, update},
     finder::{Catalogue, Found, MissingResolver},
     guard,
-    page::{PageRender, extensions},
+    page::{OXWIRE_PREFIX, PageRender, extensions},
     routes,
 };
 
@@ -59,6 +61,7 @@ pub struct OxwireServiceProvider {
     binding_user: Option<binding::User>,
     binding_tenant: Option<binding::Tenant>,
     missing_components: Vec<MissingResolver>,
+    tag_namespaces: Vec<TagNamespace>,
 }
 
 impl Default for OxwireServiceProvider {
@@ -78,11 +81,32 @@ impl Default for OxwireServiceProvider {
             binding_user: None,
             binding_tenant: None,
             missing_components: Vec::new(),
+            tag_namespaces: Vec::new(),
         }
     }
 }
 
 impl OxwireServiceProvider {
+    /// Register an additional Blade tag namespace for Oxwire mounts.
+    ///
+    /// The namespace uses the same slot syntax and attribute validation as
+    /// `oxwire:`. Register it here instead of on `BladeEngine` so Oxwire can
+    /// identify forwarded attributes before Blade merges them.
+    ///
+    /// ```
+    /// # fn main() -> oxblade::error::Result<()> {
+    /// let provider = oxwire::OxwireServiceProvider::default().tag_namespace("widgets")?;
+    /// // After adding the provider, <widgets:counter /> mounts the Oxwire counter.
+    /// # let _ = provider;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn tag_namespace(mut self, namespace: impl Into<String>) -> oxblade::error::Result<Self> {
+        self.tag_namespaces
+            .push(TagNamespace::new(namespace, OXWIRE_PREFIX)?);
+        Ok(self)
+    }
+
     /// Try a resolver after registered names, aliases and discoverable views miss.
     ///
     /// Return the name of an already registered Rust component, or `None` to let
@@ -492,7 +516,10 @@ impl Runtime {
 impl ServiceProvider for OxwireServiceProvider {
     fn config(&self, config: &mut Config, env: &Env) {
         config.set(OxwireConfig::from_env(env));
-        oxblade_laravel::register_blade_extensions(config, extensions);
+        let tag_namespaces = self.tag_namespaces.clone();
+        oxblade_laravel::try_register_blade_extensions(config, move |builder, config| {
+            extensions(builder, config, &tag_namespaces)
+        });
     }
 
     fn register(&self, app: &mut Registrar) {
