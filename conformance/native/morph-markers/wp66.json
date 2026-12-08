@@ -149,6 +149,18 @@
             ]
         ]
     },
+    "bladeDynamicLivewireTarget": {
+        "marked": {
+            "text": "unresolved",
+            "empty": "unresolved",
+            "absent": "unresolved"
+        },
+        "clean": {
+            "text": "unresolved",
+            "empty": "unresolved",
+            "absent": "unresolved"
+        }
+    },
     "slotWhitespace": {
         "marked": {
             "absent": {
@@ -558,6 +570,106 @@
                         "caption",
                         "default"
                     ]
+                }
+            },
+            "dynamic-text": {
+                "mount": {
+                    "fragments": [
+                        [
+                            "default",
+                            "  text  "
+                        ]
+                    ],
+                    "memo": [
+                        "default"
+                    ]
+                },
+                "retained": [
+                    [
+                        "default",
+                        "  text  "
+                    ]
+                ],
+                "pending": {
+                    "fragments": [],
+                    "memo": [
+                        "default"
+                    ]
+                },
+                "retainedPending": [
+                    [
+                        "default",
+                        "  text  "
+                    ]
+                ],
+                "lazyResume": {
+                    "fragments": [
+                        [
+                            "default",
+                            "  text  "
+                        ]
+                    ],
+                    "memo": [
+                        "default"
+                    ]
+                }
+            },
+            "dynamic-empty": {
+                "mount": {
+                    "fragments": [
+                        [
+                            "default",
+                            ""
+                        ]
+                    ],
+                    "memo": [
+                        "default"
+                    ]
+                },
+                "retained": [
+                    [
+                        "default",
+                        ""
+                    ]
+                ],
+                "pending": {
+                    "fragments": [],
+                    "memo": [
+                        "default"
+                    ]
+                },
+                "retainedPending": [
+                    [
+                        "default",
+                        ""
+                    ]
+                ],
+                "lazyResume": {
+                    "fragments": [
+                        [
+                            "default",
+                            ""
+                        ]
+                    ],
+                    "memo": [
+                        "default"
+                    ]
+                }
+            },
+            "dynamic-absent": {
+                "mount": {
+                    "fragments": [],
+                    "memo": null
+                },
+                "retained": [],
+                "pending": {
+                    "fragments": [],
+                    "memo": null
+                },
+                "retainedPending": [],
+                "lazyResume": {
+                    "fragments": [],
+                    "memo": null
                 }
             }
         },
@@ -969,6 +1081,106 @@
                         "caption",
                         "default"
                     ]
+                }
+            },
+            "dynamic-text": {
+                "mount": {
+                    "fragments": [
+                        [
+                            "default",
+                            "  text  "
+                        ]
+                    ],
+                    "memo": [
+                        "default"
+                    ]
+                },
+                "retained": [
+                    [
+                        "default",
+                        "  text  "
+                    ]
+                ],
+                "pending": {
+                    "fragments": [],
+                    "memo": [
+                        "default"
+                    ]
+                },
+                "retainedPending": [
+                    [
+                        "default",
+                        "  text  "
+                    ]
+                ],
+                "lazyResume": {
+                    "fragments": [
+                        [
+                            "default",
+                            "  text  "
+                        ]
+                    ],
+                    "memo": [
+                        "default"
+                    ]
+                }
+            },
+            "dynamic-empty": {
+                "mount": {
+                    "fragments": [
+                        [
+                            "default",
+                            ""
+                        ]
+                    ],
+                    "memo": [
+                        "default"
+                    ]
+                },
+                "retained": [
+                    [
+                        "default",
+                        ""
+                    ]
+                ],
+                "pending": {
+                    "fragments": [],
+                    "memo": [
+                        "default"
+                    ]
+                },
+                "retainedPending": [
+                    [
+                        "default",
+                        ""
+                    ]
+                ],
+                "lazyResume": {
+                    "fragments": [
+                        [
+                            "default",
+                            ""
+                        ]
+                    ],
+                    "memo": [
+                        "default"
+                    ]
+                }
+            },
+            "dynamic-absent": {
+                "mount": {
+                    "fragments": [],
+                    "memo": null
+                },
+                "retained": [],
+                "pending": {
+                    "fragments": [],
+                    "memo": null
+                },
+                "retainedPending": [],
+                "lazyResume": {
+                    "fragments": [],
+                    "memo": null
                 }
             }
         }

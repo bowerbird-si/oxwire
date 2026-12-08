@@ -279,6 +279,35 @@ $result['namedSlotCollision'] = [
 foreach (['marked' => true, 'clean' => false] as $mode => $markers) {
     config(['livewire.inject_morph_markers' => $markers]);
     Livewire::flushState();
+    // Blade's dynamic resolver does not look in Livewire's registry. Use Livewire's
+    // own dynamic tag in the fixture as the slot oracle for Oxblade's additional dispatch path.
+    $resolved = static fn ($html) => str_contains($html, 'wire:name="morph-oracle-slot-receiver"');
+    foreach ([
+        'text' => '>  text  </x-dynamic-component>',
+        'empty' => '></x-dynamic-component>',
+        'absent' => ' />',
+    ] as $case => $tail) {
+        try {
+            // The mode comment gives the temporary view its own cache key even
+            // when render throws before Blade can delete the cached view.
+            $html = \Illuminate\Support\Facades\Blade::render(
+                '{{-- '.$mode.' --}}<x-dynamic-component :component="$target"'.$tail,
+                ['target' => 'morph-oracle-slot-receiver'],
+                deleteCachedView: true,
+            );
+            if (! $resolved($html)) {
+                throw new LogicException('Blade dynamic target unexpectedly resolved without Livewire');
+            }
+            $result['bladeDynamicLivewireTarget'][$mode][$case] = 'mounted';
+        } catch (\Illuminate\View\ViewException $error) {
+            if (! str_contains($error->getMessage(), 'Unable to locate a class or view for component [morph-oracle-slot-receiver].')) {
+                throw $error;
+            }
+            $result['bladeDynamicLivewireTarget'][$mode][$case] = 'unresolved';
+        } finally {
+            Livewire::flushState();
+        }
+    }
     // Compiled views are cached per path, so recompile both fixture views
     // under the current marker setting before rendering them.
     foreach (['morph-oracle-whitespace-slots', 'morph-oracle-slot-receiver'] as $fixture) {
@@ -289,7 +318,8 @@ foreach (['marked' => true, 'clean' => false] as $mode => $markers) {
     Livewire::flushState();
     [, $retained] = app('livewire')->update($parent, [], []);
 
-    foreach (['absent', 'empty', 'paired', 'spaces', 'newline', 'nbsp', 'padded', 'mixed', 'duplicate'] as $key) {
+    foreach (['absent', 'empty', 'paired', 'spaces', 'newline', 'nbsp', 'padded', 'mixed', 'duplicate',
+        'dynamic-text', 'dynamic-empty', 'dynamic-absent'] as $key) {
         $child = slotChild($whitespace, $key);
         $pending = slotChild($whitespace, $key.'-lazy');
         $snapshot = json_decode(attribute($child, 'wire:snapshot'), true, flags: JSON_THROW_ON_ERROR);

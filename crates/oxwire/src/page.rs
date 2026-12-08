@@ -1071,6 +1071,32 @@ fn render_tag(
 const TEMPLATE_ATTRIBUTE_MARKER: &str = "oxwire-static-attributes";
 const FORWARDED_ATTRIBUTE_PREFIX: &str = "oxwire-forwarded-attributes-";
 
+// The colon keeps named slots from shadowing the marker in prefix data.
+const DYNAMIC_PAIRED_MARKER: &str = "oxwire:paired_slot";
+
+/// Carry the opener shape through Blade's runtime target lookup. The bound
+/// value is null in an HTML attribute bag, but remains typed in prefix data.
+#[derive(Debug)]
+struct DynamicPairedSlot;
+
+impl<'a> oxblade::value::Object<'a> for DynamicPairedSlot {
+    fn type_name(&self) -> &'static str {
+        "Oxwire dynamic slot marker"
+    }
+
+    fn as_any(&self) -> Option<&dyn std::any::Any> {
+        Some(self)
+    }
+
+    fn underlying(&self) -> Option<&BladeValue<'a>> {
+        Some(&BladeValue::Null)
+    }
+}
+
+fn dynamic_paired_slot(value: Option<&BladeValue<'_>>) -> bool {
+    matches!(value, Some(BladeValue::Object(object)) if object.as_any().is_some_and(|object| object.is::<DynamicPairedSlot>()))
+}
+
 fn mark_template_attributes(source: &str, table: &oxblade::lexer::DirectiveTable) -> String {
     use oxblade::{
         ast::{ComponentAttrKind, NodeKind},
@@ -1095,6 +1121,13 @@ fn mark_template_attributes(source: &str, table: &oxblade::lexer::DirectiveTable
                 continue;
             };
             marked.replace_range(at..at + original.len(), "x-slot");
+            continue;
+        }
+        if !tag.closing && !tag.self_closing && tag.name == "dynamic-component" {
+            marked.insert_str(
+                tag.attributes.end as usize,
+                &format!(r#" :{DYNAMIC_PAIRED_MARKER}="oxwireDynamicPairedSlot()" "#),
+            );
             continue;
         }
         if tag.closing || !tag.name.starts_with("oxwire-") {
@@ -1500,6 +1533,10 @@ fn try_extensions(
                     .map_err(|_| blade_error("Oxwire tags require its web middleware"))
             }),
         )
+        .helper(
+            "oxwireDynamicPairedSlot",
+            Arc::new(|_| Ok(BladeValue::object(DynamicPairedSlot))),
+        )
         .helper("oxwireForwardedAttributes", Arc::new(forwarded_attributes))
         .tag_namespace("oxwire", "oxwire")?
         .component_prefix_with_options(
@@ -1537,7 +1574,13 @@ fn try_extensions(
                     return Err(blade_error("Oxwire mounts require HTML views"));
                 }
                 let (template_attributes, paired, forwarded) = template_attribute_proof(&mut props)?;
-                let slots = tag_slots(context.slots(), paired)?;
+                // Shape alone does not grant template attribute provenance.
+                let dynamic_pair = props.get(DYNAMIC_PAIRED_MARKER).is_some_and(Value::is_null)
+                    && dynamic_paired_slot(context.data().get(DYNAMIC_PAIRED_MARKER));
+                if dynamic_pair {
+                    props.shift_remove(DYNAMIC_PAIRED_MARKER);
+                }
+                let slots = tag_slots(context.slots(), paired || dynamic_pair)?;
                 let html = render_tag(
                     name,
                     props,

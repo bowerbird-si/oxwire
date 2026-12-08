@@ -169,6 +169,17 @@ impl MorphOracleSlotReceiver {
     }
 }
 
+#[oxwire::component(lazy, view = "morph::slot-receiver")]
+#[derive(Serialize, Deserialize, Default)]
+struct MorphOracleLazySlotReceiver {}
+
+#[oxwire::actions]
+impl MorphOracleLazySlotReceiver {
+    fn placeholder() -> &'static str {
+        "<article></article>"
+    }
+}
+
 #[oxwire::component(view = "morph::whitespace-slots")]
 #[derive(Serialize, Deserialize, Default)]
 struct MorphOracleWhitespaceSlots {}
@@ -830,6 +841,11 @@ fn default_slot_presence_and_bytes_match_php_through_the_lifecycle() -> Result<(
         let fixture = oracle();
         for (mode, markers) in [("marked", true), ("clean", false)] {
             let page = Page::at(markers, "/whitespace").await?;
+            assert!(
+                page.html
+                    .contains(r#"<aside title="ordinary">ordinary: Blade body</aside>"#)
+            );
+            assert!(!page.html.contains("oxwire:paired_slot"));
             let update = page.update(&page.parent, json!([])).await?;
             let effects = &update["effects"];
             let retained = |snapshot: &Value| {
@@ -852,7 +868,7 @@ fn default_slot_presence_and_bytes_match_php_through_the_lifecycle() -> Result<(
             };
             // A self-closing tag has no default entry. Every paired tag has one,
             // even when nothing was rendered or the body contains only whitespace.
-            for key in [
+            let direct = [
                 "absent",
                 "empty",
                 "paired",
@@ -862,13 +878,35 @@ fn default_slot_presence_and_bytes_match_php_through_the_lifecycle() -> Result<(
                 "padded",
                 "mixed",
                 "duplicate",
-            ] {
-                let child = slot_child(&page.html, key);
-                let pending = slot_child(&page.html, &format!("{key}-lazy"));
+            ]
+            .into_iter()
+            .map(|case| (case.to_owned(), format!("{case}-lazy"), case.to_owned()));
+            let dynamic = ["text", "empty", "absent"]
+                .into_iter()
+                .enumerate()
+                .flat_map(|(index, case)| {
+                    let oracle = format!("dynamic-{case}");
+                    [
+                        (
+                            format!("morph-oracle-slot-receiver-{index}"),
+                            format!("morph-oracle-lazy-slot-receiver-{index}"),
+                            oracle.clone(),
+                        ),
+                        (format!("prefix-{case}"), format!("prefix-{case}-lazy"), oracle),
+                    ]
+                });
+            for (key, lazy_key, case) in direct.chain(dynamic) {
+                let child = slot_child(&page.html, &key);
+                let pending = slot_child(&page.html, &lazy_key);
                 let snapshot: Value = serde_json::from_str(&attr(child, "wire:snapshot"))?;
                 let pending_signed = attr(pending, "wire:snapshot");
                 let pending_snapshot: Value = serde_json::from_str(&pending_signed)?;
-                let expression = attr(pending, "x-init");
+                let trigger = if lazy_key.starts_with("morph-oracle-lazy-slot-receiver-") {
+                    "x-intersect"
+                } else {
+                    "x-init"
+                };
+                let expression = attr(pending, trigger);
                 let argument = expression
                     .strip_prefix("$wire.__lazyLoad('")
                     .unwrap()
@@ -889,7 +927,7 @@ fn default_slot_presence_and_bytes_match_php_through_the_lifecycle() -> Result<(
                         "retainedPending": retained(&pending_snapshot),
                         "lazyResume": slot_state(resumed["effects"]["html"].as_str().unwrap(), &resumed_snapshot),
                     }),
-                    fixture["slotWhitespace"][mode][key],
+                    fixture["slotWhitespace"][mode][case],
                     "{mode}: {key}"
                 );
             }

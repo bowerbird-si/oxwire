@@ -1,4 +1,5 @@
 <div>
+<x-dynamic-component component="morph::ordinary" title="ordinary">Blade body</x-dynamic-component>
 @foreach(pending in [false, true])
 <oxwire:morph-oracle-slot-receiver :defer="pending" :key="if pending { 'absent-lazy' } else { 'absent' }" />
 <oxwire:morph-oracle-slot-receiver :defer="pending" :key="if pending { 'empty-lazy' } else { 'empty' }">{{ '' }}</oxwire:morph-oracle-slot-receiver>
@@ -11,5 +12,13 @@
 <oxwire:morph-oracle-slot-receiver :defer="pending" :key="if pending { 'mixed-lazy' } else { 'mixed' }">  A<oxwire:slot name="slot">S</oxwire:slot>
    <oxwire:slot name="caption">C</oxwire:slot> B  </oxwire:morph-oracle-slot-receiver>
 <oxwire:morph-oracle-slot-receiver :defer="pending" :key="if pending { 'duplicate-lazy' } else { 'duplicate' }"><oxwire:slot name="caption">first</oxwire:slot><x-oxwire-slot name="caption">later</x-oxwire-slot>D</oxwire:morph-oracle-slot-receiver>
+@let(target = if pending { 'oxwire-morph-oracle-lazy-slot-receiver' } else { 'oxwire-morph-oracle-slot-receiver' })
+<x-dynamic-component :component="target">  text  </x-dynamic-component>
+<x-dynamic-component :component="target"></x-dynamic-component>
+<x-dynamic-component :component="target" />
+@let(name = 'morph-oracle-slot-receiver')
+<oxwire:dynamic-component :is="name" :defer="pending" :key="if pending { 'prefix-text-lazy' } else { 'prefix-text' }">  text  </oxwire:dynamic-component>
+<oxwire:dynamic-component :is="name" :defer="pending" :key="if pending { 'prefix-empty-lazy' } else { 'prefix-empty' }"></oxwire:dynamic-component>
+<oxwire:dynamic-component :is="name" :defer="pending" :key="if pending { 'prefix-absent-lazy' } else { 'prefix-absent' }" />
 @endforeach
 </div>
