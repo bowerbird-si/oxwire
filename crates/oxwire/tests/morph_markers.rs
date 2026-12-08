@@ -189,6 +189,14 @@ async fn router(markers: bool) -> Result<Router> {
 }
 
 async fn router_with_iterations(markers: bool, max_blade_iterations: usize) -> Result<Router> {
+    configured_router(markers, max_blade_iterations, |_, _| {}).await
+}
+
+async fn configured_router(
+    markers: bool,
+    max_blade_iterations: usize,
+    configure_errors: impl FnOnce(&mut laravel::errors::Errors, &laravel::config::Config) + 'static,
+) -> Result<Router> {
     let app = Application::configure()
         .replace_env(Env::default())
         .with_env("APP_URL", "http://app.test")
@@ -201,6 +209,7 @@ async fn router_with_iterations(markers: bool, max_blade_iterations: usize) -> R
                 ..OxwireConfig::default()
             });
         })
+        .with_errors(configure_errors)
         .with_providers(|providers| {
             providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
             providers.add(OxwireServiceProvider::default());
@@ -248,6 +257,21 @@ async fn router_with_iterations(markers: bool, max_blade_iterations: usize) -> R
                 routes.get("/whitespace", || async {
                     oxwire::view("morph::whitespace-slots-page", ())
                 });
+                routes.get("/blade-dynamic-ordinary", || async {
+                    oxwire::view("morph::blade-dynamic-ordinary", ())
+                });
+                for (path, shape) in [
+                    ("/blade-dynamic-text", "text"),
+                    ("/blade-dynamic-empty", "empty"),
+                    ("/blade-dynamic-absent", "absent"),
+                ] {
+                    routes.get(path, move || async move {
+                        oxwire::view(
+                            "morph::blade-dynamic-oxwire",
+                            json!({"target": "oxwire-morph-oracle-slot-receiver", "shape": shape}),
+                        )
+                    });
+                }
                 routes.get("/duplicate-budget", || async {
                     oxwire::view("morph::duplicate-budget", json!({"repeat": true}))
                 });
@@ -841,11 +865,6 @@ fn default_slot_presence_and_bytes_match_php_through_the_lifecycle() -> Result<(
         let fixture = oracle();
         for (mode, markers) in [("marked", true), ("clean", false)] {
             let page = Page::at(markers, "/whitespace").await?;
-            assert!(
-                page.html
-                    .contains(r#"<aside title="ordinary">ordinary: Blade body</aside>"#)
-            );
-            assert!(!page.html.contains("oxwire:paired_slot"));
             let update = page.update(&page.parent, json!([])).await?;
             let effects = &update["effects"];
             let retained = |snapshot: &Value| {
@@ -881,32 +900,20 @@ fn default_slot_presence_and_bytes_match_php_through_the_lifecycle() -> Result<(
             ]
             .into_iter()
             .map(|case| (case.to_owned(), format!("{case}-lazy"), case.to_owned()));
-            let dynamic = ["text", "empty", "absent"]
-                .into_iter()
-                .enumerate()
-                .flat_map(|(index, case)| {
-                    let oracle = format!("dynamic-{case}");
-                    [
-                        (
-                            format!("morph-oracle-slot-receiver-{index}"),
-                            format!("morph-oracle-lazy-slot-receiver-{index}"),
-                            oracle.clone(),
-                        ),
-                        (format!("prefix-{case}"), format!("prefix-{case}-lazy"), oracle),
-                    ]
-                });
+            let dynamic = ["text", "empty", "absent"].into_iter().map(|case| {
+                (
+                    format!("prefix-{case}"),
+                    format!("prefix-{case}-lazy"),
+                    format!("dynamic-{case}"),
+                )
+            });
             for (key, lazy_key, case) in direct.chain(dynamic) {
                 let child = slot_child(&page.html, &key);
                 let pending = slot_child(&page.html, &lazy_key);
                 let snapshot: Value = serde_json::from_str(&attr(child, "wire:snapshot"))?;
                 let pending_signed = attr(pending, "wire:snapshot");
                 let pending_snapshot: Value = serde_json::from_str(&pending_signed)?;
-                let trigger = if lazy_key.starts_with("morph-oracle-lazy-slot-receiver-") {
-                    "x-intersect"
-                } else {
-                    "x-init"
-                };
-                let expression = attr(pending, trigger);
+                let expression = attr(pending, "x-init");
                 let argument = expression
                     .strip_prefix("$wire.__lazyLoad('")
                     .unwrap()
@@ -930,6 +937,88 @@ fn default_slot_presence_and_bytes_match_php_through_the_lifecycle() -> Result<(
                     fixture["slotWhitespace"][mode][case],
                     "{mode}: {key}"
                 );
+            }
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn blade_dynamic_component_keeps_the_ordinary_attribute_bag() -> Result<()> {
+    oxwire::test::run(async {
+        for markers in [true, false] {
+            let router = router(markers).await?;
+            let response = router
+                .oneshot(Request::get("http://app.test/blade-dynamic-ordinary").body(Body::empty())?)
+                .await?;
+            let status = response.status();
+            let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
+            assert_eq!(status, StatusCode::OK, "{html}");
+            assert!(html.contains(r#"<aside title="ordinary">ordinary: Blade body</aside>"#));
+            let bags = html
+                .split(r#"<output id="bag">"#)
+                .skip(1)
+                .map(|tail| serde_json::from_str::<Value>(tail.split_once("</output>").unwrap().0))
+                .collect::<serde_json::Result<Vec<_>>>()?;
+            assert_eq!(
+                bags,
+                [
+                    json!({"title": "ordinary"}),
+                    json!({"title": "ordinary", "oxwire:paired_slot": "user"})
+                ],
+                "morph markers enabled: {markers}"
+            );
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn blade_dynamic_component_rejects_an_oxwire_target_like_laravel() -> Result<()> {
+    use oxblade::error::{Error as BladeError, ErrorKind};
+    use std::sync::{Arc, Mutex};
+
+    oxwire::test::run(async {
+        let fixture = oracle();
+        for (mode, markers) in [("marked", true), ("clean", false)] {
+            let reports = Arc::new(Mutex::new(Vec::new()));
+            let observed = reports.clone();
+            let router = configured_router(
+                markers,
+                OxwireConfig::default().max_blade_iterations,
+                move |errors, _| {
+                    errors.report_all(move |error| {
+                        if let Some(blade) =
+                            error.chain().find_map(|cause| cause.downcast_ref::<BladeError>())
+                        {
+                            observed.lock().unwrap().push((blade.kind, blade.message.clone()));
+                        }
+                    });
+                },
+            )
+            .await?;
+            for shape in ["text", "empty", "absent"] {
+                assert_eq!(fixture["bladeDynamicLivewireTarget"][mode][shape], "unresolved");
+                let response = router
+                    .clone()
+                    .oneshot(
+                        Request::get(format!("http://app.test/blade-dynamic-{shape}")).body(Body::empty())?,
+                    )
+                    .await?;
+                assert_eq!(
+                    response.status(),
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "{mode}: {shape}"
+                );
+                let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
+                assert!(!html.contains("oxwire:dynamic-component"), "{html}");
+                assert!(!html.contains("morph-oracle-slot-receiver"), "{html}");
+                let report = std::mem::take(&mut *reports.lock().unwrap());
+                let [(kind, message)] = report.as_slice() else {
+                    panic!("expected one reported Blade error for {mode}: {shape}, got {report:?}");
+                };
+                assert_eq!(*kind, ErrorKind::Render);
+                assert!(message.contains("Blade <x-dynamic-component> cannot mount Oxwire components. Use <oxwire:dynamic-component> instead."), "{message}");
             }
         }
         Ok(())

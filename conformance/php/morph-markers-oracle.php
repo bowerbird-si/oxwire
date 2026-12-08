@@ -279,8 +279,8 @@ $result['namedSlotCollision'] = [
 foreach (['marked' => true, 'clean' => false] as $mode => $markers) {
     config(['livewire.inject_morph_markers' => $markers]);
     Livewire::flushState();
-    // Blade's dynamic resolver does not look in Livewire's registry. Use Livewire's
-    // own dynamic tag in the fixture as the slot oracle for Oxblade's additional dispatch path.
+    // Blade's dynamic resolver does not look in Livewire's registry. The
+    // fixture uses Livewire's own dynamic tag to record slot behavior.
     $resolved = static fn ($html) => str_contains($html, 'wire:name="morph-oracle-slot-receiver"');
     foreach ([
         'text' => '>  text  </x-dynamic-component>',

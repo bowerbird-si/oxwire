@@ -1,0 +1,7 @@
+@if(shape == 'text')
+<x-dynamic-component :component="target">  text  </x-dynamic-component>
+@elseif(shape == 'empty')
+<x-dynamic-component :component="target"></x-dynamic-component>
+@else
+<x-dynamic-component :component="target" />
+@endif

@@ -1071,32 +1071,6 @@ fn render_tag(
 const TEMPLATE_ATTRIBUTE_MARKER: &str = "oxwire-static-attributes";
 const FORWARDED_ATTRIBUTE_PREFIX: &str = "oxwire-forwarded-attributes-";
 
-// The colon keeps named slots from shadowing the marker in prefix data.
-const DYNAMIC_PAIRED_MARKER: &str = "oxwire:paired_slot";
-
-/// Carry the opener shape through Blade's runtime target lookup. The bound
-/// value is null in an HTML attribute bag, but remains typed in prefix data.
-#[derive(Debug)]
-struct DynamicPairedSlot;
-
-impl<'a> oxblade::value::Object<'a> for DynamicPairedSlot {
-    fn type_name(&self) -> &'static str {
-        "Oxwire dynamic slot marker"
-    }
-
-    fn as_any(&self) -> Option<&dyn std::any::Any> {
-        Some(self)
-    }
-
-    fn underlying(&self) -> Option<&BladeValue<'a>> {
-        Some(&BladeValue::Null)
-    }
-}
-
-fn dynamic_paired_slot(value: Option<&BladeValue<'_>>) -> bool {
-    matches!(value, Some(BladeValue::Object(object)) if object.as_any().is_some_and(|object| object.is::<DynamicPairedSlot>()))
-}
-
 fn mark_template_attributes(source: &str, table: &oxblade::lexer::DirectiveTable) -> String {
     use oxblade::{
         ast::{ComponentAttrKind, NodeKind},
@@ -1121,13 +1095,6 @@ fn mark_template_attributes(source: &str, table: &oxblade::lexer::DirectiveTable
                 continue;
             };
             marked.replace_range(at..at + original.len(), "x-slot");
-            continue;
-        }
-        if !tag.closing && !tag.self_closing && tag.name == "dynamic-component" {
-            marked.insert_str(
-                tag.attributes.end as usize,
-                &format!(r#" :{DYNAMIC_PAIRED_MARKER}="oxwireDynamicPairedSlot()" "#),
-            );
             continue;
         }
         if tag.closing || !tag.name.starts_with("oxwire-") {
@@ -1208,10 +1175,12 @@ fn forwarded_attributes<'a>(args: &[BladeValue<'a>]) -> oxblade::error::Result<B
     .ok_or_else(|| blade_error("Oxwire spread requires an attribute bag"))?
 }
 
-fn template_attribute_proof(props: &mut Props) -> oxblade::error::Result<(bool, bool, BTreeSet<String>)> {
-    let Some(proof) = props.shift_remove(TEMPLATE_ATTRIBUTE_MARKER) else {
-        return Ok((false, false, BTreeSet::new()));
-    };
+fn template_attribute_proof(props: &mut Props) -> oxblade::error::Result<(bool, BTreeSet<String>)> {
+    // Oxblade also resolves its dynamic Blade tag through component prefixes.
+    // Only an authored Oxwire tag gets this proof from our precompiler.
+    let proof = props.shift_remove(TEMPLATE_ATTRIBUTE_MARKER).ok_or_else(|| {
+        blade_error("Blade <x-dynamic-component> cannot mount Oxwire components. Use <oxwire:dynamic-component> instead.")
+    })?;
     FRAME
         .try_with(|frame| {
             let frame = frame.borrow();
@@ -1244,7 +1213,7 @@ fn template_attribute_proof(props: &mut Props) -> oxblade::error::Result<(bool, 
                         .map(str::to_owned),
                 );
             }
-            Ok((true, paired, forwarded))
+            Ok((paired, forwarded))
         })
         .map_err(|_| blade_error("Oxwire tags require its web middleware"))?
 }
@@ -1533,10 +1502,6 @@ fn try_extensions(
                     .map_err(|_| blade_error("Oxwire tags require its web middleware"))
             }),
         )
-        .helper(
-            "oxwireDynamicPairedSlot",
-            Arc::new(|_| Ok(BladeValue::object(DynamicPairedSlot))),
-        )
         .helper("oxwireForwardedAttributes", Arc::new(forwarded_attributes))
         .tag_namespace("oxwire", "oxwire")?
         .component_prefix_with_options(
@@ -1545,12 +1510,16 @@ fn try_extensions(
                 .preserve_slots(true)
                 .preserve_closing_newline(markers),
             move |_, name, context, output| {
+                let mut props: Props = context
+                    .attributes()
+                    .all()
+                    .iter()
+                    .map(|(name, value)| (name.clone(), attribute(value)))
+                    .collect();
+                let (paired, forwarded) = template_attribute_proof(&mut props)?;
                 if name == "layout-slot" {
-                    let name = context
-                        .attributes()
-                        .all()
+                    let name = props
                         .get("name")
-                        .map(attribute)
                         .and_then(|value| value.as_str().map(str::to_owned))
                         .filter(|name| !name.is_empty())
                         .ok_or_else(|| blade_error("Oxwire layout slots require a name"))?;
@@ -1564,31 +1533,11 @@ fn try_extensions(
                         .map_err(|_| blade_error("Oxwire layout slots require a component view"))?;
                     return Ok(PrefixComponentRender::Direct);
                 }
-                let mut props: Props = context
-                    .attributes()
-                    .all()
-                    .iter()
-                    .map(|(name, value)| (name.clone(), attribute(value)))
-                    .collect();
                 if context.plain_text() {
                     return Err(blade_error("Oxwire mounts require HTML views"));
                 }
-                let (template_attributes, paired, forwarded) = template_attribute_proof(&mut props)?;
-                // Shape alone does not grant template attribute provenance.
-                let dynamic_pair = props.get(DYNAMIC_PAIRED_MARKER).is_some_and(Value::is_null)
-                    && dynamic_paired_slot(context.data().get(DYNAMIC_PAIRED_MARKER));
-                if dynamic_pair {
-                    props.shift_remove(DYNAMIC_PAIRED_MARKER);
-                }
-                let slots = tag_slots(context.slots(), paired || dynamic_pair)?;
-                let html = render_tag(
-                    name,
-                    props,
-                    slots,
-                    template_attributes,
-                    forwarded,
-                    context.request(),
-                )?;
+                let slots = tag_slots(context.slots(), paired)?;
+                let html = render_tag(name, props, slots, true, forwarded, context.request())?;
                 match html {
                     TagMarkup::Host(html) => output.raw(&html)?,
                     TagMarkup::Component(html) => output.write_marked(html)?,

@@ -73,6 +73,7 @@ expressions and change any remaining `$this->x` accesses to `this.x`.
 | PHP Blade | oxblade with Oxwire |
 | --- | --- |
 | `<livewire:counter :count="5" />` | `<x-oxwire-counter :count="5" />` or `<oxwire:counter :count="5" />` |
+| `<livewire:dynamic-component :is="$name" />` | `<oxwire:dynamic-component :is="name" />` |
 | `@livewire('counter', ['count' => 5])` | `@oxwire('counter', {count: 5})` |
 | `{{ $this->total }}` | `{{ this.total }}` |
 | `@livewireStyles` and `@livewireScripts` | `@oxwireStyles` and `@oxwireScripts`, or auto-injection |
@@ -82,6 +83,11 @@ expressions and change any remaining `$this->x` accesses to `this.x`.
 | `@vite([...])` with Livewire navigation tracking | `@oxwireVite([...])` |
 | `php artisan livewire:publish --assets` | `oxwire:publish-assets`. See [console commands](console.md) for make, convert and publish. |
 | `wire:click="increment"`, `wire:model="title"`, `$wire.increment()` | Unchanged |
+
+Keep dynamic mounts on the reactive component tag. Use
+`<livewire:dynamic-component>` in PHP and `<oxwire:dynamic-component>` in
+Rust. In both, Blade's `<x-dynamic-component>` rejects targets registered
+only with Livewire or Oxwire.
 
 ## Move the rest of the server behavior
 

@@ -15,6 +15,12 @@ Use `#[reactive]` on a child field to receive changes to its prop.
 Use `#[modelable]` on the child's field and `wire:model` on its
 mount tag to bind the parent and child values.
 
+When the child name is chosen at runtime, use
+`<oxwire:dynamic-component :is="name" />`. The `is` value is the
+registered Oxwire name. Blade's `<x-dynamic-component>` resolves Blade
+components, not Oxwire components. Use the Oxwire tag for slots on dynamic
+mounts too.
+
 Put content between the mount tags for the default slot and use
 `<oxwire:slot name="caption">…</oxwire:slot>` for a named slot.
 The `<x-oxwire-…>` and `<x-oxwire-slot>` forms work the same way. The child

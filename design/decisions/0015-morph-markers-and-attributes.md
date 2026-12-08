@@ -27,7 +27,9 @@ Date: 2026-12-08. GIN-3088. Uses the marked render APIs from
    whole-attribute output.
 5. Register the Oxwire prefix with `preserve_slots` in both modes. A paired
    tag passes its captured default body unchanged, even when empty, and a
-   self-closing tag passes no default. Named slots are separate from that
+   self-closing tag passes no default. Blade dynamic dispatch cannot mount
+   Oxwire components, matching the Laravel oracle. The Oxwire dynamic tag
+   uses the same slot rules as a direct tag. Named slots are separate from that
    capture. A repeated name keeps the later body in either mode, and both
    bodies spend the shared render budget. Keep capture order, with the
    default last. Marked renders also preserve paired closing newlines.

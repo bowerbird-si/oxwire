@@ -14,6 +14,11 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   attributes through the native `attributes` bag. Use
   `attributes.wire('model')` to inspect a directive. Rendering the directive
   as HTML escapes the full attribute entry.
+- **Breaking:** Blade's `<x-dynamic-component>` no longer mounts Oxwire
+  targets, matching Laravel's handling of Livewire-only components. Replace
+  `<x-dynamic-component :component="name" />` with
+  `<oxwire:dynamic-component :is="name" />` and remove any `oxwire-` prefix
+  from the name.
 - Named mount slots with the same name now use the last body instead of
   returning a duplicate-slot error, matching Laravel and Livewire.
 - **Breaking:** Pending lazy components with old-format slot snapshots need
