@@ -1,6 +1,6 @@
 use std::{borrow::Cow, fmt, sync::Arc};
 
-use laravel::validation::{Field, InputObject, InputValue, Rule, RuleError, ValidationRule};
+use laravel::validation::{Field, InputObject, InputValue, Message, Rule, RuleError, ValidationRule};
 use rand::distr::{Alphanumeric, SampleString};
 
 use super::{Props, Value};
@@ -216,6 +216,8 @@ impl<'a> ParsedData<'a> {
         path: &[String],
         rule: Rule,
         budget: Option<&super::SharedValidationBudget>,
+        template: Option<Arc<str>>,
+        label_bytes: Option<usize>,
     ) -> crate::Result<Rule> {
         if rule_kind(&rule) != "Custom" {
             return Ok(rule);
@@ -236,7 +238,16 @@ impl<'a> ParsedData<'a> {
         } else {
             None
         };
-        Ok(Rule::custom(PublicRule { rule, identity }))
+        let rejection = budget.map(|budget| RejectionBudget {
+            budget: Arc::clone(budget),
+            template,
+            label_bytes,
+        });
+        Ok(Rule::custom(PublicRule {
+            rule,
+            identity,
+            rejection,
+        }))
     }
 }
 
@@ -440,6 +451,7 @@ fn map_keys(object: Props, key: &impl Fn(String) -> String) -> Props {
 struct PublicRule {
     rule: Rule,
     identity: Option<PublicIdentity>,
+    rejection: Option<RejectionBudget>,
 }
 
 struct PublicIdentity {
@@ -475,6 +487,120 @@ impl ValidationRule for PublicRule {
                 });
             }
         }
-        crate::runtime::user_callback_async(async { self.rule.validate(&public).await }).await?
+        crate::runtime::user_callback_async(async {
+            let result = async { self.rule.validate(&public).await };
+            if let Some(rejection) = &self.rejection {
+                CUSTOM_REJECTION.scope(rejection.clone(), result).await
+            } else {
+                result.await
+            }
+        })
+        .await?
     }
+}
+
+// The pinned native rule has no way to extract its matcher or change its
+// message without cloning the cache. Retain one native rule for the entire
+// declaration, including caller-provided RegexBuilder options.
+pub(super) struct SharedRegex {
+    pub(super) rule: Arc<Rule>,
+    pub(super) replace_message: bool,
+}
+
+impl ValidationRule for SharedRegex {
+    async fn validate(&self, field: &Field<'_>) -> Result<(), RuleError> {
+        match self.rule.validate(field).await {
+            Err(RuleError::Invalid(_)) if self.replace_message => {
+                // Both renders are reserved by validate_ready. The outer rule
+                // already set the effective message override on this field.
+                Err(field.reject(Message::rule("regex")))
+            }
+            result => result,
+        }
+    }
+}
+
+tokio::task_local! {
+    static CUSTOM_REJECTION: RejectionBudget;
+}
+
+#[derive(Clone)]
+struct RejectionBudget {
+    budget: super::SharedValidationBudget,
+    template: Option<Arc<str>>,
+    label_bytes: Option<usize>,
+}
+
+/// Reject a custom validation rule with a template and named replacements.
+/// Use this in Oxwire when the template or a replacement comes from submitted
+/// data. The shared validation budget is charged before the native renderer
+/// copies or expands the text. An attached rule message still takes precedence.
+///
+/// ```
+/// use laravel::validation::{Field, InputValue, RuleError, ValidationRule};
+///
+/// struct CheckName;
+/// impl ValidationRule for CheckName {
+///     async fn validate(&self, field: &Field<'_>) -> Result<(), RuleError> {
+///         let Some(InputValue::String(prefix)) = field.get("prefix") else { return Ok(()) };
+///         Err(oxwire::reject_with(field, "The :attribute needs :prefix.", &[("prefix", prefix)]))
+///     }
+/// }
+/// ```
+pub fn reject_with(field: &Field<'_>, template: &str, replacements: &[(&'static str, &str)]) -> RuleError {
+    if let Ok(Err(error)) = CUSTOM_REJECTION.try_with(|rejection| {
+        let effective = rejection.template.as_deref().unwrap_or(template);
+        let label = rejection
+            .label_bytes
+            .unwrap_or_else(|| field.name.len().saturating_mul(6));
+        let parameter_bytes = replacements.iter().fold(0_usize, |bytes, (_, replacement)| {
+            bytes
+                .saturating_add(replacement.len().saturating_mul(2))
+                .saturating_add(4 * std::mem::size_of::<(&str, String)>())
+        });
+        let output = super::message_placeholders(effective).fold(effective.len(), |bytes, name| {
+            bytes.saturating_add(match name {
+                "attribute" => label,
+                "Attribute" | "ATTRIBUTE" => label.saturating_mul(3).saturating_add(8),
+                "index" | "position" => 21,
+                _ => replacements
+                    .iter()
+                    .find(|(key, _)| *key == name)
+                    .map_or(0, |(_, value)| value.len()),
+            })
+        });
+        // The native renderer's growable output can reserve spare capacity.
+        let bytes = template
+            .len()
+            .saturating_add(parameter_bytes)
+            .saturating_add(output.saturating_mul(2))
+            .saturating_add(label.saturating_mul(12));
+        super::reserve_presentation(Some(&rejection.budget), bytes)
+    }) {
+        return RuleError::Failed(error);
+    }
+    let message = replacements
+        .iter()
+        .fold(Message::new(template), |message, (name, value)| {
+            message.with(name, *value)
+        });
+    field.reject(message)
+}
+
+/// Compile a native regex validation rule with explicit engine size and DFA
+/// cache limits. The limits are in bytes and apply when building the matcher.
+///
+/// ```
+/// # fn example() -> Result<(), regex::Error> {
+/// let rule = oxwire::bounded_regex(r"\A[A-Z]+\z", 1 << 20, 1 << 16)?;
+/// let rules = oxwire::ValidationRules::new().field("code", [("regex", rule)]);
+/// # Ok(())
+/// # }
+/// ```
+pub fn bounded_regex(pattern: &str, size_limit: usize, dfa_size_limit: usize) -> Result<Rule, regex::Error> {
+    regex::RegexBuilder::new(pattern)
+        .size_limit(size_limit)
+        .dfa_size_limit(dfa_size_limit)
+        .build()
+        .map(Rule::from)
 }

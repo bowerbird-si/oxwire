@@ -59,7 +59,7 @@ impl Url {
             .segments()
             .first()
             .is_some_and(|root| cx.reactive_roots.contains(root))
-            || state_shape(state).check_path(path.segments()).is_err()
+            || crate::runtime::user_callback(|| state_shape(state).check_path(path.segments()))?.is_err()
         {
             return Ok(());
         }
@@ -77,7 +77,8 @@ impl Url {
 
         if literal {
             if let Some(text) = cx.raw_mount_query(key) {
-                let _ = state.assign(&path, Value::String(text.to_owned()));
+                let _ =
+                    crate::runtime::user_callback(|| state.assign(&path, Value::String(text.to_owned())))?;
             }
             return Ok(());
         }
@@ -86,7 +87,8 @@ impl Url {
         let Some(raw) = raw else {
             return Ok(());
         };
-        let Some(shape) = path_shape(state, path.segments()) else {
+        let mut next = decode(raw.clone(), &cx.input_limits)?;
+        let Some(shape) = crate::runtime::user_callback(|| path_shape(state, path.segments()))? else {
             return Ok(());
         };
         let nullable = self.nullable.unwrap_or(matches!(shape, Shape::Option(_)));
@@ -98,8 +100,7 @@ impl Url {
             inner,
             Shape::Scalar(ScalarCodec::EnumString(_) | ScalarCodec::EnumInteger(_))
         );
-        let mut next = decode(raw.clone(), &cx.input_limits);
-        let original = state.get(&path).unwrap_or_default();
+        let original = crate::runtime::user_callback(|| state.get(&path))?.unwrap_or_default();
         if raw.is_null() {
             next = if nullable {
                 Value::Null
@@ -138,10 +139,12 @@ impl Url {
             if next.as_str() == Some("") && !nullable {
                 return Err(laravel::abort_with(500, "Invalid backing for URL-bound enum"));
             }
-            match oxwire_core::with_date_timezone(cx.date_timezone.clone(), || state.assign(&path, next)) {
+            match crate::runtime::user_callback(|| {
+                oxwire_core::with_date_timezone(cx.date_timezone.clone(), || state.assign(&path, next))
+            })? {
                 Ok(()) => {}
                 Err(crate::PathError::Value) if nullable => {
-                    let _ = state.assign(&path, Value::Null);
+                    let _ = crate::runtime::user_callback(|| state.assign(&path, Value::Null))?;
                 }
                 Err(crate::PathError::Value) => {
                     return Err(laravel::abort_with(500, "Invalid backing for URL-bound enum"));
@@ -151,7 +154,9 @@ impl Url {
             return Ok(());
         }
 
-        let _ = oxwire_core::with_date_timezone(cx.date_timezone.clone(), || state.assign(&path, next));
+        let _ = crate::runtime::user_callback(|| {
+            oxwire_core::with_date_timezone(cx.date_timezone.clone(), || state.assign(&path, next))
+        })?;
         Ok(())
     }
 }
@@ -197,7 +202,7 @@ fn get_query<'a>(query: &'a Map<String, Value>, key: &str) -> Option<&'a Value> 
     Some(current)
 }
 
-fn decode(raw: Value, limits: &crate::Limits) -> Value {
+fn decode(raw: Value, limits: &crate::Limits) -> Result<Value> {
     // Match JSON_BIGINT_AS_STRING and preserve a literal when PHP JSON
     // returns null or a nonfinite float.
     fn normalize(value: Value) -> Value {
@@ -221,13 +226,13 @@ fn decode(raw: Value, limits: &crate::Limits) -> Value {
                 if !value.is_null()
                     && !matches!(&value, Value::Number(n) if n.as_str().contains(['.', 'e', 'E']) && n.as_f64().is_none_or(|f| !f.is_finite())) =>
             {
-                return normalize(value);
+                return Ok(normalize(value));
             }
-            Err(crate::Error::Limit) => crate::runtime::poison_request(),
+            Err(crate::Error::Limit) => return Err(crate::component::protocol(crate::Error::Limit)),
             _ => {}
         }
     }
-    raw
+    Ok(raw)
 }
 
 fn entries(value: Value) -> Option<Map<String, Value>> {
@@ -501,7 +506,9 @@ impl<T: QueryString> QueryTarget<'_, T> {
     /// Apply runtime registrations after the declared property attributes.
     pub fn mount(self, cx: &mut Cx) -> Result<()> {
         let mut bindings = Vec::<QueryBinding>::new();
-        for binding in self.0.query_features().into_iter().chain(self.0.query_string()) {
+        let features = crate::runtime::user_callback(|| self.0.query_features())?;
+        let query = crate::runtime::user_callback(|| self.0.query_string())?;
+        for binding in features.into_iter().chain(query) {
             if let Some(slot) = bindings.iter_mut().find(|old| old.path == binding.path) {
                 *slot = binding;
             } else {
@@ -593,23 +600,23 @@ mod tests {
             serde_json::json!({"a":"last"})
         );
         let raw = Value::String(r#"{"a":"first","b":"second"}"#.into());
-        assert_eq!(decode(raw.clone(), &limits), raw);
+        assert_eq!(decode(raw, &limits).unwrap_err().status(), 413);
     }
 
     #[test]
     fn strict_url_json_preserves_malformed_text() {
         for input in [r#"{"a":1,"a":2}"#, r#"{"$serde_json::private::Number":"5"}"#] {
             let input = Value::String(input.into());
-            assert_eq!(decode(input.clone(), &crate::Limits::default()), input);
+            assert_eq!(decode(input.clone(), &crate::Limits::default()).unwrap(), input);
         }
         assert_eq!(
-            decode(Value::String(r#"{"a":1}"#.into()), &crate::Limits::default()),
+            decode(Value::String(r#"{"a":1}"#.into()), &crate::Limits::default()).unwrap(),
             serde_json::json!({"a":1})
         );
         let limits = crate::Limits::default().with(|limits| {
             limits.max_container_entries = 1;
         });
         let oversized = Value::String(r#"{"a":1,"b":2}"#.into());
-        assert_eq!(decode(oversized.clone(), &limits), oversized);
+        assert_eq!(decode(oversized, &limits).unwrap_err().status(), 413);
     }
 }

@@ -399,6 +399,7 @@ pub(crate) fn check() -> Result<()> {
 }
 
 async fn stage<T>(future: impl Future<Output = Result<T>>) -> Result<T> {
+    check_request_poison()?;
     check()?;
     let result = timeout_at(deadline()?, future)
         .await
@@ -469,16 +470,33 @@ fn panic_message(panic: &(dyn std::any::Any + Send)) -> &str {
 /// # }
 /// ```
 pub async fn spawn_blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T> {
+    check_request_poison()?;
     let deadline = deadline()?;
-    let pool = ACTIVE.with(|permit| permit.pool.clone());
+    let poison = RequestPoison::current();
+    let blade = BLADE_BUDGET.with(Clone::clone);
+    let lifecycle = in_lifecycle();
+    let pool = ACTIVE
+        .try_with(|permit| permit.pool.clone())
+        .map_err(|_| laravel::abort_with(500, "Oxwire blocking work requires render admission"))?;
     let token = pool.acquire(Kind::Blocking, 0, deadline).await?;
     stage(async {
         tokio::task::spawn_blocking(move || {
             let _token = token;
-            work()
+            REQUEST_POISON.sync_scope(poison, || {
+                BLADE_BUDGET.sync_scope(blade, || {
+                    DEADLINE.sync_scope(deadline, || {
+                        check()?;
+                        if lifecycle {
+                            sync_lifecycle(|| user_callback(work))
+                        } else {
+                            user_callback(work)
+                        }
+                    })
+                })
+            })
         })
         .await
-        .map_err(|error| laravel::Error::new(500, error))
+        .map_err(|error| laravel::Error::new(500, error))?
     })
     .await
 }
@@ -513,6 +531,112 @@ where
 #[cfg(test)]
 mod review_tests {
     use super::*;
+
+    #[crate::component(template = "<i>callback registry</i>")]
+    #[derive(Default, serde::Serialize, serde::Deserialize)]
+    struct CallbackRegistry {
+        stop_at: String,
+        visited: Vec<String>,
+    }
+
+    impl CallbackRegistry {
+        fn visit(&mut self, name: &str) -> &'static str {
+            self.visited.push(name.to_owned());
+            if self.stop_at == name {
+                poison_request();
+            }
+            "return true"
+        }
+    }
+
+    #[crate::actions]
+    impl CallbackRegistry {
+        #[js]
+        fn first(&mut self) -> &'static str {
+            self.visit("first")
+        }
+
+        #[js]
+        fn middle(&mut self) -> &'static str {
+            self.visit("middle")
+        }
+
+        #[js]
+        fn last(&mut self) -> &'static str {
+            self.visit("last")
+        }
+
+        #[computed]
+        fn first_computed(&self) -> bool {
+            poison_request();
+            true
+        }
+
+        #[computed]
+        fn second_computed(&self) -> bool {
+            poison_request();
+            true
+        }
+    }
+
+    #[test]
+    fn generated_registries_cannot_bypass_the_callback_gate() {
+        use crate::Component as _;
+
+        let js = CallbackRegistry::__OXWIRE_JS;
+        assert_eq!(js.len(), 3);
+        for (index, &(name, _)) in js.iter().enumerate() {
+            let mut state = CallbackRegistry {
+                stop_at: name.to_owned(),
+                ..Default::default()
+            };
+            let result = REQUEST_POISON.sync_scope(RequestPoison::default(), || state.__client_js());
+            assert_eq!(result.unwrap_err().status(), 413, "{name}");
+            assert!(
+                state
+                    .visited
+                    .iter()
+                    .map(String::as_str)
+                    .eq(js[..=index].iter().map(|(name, _)| *name))
+            );
+        }
+
+        let computed = CallbackRegistry::__computed();
+        assert_eq!(computed.len(), 2);
+        for (spec, callback) in computed {
+            let state = CallbackRegistry::default();
+            let result = REQUEST_POISON.sync_scope(RequestPoison::default(), || callback(&state));
+            assert_eq!(result.unwrap_err().status(), 413, "{}", spec.name);
+        }
+    }
+
+    #[test]
+    fn blocking_callback_inherits_poison_and_does_not_start_later_work() -> Result<()> {
+        run_test(async {
+            let admission = OnceLock::new();
+            Admission::boot(&OxwireConfig::default(), &admission)?;
+            let admission = admission
+                .get()
+                .unwrap_or_else(|| panic!("missing runtime admission"));
+            let result = admission
+                .run(async {
+                    let error = spawn_blocking(|| {
+                        assert!(BLADE_BUDGET.try_with(|_| ()).is_ok());
+                        assert!(check().is_ok());
+                        poison_request();
+                    })
+                    .await
+                    .unwrap_err();
+                    assert_eq!(error.status(), 413);
+                    let later = spawn_blocking::<()>(|| panic!("poisoned blocking callback ran")).await;
+                    assert_eq!(later.unwrap_err().status(), 413);
+                    Ok(())
+                })
+                .await;
+            assert_eq!(result.unwrap_err().status(), 413);
+            Ok(())
+        })
+    }
 
     #[test]
     fn idle_admission_tries_capacity_before_checking_deadline() -> Result<()> {

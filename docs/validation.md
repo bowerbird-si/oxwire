@@ -163,3 +163,20 @@ Validation builders borrow their input until you await or drop them. Bind
 temporary inputs to a local before storing a builder. If you need to modify
 state first, make the change before building the check, or await the check
 before mutating the borrowed value.
+
+## Rule resource limits
+
+Validation declarations and partial selectors allow at most 64 dotted
+segments. The cap applies before wildcard expansion or partial projection.
+
+For custom validation messages with input-derived templates or replacements,
+use `oxwire::reject_with`. It charges for expansion before calling the native
+renderer. Use native `Field::reject` only with trusted, bounded templates and
+replacement values. The native API renders those messages inside the rule
+and returns the finished string, which Oxwire cannot meter before allocation.
+
+Oxwire shares a ready regex rule's matcher across fields matched by its
+wildcard. Use `oxwire::bounded_regex` for explicitly limited compilation and
+DFA cache sizes. A native regex rule retains the limits selected when it was
+built. Keep regex declarations and builder settings under application
+control.

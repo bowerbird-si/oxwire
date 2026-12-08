@@ -78,7 +78,9 @@ struct CheckPolicy<P>(P);
 
 impl<P: PersistentPolicy> Middleware for CheckPolicy<P> {
     async fn handle(&self, request: Request, next: Next) -> Result<Response> {
-        if let Some(response) = self.0.check(&request).await? {
+        if let Some(response) =
+            crate::runtime::user_callback_async(async { self.0.check(&request).await }).await??
+        {
             return Ok(response);
         }
         Ok(next.run(request).await)
@@ -128,7 +130,7 @@ impl PersistentMiddleware {
     pub fn native<M: Middleware>(middleware: M) -> Self {
         Self {
             name: type_name::<M>(),
-            group: middleware.into_group(),
+            group: CheckedMiddleware(middleware).into_group(),
         }
     }
 
@@ -169,6 +171,14 @@ impl PersistentMiddleware {
 
     pub(crate) fn into_entry(self) -> (&'static str, MiddlewareGroup) {
         (self.name, self.group)
+    }
+}
+
+struct CheckedMiddleware<M>(M);
+
+impl<M: Middleware> Middleware for CheckedMiddleware<M> {
+    async fn handle(&self, request: Request, next: Next) -> Result<Response> {
+        crate::runtime::user_callback_async(async { self.0.handle(request, next).await }).await?
     }
 }
 
@@ -635,10 +645,11 @@ impl ReplayExtensions {
         });
     }
 
-    fn copy(&self, source: &Extensions, destination: &mut Extensions) {
+    fn copy(&self, source: &Extensions, destination: &mut Extensions) -> Result<()> {
         for copy in self.0.values() {
-            copy(source, destination);
+            crate::runtime::user_callback(|| copy(source, destination))?;
         }
+        Ok(())
     }
 }
 
@@ -849,7 +860,8 @@ impl Replay {
             let host = authority.as_str().parse().map_err(|_| laravel::abort(404))?;
             request.headers_mut().insert(header::HOST, host);
         }
-        self.extensions.copy(&source.extensions, request.extensions_mut());
+        self.extensions
+            .copy(&source.extensions, request.extensions_mut())?;
         if let Some(session) = source.extensions.get::<Session>() {
             request.extensions_mut().insert(session.clone());
         }
@@ -870,12 +882,14 @@ impl Replay {
                 capture_security,
             },
         });
-        let response = self
-            .real
-            .clone()
-            .oneshot(request)
-            .await
-            .unwrap_or_else(|never| match never {});
+        let response = crate::runtime::user_callback_async(async {
+            self.real
+                .clone()
+                .oneshot(request)
+                .await
+                .unwrap_or_else(|never| match never {})
+        })
+        .await?;
         if !matched.load(Ordering::Relaxed) {
             return Err(laravel::abort(404));
         }
@@ -973,11 +987,13 @@ impl Reenter {
         request.extensions_mut().remove::<axum::extract::OriginalUri>();
         request.extensions_mut().insert(UseContext(context));
         request.extensions_mut().insert(self.expected);
-        let response = self
-            .shadow
-            .oneshot(request)
-            .await
-            .unwrap_or_else(|never| match never {});
+        let response = crate::runtime::user_callback_async(async {
+            self.shadow
+                .oneshot(request)
+                .await
+                .unwrap_or_else(|never| match never {})
+        })
+        .await?;
         Ok(Response::from_http(response))
     }
 }
@@ -1020,6 +1036,7 @@ impl Middleware for CheckMatch {
         {
             return Err(laravel::abort(404));
         }
+        crate::runtime::check_request_poison()?;
         expected.matched.store(true, Ordering::Relaxed);
         Ok(next.run(request).await)
     }
@@ -1056,6 +1073,43 @@ async fn authorized(request: Request) -> Result<Response> {
         .into_http();
     response.extensions_mut().insert(Authorized { route, security });
     Ok(Response::from_http(response))
+}
+
+#[cfg(test)]
+mod replay_extension_gate_tests {
+    use super::*;
+    use crate::runtime::{REQUEST_POISON, RequestPoison, poison_request};
+
+    struct Exhaust<const ID: u8>;
+
+    impl<const ID: u8> ReplayExtension for Exhaust<ID> {}
+
+    impl<const ID: u8> Clone for Exhaust<ID> {
+        fn clone(&self) -> Self {
+            poison_request();
+            Self
+        }
+    }
+
+    #[test]
+    fn each_replay_extension_clone_is_dispatched_individually() {
+        let mut registry = ReplayExtensions::default();
+        registry.insert::<Exhaust<1>>();
+        registry.insert::<Exhaust<2>>();
+        registry.insert::<Exhaust<3>>();
+        let mut source = Extensions::new();
+        source.insert(Exhaust::<1>);
+        source.insert(Exhaust::<2>);
+        source.insert(Exhaust::<3>);
+        let mut destination = Extensions::new();
+        let result = REQUEST_POISON.sync_scope(RequestPoison::default(), || {
+            registry.copy(&source, &mut destination)
+        });
+        assert_eq!(result.unwrap_err().status(), 413);
+        // HashMap iteration order is immaterial. The first clone exhausts
+        // the request and its siblings must not clone at all.
+        assert_eq!(destination.len(), 1);
+    }
 }
 
 #[cfg(test)]

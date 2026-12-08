@@ -34,8 +34,8 @@ frame both draw from the current request allowance. Use
 
 ## Errors and limits
 
-An error before the first frame uses the ordinary update error response.
-Once the first frame is sent, the HTTP status is already committed. On an
+Oxwire can return 413 only before the first frame commits the response.
+After that frame, the HTTP status is already committed. On an
 error, Oxwire ends the body without sending a final update envelope. The
 client may have applied the frames it received, so do not treat streamed
 markup as proof that the action completed. The next valid request can

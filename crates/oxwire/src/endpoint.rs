@@ -250,7 +250,7 @@ async fn preflight(
             None
         } else {
             runtime
-                .check_binding(&bodyless(parts), snapshot.memo().bind.as_deref())
+                .check_binding(&bodyless(parts)?, snapshot.memo().bind.as_deref())
                 .await?
         };
         bindings.push(binding);
@@ -316,7 +316,7 @@ async fn preflight(
             let state = current_security.ok_or_else(|| protocol(Error::Snapshot))?;
             scoped(Some(&state.context), async {
                 runtime
-                    .check_binding(&bodyless(&state.parts), memo.bind.as_deref())
+                    .check_binding(&bodyless(&state.parts)?, memo.bind.as_deref())
                     .await
             })
             .await?;
@@ -910,7 +910,7 @@ async fn process_update(
     } else {
         let mut payload = serde_json::to_value(payload).map_err(|_| protocol(Error::Dehydrate))?;
         for hook in &runtime.response_hooks {
-            hook(&mut payload)?;
+            crate::runtime::user_callback(|| hook(&mut payload))??;
         }
         Response::new(Json(payload))
     };

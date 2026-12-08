@@ -75,12 +75,16 @@ async fn timer() {
 }
 
 fn app(config: OxwireConfig) -> Result<Application> {
+    app_with_provider(config, OxwireServiceProvider::default())
+}
+
+fn app_with_provider(config: OxwireConfig, oxwire_provider: OxwireServiceProvider) -> Result<Application> {
     Ok(Application::configure()
         .replace_env(Env::default())
         .with_env("APP_URL", "http://app.test")
         .with_env("APP_DEBUG", "true")
         .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
-        .with_providers(|providers| {
+        .with_providers(move |providers| {
             providers.add(BladeServiceProvider::new(|_| {
                 BladeEngine::new().extend(|builder| {
                     builder
@@ -119,7 +123,7 @@ fn app(config: OxwireConfig) -> Result<Application> {
                         )
                 })
             }));
-            providers.add(OxwireServiceProvider::default());
+            providers.add(oxwire_provider);
         })
         .with_config(move |settings, _| {
             settings.set(config.clone());
@@ -141,6 +145,10 @@ fn app(config: OxwireConfig) -> Result<Application> {
                 routes.get("/", oxwire::page::<AdmissionPage>().handler());
                 routes.get("/probe", oxwire::page::<DeadlineProbe>().handler());
                 routes.get("/poison-probe/{mode}", oxwire::page::<PoisonProbe>().handler());
+                routes.get(
+                    "/response-hook-probe",
+                    oxwire::page::<ResponseHookProbe>().handler(),
+                );
                 routes.get("/authoring-limit", || async {
                     oxwire::view("admission::authoring-limit", ())
                 });
@@ -1743,6 +1751,55 @@ fn caught_request_poison_stops_each_following_callback() -> Result<()> {
             assert_eq!(POISON_TRIGGERED.load(SeqCst), 1, "{stage}");
             assert_eq!(POISON_LATER.load(SeqCst), 0, "{stage}");
         }
+        Ok(())
+    }))
+}
+
+#[oxwire::component(template = "<i>response hook probe</i>")]
+#[derive(Default, Serialize, Deserialize)]
+struct ResponseHookProbe {}
+
+#[oxwire::actions]
+impl ResponseHookProbe {
+    pub fn update(&mut self) {}
+}
+
+#[test]
+fn a_later_response_hook_cannot_make_a_durable_write_after_exhaustion() -> Result<()> {
+    oxwire::test::run(bounded(async {
+        let path = std::env::temp_dir().join(format!("oxwire-late-response-write-{}", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let write_path = path.clone();
+        let provider = OxwireServiceProvider::default()
+            .on_response(|_| {
+                let error =
+                    oxwire::render_hook_view(&laravel::view::view("admission::engine-work-limit", ()))
+                        .err()
+                        .unwrap_or_else(|| panic!("response hook did not exhaust the Blade budget"));
+                assert_eq!(error.status(), 413);
+                Ok(())
+            })
+            .on_response(move |_| {
+                std::fs::write(&write_path, "late callback wrote to disk")?;
+                Ok(())
+            });
+        let router = OxwireServiceProvider::router(app_with_provider(config(), provider)?).await?;
+        let response = send(
+            router.clone(),
+            Request::get("http://app.test/response-hook-probe").body(Body::empty())?,
+        )
+        .await;
+        assert_eq!(response.status(), 200);
+        let (head, body) = response.into_parts();
+        let html = to_bytes(body, 2_000_000).await?;
+        let payload = payload_request(&String::from_utf8_lossy(&html), &head.headers, "update");
+        let response = send(router, payload).await;
+        let wrote = path.exists();
+        if wrote {
+            std::fs::remove_file(&path)?;
+        }
+        assert_eq!(response.status(), 413);
+        assert!(!wrote);
         Ok(())
     }))
 }

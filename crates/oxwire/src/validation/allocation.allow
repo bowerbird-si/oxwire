@@ -8,6 +8,7 @@
 1|validation.rs|(path.join("."), label.len())
 1|validation.rs|*fields.entry(Arc::clone(segments)).or_default() |= prune;
 1|validation.rs|*public_counts.entry(key).or_default() += 1;
+1|validation.rs|.clone()
 2|validation.rs|.collect()
 1|validation.rs|.collect(),
 1|validation.rs|.collect();
@@ -16,9 +17,10 @@
 3|validation.rs|.collect::<Result<_>>()?;
 1|validation.rs|.collect::<Result<std::collections::HashMap<_, _>>>()?,
 1|validation.rs|.map(|(i, v)| (i.to_string(), v))
-1|validation.rs|.map(|(name, rule)| (name.into(), DeclaredRule::Ready(rule))),
+1|validation.rs|.map(|(name, rule)| (name.into(), DeclaredRule::Ready(Arc::new(rule)))),
 1|validation.rs|.map(|path| materialize(Some(&budget), path.len(), || path.to_owned()))
 1|validation.rs|.map(|path| materialize(active_budget().as_ref(), path.len(), || path.to_owned()))
+1|validation.rs|.message("The :attribute field must be an array.")
 1|validation.rs|.push((name.into(), DeclaredRule::Dependent(kind, Arc::new(build))));
 1|validation.rs|.to_owned();
 1|validation.rs|Arc::new(
@@ -98,10 +100,11 @@
 1|validation.rs|return number.to_string();
 1|validation.rs|return resolved.into();
 1|validation.rs|return value.to_string();
-1|validation.rs|rule.clone()
-1|validation.rs|rule.clone().message("The :attribute field must be an array.")
-1|validation.rs|rule.clone().message(message)
+1|validation.rs|rule.as_ref().clone()
+1|validation.rs|rule.as_ref().clone().message(message)
 1|validation.rs|rule.message("The :attribute field must be an array.")
+1|validation.rs|rule.message(text)
+1|validation.rs|rule.template.clone(),
 1|validation.rs|rules = rules.label(key, label);
 1|validation.rs|rules = rules.label(path, label);
 1|validation.rs|rules.attributes.extend(defaults.attributes);
@@ -185,6 +188,7 @@
 2|validation/literal.rs|.collect()
 1|validation/literal.rs|.collect::<Arc<[String]>>()
 1|validation/literal.rs|Arc::<str>::from(self.public(&path.join(".")))
+1|validation/literal.rs|CUSTOM_REJECTION.scope(rejection.clone(), result).await
 1|validation/literal.rs|Cow::Owned(path.replace("\\.", &self.dot))
 1|validation/literal.rs|Ok(Arc::new(RuleDescription {
 1|validation/literal.rs|Value::Array(values) => Value::Array(values.into_iter().map(|value| visit(value, key)).collect()),

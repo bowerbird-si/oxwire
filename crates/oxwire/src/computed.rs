@@ -132,10 +132,12 @@ impl ComputedState {
         let storage = self.storage.as_ref().ok_or_else(|| laravel::abort(500))?;
         let decode = spec.decode.ok_or_else(|| laravel::abort(500))?;
         let kind = format!("{}:{}:{}", self.component, spec.name, (decode.kind)());
-        let Some(value) = storage
-            .open("computed", key, &kind, &sealed)
-            .and_then(decode.decode)
-        else {
+        let restored = storage.open("computed", key, &kind, &sealed);
+        let value = match restored {
+            Some(value) => crate::runtime::user_callback(|| (decode.decode)(value))?,
+            None => None,
+        };
+        let Some(value) = value else {
             cache::forget(key).await?;
             return Ok(None);
         };
@@ -219,9 +221,11 @@ impl Cx {
     /// }
     /// ```
     pub async fn computed<T: Component>(&mut self, state: &T, name: &str) -> Result<Value> {
+        self.__check_request_limits()?;
         let (spec, compute) = computed_method::<T>(name, &self.computed_state)?;
         self.computed_state.prefetch_one(spec).await;
-        self.computed_state.get(spec, || compute(state))
+        self.computed_state
+            .get(spec, || crate::runtime::user_callback(|| compute(state))?)
     }
 
     /// Discard a computed result from the request and its configured cache scope.

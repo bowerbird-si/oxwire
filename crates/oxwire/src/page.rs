@@ -398,30 +398,32 @@ struct PageUpdate {
 
 impl PageUpdate {
     fn resolve(&self) -> Result<&UpdateEndpoint> {
-        self.resolved
-            .get_or_init(|| {
-                let request = crate::guard::bodyless(&self.request);
-                let runtime = &self.runtime;
-                let mut params = Vec::new();
-                let endpoint = crate::config::resolve_endpoint(&runtime.config.update_path(), |name| {
-                    let value = runtime.update_parameter.as_ref()?(&request, name)?;
-                    if runtime.config.bind == crate::BindMode::Strict {
-                        params.push((name.to_owned(), value.clone()));
-                    }
-                    Some(value)
-                })
-                .filter(|path| {
-                    request
-                        .extension::<Arc<crate::routes::Replay>>()
-                        .is_some_and(|replay| replay.matches_update(&request.host(), path))
-                })
-                .map(|path| UpdateEndpoint { path, params });
-                #[cfg(feature = "testing")]
-                if let Some(probe) = request.extension::<crate::test::Probe>() {
-                    probe.update_path(endpoint.as_ref().map(|endpoint| endpoint.path.clone()));
+        let resolved = self.resolved.get_or_init(|| {
+            let request = crate::guard::bodyless(&self.request).ok()?;
+            let runtime = &self.runtime;
+            let mut params = Vec::new();
+            let endpoint = crate::config::resolve_endpoint(&runtime.config.update_path(), |name| {
+                let resolve = runtime.update_parameter.as_ref()?;
+                let value = crate::runtime::user_callback(|| resolve(&request, name)).ok()??;
+                if runtime.config.bind == crate::BindMode::Strict {
+                    params.push((name.to_owned(), value.clone()));
                 }
-                endpoint
+                Some(value)
             })
+            .filter(|path| {
+                request
+                    .extension::<Arc<crate::routes::Replay>>()
+                    .is_some_and(|replay| replay.matches_update(&request.host(), path))
+            })
+            .map(|path| UpdateEndpoint { path, params });
+            #[cfg(feature = "testing")]
+            if let Some(probe) = request.extension::<crate::test::Probe>() {
+                probe.update_path(endpoint.as_ref().map(|endpoint| endpoint.path.clone()));
+            }
+            endpoint
+        });
+        crate::runtime::check_request_poison()?;
+        resolved
             .as_ref()
             .ok_or_else(|| laravel::abort_with(500, NO_UPDATE_URL))
     }
@@ -2156,8 +2158,8 @@ impl Render<'_> {
         request: &RequestContext<'_>,
     ) -> Result<MarkedHtml> {
         let budget = inline::request_budget(request)?;
-        let explicit = (registration.placeholder)();
-        if (registration.has_placeholder)() || explicit != "<div></div>" {
+        let explicit = crate::runtime::user_callback(registration.placeholder)?;
+        if crate::runtime::user_callback(registration.has_placeholder)? || explicit != "<div></div>" {
             return clean_html(explicit, budget);
         }
 
@@ -2168,7 +2170,7 @@ impl Render<'_> {
             .prepared_source(&memo.name)
             .and_then(|view| view.placeholder.clone())
         {
-            let mut data = instance.view_fields()?;
+            let mut data = crate::runtime::user_callback(|| instance.view_fields())??;
             data.insert("params".into(), Value::Object(params.clone()));
             frame.inline = Some(inline);
             laravel::view::view("oxwire-inline::component", data)
@@ -2179,7 +2181,9 @@ impl Render<'_> {
         };
         let attributes = component_attributes(memo);
         let native = native_values(&attributes, &LayoutSlots::new(), budget)?;
-        let (rendered, frame) = sync_scoped(frame, || inline::render_marked(&view, request, native));
+        let (rendered, frame) = sync_scoped(frame, || {
+            crate::runtime::user_callback(|| inline::render_marked(&view, request, native))?
+        });
         if !frame.captures.is_empty() {
             return Err(laravel::abort_with(
                 500,
@@ -2657,7 +2661,7 @@ async fn dehydrate(
     if send_listeners {
         cx.effects.listeners = instance.listener_names()?;
     }
-    let js = instance.client_js();
+    let js = crate::runtime::user_callback(|| instance.client_js())??;
     if !js.is_empty() {
         cx.effects.extra.insert("js".into(), Value::Object(js));
     }

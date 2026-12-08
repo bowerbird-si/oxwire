@@ -505,7 +505,7 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                 self.__oxwire_dynamic_listeners()
             }
 
-            fn __client_js(&mut self) -> #core::__adapter::Props {
+            fn __client_js(&mut self) -> #core::Result<#core::__adapter::Props> {
                 #[allow(unused_imports)]
                 use #core::__adapter::Defaults as _;
                 self.__oxwire_client_js()
@@ -933,10 +933,7 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
             let ident = &method.sig.ident;
             js_callbacks.push(quote! {
                 #(#cfg)*
-                {
-                    let expression: ::std::string::String = self.#ident().into();
-                    methods.insert(#name.into(), #core::__adapter::Value::String(expression));
-                }
+                (#name, |state| state.#ident().into()),
             });
             continue;
         }
@@ -1050,11 +1047,17 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
             const __OXWIRE_METHODS: &'static [#core::__adapter::MethodSpec] = &[#(#methods)*];
             const __OXWIRE_LISTENERS: &'static [(&'static ::core::primitive::str, #core::__adapter::Action<Self>)] = &[#(#listeners)*];
 
-            fn __oxwire_client_js(&mut self) -> #core::__adapter::Props {
-                #[allow(unused_mut)]
+            const __OXWIRE_JS: &'static [
+                (&'static ::core::primitive::str, #core::__adapter::ClientJs<Self>)
+            ] = &[#(#js_callbacks)*];
+
+            fn __oxwire_client_js(&mut self) -> #core::Result<#core::__adapter::Props> {
                 let mut methods = #core::__adapter::Props::new();
-                #(#js_callbacks)*
-                methods
+                for &(name, callback) in Self::__OXWIRE_JS {
+                    let expression = #core::__adapter::user_callback(|| callback(self))?;
+                    methods.insert(name.into(), #core::__adapter::Value::String(expression));
+                }
+                ::core::result::Result::Ok(methods)
             }
 
             const __OXWIRE_ACTIONS: &'static [(&'static ::core::primitive::str, #core::__adapter::Action<Self>)] = &[

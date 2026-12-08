@@ -231,9 +231,10 @@ An action's validation errors normally return 200 with the component error
 bag. A `#[json]` action can return a call-local error status or validation
 errors inside a successful HTTP response.
 
-Request-wide render budget exhaustion returns 413 before the response is
-committed. Once streaming has started, a late failure cannot change the
-status. The stream ends without a final update. See [render capacity](configuration.md#tokio-runtime-and-render-capacity)
+Request-wide budget exhaustion prevents Oxwire from starting the next
+application callback. A streaming update can return 413 only before its
+first frame commits the response. After that, the stream closes without a
+final update. See [render capacity](configuration.md#tokio-runtime-and-render-capacity)
 and [streaming](streaming.md).
 
 ## Uploads

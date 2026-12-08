@@ -1086,8 +1086,8 @@ pub trait Component: Wire + Default + Send + 'static {
     }
 
     #[doc(hidden)]
-    fn __client_js(&mut self) -> Props {
-        Props::new()
+    fn __client_js(&mut self) -> Result<Props> {
+        Ok(Props::new())
     }
 
     #[doc(hidden)]
@@ -1143,6 +1143,9 @@ pub type HookFuture<'a> = Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>>;
 
 /// A statically declared action shim.
 pub type Action<T> = for<'a> fn(&'a mut T, &'a mut Cx, CallParams) -> ActionFuture<'a>;
+
+#[doc(hidden)]
+pub type ClientJs<T> = fn(&mut T) -> String;
 
 #[doc(hidden)]
 #[derive(Clone, Copy)]
@@ -1205,8 +1208,8 @@ pub trait Defaults: Sized + 'static {
     }
 
     /// No client-side methods without an actions block.
-    fn __oxwire_client_js(&mut self) -> Props {
-        Props::new()
+    fn __oxwire_client_js(&mut self) -> Result<Props> {
+        Ok(Props::new())
     }
 
     /// Argument names accepted without a declared mount method.
@@ -1541,7 +1544,7 @@ pub(crate) trait Instance: Send {
     fn seed(&mut self, name: &str, value: Value) -> Result<()>;
     fn state(&self) -> Result<Value>;
     fn listener_names(&self) -> Result<Vec<String>>;
-    fn client_js(&mut self) -> Props;
+    fn client_js(&mut self) -> Result<Props>;
     fn approve_write(
         &self,
         path: &crate::Path<'_>,
@@ -1629,7 +1632,7 @@ impl<T: Component> Instance for T {
             .collect())
     }
 
-    fn client_js(&mut self) -> Props {
+    fn client_js(&mut self) -> Result<Props> {
         self.__client_js()
     }
 

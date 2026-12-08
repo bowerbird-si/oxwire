@@ -66,6 +66,7 @@ rustix = { version = "1", features = ["fs", "process"] }
 [dev-dependencies]
 laravel = { package = "laravel-rust", version = "0.2", default-features = false, features = ["database-sqlite"] }
 trybuild = "1"
+tracking-allocator = { version = "0.4", default-features = false }
 
 [lints]
 workspace = true

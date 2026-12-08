@@ -90,6 +90,7 @@ pub use oxwire_macros::{Rules, actions, component};
 pub use properties::Properties;
 pub use validation::{
     DeferredRuleKind, Rules, Validate, ValidationErrors, ValidationHooks, ValidationRules, Validator,
+    bounded_regex, reject_with,
 };
 
 /// Common imports for declaring Oxwire components and actions.
@@ -110,9 +111,9 @@ pub mod prelude {
 #[doc(hidden)]
 pub mod __adapter {
     pub use crate::component::{
-        Action, ActionFuture, Argument, Arguments, BoundArguments, DecodeArgument, Defaults, HookFuture,
-        IntoComponentViewData, InvokeLocal, MethodSpec, Props, Registration, ViewDataFuture, action_value,
-        authorize_decision, capture_reactive, mount_arg, prop, protocol, unknown_action,
+        Action, ActionFuture, Argument, Arguments, BoundArguments, ClientJs, DecodeArgument, Defaults,
+        HookFuture, IntoComponentViewData, InvokeLocal, MethodSpec, Props, Registration, ViewDataFuture,
+        action_value, authorize_decision, capture_reactive, mount_arg, prop, protocol, unknown_action,
     };
     pub use crate::computed::{Compute, ComputedScope, ComputedSpec, PersistedComputed};
     pub use crate::effects::{ActionReturn, Return, SerializeReturn};

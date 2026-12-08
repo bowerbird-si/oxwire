@@ -197,7 +197,7 @@ both have to allow the request.
 | `oxwire.payload.max_string_bytes` | `1048576` (1 MiB) | Bytes in a decoded string or object key. |
 | `oxwire.payload.max_container_entries` | `16384` | Entries in an update or call parameter container. |
 | `oxwire.max_validation_paths` | `4096` | Concrete paths expanded during validation in one request. |
-| `oxwire.max_validation_path_bytes` | `262144` (256 KiB) | One request-wide byte allowance for validation copies and expansion, including literal keys, rule arguments, error keys, labels and rendered messages. Exhaustion returns 413 and skips remaining callbacks. |
+| `oxwire.max_validation_path_bytes` | `1048576` (1 MiB) | One request-wide byte allowance for validation copies and expansion, including path and schema storage, literal keys, rule arguments, error keys, labels and rendered messages. Exhaustion returns 413 and skips remaining callbacks. |
 
 The body, component count, calls and path depth limits are independent
 `Option<usize>` settings. Defaults are wrapped in `Some`. Set an individual

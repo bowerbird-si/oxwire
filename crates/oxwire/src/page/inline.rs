@@ -915,6 +915,7 @@ impl Render<'_> {
                 if occurrence["name"].as_str() != Some(&island.name) {
                     continue;
                 }
+                crate::runtime::check_request_poison()?;
                 check()?;
                 let token = occurrence["token"]
                     .as_str()
@@ -924,11 +925,11 @@ impl Render<'_> {
                 } else {
                     let id = crate::islands::binding_id(memo, index).map_err(protocol)?;
                     let binding = resolved.get(id).map_err(protocol)?;
-                    let fields = instance.view_fields()?;
+                    let fields = crate::runtime::user_callback(|| instance.view_fields())??;
                     let parent = Parent {
                         id: memo.id.clone(),
                         retained: retained.clone(),
-                        state: instance.state()?,
+                        state: crate::runtime::user_callback(|| instance.state())??,
                     };
                     let mut frame =
                         Frame::new(self.budget.clone(), memo.origin.clone(), String::new(), false);
@@ -953,7 +954,9 @@ impl Render<'_> {
                     // Share sections with its nested views, not with other occurrences or
                     // the component root. The admitted budget still spans all renders.
                     let (bridge, mut frame) = render_view(frame, || {
-                        render_marked(&laravel::view::view(FACTS_VIEW, ()), &request, BladeValues::new())
+                        crate::runtime::user_callback(|| {
+                            render_marked(&laravel::view::view(FACTS_VIEW, ()), &request, BladeValues::new())
+                        })?
                     });
                     frame.restore_island_cx(cx)?;
                     let _ = bridge?;

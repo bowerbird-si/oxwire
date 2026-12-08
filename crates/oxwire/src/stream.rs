@@ -21,6 +21,7 @@ pub(crate) struct Writer {
     sender: Sender,
     choice: Arc<Mutex<Option<Choice>>>,
     remaining: Arc<AtomicUsize>,
+    poison: crate::runtime::RequestPoison,
 }
 
 impl Writer {
@@ -32,6 +33,7 @@ impl Writer {
     }
 
     pub(crate) async fn island(&self, id: &str, html: &str) -> Result<()> {
+        self.poison.check()?;
         let frame = json!({
             "stream": true,
             "body": {"id": id, "type": "island", "islandFragment": html},
@@ -41,16 +43,28 @@ impl Writer {
     }
 
     async fn chunk(&self, chunk: String) -> Result<()> {
+        self.poison.check()?;
         self.remaining
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |remaining| {
                 remaining.checked_sub(chunk.len())
             })
-            .map_err(|_| protocol(Error::Limit))?;
-        if let Some(choice) = self.choice() {
-            choice
-                .send(None)
-                .map_err(|_| laravel::Error::new(499, laravel::http::ClientGone))?;
+            .map_err(|_| {
+                self.poison.trip();
+                protocol(Error::Limit)
+            })?;
+        {
+            let mut choice = self
+                .choice
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            self.poison.check()?;
+            if let Some(choice) = choice.take() {
+                choice
+                    .send(None)
+                    .map_err(|_| laravel::Error::new(499, laravel::http::ClientGone))?;
+            }
         }
+        self.poison.check()?;
         self.sender.send(chunk).await
     }
 }
@@ -90,27 +104,37 @@ pub(crate) async fn connected_stage<T>(future: impl Future<Output = Result<T>>) 
 // commitment, close cleanly without a final envelope on application errors.
 // Resetting the body can discard frames that Hyper hasn't flushed yet, and
 // the pinned Livewire reader does not catch errors from reader.read().
-pub(crate) async fn run<F>(limit: usize, produce: impl FnOnce(Writer) -> F) -> Result<Response>
+pub(crate) async fn run<F>(
+    limit: usize,
+    produce: impl FnOnce(Writer) -> F + Send + 'static,
+) -> Result<Response>
 where
     F: Future<Output = Result<Response>> + Send + 'static,
 {
     let (choice, chosen) = oneshot::channel();
     let (body, _) = watch::channel(false);
     let body_alive = BodyAlive(body.clone());
+    let poison = crate::runtime::RequestPoison::current();
     let streamed = Streamed::channel(move |sender| {
         let writer = Writer {
             sender,
             choice: Arc::new(Mutex::new(Some(choice))),
             remaining: Arc::new(AtomicUsize::new(limit)),
+            poison: poison.clone(),
         };
-        let result = produce(writer.clone());
-        UPDATE_BODY.scope(body, async move {
+        crate::runtime::REQUEST_POISON.scope(poison, UPDATE_BODY.scope(body, async move {
+            let result = produce(writer.clone());
             // The waiting handler or committed body owns the update's lifetime.
             // Dropping this future happens between polls, never inside Blade.
             let response = tokio::select! {
                 biased;
                 () = disconnected() => return Ok(()),
                 response = result => response,
+            };
+            let response = match response {
+                // Ingress has already rendered the normal HTTP error.
+                Ok(response) if response.status() == 413 => Ok(response),
+                _ => writer.poison.check().and(response),
             };
             if let Some(choice) = writer.choice() {
                 let _ = choice.send(Some(response));
@@ -124,13 +148,14 @@ where
                 body = finish(response, limit) => body,
             };
             match final_body {
-                Ok(body) => writer.sender.send(body).await,
+                Ok(body) if !writer.poison.is_tripped() => writer.sender.send(body).await,
+                Ok(_) => Ok(()),
                 Err(error) => {
                     tracing::warn!(status = %error.status(), "Oxwire stream ended without a final update");
                     Ok(())
                 }
             }
-        })
+        }))
     })
     .content_type("text/event-stream");
 
@@ -251,6 +276,7 @@ impl Stream<'_> {
     /// # }
     /// ```
     pub async fn append(self, text: impl AsRef<str>) -> Result<()> {
+        crate::runtime::check_request_poison()?;
         self.send(&oxblade::encode::e(text.as_ref()), "default").await
     }
 
@@ -262,6 +288,7 @@ impl Stream<'_> {
     /// # }
     /// ```
     pub async fn replace(self, text: impl AsRef<str>) -> Result<()> {
+        crate::runtime::check_request_poison()?;
         self.send(&oxblade::encode::e(text.as_ref()), "replace").await
     }
 
@@ -296,6 +323,7 @@ impl Stream<'_> {
     /// # }
     /// ```
     pub async fn append_marked(self, markup: oxblade::MarkedHtml) -> Result<()> {
+        crate::runtime::check_request_poison()?;
         self.send(&crate::page::finalize_hook_view(markup)?, "default")
             .await
     }
@@ -309,6 +337,7 @@ impl Stream<'_> {
     /// # }
     /// ```
     pub async fn replace_marked(self, markup: oxblade::MarkedHtml) -> Result<()> {
+        crate::runtime::check_request_poison()?;
         self.send(&crate::page::finalize_hook_view(markup)?, "replace")
             .await
     }
@@ -317,6 +346,7 @@ impl Stream<'_> {
         let writer = self
             .writer
             .ok_or_else(|| laravel::abort_with(500, "Oxwire streaming requires an update request"))?;
+        writer.poison.check()?;
         writer.chunk(frame(&self.id, &self.target, content, mode)).await
     }
 }
@@ -340,6 +370,39 @@ pub(crate) fn frame(id: &str, target: &StreamTarget<'_>, content: &str, mode: &s
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn poisoned_request_cannot_commit_its_first_frame() -> Result<()> {
+        let result = run(1024, |writer| async move {
+            crate::runtime::poison_request();
+            assert_eq!(
+                writer.island("id", "must not send").await.unwrap_err().status(),
+                413
+            );
+            Ok(Response::new("must not send either"))
+        })
+        .await;
+        assert_eq!(result.err().unwrap().status(), 413);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn exhausted_committed_stream_keeps_first_frame_and_closes_cleanly() -> Result<()> {
+        let response = run(256, |writer| async move {
+            writer.island("id", "first").await?;
+            assert_eq!(writer.chunk("x".repeat(256)).await.unwrap_err().status(), 413);
+            assert_eq!(writer.island("id", "late chunk").await.unwrap_err().status(), 413);
+            Ok(Response::new("must not send final envelope"))
+        })
+        .await?;
+        assert_eq!(response.status(), 200);
+        let body = to_bytes(response.into_http().into_body(), 1024).await?;
+        let frame: serde_json::Value = serde_json::from_slice(&body)?;
+        assert_eq!(frame["body"]["islandFragment"], "first");
+        Ok(())
+    }
+
     #[test]
     fn ascii_json_preserves_unicode_and_escapes_control_characters() -> crate::Result<()> {
         let value = serde_json::json!({"é": "\"\n𝄞", "literal": "\\u1234"});

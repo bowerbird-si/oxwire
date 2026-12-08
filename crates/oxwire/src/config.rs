@@ -295,7 +295,7 @@ impl Default for OxwireConfig {
             render_timeout: std::time::Duration::from_secs(30),
             work_limit: None,
             max_validation_paths: 4096,
-            max_validation_path_bytes: 256 * 1024,
+            max_validation_path_bytes: 1024 * 1024,
             pagination_theme: Default::default(),
             temporary_file_upload: Default::default(),
             max_download_bytes: 10 * 1024 * 1024,

@@ -222,7 +222,7 @@ impl Runtime {
             }
         }
         let mut cx = GuardCx {
-            request: bodyless(input.parts),
+            request: bodyless(input.parts)?,
             page_url: format!("{}/{}", input.memo.origin, input.memo.path),
             keys,
         };
@@ -239,8 +239,12 @@ impl Runtime {
 pub(crate) type DefaultGuard =
     std::sync::Arc<dyn for<'a> Fn(&'a mut GuardCx) -> GuardFuture<'a> + Send + Sync>;
 
-pub(crate) fn bodyless(parts: &Parts) -> Request {
-    Request::from_http(axum::http::Request::from_parts(parts.clone(), Body::empty()))
+pub(crate) fn bodyless(parts: &Parts) -> Result<Request> {
+    // HTTP extensions clone as one opaque operation, unlike the explicitly
+    // registered replay extensions that Oxwire dispatches one at a time.
+    crate::runtime::user_callback(|| {
+        Request::from_http(axum::http::Request::from_parts(parts.clone(), Body::empty()))
+    })
 }
 
 pub(crate) async fn scoped<T>(

@@ -13,16 +13,18 @@ pub(crate) type Tenant = fn(&Request) -> Result<Option<String>>;
 // https://github.com/laravel/rust-framework/issues/920
 pub(crate) fn user<U: Authenticatable>(request: &Request) -> BoxFuture<'_, Result<Option<Value>>> {
     Box::pin(async move {
-        if !request.authenticated().await? {
+        if !crate::runtime::user_callback_async(async { request.authenticated().await }).await?? {
             return Ok(None);
         }
-        let user = request.user::<U>().await?.ok_or_else(|| {
-            laravel::abort_with(500, "Oxwire strict binding user type does not match the request")
-        })?;
-        Ok(Some(serde_json::to_value((
-            std::any::type_name::<U>(),
-            user.auth_id(),
-        ))?))
+        let user = crate::runtime::user_callback_async(async { request.user::<U>().await })
+            .await??
+            .ok_or_else(|| {
+                laravel::abort_with(500, "Oxwire strict binding user type does not match the request")
+            })?;
+        let id = crate::runtime::user_callback(|| user.auth_id())?;
+        let value =
+            crate::runtime::user_callback(|| serde_json::to_value((std::any::type_name::<U>(), id)))??;
+        Ok(Some(value))
     })
 }
 
@@ -32,10 +34,11 @@ impl Runtime {
         // Resolve auth before reading or writing: remember-me may migrate the
         // session, and a password change may invalidate it.
         let strict = if self.config.bind == BindMode::Strict {
-            let user = self.binding_user.ok_or_else(|| laravel::abort(500))?(request).await?;
+            let resolve = self.binding_user.ok_or_else(|| laravel::abort(500))?;
+            let user = crate::runtime::user_callback_async(async { resolve(request).await }).await??;
             let tenant = self
                 .binding_tenant
-                .map(|resolve| resolve(request))
+                .map(|resolve| crate::runtime::user_callback(|| resolve(request))?)
                 .transpose()?
                 .flatten();
             Some((user, tenant))
@@ -65,7 +68,7 @@ impl Runtime {
         if self.config.bind == BindMode::Off {
             return Ok(None);
         }
-        let scope = self.binding_scope(&bodyless(parts), true).await?;
+        let scope = self.binding_scope(&bodyless(parts)?, true).await?;
         Ok(Some(self.keys()?.sign_binding(&scope).map_err(protocol)?))
     }
 

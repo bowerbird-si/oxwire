@@ -294,7 +294,16 @@ impl Pending {
                 }
             },
         )?;
-        let native_rule = data.public_rule(path, native_rule, budget)?;
+        let rejection = if kind == "Custom" {
+            bridge
+                .as_ref()
+                .map(|bridge| bridge.template.as_str())
+                .map(|text| super::materialize(budget, text.len(), || Arc::<str>::from(text)))
+                .transpose()?
+        } else {
+            None
+        };
+        let native_rule = data.public_rule(path, native_rule, budget, rejection, Some(label_bytes))?;
 
         // Recreate the native schema only for compound messages or for
         // replacements that need a dependency label resolved at rule time.

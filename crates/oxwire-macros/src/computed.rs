@@ -155,7 +155,7 @@ pub(super) fn take(method: &mut ImplItemFn, core: &Tokens) -> Result<Option<Toke
                 name: #name, key: #key, seconds: #seconds, legacy: #legacy, decode: #decode,
                 scope: #core::__adapter::ComputedScope::#scope,
             },
-            |state| #core::__adapter::action_value(state.#method_name() #fallible),
+            |state| #core::__adapter::user_callback(|| #core::__adapter::action_value(state.#method_name() #fallible))?,
         ),
     }))
 }

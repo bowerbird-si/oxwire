@@ -85,7 +85,7 @@ pub trait WireModel: Sized + Send + Sync + 'static {
             if connection.is_some() || !relations.is_empty() {
                 return Err(laravel::abort_with(500, "Legacy model loader not registered"));
             }
-            Self::load_many(keys).await
+            crate::runtime::user_callback_async(async { Self::load_many(keys).await }).await?
         }
     }
 
@@ -149,7 +149,9 @@ pub trait WireModel: Sized + Send + Sync + 'static {
         async move {
             let mut rows = Vec::with_capacity(keys.len());
             for key in keys {
-                if let Some(model) = Self::load(key).await? {
+                if let Some(model) =
+                    crate::runtime::user_callback_async(async { Self::load(key).await }).await??
+                {
                     rows.push(model);
                 }
             }
@@ -417,7 +419,8 @@ impl<'de, T: WireModel> Deserialize<'de> for ModelState<T> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
         let value = Value::deserialize(deserializer)?;
         if value == serde_json::json!({"unsaved": true}) {
-            return T::new_unsaved()
+            return crate::runtime::user_callback(T::new_unsaved)
+                .map_err(D::Error::custom)?
                 .map(Self::Unsaved)
                 .ok_or_else(|| D::Error::custom("unsaved model not configured"));
         }
@@ -603,10 +606,11 @@ impl Batches {
 
     pub(crate) async fn restore(self) -> Result<()> {
         for ((_, policy), batch) in self.by_type {
-            (batch.restore)(batch.cells, policy).await?;
+            crate::runtime::user_callback_async(async { (batch.restore)(batch.cells, policy).await })
+                .await??;
         }
         for after in self.after {
-            after();
+            crate::runtime::user_callback(after)?;
         }
         Ok(())
     }
@@ -617,12 +621,15 @@ fn restore<T: WireModel>(cells: Box<dyn Any + Send>, policy: LoadPolicy) -> Rest
         let mut cells = cells.downcast::<Cells<T>>().map_err(|_| laravel::abort(500))?;
         let keys = cells.keys().cloned().collect::<Vec<_>>();
         let mut rows = if policy.legacy {
-            T::load_legacy(keys, policy.connection, policy.relations).await?
+            crate::runtime::user_callback_async(async {
+                T::load_legacy(keys, policy.connection, policy.relations).await
+            })
+            .await??
         } else {
-            T::load_many(keys).await?
+            crate::runtime::user_callback_async(async { T::load_many(keys).await }).await??
         };
         for row in rows.drain(..) {
-            if let Some((cell, _)) = cells.remove(&row.wire_key()) {
+            if let Some((cell, _)) = cells.remove(&crate::runtime::user_callback(|| row.wire_key())?) {
                 let _ = cell.set(Arc::new(row));
             }
         }

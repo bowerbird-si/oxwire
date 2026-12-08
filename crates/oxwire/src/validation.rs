@@ -1,8 +1,8 @@
 //! Runtime validation has one cumulative allocation budget per request.
 //! Borrow or share existing data wherever possible. Charge owned copies,
 //! escaped paths and substitutions before creating them, including when a
-//! framework API allocates on our behalf. The allocation audit test covers
-//! production validation modules, including the native validator boundary.
+//! framework API allocates on our behalf. The allocation audit is a source
+//! change detector, not a proof of coverage.
 
 use std::{
     collections::BTreeMap,
@@ -21,6 +21,8 @@ use self::literal::ParsedData;
 
 #[cfg(test)]
 mod allocation_audit;
+#[cfg(test)]
+mod allocation_peak;
 mod dependent;
 #[cfg(test)]
 mod issue_regressions;
@@ -61,7 +63,7 @@ pub trait Rules: Serialize {
                 false,
                 &mut ValidationBudget::unlimited(),
             )
-            .unwrap_or_else(|_| unreachable!("static rules have no expansion budget"))
+            .unwrap_or_else(|error| panic!("Invalid Oxwire static validation rules: {error}"))
             .0
             .framework()
     }
@@ -273,7 +275,7 @@ pub enum DeferredRuleKind {
 type PathRule = Arc<dyn Fn(&dyn Fn(&str) -> String) -> Rule + Send + Sync>;
 
 enum DeclaredRule {
-    Ready(Rule),
+    Ready(Arc<Rule>),
     Dependent(DeferredRuleKind, PathRule),
 }
 
@@ -327,7 +329,7 @@ impl ValidationRules {
         self.field_mut(path.into()).rules.extend(
             rules
                 .into_iter()
-                .map(|(name, rule)| (name.into(), DeclaredRule::Ready(rule))),
+                .map(|(name, rule)| (name.into(), DeclaredRule::Ready(Arc::new(rule)))),
         );
         self
     }
@@ -473,6 +475,7 @@ impl ValidationRules {
         tagged: bool,
         budget: &mut ValidationBudget,
     ) -> Result<(CompiledRules, ProjectedFields)> {
+        check_selector_depth(only)?;
         let mut rules = CompiledRules::default();
         let mut fields = ProjectedFields::new();
         let context = std::cell::OnceCell::new();
@@ -485,6 +488,7 @@ impl ValidationRules {
                 !field.rules.is_empty() && only.is_none_or(|path| matches_selector(pattern, path))
             })
             .map(|(pattern, field)| {
+                check_validation_depth(pattern)?;
                 let pattern = data.bounded_rule_path(pattern, budget)?;
                 let paths = concrete_fields(&data.input, &pattern, budget)?;
                 Ok((pattern, field, paths))
@@ -517,7 +521,12 @@ impl ValidationRules {
                     .rules
                     .iter()
                     .map(|(_, declared)| match declared {
-                        DeclaredRule::Ready(rule) => literal::describe(rule, budget).map(Some),
+                        DeclaredRule::Ready(rule) => {
+                            let description = literal::describe(rule, budget)?;
+                            let regex = matches!(description.kind.as_str(), "Regex" | "NotRegex")
+                                .then(|| Arc::clone(rule));
+                            Ok(Some((description, regex)))
+                        }
                         DeclaredRule::Dependent(..) => Ok(None),
                     })
                     .collect::<Result<_>>()?;
@@ -555,26 +564,45 @@ impl ValidationRules {
                         } else {
                             messages.message(&path, name, budget)?
                         };
-                        let attached_template = attached.as_ref().and_then(|rule| rule.template.as_deref());
+                        let attached_template =
+                            attached.as_ref().and_then(|(rule, _)| rule.template.as_deref());
                         entry.rules.push(match declared {
                             DeclaredRule::Ready(rule) => {
-                                let description = attached.as_ref().ok_or_else(|| laravel::abort(500))?;
-                                let native = budget.materialize(
-                                    description
-                                        .clone_bytes
-                                        .saturating_add(message.map_or(0, str::len)),
-                                    || {
-                                        if let Some(message) = message {
-                                            rule.clone().message(message)
-                                        } else if description.kind == "AllowedKeys"
-                                            && attached_template.is_none()
-                                        {
-                                            rule.clone().message("The :attribute field must be an array.")
+                                let (description, regex) =
+                                    attached.as_ref().ok_or_else(|| laravel::abort(500))?;
+                                let native = if let Some(regex) = regex {
+                                    let shared = literal::SharedRegex {
+                                        rule: Arc::clone(regex),
+                                        replace_message: attached_template.is_some() && message.is_some(),
+                                    };
+                                    budget.materialize(message.map_or(0, str::len), || {
+                                        let rule = Rule::custom(shared);
+                                        if let Some(text) = message {
+                                            rule.message(text)
                                         } else {
-                                            rule.clone()
+                                            rule
                                         }
-                                    },
-                                )?;
+                                    })?
+                                } else {
+                                    budget.materialize(
+                                        description
+                                            .clone_bytes
+                                            .saturating_add(message.map_or(0, str::len)),
+                                        || {
+                                            if let Some(message) = message {
+                                                rule.as_ref().clone().message(message)
+                                            } else if description.kind == "AllowedKeys"
+                                                && attached_template.is_none()
+                                            {
+                                                rule.as_ref()
+                                                    .clone()
+                                                    .message("The :attribute field must be an array.")
+                                            } else {
+                                                rule.as_ref().clone()
+                                            }
+                                        },
+                                    )?
+                                };
                                 let template = match message {
                                     Some(text) => {
                                         Some(budget.materialize(text.len(), || Arc::<str>::from(text))?)
@@ -588,6 +616,9 @@ impl ValidationRules {
                                 };
                                 ConcreteRule::Ready(ReadyRule {
                                     native,
+                                    replaces_regex_message: regex.is_some()
+                                        && attached_template.is_some()
+                                        && message.is_some(),
                                     description: Arc::clone(description),
                                     template,
                                 })
@@ -956,8 +987,8 @@ impl ValidationBudget {
     }
 }
 
-/// A fallible formatting sink. fmt stops at the first unpayable chunk, so
-/// even Debug of an opaque framework rule cannot allocate beyond the limit.
+/// A fallible formatting sink. It bounds accepted output, not allocations
+/// inside the formatter before it writes.
 struct BudgetedString<'a> {
     budget: &'a mut ValidationBudget,
     text: String,
@@ -1090,11 +1121,36 @@ fn reserve_presentation(budget: Option<&SharedValidationBudget>, bytes: usize) -
     Ok(())
 }
 
+// Bound traversal and projection stacks independently of configurable input limits.
+const MAX_VALIDATION_DEPTH: usize = 64;
+
+fn check_validation_depth(path: &str) -> Result<()> {
+    if path.split('.').take(MAX_VALIDATION_DEPTH + 1).count() > MAX_VALIDATION_DEPTH {
+        crate::runtime::poison_request();
+        return Err(laravel::abort_with(
+            413,
+            "Oxwire validation path exceeds 64 segments",
+        ));
+    }
+    Ok(())
+}
+
+fn check_selector_depth(only: Option<&str>) -> Result<()> {
+    only.map_or(Ok(()), check_validation_depth)
+}
+
+fn concrete_path_bytes(text: usize, segments: usize) -> usize {
+    text.saturating_add(segments.saturating_mul(size_of::<String>()))
+        .saturating_add(2 * size_of::<usize>()) // Arc reference counts
+        .saturating_add(2 * size_of::<Arc<[String]>>()) // amortized output vector
+}
+
 fn concrete_fields(
     input: &Props,
     pattern: &str,
     budget: &mut ValidationBudget,
 ) -> Result<Vec<Arc<[String]>>> {
+    check_validation_depth(pattern)?;
     #[derive(Clone, Copy)]
     enum Segment<'a> {
         Key(&'a str),
@@ -1127,8 +1183,9 @@ fn concrete_fields(
     ) -> Result<()> {
         let Some(key) = rest.next() else {
             // The traversal borrows keys and keeps array indices on the stack.
-            // Charge the full joined length before materializing any path.
-            budget.charge(bytes)?;
+            // Charge both the spelling and storage for the owned segments
+            // before materializing the path.
+            budget.charge(concrete_path_bytes(bytes, prefix.len()))?;
             paths.push(prefix.iter().map(|segment| segment.owned()).collect());
             return Ok(());
         };
@@ -1183,6 +1240,7 @@ fn read_segments<'a>(input: &'a Props, path: &[String]) -> Option<&'a Value> {
 }
 
 mod literal;
+pub use literal::{bounded_regex, reject_with};
 mod message_case;
 
 enum ConcreteRule {
@@ -1192,6 +1250,7 @@ enum ConcreteRule {
 
 struct ReadyRule {
     native: Rule,
+    replaces_regex_message: bool,
     description: Arc<literal::RuleDescription>,
     template: Option<Arc<str>>,
 }
@@ -1207,7 +1266,7 @@ impl ConcreteRule {
         match self {
             Self::Ready(rule) => {
                 if let Some(data) = data {
-                    data.public_rule(path, rule.native, None)
+                    data.public_rule(path, rule.native, None, rule.template, None)
                 } else {
                     Ok(rule.native)
                 }
@@ -1246,6 +1305,10 @@ struct CompiledRules {
     labels: Vec<(String, String)>,
 }
 
+// Allow for the pinned native schema, its lookup tables, field walker
+// and per-field rule adapter. String payloads are reserved separately.
+const NATIVE_FIELD_STORAGE: usize = 1536;
+
 impl CompiledRules {
     fn framework(self) -> FrameworkRules {
         self.install(None, None, None)
@@ -1259,6 +1322,9 @@ impl CompiledRules {
         budget: Option<&SharedValidationBudget>,
     ) -> Result<FrameworkRules> {
         let mut rules = FrameworkRules::new();
+        // Reserve before allocating schema entries, even if an early rule
+        // ends up skipping validation for the field.
+        reserve_presentation(budget, self.fields.len().saturating_mul(NATIVE_FIELD_STORAGE))?;
         // Native dotted lookup checks the head in its schema. Register
         // unruled roots once to avoid a full alias scan on each wildcard entry.
         let mut roots = std::collections::HashSet::new();
@@ -1336,7 +1402,13 @@ impl CompiledRules {
                             .into_iter()
                             .map(|rule| match rule {
                                 ConcreteRule::Ready(mut rule) if rule.description.kind == "Custom" => {
-                                    rule.native = data.public_rule(&path, rule.native, budget)?;
+                                    rule.native = data.public_rule(
+                                        &path,
+                                        rule.native,
+                                        budget,
+                                        rule.template.clone(),
+                                        field.label.as_ref().map(String::len),
+                                    )?;
                                     Ok(ConcreteRule::Ready(rule))
                                 }
                                 rule => Ok(rule),
@@ -1447,6 +1519,8 @@ fn array_index(key: &str) -> Option<usize> {
 // Livewire selects a rule before pruning the collections traversed by it.
 // A concrete wildcard key is created even when it did not exist in the input.
 fn scoped_input(input: &mut Props, pattern: &str, only: &str, budget: &mut ValidationBudget) -> Result<()> {
+    check_validation_depth(pattern)?;
+    check_validation_depth(only)?;
     type Selector<'a> = std::iter::Zip<std::str::Split<'a, char>, std::str::Split<'a, char>>;
     fn scope(value: &mut Value, mut rest: Selector<'_>, budget: &mut ValidationBudget) -> Result<()> {
         let Some((rule, key)) = rest.next() else {
@@ -1892,6 +1966,7 @@ impl ValidationPlan {
     }
 
     fn from_rules<T: Serialize>(state: &T, only: Option<&str>, rules: ValidationRules) -> Result<Self> {
+        check_selector_depth(only)?;
         let input = match crate::runtime::user_callback(|| snapshot_input(state))?? {
             Value::Object(input) => input,
             Value::Null if !rules.has_rules() => Props::new(),
@@ -1938,6 +2013,7 @@ impl ValidationPlan {
             if rules.rules.is_empty() {
                 continue;
             }
+            check_validation_depth(path)?;
             let root = literal::root_property(path, Some(budget))?;
             if !self.input.contains_key(root.as_ref()) {
                 return Err(laravel::abort_with(
@@ -2158,13 +2234,71 @@ mod tests {
     use super::*;
 
     #[test]
+    fn rejects_dotted_declarations_and_selectors_before_recursing() {
+        let declaration = "root.".repeat(20_000);
+        let mut budget = ValidationBudget::unlimited();
+        let input = Props::new();
+        let data = ParsedData::new(&input);
+        let rules = ValidationRules::new().field(&declaration, [("required", Rule::required())]);
+        let error = rules.compile(&data, None, false, &mut budget).err().unwrap();
+        assert_eq!(error.status(), 413);
+        assert!(error.to_string().contains("exceeds 64 segments"));
+
+        let rules = ValidationRules::new().field("root.*", [("required", Rule::required())]);
+        assert_eq!(
+            rules
+                .compile(&data, Some(&declaration), false, &mut budget)
+                .err()
+                .unwrap()
+                .status(),
+            413
+        );
+        assert_eq!(
+            scoped_input(&mut Props::new(), "root.*", &declaration, &mut budget)
+                .unwrap_err()
+                .status(),
+            413
+        );
+    }
+
+    #[tokio::test]
+    async fn shared_regex_keeps_builder_flags_and_honors_field_message_overrides() -> Result<()> {
+        let pattern = regex::RegexBuilder::new("^a$")
+            .case_insensitive(true)
+            .build()
+            .unwrap();
+        let rules = ValidationRules::new()
+            .field(
+                "items.*",
+                [("regex", Rule::from(pattern).message("original :attribute"))],
+            )
+            .field("other.*", [("not_regex", Rule::not_regex("^a$").unwrap())])
+            .message("items.1.regex", "override :attribute")
+            .message("other.0.not_regex", "negative :attribute");
+        let input =
+            serde_json::from_value(serde_json::json!({"items": ["A", "B", "C"], "other": ["a", "b"]}))?;
+        let data = ParsedData::new(&input);
+        let (compiled, _) = rules.compile(&data, None, false, &mut ValidationBudget::unlimited())?;
+        let errors = compiled.validate(&data).await?;
+        assert_eq!(
+            errors,
+            ValidationErrors::from([
+                ("items.1".into(), vec!["override items.1".into()]),
+                ("items.2".into(), vec!["original items.2".into()]),
+                ("other.0".into(), vec!["negative other.0".into()]),
+            ])
+        );
+        Ok(())
+    }
+
+    #[test]
     fn expansion_charges_bytes_and_paths_across_declarations() -> Result<()> {
         let input = serde_json::from_value(json!({"rows": {"café": [{"a": 1, "b": 2}, {"a": 3, "b": 4}]}}))?;
         let data = ParsedData::new(&input);
         let rules = ValidationRules::new()
             .field("rows.*.*.a", [("required", Rule::required())])
             .field("rows.*.*.b", [("required", Rule::required())]);
-        let bytes = 4 * "rows.café.0.a".len();
+        let bytes = 4 * concrete_path_bytes("rows.café.0.a".len(), 4);
         let expand = |budget: &mut ValidationBudget| {
             let first = concrete_fields(&data.input, "rows.*.*.a", budget)?;
             let second = concrete_fields(&data.input, "rows.*.*.b", budget)?;

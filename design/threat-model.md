@@ -138,7 +138,17 @@ that untrusted input can't reach application code; it is a claim that it can't c
    for the statuses.
 5. **Bounded validation plans.** Concrete field expansion spends a shared request budget for path count
    and joined UTF-8 bytes, including separators. The traversal borrows map keys and charges before copying
-   a path. Multiple rule declarations and forms use the same budget. Exhaustion after guards returns 413.
+   a path. Declarations and partial selectors have a 64-segment cap before traversal. Multiple rule
+   declarations and forms use the same budget. Exhaustion after guards returns 413 until a stream
+   commits its first frame. After commitment, exhaustion closes the body without a final update.
+
+   The source allocation audit only detects selected spellings and exact line counts. A changed
+   input, a removed reservation, a helper, or allocations inside a formatter or dependency can
+   escape it. A counting-allocator test measures the validation heap high-water mark for wildcard
+   fan-out, long keys, many errors, regex matching and metered custom rejections. Neither test is
+   a process-wide memory bound. The budget does not constrain arbitrary application code. Custom
+   rules must use `reject_with` for input-derived message text, because native `Field::reject`
+   renders inside the callback. Native regex rules retain the engine limits chosen when declared.
 
 ## Signing
 

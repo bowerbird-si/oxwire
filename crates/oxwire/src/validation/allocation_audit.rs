@@ -1,6 +1,9 @@
-//! Guard the allocation edges of validation against unreviewed additions.
-//! Exact source lines, including repeat counts, are used instead of line
-//! numbers so moving code does not silently authorize a new allocation.
+//! Flag changes to common allocation spellings in the validation sources.
+//! Matching exact trimmed lines and counts is a review prompt, not proof
+//! that the nearby reservation still exists, is adequate, or runs first.
+//! This scan cannot see allocations in dependencies, helpers elsewhere,
+//! different spellings or code beyond the first inline test module.
+//! The counting allocator exercises key paths through the real validator.
 
 use std::{collections::BTreeMap, fs, path::Path};
 

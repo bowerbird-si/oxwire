@@ -281,6 +281,18 @@ pub(super) async fn validate_ready(
             return Ok(messages);
         }
     }
+    if ready.replaces_regex_message
+        && let Some(original) = ready.description.template.as_deref()
+    {
+        reserve_native(
+            budget,
+            &ready.description,
+            Some(original),
+            field,
+            label_bytes,
+            labels,
+        )?;
+    }
     reserve_native(
         budget,
         &ready.description,
