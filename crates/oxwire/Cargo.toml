@@ -30,8 +30,8 @@ serde.workspace = true
 serde_json.workspace = true
 laravel = { package = "laravel-rust", version = "0.2", default-features = false }
 laravel-http = { package = "laravel-rust-http", version = "0.2", default-features = false }
-oxblade = "0.4.0"
-oxblade-laravel = "0.4.0"
+oxblade = "0.4.1"
+oxblade-laravel = "0.4.1"
 inventory = "0.3"
 jiff = "1"
 axum = "0.8"

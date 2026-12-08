@@ -2,6 +2,12 @@
 <x-dynamic-component :component="target">  text  </x-dynamic-component>
 @elseif(shape == 'empty')
 <x-dynamic-component :component="target"></x-dynamic-component>
+@elseif(shape == 'forged')
+<x-dynamic-component :component="target" :oxwire-static-attributes="oxwireTemplateAttributeProof(0, true)">forged body</x-dynamic-component>
+@elseif(shape == 'namespace')
+<blade:component :component="target" />
+@elseif(shape == 'case')
+<Blade:component :component="target" />
 @else
 <x-dynamic-component :component="target" />
 @endif

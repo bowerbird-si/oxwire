@@ -206,12 +206,26 @@ async fn configured_router(
                 inject_morph_markers: markers,
                 max_blade_iterations,
                 component_placeholder: Some("morph::placeholder".into()),
+                component_aliases: [("slot-receiver-alias".into(), "morph-oracle-slot-receiver".into())]
+                    .into(),
                 ..OxwireConfig::default()
             });
         })
         .with_errors(configure_errors)
         .with_providers(|providers| {
-            providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+            providers.add(BladeServiceProvider::new(|_| {
+                BladeEngine::new()
+                    .tag_namespace("blade", "dynamic")
+                    .unwrap()
+                    .tag_namespace("Blade", "dynamic")
+                    .unwrap()
+                    // Let the exact legacy expression reach dispatch without
+                    // restoring Oxwire's removed render-nonce helper.
+                    .helper(
+                        "oxwireTemplateAttributeProof",
+                        std::sync::Arc::new(|_| Ok(oxblade::value::Value::string("old-nonce:0:true"))),
+                    )
+            }));
             providers.add(OxwireServiceProvider::default());
         })
         .with_views(|views, _| {
@@ -260,15 +274,35 @@ async fn configured_router(
                 routes.get("/blade-dynamic-ordinary", || async {
                     oxwire::view("morph::blade-dynamic-ordinary", ())
                 });
-                for (path, shape) in [
-                    ("/blade-dynamic-text", "text"),
-                    ("/blade-dynamic-empty", "empty"),
-                    ("/blade-dynamic-absent", "absent"),
+                for (path, shape, target) in [
+                    ("/blade-dynamic-text", "text", "oxwire-morph-oracle-slot-receiver"),
+                    (
+                        "/blade-dynamic-empty",
+                        "empty",
+                        "oxwire-morph-oracle-slot-receiver",
+                    ),
+                    (
+                        "/blade-dynamic-absent",
+                        "absent",
+                        "oxwire-morph-oracle-slot-receiver",
+                    ),
+                    (
+                        "/blade-dynamic-forged",
+                        "forged",
+                        "oxwire-morph-oracle-slot-receiver",
+                    ),
+                    ("/blade-dynamic-alias", "absent", "oxwire-slot-receiver-alias"),
+                    (
+                        "/blade-dynamic-namespace",
+                        "namespace",
+                        "oxwire-slot-receiver-alias",
+                    ),
+                    ("/blade-dynamic-case", "case", "oxwire-slot-receiver-alias"),
                 ] {
                     routes.get(path, move || async move {
                         oxwire::view(
                             "morph::blade-dynamic-oxwire",
-                            json!({"target": "oxwire-morph-oracle-slot-receiver", "shape": shape}),
+                            json!({"target": target, "shape": shape}),
                         )
                     });
                 }
@@ -999,6 +1033,8 @@ fn blade_dynamic_component_rejects_an_oxwire_target_like_laravel() -> Result<()>
             .await?;
             for shape in ["text", "empty", "absent"] {
                 assert_eq!(fixture["bladeDynamicLivewireTarget"][mode][shape], "unresolved");
+            }
+            for shape in ["text", "empty", "absent", "forged", "alias", "namespace", "case"] {
                 let response = router
                     .clone()
                     .oneshot(
