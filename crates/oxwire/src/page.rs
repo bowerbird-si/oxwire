@@ -780,6 +780,9 @@ struct Frame {
     binding: Option<directives::BindingPolicy>,
     islands: crate::islands::Inline,
     island_cx: Option<Box<Cx>>,
+    // Inline islands use the enclosing view's defaults. A targeted island
+    // has no enclosing render and gets its defaults from its own with() pass.
+    island_view_defaults: Option<crate::ComponentViewData>,
     checking_island: bool,
     island_markup: LayoutSlots,
     attributes: AttributeBag,
@@ -814,6 +817,7 @@ impl Frame {
             binding: None,
             islands: Default::default(),
             island_cx: None,
+            island_view_defaults: None,
             checking_island: false,
             island_markup: LayoutSlots::new(),
             attributes: AttributeBag::default(),
@@ -923,26 +927,37 @@ pub(super) fn with_islands<T>(
 }
 
 pub(super) fn island_scope<'a>(invocation: Props) -> oxblade::error::Result<oxblade::value::ValueMap<'a>> {
-    let (mut values, mut cx) = FRAME
+    let (mut values, mut cx, defaults) = FRAME
         .try_with(|frame| {
             let mut frame = frame.borrow_mut();
-            Some((frame.computed.take()?, frame.island_cx.take()?))
+            Some((
+                frame.computed.take()?,
+                frame.island_cx.take()?,
+                frame.island_view_defaults.clone(),
+            ))
         })
         .ok()
         .flatten()
         .ok_or_else(|| blade_error("missing @island scope"))?;
+    let previous_selection = cx.selected_view.take();
     std::mem::swap(&mut values.state, &mut cx.computed_state);
     let result = wait(async {
         let mut fields = values.instance.view_fields()?;
         values.fields = fields.clone();
         fields.extend(invocation);
-        let mut data = values.instance.view_data(&mut cx, fields).await?;
+        let island_data = values.instance.view_data(&mut cx, fields).await?;
+        let mut data = defaults
+            .or_else(|| cx.selected_view.take().map(|view| view.data))
+            .or_else(|| previous_selection.as_ref().map(|view| view.data.clone()))
+            .unwrap_or_default();
+        data.extend(island_data);
         data.extend_values(cx.view_attributes.clone());
         data.insert("errors".into(), crate::component::action_value(cx.errors())?);
         Ok(data)
     });
     std::mem::swap(&mut values.state, &mut cx.computed_state);
-    let mut data = match result {
+    cx.selected_view = previous_selection;
+    let data = match result {
         Ok(data) => Some(data),
         Err(error) => {
             values.error = Some(error);
@@ -953,9 +968,7 @@ pub(super) fn island_scope<'a>(invocation: Props) -> oxblade::error::Result<oxbl
         let mut frame = frame.borrow_mut();
         frame.computed = Some(values);
         frame.island_cx = Some(cx);
-        let data = data
-            .take()
-            .ok_or_else(|| blade_error("Oxwire island view data failed"))?;
+        let data = data.ok_or_else(|| blade_error("Oxwire island view data failed"))?;
         let mut scope = data
             .values
             .into_iter()
@@ -2108,6 +2121,10 @@ impl Render<'_> {
             mut data,
             values,
         } = inputs;
+        let island_view_defaults = selection
+            .as_ref()
+            .map(|view| view.data.clone())
+            .unwrap_or_default();
         let (name, inline) = if let Some(mut selection) = selection {
             selection.data.extend(data);
             data = selection.data;
@@ -2146,6 +2163,7 @@ impl Render<'_> {
         frame.inline = inline;
         frame.islands.component_id.clone_from(&memo.id);
         frame.islands.mounting = cx.island_mount;
+        frame.island_view_defaults = Some(island_view_defaults);
         frame.islands.known = crate::islands::Inline::visited(memo).map_err(protocol)?;
         frame.island_markup = markup;
         frame.attributes = attributes;

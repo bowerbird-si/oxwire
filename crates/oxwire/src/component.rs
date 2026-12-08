@@ -190,7 +190,7 @@ impl RenderView {
 ///     .with("title", "Inbox")
 ///     .with_html("intro", Html::raw("<b>Welcome</b>"));
 /// ```
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct ComponentViewData {
     pub(crate) values: Props,
     pub(crate) html: std::collections::BTreeMap<String, Html>,

@@ -70,7 +70,9 @@ unscoped route model binding, mirror the page setting with
 the update request, not the rebuilt page request.
 
 By default Oxwire does not carry arbitrary request extensions into replay.
-Opt in to each app-owned type with `OxwireServiceProvider::replay_extension::<T>()`.
+Implement `ReplayExtension` for each app-owned type and register it with
+`OxwireServiceProvider::replay_extension::<T>()`. Rust's orphan rules prevent
+apps from implementing the trait for framework types.
 The value is cloned from the current update request, not the page mount
 or the snapshot. An extension missing on the update stays missing on replay.
 Register only trusted context produced by your server. Do not register body,

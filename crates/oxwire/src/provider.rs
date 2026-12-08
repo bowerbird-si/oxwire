@@ -14,8 +14,8 @@ use laravel::{
 };
 
 use crate::{
-    BindMode, BindingScope, GuardCx, GuardFuture, OxwireConfig, PersistentMiddleware, Result, SnapshotKeys,
-    binding,
+    BindMode, BindingScope, GuardCx, GuardFuture, OxwireConfig, PersistentMiddleware, ReplayExtension,
+    Result, SnapshotKeys, binding,
     component::{Registration, protocol},
     endpoint::{Ingress, ReplayIngress, update},
     finder::{Catalogue, Found, MissingResolver},
@@ -158,15 +158,24 @@ impl OxwireServiceProvider {
 
     /// Copy an app-owned extension from the actual update into original-route replay.
     ///
-    /// Register only trusted request context, not transport, body or route-match
-    /// metadata. Missing values stay missing. Nothing is stored in the snapshot.
+    /// Register only trusted request context. The app-owned [`ReplayExtension`]
+    /// opt-in excludes framework types such as route-match metadata. Missing
+    /// values stay missing. Nothing is stored in the snapshot.
     ///
     /// ```
     /// #[derive(Clone)]
     /// struct AccountContext(String);
+    /// impl oxwire::ReplayExtension for AccountContext {}
     /// let provider = oxwire::OxwireServiceProvider::default().replay_extension::<AccountContext>();
     /// ```
-    pub fn replay_extension<T: Clone + Send + Sync + 'static>(mut self) -> Self {
+    ///
+    /// ```compile_fail,E0277
+    /// use laravel::routing::CurrentRoute;
+    /// use oxwire::OxwireServiceProvider;
+    ///
+    /// let provider = OxwireServiceProvider::default().replay_extension::<CurrentRoute>();
+    /// ```
+    pub fn replay_extension<T: ReplayExtension>(mut self) -> Self {
         self.replay_extensions.insert::<T>();
         self
     }

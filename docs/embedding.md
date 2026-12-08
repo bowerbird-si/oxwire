@@ -67,11 +67,14 @@ the inner Laravel app needs from the trusted, server-side host session.
    preserve Oxwire's `_oxwire_bind` value exactly. Do not copy the whole inner
    session or store the binding in a client-readable cookie. If your app also
    uses Laravel session-backed data, explicitly allowlist what it needs.
-4. Discard the projection when the host invalidates, logs out, or replaces
-   the session or changes the authenticated identity. Do not let an in-flight
-   request write the old projection into the replacement session. Mount a
-   fresh component for a new binding. A stale snapshot cannot initialize a
-   missing binding on an update.
+4. Enable `BindMode::Session` as shown below. This ties each signed snapshot
+   to the session binding, so a valid signature alone does not let a snapshot
+   from a previous session pass. Discard the projection when the host
+   invalidates or replaces the session, logs out, or changes the authenticated
+   identity. Do not let an in-flight request write the old projection into the
+   replacement session. Only a fresh mount can create a new binding. An update
+   with the old snapshot fails even if the request has the new session's valid
+   CSRF token. Binding does not replace CSRF checks or route authorization.
 
 ```rust
 use axum::{body::Body, http::Request};
@@ -98,15 +101,19 @@ type on the provider. The host should populate it from current, validated
 request context before calling the inner router. Unregistered extensions
 stay absent. The replay receives a clone from the actual update, not the
 mount or the snapshot. Registration does not replace authorization or
-enable replay for unlisted route middleware.
+enable replay for unlisted route middleware. Implement `ReplayExtension`
+for your own type. Rust's orphan rules prevent opting framework types such
+as route-match metadata into replay.
 
 ```rust
-use oxwire::OxwireServiceProvider;
+use oxwire::{OxwireServiceProvider, ReplayExtension};
 
 #[derive(Clone)]
 struct ActorContext {
     account_id: u64,
 }
+
+impl ReplayExtension for ActorContext {}
 
 let provider = OxwireServiceProvider::default().replay_extension::<ActorContext>();
 ```
@@ -119,18 +126,20 @@ Use the configured, trusted application origin for the inner request, not
 an unchecked incoming Host header.
 
 ```rust
-use oxwire::OxwireConfig;
+use oxwire::{BindMode, OxwireConfig};
 
 fn configure_wire(config: &mut OxwireConfig) {
     config.path = "/settings/wire".into();
     config.update_uri = Some("/settings/wire/actions".into());
     config.script_uri = Some("/settings/wire/client.js".into());
     config.csp = true;
+    config.bind = BindMode::Session;
 }
 
 let mut config = OxwireConfig::default();
 configure_wire(&mut config);
 assert_eq!(config.update_path(), "/settings/wire/actions");
+assert_eq!(config.bind, BindMode::Session);
 ```
 
 Call `configure_wire(config.section_mut::<OxwireConfig>())` from the

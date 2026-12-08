@@ -566,13 +566,30 @@ pub(crate) enum ReplayOutcome {
     Denied(Response),
 }
 
+/// App-owned request context eligible for original-route replay.
+///
+/// Implement this trait for a type defined by your app. Rust's orphan rules
+/// prevent apps from opting framework types into replay. Oxwire does not
+/// implement this trait for any framework metadata.
+///
+/// ```
+/// use oxwire::{OxwireServiceProvider, ReplayExtension};
+///
+/// #[derive(Clone)]
+/// struct AccountContext(String);
+/// impl ReplayExtension for AccountContext {}
+///
+/// let provider = OxwireServiceProvider::default().replay_extension::<AccountContext>();
+/// ```
+pub trait ReplayExtension: Clone + Send + Sync + 'static {}
+
 type CopyExtension = fn(&Extensions, &mut Extensions);
 
 #[derive(Clone, Default)]
 pub(crate) struct ReplayExtensions(HashMap<TypeId, CopyExtension>);
 
 impl ReplayExtensions {
-    pub(crate) fn insert<T: Clone + Send + Sync + 'static>(&mut self) {
+    pub(crate) fn insert<T: ReplayExtension>(&mut self) {
         self.0.insert(TypeId::of::<T>(), |source, destination| {
             if let Some(value) = source.get::<T>() {
                 destination.insert(value.clone());

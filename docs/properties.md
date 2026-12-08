@@ -130,7 +130,9 @@ during an update reads the originating Referer rather than the update URL.
 Use `#[url(raw)]` on a `String` or `Option<String>` to bind literal
 query text instead. Keys and values use standard form URL decoding
 (including `+` as a space), with no PHP key rewriting, trimming, JSON
-decoding, or scalar coercion. For duplicate exact keys, the last value wins.
+decoding, or scalar coercion. For duplicate exact keys, the last occurrence
+among the first 1,000 pairs wins. Later pairs are ignored. If the whole raw
+query exceeds `OxwireConfig::payload.max_string_bytes`, no query values are read.
 Both `?q` and `?q=` give an empty string (or `Some(String::new())`);
 an absent key leaves the property unchanged. `nullable` does not change
 this mode. You can combine `raw` with `as` or `history`; browser effects

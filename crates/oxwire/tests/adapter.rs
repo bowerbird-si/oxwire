@@ -2848,6 +2848,8 @@ fn finder_names_are_consistent_in_dynamic_tags_named_pages_and_updates() -> Test
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct EmbeddedActor(&'static str);
 
+impl oxwire::ReplayExtension for EmbeddedActor {}
+
 #[derive(Clone)]
 struct UnlistedContext;
 

@@ -54,7 +54,11 @@ fn app() -> oxwire::Result<Application> {
         })
         .with_providers(|providers| {
             providers.add(BladeServiceProvider::new(|_| {
-                BladeEngine::new().extend(|builder| builder.region_view("region-test::repeat"))
+                BladeEngine::new().extend(|builder| {
+                    builder
+                        .region_view("region-test::repeat")
+                        .region_view("region-test::trusted")
+                })
             }));
             providers.add(OxwireServiceProvider::default());
         })
@@ -114,6 +118,91 @@ fn mount_renders_inline_and_root_updates_skip_existing_islands() -> oxwire::Resu
         assert!(!html.contains("overlay:"), "{html}");
         assert!(!html.contains("__lazyLoadIsland"), "{html}");
         panel.call("__lazyLoadIsland", ()).await.assert_status(419);
+        Ok(())
+    })
+}
+
+#[oxwire::component(template = "<article>default</article>")]
+#[derive(Serialize, Deserialize)]
+struct TrustedIsland {
+    label: String,
+}
+
+impl Default for TrustedIsland {
+    fn default() -> Self {
+        Self {
+            label: "mount".into(),
+        }
+    }
+}
+
+#[oxwire::actions]
+impl TrustedIsland {
+    fn with(&self, #[cx] cx: &mut Cx) -> oxwire::Result<oxwire::ComponentViewData> {
+        use laravel::view::Html;
+
+        // Only fixed strings are passed to Html::raw.
+        let markup = if self.label == "updated" {
+            "<b>refreshed</b>"
+        } else {
+            "<b>{{ not_a_template }}</b>"
+        };
+        cx.select_view(
+            oxwire::RenderView::named("region-test::trusted")
+                .with_html("caption", Html::raw(markup))
+                .with_html("label", Html::raw("<b>field loses</b>"))
+                .with_html("heading", Html::raw("<b>hook loses</b>")),
+        );
+        Ok(oxwire::ComponentViewData::default().with("heading", "<i>ordinary</i>"))
+    }
+
+    pub fn refresh(&mut self) {
+        self.label = "updated".into();
+    }
+}
+
+#[test]
+fn mount_island_uses_trusted_selected_view_data_with_normal_precedence() -> oxwire::Result<()> {
+    oxwire::test::run(async {
+        let app = app()?;
+        let mut panel = oxwire::test::<TrustedIsland>(&app).mount(()).await;
+        panel.assert_status(200);
+        let html = panel.html();
+        assert!(
+            html.contains("<section><b>{{ not_a_template }}</b> mount &lt;i&gt;ordinary&lt;/i&gt;</section>"),
+            "{html}"
+        );
+        assert_eq!(panel.get("caption"), None);
+        Ok(())
+    })
+}
+
+#[test]
+fn targeted_island_update_recomputes_trusted_selected_view_data() -> oxwire::Result<()> {
+    oxwire::test::run(async {
+        let app = app()?;
+        let mut panel = oxwire::test::<TrustedIsland>(&app).mount(()).await;
+        panel.assert_status(200);
+        panel
+            .set("caption", "<b>client input</b>")
+            .await
+            .assert_status(500);
+        panel
+            .commit_batch(json!({}), [target("refresh", "trusted")])
+            .await
+            .assert_status(200);
+        let response = response_component(panel.response().body());
+        let snapshot = response["snapshot"].as_str().expect("signed snapshot");
+        assert!(!snapshot.contains("refreshed"));
+        assert!(!snapshot.contains("caption"));
+        assert!(response["effects"]["html"].is_null());
+        let fragment = response["effects"]["islandFragments"][0]
+            .as_str()
+            .expect("island fragment");
+        assert!(
+            fragment.contains("<section><b>refreshed</b> updated &lt;i&gt;ordinary&lt;/i&gt;</section>"),
+            "{fragment}"
+        );
         Ok(())
     })
 }

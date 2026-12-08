@@ -40,12 +40,14 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 - Opt in to cloning trusted request extensions from the actual update into
   original-route replay with `OxwireServiceProvider::replay_extension::<T>()`.
+  Only app-owned types implementing `ReplayExtension` can be registered.
 
 - Opt into literal decoded query text on `String` and `Option<String>`
   fields with `#[url(raw)]`, without changing browser history effects.
 
 - Pass trusted Laravel HTML to component views with `RenderView::with_html`
-  or return `ComponentViewData` from `with()`. Neither stores markup in snapshots.
+  or return `ComponentViewData` from `with()`. Selected-view markup is also
+  available in islands on mount and update. Neither stores markup in snapshots.
 
 - Select full-page layouts and sections with `RenderView`, pass layout-only
   data, and mutate the initial response after the layout.

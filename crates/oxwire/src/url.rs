@@ -471,6 +471,24 @@ mod tests {
     }
 
     #[test]
+    fn literal_query_uses_the_last_duplicate_within_the_first_thousand_pairs() {
+        let padding = "pad=x&".repeat(998);
+        let uri = format!("/?q=first&{padding}q=at-limit&q=after-limit&late=ignored")
+            .parse()
+            .unwrap();
+        let limits = crate::Limits::default();
+        let query = literal_query(&uri, &limits);
+        assert_eq!(query["q"], "at-limit");
+        assert!(!query.contains_key("late"));
+
+        let limits = crate::Limits {
+            max_string_bytes: uri.query().unwrap().len() - 1,
+            ..limits
+        };
+        assert!(literal_query(&uri, &limits).is_empty());
+    }
+
+    #[test]
     fn overflowing_append_preserves_earlier_and_later_named_siblings() {
         let uri = "/?q%5Bfirst%5D=a&q%5B9223372036854775807%5D=max&q%5B%5D=ignored&q%5Blast%5D=b"
             .parse()

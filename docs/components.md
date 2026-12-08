@@ -111,7 +111,7 @@ Pass server-rendered or sanitized markup as Laravel `Html` with
 `RenderView::with_html`. To supply trusted markup from `with()` without
 selecting a view, return `oxwire::ComponentViewData` and call its `with_html`
 builder. Blade renders these values as HTML, never as template source. They
-are not component state and are absent from snapshots. Ordinary string data
+are available in islands and are not writable or stored in snapshots. Ordinary string data
 remains untrusted, even in a raw echo.
 
 `RenderView::inline(identity, source)` is for trusted inline templates. Give it
