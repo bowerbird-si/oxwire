@@ -768,28 +768,31 @@ fn attributes_reach_ordinary_includes_in_component_and_island_views() -> Result<
 #[test]
 fn authored_slot_named_slot_does_not_replace_the_default_body() -> Result<()> {
     oxwire::test::run(async {
-        let page = Page::at(true, "/named-slots").await?;
-        let updated = page.update(&page.parent, json!([])).await?;
-        let fragments: String = updated["effects"]["slotFragments"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|value| value.as_str().unwrap())
-            .collect();
-        let resumed = page
-            .update(
-                &page.lazy,
-                json!([{"method":"__lazyLoad","params":[page.lazy_argument]}]),
-            )
-            .await?;
-        assert_eq!(
-            json!({
-                "mount": slots(&page.html),
-                "retained": slots(&fragments),
-                "lazyResume": slots(resumed["effects"]["html"].as_str().unwrap()),
-            }),
-            oracle()["namedSlotCollision"]
-        );
+        for markers in [true, false] {
+            let page = Page::at(markers, "/named-slots").await?;
+            let updated = page.update(&page.parent, json!([])).await?;
+            let fragments: String = updated["effects"]["slotFragments"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|value| value.as_str().unwrap())
+                .collect();
+            let resumed = page
+                .update(
+                    &page.lazy,
+                    json!([{"method":"__lazyLoad","params":[page.lazy_argument]}]),
+                )
+                .await?;
+            assert_eq!(
+                json!({
+                    "mount": slots(&page.html),
+                    "retained": slots(&fragments),
+                    "lazyResume": slots(resumed["effects"]["html"].as_str().unwrap()),
+                }),
+                oracle()["namedSlotCollision"],
+                "morph markers enabled: {markers}"
+            );
+        }
         Ok(())
     })
 }

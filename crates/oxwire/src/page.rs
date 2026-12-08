@@ -1016,39 +1016,48 @@ fn tag_slots(
     budget: &RenderBudget,
 ) -> oxblade::error::Result<TagSlots> {
     let mut captured = Vec::new();
-    for name in slots.names().filter(|name| *name != "slot").chain(["slot"]) {
+    for name in slots.named_names() {
+        if name == "default" {
+            return Err(blade_error("Oxwire named slots cannot use the default name"));
+        }
+        if !valid_slot_name(name) {
+            return Err(blade_error("Oxwire named slots require a valid name"));
+        }
         let Some(mut content) = slots.marked(name)? else {
             continue;
         };
         if !markers {
-            // The old slot path used Blade's trimmed capture, even for
-            // named slots whose rendered body was empty.
-            let trimmed = content
-                .html()
-                .as_str()
-                .trim_matches([' ', '\t', '\n', '\r', '\0', '\x0b']);
+            // Keep the legacy trim even for named slots with an empty body.
+            let trimmed = trim_slot(content.html().as_str());
             if trimmed != content.html().as_str() {
                 let mut writer = MarkedResponse::new(budget);
                 writer.write_html(&BladeHtml::new(trimmed))?;
                 content = writer.into_marked_html();
             }
         }
-        let name = if name == "slot" {
-            if !paired && content.html().as_str().is_empty() {
-                continue;
-            }
-            "default"
-        } else if name == "default" {
-            return Err(blade_error("Oxwire named slots cannot use the default name"));
-        } else {
-            name
-        };
-        if !valid_slot_name(name) {
-            return Err(blade_error("Oxwire named slots require a valid name"));
-        }
         captured.push((name.to_owned(), content));
     }
+
+    // The implicit body is separate from any authored slot called "slot".
+    if markers {
+        let content = slots.default_marked()?;
+        if paired || !content.html().as_str().is_empty() {
+            captured.push(("default".into(), content));
+        }
+    } else {
+        let content = slots.default_text();
+        let trimmed = trim_slot(&content);
+        if !trimmed.is_empty() {
+            let mut writer = MarkedResponse::new(budget);
+            writer.write_html(&BladeHtml::new(trimmed))?;
+            captured.push(("default".into(), writer.into_marked_html()));
+        }
+    }
     Ok(captured)
+}
+
+fn trim_slot(content: &str) -> &str {
+    content.trim_matches([' ', '\t', '\n', '\r', '\0', '\x0b'])
 }
 
 enum TagMarkup {
@@ -1525,12 +1534,10 @@ fn try_extensions(
                         .and_then(|value| value.as_str().map(str::to_owned))
                         .filter(|name| !name.is_empty())
                         .ok_or_else(|| blade_error("Oxwire layout slots require a name"))?;
-                    let content = context.slots().marked("slot")?;
+                    let content = context.slots().default_marked()?;
                     FRAME
                         .try_with(|frame| {
-                            if let (Some(slots), Some(content)) =
-                                (&mut frame.borrow_mut().layout_slots, content)
-                            {
+                            if let Some(slots) = &mut frame.borrow_mut().layout_slots {
                                 slots.insert(name, content);
                             }
                         })
@@ -2457,9 +2464,7 @@ fn trim_page_markup(markup: MarkedHtml, request: &RequestContext<'_>) -> Result<
             )
             .structural_instrumentation(morph_instrumentation())?
             .component_prefix("layouttrim", |_, _, cx, out| {
-                if let Some(slot) = cx.slots().marked("slot")? {
-                    out.write_marked(slot)?;
-                }
+                out.write_marked(cx.slots().default_marked()?)?;
                 Ok(PrefixComponentRender::Direct)
             })
             .build())
