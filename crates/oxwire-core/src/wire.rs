@@ -387,32 +387,59 @@ impl Shape {
 
     /// Validate a path against this shape before any value is decoded.
     pub fn check_path(&self, path: &[&str]) -> Result<(), PathError> {
-        if protected_echo(*self) || matches!(self, Self::Skip) {
-            return Err(PathError::Protected);
+        match self.check_path_with(path, &|factory| Ok::<_, std::convert::Infallible>(factory())) {
+            Ok(result) => result,
+            Err(never) => match never {},
         }
-        let Some((head, tail)) = path.split_first() else {
-            return Ok(());
-        };
-        match self {
-            Self::Struct { fields, key, .. } => {
-                let f = field(fields, head)?;
-                if key == &Some(*head) {
-                    return Err(PathError::Protected);
-                }
-                if f.locked {
-                    return Err(PathError::Protected);
-                }
-                (f.shape)().check_path(tail)
+    }
+
+    /// Check a path while dispatching each shape factory through the supplied gate.
+    ///
+    /// The outer error belongs to the dispatcher. The inner error rejects the path.
+    #[doc(hidden)]
+    pub fn check_path_with<E>(
+        &self,
+        path: &[&str],
+        dispatch: &impl Fn(fn() -> Shape) -> Result<Shape, E>,
+    ) -> Result<Result<(), PathError>, E> {
+        let mut target = *self;
+        let mut remaining = path;
+        loop {
+            let mut candidate = target;
+            while let Self::Option(inner) = candidate {
+                candidate = dispatch(inner)?;
             }
-            Self::Option(inner) | Self::Tagged { inner, .. } => inner().check_path(path),
-            Self::List(inner) => {
-                index(head)?;
-                inner().check_path(tail)
+            if protected_echo(candidate) || matches!(target, Self::Skip) {
+                return Ok(Err(PathError::Protected));
             }
-            Self::Map(inner) | Self::OrderedMap(inner) | Self::Ordered(_, inner) => inner().check_path(tail),
-            Self::LegacyModel | Self::Dynamic => Ok(()),
-            Self::TypedModel(codec) if codec.legacy => Ok(()),
-            _ => Err(PathError::Unknown),
+            let Some((head, tail)) = remaining.split_first() else {
+                return Ok(Ok(()));
+            };
+            let (factory, next) = match target {
+                Self::Struct { fields, key, .. } => {
+                    let f = match field(fields, head) {
+                        Ok(f) => f,
+                        Err(error) => return Ok(Err(error)),
+                    };
+                    if key == Some(*head) || f.locked {
+                        return Ok(Err(PathError::Protected));
+                    }
+                    (f.shape, tail)
+                }
+                Self::Option(inner) | Self::Tagged { inner, .. } => (inner, remaining),
+                Self::List(inner) => {
+                    if let Err(error) = index(head) {
+                        return Ok(Err(error));
+                    }
+                    (inner, tail)
+                }
+                Self::Map(inner) | Self::OrderedMap(inner) | Self::Ordered(_, inner) => (inner, tail),
+                Self::LegacyModel | Self::Dynamic => return Ok(Ok(())),
+                Self::TypedModel(codec) if codec.legacy => return Ok(Ok(())),
+                _ => return Ok(Err(PathError::Unknown)),
+            };
+            target = dispatch(factory)?;
+            remaining = next;
         }
     }
 

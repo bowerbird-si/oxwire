@@ -23,6 +23,7 @@ Next release: **0.2.0**.
 
 ### Fixed
 
+- Dispatch each custom URL shape factory through the request gate (#92).
 - Count only unescaped dots toward the validation declaration depth limit (#91).
 - Apply the same mount-prop checks to bound bags and echo spreads on Blade-only aliases
   as on `oxwire:` tags. Fail closed if a mount's spread provenance is unavailable,

@@ -59,7 +59,9 @@ impl Url {
             .segments()
             .first()
             .is_some_and(|root| cx.reactive_roots.contains(root))
-            || crate::runtime::user_callback(|| state_shape(state).check_path(path.segments()))?.is_err()
+            || crate::runtime::user_callback(|| state_shape(state))?
+                .check_path_with(path.segments(), &|factory| crate::runtime::user_callback(factory))?
+                .is_err()
         {
             return Ok(());
         }
@@ -88,12 +90,16 @@ impl Url {
             return Ok(());
         };
         let mut next = decode(raw.clone(), &cx.input_limits)?;
-        let Some(shape) = crate::runtime::user_callback(|| path_shape(state, path.segments()))? else {
+        let Some(shape) = path_shape(
+            crate::runtime::user_callback(|| state_shape(state))?,
+            path.segments(),
+        )?
+        else {
             return Ok(());
         };
         let nullable = self.nullable.unwrap_or(matches!(shape, Shape::Option(_)));
         let inner = match shape {
-            Shape::Option(inner) => inner(),
+            Shape::Option(inner) => crate::runtime::user_callback(inner)?,
             _ => shape,
         };
         let enum_shape = matches!(
@@ -173,20 +179,25 @@ fn state_shape<T: Wire>(_: &T) -> Shape {
     T::shape()
 }
 
-fn path_shape<T: Wire>(_: &T, path: &[&str]) -> Option<Shape> {
-    let mut shape = T::shape();
+fn path_shape(mut shape: Shape, path: &[&str]) -> Result<Option<Shape>> {
     for segment in path {
         while let Shape::Option(inner) = shape {
-            shape = inner();
+            shape = crate::runtime::user_callback(inner)?;
         }
-        shape = match shape {
+        let factory = match shape {
             Shape::Map(inner) | Shape::OrderedMap(inner) | Shape::List(inner) | Shape::Ordered(_, inner) => {
-                inner()
+                inner
             }
-            _ => (shape.fields().iter().find(|field| field.name == *segment)?.shape)(),
+            _ => {
+                let Some(field) = shape.fields().iter().find(|field| field.name == *segment) else {
+                    return Ok(None);
+                };
+                field.shape
+            }
         };
+        shape = crate::runtime::user_callback(factory)?;
     }
-    Some(shape)
+    Ok(Some(shape))
 }
 
 fn get_query<'a>(query: &'a Map<String, Value>, key: &str) -> Option<&'a Value> {
@@ -538,6 +549,35 @@ impl<T> NoQueryString for QueryTarget<'_, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn url_shape_traversal_stops_after_a_factory_poison() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        static NEXT: AtomicBool = AtomicBool::new(false);
+        fn next() -> Shape {
+            NEXT.store(true, Ordering::Relaxed);
+            Shape::Leaf(Leaf::String)
+        }
+        fn stop() -> Shape {
+            crate::runtime::poison_request();
+            Shape::Map(next)
+        }
+
+        for check in [true, false] {
+            let result = crate::runtime::REQUEST_POISON.sync_scope(Default::default(), || {
+                let shape = Shape::Map(stop);
+                if check {
+                    shape
+                        .check_path_with(&["row", "key"], &|factory| crate::runtime::user_callback(factory))
+                        .map(|_| ())
+                } else {
+                    path_shape(shape, &["row", "key"]).map(|_| ())
+                }
+            });
+            assert_eq!(result.unwrap_err().status(), 413);
+            assert!(!NEXT.load(Ordering::Relaxed));
+        }
+    }
 
     #[test]
     fn empty_referer_query_does_not_clear_an_optional_f32() {
