@@ -471,6 +471,7 @@ entry points are exposed only to `cargo fuzz` builds, through `oxwire::fuzzing` 
 | `stream` | frame fields and returned values | chunks are single-line ASCII JSON; the final payload is ASCII and never carries the stream marker |
 | `lazy` | containers, parameters, target instances, one changed byte | unsigned containers fail; signed ones load only into their own instance with exactly their parameters |
 | `island` | malformed grants, names and tokens, altered envelope, recipient instance | wrong-purpose, altered and cross-instance grants fail |
+| `date_input` | a zone selector byte and date or time input text | no panic in any zone; an accepted date formats to an ATOM string that parses back to the same second and offset, and survives serde; the typed wire edit agrees with `Date::parse`; an accepted time round-trips |
 | `module_name` | module route names | decoded names are valid component names that re-encode exactly; every valid name decodes |
 | `update_request` | whole update requests against an in-process app (sessions, CSRF, rate limits, replay) | nothing panics; a forged snapshot reaches no application callback; returned snapshots keep locked values and never carry skipped fields |
 
@@ -478,26 +479,43 @@ Run one with `cargo +nightly fuzz run <target>`. CI builds every target and runs
 corpus (`.github/workflows/fuzz.yml`). Before a release, run each for 15 minutes or more and commit new
 minimised inputs (`cargo fuzz cmin`).
 
-### Pre-release run, 5 December 2026
+### Pre-release run, 8 December 2026
 
-All ten targets ran at `16b003f` for 16 minutes each, as two 8-minute runs on a persistent work corpus. There were
-at most four targets at a time, with AddressSanitizer, `-timeout=10` and `-rss_limit_mb=4096`. There were **no crashes,
-timeouts or out-of-memory stops**. The committed corpora were then refreshed: each target's work corpus was merged
-to a coverage-minimal set, and 64 inputs spread across the size range were kept, together with the hand-written
-seeds.
+All twelve targets ran at `c756b56` (`c47feae` plus the two fixes below) for 15 minutes 42 seconds each, as two
+471-second runs (`-max_total_time=470`) on a persistent work corpus, one target at a time. The toolchain was
+`nightly-2026-11-15` (the one CI pins) with `cargo-fuzz` 0.13.2, `cargo fuzz run -O`, AddressSanitizer,
+`-timeout=10` and `-rss_limit_mb=4096`. There were **no crashes, timeouts or out-of-memory stops** at that commit.
+The work corpora began as the corpora of earlier runs at `76e0b2c`, a base before `c47feae`, so the `cov` and `ft`
+numbers include what those runs found; only the runs at `c756b56` count as evidence.
 
-| Target | Executions | Edges (`cov`) | Features (`ft`) | Work corpus |
-| --- | ---: | ---: | ---: | ---: |
-| `update_request` | 0.1M | 30,838 | 64,077 | 1,814 |
-| `snapshot_roundtrip` | 0.5M | 3,696 | 13,373 | 2,062 |
-| `update_path` | 0.5M | 4,558 | 12,103 | 2,388 |
-| `snapshot` | 8.3M | 3,817 | 12,563 | 4,120 |
-| `root` | 7.6M | 976 | 5,004 | 4,368 |
-| `arguments` | 1.3M | 1,933 | 7,851 | 1,724 |
-| `upload` | 6.9M | 1,027 | 2,098 | 464 |
-| `stream` | 1.2M | 1,779 | 9,140 | 1,861 |
-| `lazy` | 1.2M | 2,289 | 11,689 | 1,907 |
-| `module_name` | 20.6M | 307 | 1,248 | 478 |
+| Target | Run time | Executions | Edges (`cov`) | Features (`ft`) | Work corpus | Result |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `snapshot` | 15m 42s | 8.19M | 4,211 | 13,663 | 2,092 | clean |
+| `snapshot_roundtrip` | 15m 42s | 0.29M | 10,674 | 23,544 | 1,365 | clean |
+| `update_path` | 15m 42s | 0.57M | 4,857 | 15,195 | 1,717 | clean |
+| `root` | 15m 42s | 8.38M | 1,105 | 5,800 | 1,678 | clean |
+| `arguments` | 15m 42s | 1.63M | 2,266 | 8,409 | 956 | clean |
+| `upload` | 15m 42s | 8.38M | 991 | 2,104 | 228 | clean |
+| `stream` | 15m 42s | 0.64M | 1,824 | 9,636 | 815 | clean |
+| `lazy` | 15m 42s | 0.45M | 2,290 | 12,153 | 798 | clean |
+| `module_name` | 15m 42s | 19.06M | 302 | 1,221 | 104 | clean |
+| `update_request` | 15m 42s | 0.06M | 45,772 | 94,988 | 1,159 | clean |
+| `island` | 15m 42s | 2.23M | 1,485 | 3,529 | 295 | clean |
+| `date_input` | 15m 42s | 24.64M | 2,726 | 4,431 | 358 | clean |
+
+Executions are the sum of the two runs and include each run's replay of the work corpus. The work corpus is the
+coverage-minimal set (`cargo fuzz cmin`) after the runs. Only `date_input` has a refreshed seed corpus: 64 inputs
+spread across the size range, together with the hand-written seeds and the inputs of the two findings below. The other
+committed corpora are unchanged.
+
+Findings of this campaign, both fixed with regression tests (found at `76e0b2c`, before the rebase):
+- `date_input`: an offset with seconds, such as the local mean time of Lord Howe before 1895 (`+10:36:20`) or an
+  explicit `+02:03:59`, was written in full by `Date::atom` but refused by the parser, and the serde and wire-edit
+  strings rounded it to whole minutes, so the instant moved by the dropped seconds. Offsets with seconds now parse,
+  and are written without rounding (`date::tests::offsets_with_seconds_round_trip`).
+- `snapshot`: a signed snapshot number with an exponent past the `f64` range (`1E1534901638`) hydrated as infinity,
+  a state that `dehydrate` then refused. Hydration now refuses it
+  (`transport::tests::out_of_range_floats_do_not_hydrate`).
 
 Under ASan, `arguments`, `stream`, `lazy` and `update_request` grow by a few kilobytes of RSS per execution, up to
 about 3 GB in 16 minutes. This is the sanitizer's bookkeeping, not Oxwire:

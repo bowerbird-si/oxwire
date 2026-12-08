@@ -243,6 +243,11 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ### Fixed
 
+- Dates with an offset that has seconds (local mean time before standardised
+  zones, or an explicit `+HH:MM:SS`) parse and round-trip to the second, in
+  `Date::atom`, serde and wire edits.
+- A signed snapshot number past the `f64` range no longer hydrates as
+  infinity, which `dehydrate` then refused.
 - Match Livewire 4.4.11 in both marker modes. Paired component tags always
   pass a default slot with its captured bytes unchanged, even if empty or
   whitespace-only. Self-closing tags pass no default slot. With markers off,
