@@ -1,11 +1,11 @@
 {{-- Ported from Livewire v4.4.11 SupportPagination/views/tailwind.blade.php (MIT). --}}@let(options = oxwirePaginationOptions(page_name ?? '', (paginator.current_page() ?? 0) == 0, scroll_to ?? true))
 
 <div>
-    <!--[if BLOCK]><![endif]-->@if (paginator.has_pages())
+    @if (paginator.has_pages())
         <nav role="navigation" aria-label="Pagination Navigation" class="flex items-center justify-between">
             <div class="flex justify-between flex-1 sm:hidden">
                 <span>
-                    <!--[if BLOCK]><![endif]-->@if (paginator.on_first_page())
+                    @if (paginator.on_first_page())
                         <span class="relative inline-flex items-center px-4 py-2 text-sm font-medium text-gray-500 bg-white border border-gray-300 cursor-default leading-5 rounded-md dark:bg-gray-800 dark:border-gray-600 dark:text-gray-300 dark:focus:border-blue-700 dark:active:bg-gray-700 dark:active:text-gray-300">
                             {{ __('pagination.previous') }}
                         </span>
@@ -13,10 +13,10 @@
                         <button type="button" wire:click="previousPage('{{ options.name }}')" x-on:click="{{ options.scroll }}" wire:loading.attr="disabled" dusk="previousPage{{ options.suffix }}.before" class="relative inline-flex items-center px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 leading-5 rounded-md hover:text-gray-500 focus:outline-none focus:ring ring-blue-300 focus:border-blue-300 active:bg-gray-100 active:text-gray-700 transition ease-in-out duration-150 dark:bg-gray-800 dark:border-gray-600 dark:text-gray-300 dark:focus:border-blue-700 dark:active:bg-gray-700 dark:active:text-gray-300">
                             {{ __('pagination.previous') }}
                         </button>
-                    @endif<!--[if ENDBLOCK]><![endif]-->                </span>
+                    @endif                </span>
 
                 <span>
-                    <!--[if BLOCK]><![endif]-->@if (paginator.has_more_pages())
+                    @if (paginator.has_more_pages())
                         <button type="button" wire:click="nextPage('{{ options.name }}')" x-on:click="{{ options.scroll }}" wire:loading.attr="disabled" dusk="nextPage{{ options.suffix }}.before" class="relative inline-flex items-center px-4 py-2 ml-3 text-sm font-medium text-gray-700 bg-white border border-gray-300 leading-5 rounded-md hover:text-gray-500 focus:outline-none focus:ring ring-blue-300 focus:border-blue-300 active:bg-gray-100 active:text-gray-700 transition ease-in-out duration-150 dark:bg-gray-800 dark:border-gray-600 dark:text-gray-300 dark:focus:border-blue-700 dark:active:bg-gray-700 dark:active:text-gray-300">
                             {{ __('pagination.next') }}
                         </button>
@@ -24,7 +24,7 @@
                         <span class="relative inline-flex items-center px-4 py-2 ml-3 text-sm font-medium text-gray-500 bg-white border border-gray-300 cursor-default leading-5 rounded-md dark:text-gray-600 dark:bg-gray-800 dark:border-gray-600">
                             {{ __('pagination.next') }}
                         </span>
-                    @endif<!--[if ENDBLOCK]><![endif]-->                </span>
+                    @endif                </span>
             </div>
 
             <div class="hidden sm:flex-1 sm:flex sm:items-center sm:justify-between">
@@ -44,7 +44,7 @@
                     <span class="relative z-0 inline-flex rtl:flex-row-reverse rounded-md shadow-sm">
                         <span>
                             {{-- Previous Page Link --}}
-                            <!--[if BLOCK]><![endif]-->@if (paginator.on_first_page())
+                            @if (paginator.on_first_page())
                                 <span aria-disabled="true" aria-label="{{ __('pagination.previous') }}">
                                     <span class="relative inline-flex items-center px-2 py-2 text-sm font-medium text-gray-500 bg-white border border-gray-300 cursor-default rounded-l-md leading-5 dark:bg-gray-800 dark:border-gray-600" aria-hidden="true">
                                         <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
@@ -58,21 +58,22 @@
                                         <path fill-rule="evenodd" d="M12.707 5.293a1 1 0 010 1.414L9.414 10l3.293 3.293a1 1 0 01-1.414 1.414l-4-4a1 1 0 010-1.414l4-4a1 1 0 011.414 0z" clip-rule="evenodd" />
                                     </svg>
                                 </button>
-                            @endif<!--[if ENDBLOCK]><![endif]-->                        </span>
+                            @endif                        </span>
 
                         {{-- Pagination Elements --}}
-                        <!--[if BLOCK]><![endif]-->@foreach (element in elements)
+                        @foreach (element in elements)
                             {{-- "Three Dots" Separator --}}
-                            <!--[if BLOCK]><![endif]-->@if (element.is_gap())
+                            @if (element.is_gap())
                                 <span aria-disabled="true">
                                     <span class="relative inline-flex items-center px-4 py-2 -ml-px text-sm font-medium text-gray-700 bg-white border border-gray-300 cursor-default leading-5 dark:bg-gray-800 dark:border-gray-600 dark:text-gray-300">...</span>
                                 </span>
-                            @endif<!--[if ENDBLOCK]><![endif]-->
+                            @endif
+
                             {{-- Array Of Links --}}
-                            <!--[if BLOCK]><![endif]-->@if (!element.is_gap())
-                                <!--[if BLOCK]><![endif]-->@foreach ((page, url) in element.pages())
+                            @if (!element.is_gap())
+                                @foreach ((page, url) in element.pages())
                                     <span wire:key="paginator-{{ options.name }}-page{{ page }}">
-                                        <!--[if BLOCK]><![endif]-->@if (page == paginator.current_page())
+                                        @if (page == paginator.current_page())
                                             <span aria-current="page">
                                                 <span class="relative inline-flex items-center px-4 py-2 -ml-px text-sm font-medium text-gray-500 bg-white border border-gray-300 cursor-default leading-5 dark:bg-gray-800 dark:border-gray-600">{{ page }}</span>
                                             </span>
@@ -80,11 +81,12 @@
                                             <button type="button" wire:click="gotoPage({{ page }}, '{{ options.name }}')" x-on:click="{{ options.scroll }}" class="relative inline-flex items-center px-4 py-2 -ml-px text-sm font-medium text-gray-700 bg-white border border-gray-300 leading-5 hover:text-gray-500 focus:z-10 focus:outline-none focus:border-blue-300 focus:ring ring-blue-300 active:bg-gray-100 active:text-gray-700 transition ease-in-out duration-150 dark:bg-gray-800 dark:border-gray-600 dark:text-gray-400 dark:hover:text-gray-300 dark:active:bg-gray-700 dark:focus:border-blue-800" aria-label="{{ __('Go to page :page', { page }) }}">
                                                 {{ page }}
                                             </button>
-                                        @endif<!--[if ENDBLOCK]><![endif]-->                                    </span>
-                                @endforeach<!--[if ENDBLOCK]><![endif]-->                            @endif<!--[if ENDBLOCK]><![endif]-->                        @endforeach<!--[if ENDBLOCK]><![endif]-->
+                                        @endif                                    </span>
+                                @endforeach                            @endif                        @endforeach
+
                         <span>
                             {{-- Next Page Link --}}
-                            <!--[if BLOCK]><![endif]-->@if (paginator.has_more_pages())
+                            @if (paginator.has_more_pages())
                                 <button type="button" wire:click="nextPage('{{ options.name }}')" x-on:click="{{ options.scroll }}" dusk="nextPage{{ options.suffix }}.after" class="relative inline-flex items-center px-2 py-2 -ml-px text-sm font-medium text-gray-500 bg-white border border-gray-300 rounded-r-md leading-5 hover:text-gray-400 focus:z-10 focus:outline-none focus:border-blue-300 focus:ring ring-blue-300 active:bg-gray-100 active:text-gray-500 transition ease-in-out duration-150 dark:bg-gray-800 dark:border-gray-600 dark:active:bg-gray-700 dark:focus:border-blue-800" aria-label="{{ __('pagination.next') }}">
                                     <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20">
                                         <path fill-rule="evenodd" d="M7.293 14.707a1 1 0 010-1.414L10.586 10 7.293 6.707a1 1 0 011.414-1.414l4 4a1 1 0 010 1.414l-4 4a1 1 0 01-1.414 0z" clip-rule="evenodd" />
@@ -98,9 +100,9 @@
                                         </svg>
                                     </span>
                                 </span>
-                            @endif<!--[if ENDBLOCK]><![endif]-->                        </span>
+                            @endif                        </span>
                     </span>
                 </div>
             </div>
         </nav>
-    @endif<!--[if ENDBLOCK]><![endif]--></div>
+    @endif</div>

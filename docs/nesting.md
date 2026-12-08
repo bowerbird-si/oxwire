@@ -19,7 +19,9 @@ Put content between the mount tags for the default slot and use
 `<oxwire:slot name="caption">…</oxwire:slot>` for a named slot.
 The `<x-oxwire-…>` and `<x-oxwire-slot>` forms work the same way. The child
 prints `{{ slot }}` or `{{ slot_caption }}`. Slot content is rendered
-in the parent's scope. Only unclaimed scalar attributes go in the signed
+in the parent's scope, with its surrounding whitespace kept. Named slots
+retain their authored case, so `pageTitle` is read as `slot_pageTitle`.
+Only unclaimed scalar attributes go in the signed
 attribute bag. Known fields and mount parameters are consumed as props.
 Use `<section {{ attributes }}>` to print the bag, or use
 `{{ oxwireAttributes({ class: 'card' }) }}` to merge defaults. The defaults
@@ -33,6 +35,28 @@ parameters only. They cannot choose new HTML attribute names or mount directives
 Use named attributes on the tag to forward attributes. The helper escapes
 attribute values. A supplied value wins over an ordinary default. Default and supplied
 classes are combined. False and null attributes do not render.
+
+### Read a wire directive from the bag
+
+For a child mounted with `wire:model.live="query"`, the following prints
+`wire:model.live="query"` on the input. The second line prints only `query`.
+
+```blade
+<input {{ attributes.wire('model') }}>
+<output>{{ attributes.wire('model').toString() }}</output>
+```
+
+`wire('model')` chooses the first attribute that starts with `wire:model`,
+in tag order. Use `.name()` for the requested name, `.directive()` for the
+matched attribute name, and `.value()` for its unformatted value.
+`.modifiers()` returns a list such as `['live', 'debounce']`, and
+`.hasModifier('live')` tests for one item. When there is no match, the
+directive and value are both `false`, the modifier list is empty, and
+echoing the object or calling `.toString()` produces an empty string.
+Echoing the whole directive uses Oxblade's attribute escaping, including
+entity escaping for quotes, unlike Livewire's raw-string presentation.
+Pass the bag explicitly when an included view needs it.
+
 
 Use `lazy` on the tag or `#[oxwire::component(lazy)]` to mount the
 component when it enters the viewport. `lazy="on-load"` and `defer`

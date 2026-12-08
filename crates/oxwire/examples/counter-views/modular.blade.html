@@ -2,7 +2,7 @@
     <button id="increment" wire:click="increment">Increment</button>
     <output id="count">{{ count }}</output>
     <span id="module-result">waiting</span>
-    <!--[if BLOCK]><![endif]-->@if(show)<x-oxwire-dynamic-component is="fixture::late-panel" wire:key="late-fixture" />@endif<!--[if ENDBLOCK]><![endif]--></div>
+    @if(show)<x-oxwire-dynamic-component is="fixture::late-panel" wire:key="late-fixture" />@endif</div>
 
 <script>
     this.$el.querySelector('#module-result').textContent = 'ready-' + this.count;

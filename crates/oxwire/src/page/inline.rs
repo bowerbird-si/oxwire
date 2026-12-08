@@ -2,7 +2,8 @@
 
 use laravel::context::Context;
 use oxblade::engine::{RenderBudget, RenderState};
-use oxblade_laravel::{RenderedView, render_view_with_request};
+use oxblade::extend::StructuralRender;
+use oxblade_laravel::{RenderedView, render_view_marked_with_request_and_values, render_view_with_request};
 
 use super::*;
 use crate::islands::{Binding, Resolved};
@@ -103,7 +104,7 @@ pub(super) struct FrameState {
     children: Children,
     error: Option<laravel::Error>,
     selected: Option<(Arc<Binding>, crate::Island)>,
-    selected_html: Option<Result<Html>>,
+    selected_html: Option<Result<MarkedHtml>>,
 }
 
 impl FrameState {
@@ -156,15 +157,19 @@ pub(super) fn html(rendered: RenderedView) -> Result<Html> {
     }
 }
 
-fn region_budget() -> Result<RenderBudget> {
+pub(super) fn region_budget() -> Result<RenderBudget> {
     crate::runtime::BLADE_BUDGET
         .try_with(RenderBudget::from_shared)
         .map_err(|_| laravel::abort_with(500, "Oxwire Blade render entered without admission"))
 }
 
-fn blade_request() -> Result<RequestContext<'static>> {
+fn blade_request(markers: bool) -> Result<RequestContext<'static>> {
     Ok(RequestContext {
-        budget: Some(region_budget()?.with_render_state(RenderState::with_shared_sections())),
+        budget: Some(
+            region_budget()?
+                .with_render_state(RenderState::with_shared_sections())
+                .with_extension(StructuralRender::new().markers(markers)),
+        ),
         ..Default::default()
     })
 }
@@ -173,7 +178,22 @@ pub(super) fn render_blade(view: &View, request: &RequestContext<'_>) -> Result<
     render_view_with_request(view, request).map_err(blade_failure)
 }
 
-fn blade_failure(error: laravel::Error) -> laravel::Error {
+pub(super) fn request_budget<'r>(request: &'r RequestContext<'_>) -> Result<&'r RenderBudget> {
+    request
+        .budget
+        .as_ref()
+        .ok_or_else(|| laravel::abort_with(500, "Oxwire Blade request requires a budget"))
+}
+
+pub(super) fn render_marked(
+    view: &View,
+    request: &RequestContext<'_>,
+    native: BladeValues<'static>,
+) -> Result<MarkedHtml> {
+    render_view_marked_with_request_and_values(view, request, native).map_err(blade_failure)
+}
+
+pub(super) fn blade_failure(error: laravel::Error) -> laravel::Error {
     for cause in error.chain() {
         let Some(blade) = cause.downcast_ref::<BladeError>() else {
             continue;
@@ -231,16 +251,46 @@ fn region_failure(error: laravel::Error) -> laravel::Error {
 /// }
 /// ```
 pub fn render_hook_view(view: &View) -> Result<Html> {
-    let request = blade_request()?;
+    let request = blade_request(false)?;
     crate::runtime::in_place(|| {
         crate::runtime::sync_lifecycle(|| render_blade(view, &request).and_then(html))
     })
 }
 
-fn render_view(view: &View, request: &RequestContext<'_>, frame: Frame) -> (Result<Html>, Frame) {
+/// Render trusted Blade markup for a marked transport, such as a stream frame.
+///
+/// Like [`render_hook_view`], this spends the current request's Blade budget.
+/// Use [`crate::Stream::append_marked`] or [`crate::Stream::replace_marked`] to
+/// send the carrier without converting it to template text.
+/// ```no_run
+/// # async fn action(cx: &oxwire::Cx) -> oxwire::Result<()> {
+/// let markup = oxwire::render_hook_view_marked(&laravel::view::view("receipt", ()))?;
+/// cx.stream("status").replace_marked(markup).await
+/// # }
+/// ```
+pub fn render_hook_view_marked(view: &View) -> Result<MarkedHtml> {
+    // Check admission before reading the active app's configuration.
+    let budget = region_budget()?;
+    let markers = laravel::config().section::<OxwireConfig>().inject_morph_markers;
+    let request = RequestContext {
+        budget: Some(
+            budget
+                .with_render_state(RenderState::with_shared_sections())
+                .with_extension(StructuralRender::new().markers(markers)),
+        ),
+        ..Default::default()
+    };
+    in_place(|| crate::runtime::sync_lifecycle(|| render_marked(view, &request, BladeValues::new())))
+}
+
+pub(crate) fn finalize_hook_view(markup: MarkedHtml) -> Result<String> {
+    finalize(markup, &region_budget()?)
+}
+
+fn render_view<T>(frame: Frame, render: impl FnOnce() -> Result<T>) -> (Result<T>, Frame) {
     let (rendered, mut frame) = sync_scoped(frame, || {
         check()?;
-        let rendered = render_blade(view, request).and_then(html);
+        let rendered = render();
         check()?;
         rendered
     });
@@ -263,9 +313,10 @@ pub(super) fn page(
             security_request: frame.security_request.take(),
             security_context: None,
         });
-        let request = blade_request()?;
-        let (view, mutator) = match document {
-            Document::View(view, _) => (*view, None),
+        let request = blade_request(runtime.config.inject_morph_markers)?;
+        let blade_budget = request_budget(&request)?;
+        let (view, native, mutator) = match document {
+            Document::View(view, _) => (*view, BladeValues::new(), None),
             Document::Full(options) => {
                 let memo = frame.mount_memo(memo.clone())?;
                 budget.next_mount().ok_or_else(|| protocol(Error::Limit))?;
@@ -278,7 +329,7 @@ pub(super) fn page(
                         props: Props::new(),
                         template_attributes: true,
                         forwarded: BTreeSet::new(),
-                        slots: LayoutSlots::new(),
+                        slots: TagSlots::new(),
                         page: Some(options.load),
                     },
                     &memo,
@@ -288,10 +339,9 @@ pub(super) fn page(
                     &request,
                 )?;
                 let mutator = presentation.response.clone();
-                (
-                    layout_view(&options, &runtime.config, presentation, markup, slots)?,
-                    mutator,
-                )
+                let markup = trim_page_markup(markup, &request)?;
+                let (view, native) = layout_view(&options, &runtime.config, presentation, markup, slots)?;
+                (view, native, mutator)
             }
             #[cfg(feature = "testing")]
             Document::Test(name, props) => {
@@ -306,7 +356,7 @@ pub(super) fn page(
                         props,
                         template_attributes: true,
                         forwarded: BTreeSet::new(),
-                        slots: LayoutSlots::new(),
+                        slots: TagSlots::new(),
                         page: None,
                     },
                     &memo,
@@ -315,12 +365,14 @@ pub(super) fn page(
                     1,
                     &request,
                 )?;
-                return Ok((html, frame, true, None));
+                return Ok((finalize(html, blade_budget)?, frame, true, None));
             }
         };
         frame.dispatch = Some(FrameState::new(state, memo, 1, None));
-        let (rendered, mut frame) = render_view(&view, &request, frame);
-        let html = rendered?.into_string();
+        let (rendered, mut frame) = render_view(frame, || {
+            finalize(render_marked(&view, &request, native)?, blade_budget)
+        });
+        let html = rendered?;
         budget.effects.stage(std::mem::take(&mut frame.captures), None)?;
         Ok((html, frame, budget.count.load(Ordering::Relaxed) != 0, mutator))
     })
@@ -347,9 +399,19 @@ pub(super) fn selected_region(request: &RequestContext<'_>) -> oxblade::error::R
         .flatten()
         .ok_or_else(|| blade_error("selected island entry requires an active selection"))?;
     let selected = oxblade::region::RegionState::new(crate::islands::Selected(island));
-    let rendered = oxblade_laravel::render_region_with_request(&binding.selection, &selected, request)
+    let values = FRAME.with(|frame| {
+        let frame = frame.borrow();
+        native_values(&frame.attributes, &frame.island_markup, request_budget(request)?)
+    });
+    let rendered = values.and_then(|values| {
+        oxblade_laravel::render_region_marked_with_request_and_values(
+            &binding.selection,
+            &selected,
+            request,
+            values,
+        )
         .map_err(region_failure)
-        .and_then(html);
+    });
     FRAME.with(|frame| {
         if let Some(state) = frame.borrow_mut().dispatch.as_mut() {
             state.selected_html = Some(rendered);
@@ -361,11 +423,11 @@ pub(super) fn selected_region(request: &RequestContext<'_>) -> oxblade::error::R
 pub(super) fn tag(
     name: String,
     mut props: Props,
-    slot: String,
+    slots: TagSlots,
     template_attributes: bool,
     forwarded: BTreeSet<String>,
     request: &RequestContext<'_>,
-) -> oxblade::error::Result<String> {
+) -> oxblade::error::Result<MarkedHtml> {
     if crate::runtime::in_lifecycle() {
         return Err(blade_error(
             "Oxwire component tags cannot render inside a lifecycle hook",
@@ -383,7 +445,7 @@ pub(super) fn tag(
                 })
         })
         .flatten();
-    let (state, budget, memo, depth, parent, encoded, slots) = FRAME
+    let (state, budget, memo, depth, parent, encoded) = FRAME
         .try_with(|frame| {
             let mut frame = frame.borrow_mut();
             let budget = frame.budget.clone();
@@ -393,7 +455,6 @@ pub(super) fn tag(
             if frame.capturing_effect {
                 return Err(blade_error("Oxwire effect bodies cannot contain component tags"));
             }
-            let slots = tag_slots(&frame, slot)?;
             let scope = frame.islands.child_scope.clone();
             let state = frame
                 .dispatch
@@ -431,13 +492,13 @@ pub(super) fn tag(
                 state.depth,
                 state.parent.clone(),
                 encoded,
-                slots,
             ))
         })
         .map_err(|_| blade_error("Oxwire tags must render in its web middleware"))??;
     // No FRAME borrow is held across child hooks or nested rendering.
-    let result = (|| -> Result<String> {
+    let result = (|| -> Result<MarkedHtml> {
         check()?;
+        let blade_budget = request_budget(request)?;
         let memo = FRAME.with(|frame| frame.borrow().mount_memo(memo))?;
         budget.next_mount().ok_or_else(|| protocol(Error::Limit))?;
         if depth > state.runtime.config.max_mount_depth {
@@ -461,7 +522,9 @@ pub(super) fn tag(
                 &forwarded,
             )?;
             for (slot, content) in slots {
-                let fragment = slot_fragment(&slot, &child.id, Some(&parent.id), Some(&content));
+                let copy = content.forward_copy(blade_budget).map_err(marked_failure)?;
+                let fragment = slot_fragment(&slot, &child.id, Some(&parent.id), Some(copy), blade_budget)?;
+                let fragment = finalize(fragment, blade_budget)?;
                 budget.charge(fragment.len())?;
                 fragments.push(fragment);
             }
@@ -473,7 +536,7 @@ pub(super) fn tag(
                 .map_err(|_| protocol(Error::Dehydrate))?
                 .insert(child.id.clone(), ChildSeed { props, model });
             (
-                stub(child, &encoded),
+                clean_html(stub(child, &encoded), blade_budget)?,
                 RenderedChild {
                     descriptor: child.clone(),
                     registration: target.map(str::to_owned),
@@ -566,7 +629,7 @@ fn mount(
     depth: usize,
     request: &RequestContext<'_>,
 ) -> Result<(
-    String,
+    MarkedHtml,
     RenderedChild,
     LayoutSlots,
     crate::component::PagePresentation,
@@ -574,6 +637,7 @@ fn mount(
     if depth > state.runtime.config.max_mount_depth {
         return Err(protocol(Error::Limit));
     }
+    let blade_budget = request_budget(request)?;
     let render = state.render(budget.clone());
     let (mut mounted, instance) = wait(render.prepare_mount(item, page, parent, parent_state))?;
     mounted.cx.island_mount = true;
@@ -586,17 +650,21 @@ fn mount(
                 params,
                 request,
             )?;
-            splice_root(
-                &skeleton,
+            let decorated = splice_root(
+                skeleton.html().as_str(),
                 &[(if *defer { "x-init" } else { "x-intersect" }, expression)],
             )
-            .map_err(protocol)?
+            .map_err(protocol)?;
+            insert_root_markup(skeleton, decorated, blade_budget)?
         } else {
-            mounted
-                .cx
-                .replacement_html
-                .take()
-                .unwrap_or_else(|| "<div></div>".into())
+            clean_html(
+                mounted
+                    .cx
+                    .replacement_html
+                    .take()
+                    .unwrap_or_else(|| "<div></div>".into()),
+                blade_budget,
+            )?
         };
         (
             ComponentView {
@@ -617,14 +685,15 @@ fn mount(
             prepared,
             &mut mounted.cx,
             &mut mounted.memo,
+            &mounted.slots,
             Kids::new(),
             depth + 1,
             request,
             None,
         )?
     };
-    budget.charge(view.html.len())?;
-    wait(render.finish_mount(mounted, view, children))
+    budget.charge(view.html.html().as_str().len())?;
+    wait(render.finish_mount(mounted, view, children, blade_budget))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -635,6 +704,7 @@ fn component_view(
     prepared: PreparedView,
     cx: &mut Cx,
     memo: &mut Memo,
+    slots: &TagSlots,
     retained: Kids,
     depth: usize,
     request: &RequestContext<'_>,
@@ -646,9 +716,12 @@ fn component_view(
         fields,
         instance,
     } = prepared;
+    let blade_budget = request_budget(request)?;
     let inputs = wait(async {
         cx.computed_state.prefetch().await;
         Ok(ViewInputs {
+            slots,
+            blade_budget,
             selection,
             data,
             values: Render::render_values(instance, cx, memo, fields)?,
@@ -668,7 +741,8 @@ fn component_view(
         resolved,
         |view, mut frame, memo| {
             frame.dispatch = Some(FrameState::new(state.clone(), memo, depth, Some(parent)));
-            let (result, mut frame) = render_view(view, request, frame);
+            let native = native_values(&frame.attributes, &frame.island_markup, blade_budget);
+            let (result, mut frame) = render_view(frame, || render_marked(view, request, native?));
             if let Some(mut state) = frame.dispatch.take() {
                 if let Some(parent) = state.parent {
                     for (key, child) in &parent.retained {
@@ -821,7 +895,9 @@ impl Render<'_> {
                         Frame::new(self.budget.clone(), memo.origin.clone(), String::new(), false);
                     frame.inline = binding.source.clone();
                     frame.attributes = component_attributes(memo);
-                    frame.island_markup = component_markup(memo, &frame.attributes)?;
+                    let request = blade_request(self.runtime.config.inject_morph_markers)?;
+                    let blade_budget = request_budget(&request)?;
+                    frame.island_markup = component_markup(memo, &TagSlots::new(), blade_budget)?;
                     frame.computed = Some(Self::render_values(instance, cx, memo, fields)?);
                     frame.binding = Some(directives::BindingPolicy::new(registration, cx));
                     self.park_island_cx(&mut frame, cx, memo, registration);
@@ -837,9 +913,9 @@ impl Render<'_> {
                     // Livewire renders each selected occurrence as a separate Blade view.
                     // Share sections with its nested views, not with other occurrences or
                     // the component root. The admitted budget still spans all renders.
-                    let request = blade_request()?;
-                    let (bridge, mut frame) =
-                        render_view(&laravel::view::view(FACTS_VIEW, ()), &request, frame);
+                    let (bridge, mut frame) = render_view(frame, || {
+                        render_marked(&laravel::view::view(FACTS_VIEW, ()), &request, BladeValues::new())
+                    });
                     frame.restore_island_cx(cx)?;
                     let _ = bridge?;
                     let rendered = frame
@@ -853,7 +929,7 @@ impl Render<'_> {
                     if let Some(error) = values.error.take() {
                         return Err(error);
                     }
-                    let rendered = rendered?.into_string();
+                    let rendered = finalize(rendered?, blade_budget)?;
                     frame
                         .islands
                         .finish(memo, self.runtime.keys()?, &self.runtime.islands, Some(resolved))
@@ -902,13 +978,15 @@ impl Render<'_> {
         instance: Box<dyn Instance>,
         cx: &mut Cx,
         memo: &mut Memo,
+        slots: &TagSlots,
         mut retained: Kids,
         send_listeners: bool,
         resolved: &mut Resolved,
         morphs: impl IntoIterator<Item = crate::Island>,
     ) -> Result<(Option<String>, Hints, Box<dyn Instance>)> {
         in_place(|| {
-            let request = blade_request()?;
+            let request = blade_request(self.runtime.config.inject_morph_markers)?;
+            let blade_budget = request_budget(&request)?;
             let state = self.request_state(runtime);
             cx.island_mount = send_listeners;
             let replaced = cx.skip_render && cx.replacement_html.is_some();
@@ -937,13 +1015,14 @@ impl Render<'_> {
                     prepared,
                     cx,
                     memo,
+                    slots,
                     retained.clone(),
                     1,
                     &request,
                     Some(resolved),
                 )?;
-                self.budget.charge(view.html.len())?;
-                let result = wait(self.finish_updated_view(view, cx, memo, children))?;
+                self.budget.charge(view.html.html().as_str().len())?;
+                let result = wait(self.finish_updated_view(view, cx, memo, children, blade_budget))?;
                 retained.retain(|key, child| memo.kids.get(key) == Some(child));
                 result
             };

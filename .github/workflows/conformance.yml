@@ -54,6 +54,10 @@ jobs:
       - run: node conformance/driver/surface.mjs --check
       - run: composer install --working-dir=conformance/php --no-interaction --no-progress --prefer-dist
       - run: php conformance/php/island-render-hooks-oracle.php
+      - name: Check native morph marker and wire directive bytes
+        run: |
+          php conformance/php/morph-markers-oracle.php > "$RUNNER_TEMP/oxwire-wp66.json"
+          cmp conformance/native/morph-markers/wp66.json "$RUNNER_TEMP/oxwire-wp66.json"
       - name: Record and compare native developer tooling
         run: |
           php conformance/php/devtools-oracle.php > "$RUNNER_TEMP/oxwire-devtools.json"

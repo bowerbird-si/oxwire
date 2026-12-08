@@ -25,6 +25,13 @@ driver. Use a server-side session driver if the action must save session
 data. Check that your proxy does not buffer the stream. Use
 [`cx.stream_island`](islands.md#target-an-island) to stream an island.
 
+
+To stream a Blade template with structural morph markers, render it with
+`oxwire::render_hook_view_marked(&view)`. Pass the result to
+`append_marked` or `replace_marked` on the stream. The render and the
+frame both draw from the current request allowance. Use
+`render_hook_view` when you need ordinary marker-free HTML.
+
 ## Errors and limits
 
 An error before the first frame uses the ordinary update error response.

@@ -14,7 +14,7 @@ path = "main.rs"
 [dependencies]
 axum = "0.8"
 laravel = { package = "laravel-rust", version = "0.2", default-features = false, features = ["database-sqlite"] }
-oxblade-laravel = "0.3.5"
+oxblade-laravel = { version = "=0.3.6", git = "https://github.com/bowerbird-si/oxblade", rev = "83243033c2afa5deb626cf6f7f8a90d512851c0b" } # switch to crates.io 0.3.7
 oxwire = { version = "0.1", path = "../../crates/oxwire", features = ["database-sqlite"] }
 serde.workspace = true
 tempfile = "3"

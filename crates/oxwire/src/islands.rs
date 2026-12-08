@@ -847,7 +847,7 @@ fn inline(region: &mut Region<'_, '_>) -> BladeResult<()> {
         let body = body(region, false, options.data.clone())?;
         // Selected rendering enters only the body. The caller wraps it with
         // the authenticated mount's name and wire token.
-        return region.out().raw(body.html().as_str());
+        return body.write(region);
     }
     let Some((site, mounting)) = crate::page::take_island_site()? else {
         return Ok(());
@@ -927,9 +927,18 @@ fn inline(region: &mut Region<'_, '_>) -> BladeResult<()> {
         } else {
             "wire:init"
         };
-        let html = inject_trigger(body.html().as_str(), attribute);
+        let budget = blade_budget(region)?;
+        let body = match body {
+            IslandBody::Marked(body) => body,
+            IslandBody::Clean(body) => {
+                let mut writer = oxblade::extend::MarkedResponse::new(budget);
+                writer.write_html(body.html())?;
+                writer.into_marked_html()
+            }
+        };
+        let body = inject_trigger(body, attribute, budget)?;
         write_marker(region, "", name, &token, "morph")?;
-        region.out().raw(&html)?;
+        region.out().write_marked(body)?;
         write_marker(region, "END", name, &token, "morph")
     } else {
         fragment(region, name, &token, "morph", Some(body))
@@ -940,7 +949,7 @@ fn body(
     region: &mut Region<'_, '_>,
     placeholder: bool,
     data: crate::component::Props,
-) -> BladeResult<oxblade::region::RenderedBody> {
+) -> BladeResult<IslandBody> {
     let mut invocation = crate::component::Props::new();
     if !data.is_empty() {
         invocation.insert("__runtimeWith".into(), Value::Object(data));
@@ -948,8 +957,13 @@ fn body(
     if placeholder {
         invocation.insert("__placeholder".into(), json!(""));
     }
-    let scope = crate::page::island_scope(invocation)?;
-    region.render_body(scope, |cx| {
+    let budget = blade_budget(region)?;
+    let marked = region
+        .request()
+        .extension::<oxblade::extend::StructuralRender>()
+        .is_some_and(oxblade::extend::StructuralRender::__adapter_writes_markers);
+    let scope = crate::page::island_scope(invocation, budget)?;
+    let prologue = |cx: &mut oxblade::region::RegionPrologue<'_, '_>| {
         let (_, bindings) = arguments(cx.eval_opener()?.args())?;
         cx.overlay(bindings)?;
         if let Some(runtime @ (BladeValue::Map(_) | BladeValue::Json(Value::Object(_)))) =
@@ -969,7 +983,26 @@ fn body(
             .transpose()?;
         cx.set_body_state(RegionState::new(placeholder));
         Ok(())
-    })
+    };
+    if marked {
+        region.render_body_marked(scope, prologue).map(IslandBody::Marked)
+    } else {
+        region.render_body(scope, prologue).map(IslandBody::Clean)
+    }
+}
+
+enum IslandBody {
+    Clean(oxblade::region::RenderedBody),
+    Marked(oxblade::MarkedHtml),
+}
+
+impl IslandBody {
+    fn write(self, region: &mut Region<'_, '_>) -> BladeResult<()> {
+        match self {
+            Self::Clean(body) => region.out().write_body(body),
+            Self::Marked(body) => region.out().write_marked(body),
+        }
+    }
 }
 
 pub(super) fn wrapped(name: &str, token: &str, mode: IslandMode, html: &str) -> String {
@@ -985,11 +1018,11 @@ fn fragment(
     name: &str,
     token: &str,
     mode: &str,
-    body: Option<oxblade::region::RenderedBody>,
+    body: Option<IslandBody>,
 ) -> BladeResult<()> {
     write_marker(region, "", name, token, mode)?;
     if let Some(body) = body {
-        region.out().write_body(body)?;
+        body.write(region)?;
     }
     write_marker(region, "END", name, token, mode)
 }
@@ -1008,7 +1041,21 @@ fn marker(end: &str, name: &str, token: &str, mode: &str) -> String {
     format!("<!--[if {end}FRAGMENT:type=island|name={name}|token={token}|mode={mode}]><![endif]-->")
 }
 
-fn inject_trigger(html: &str, attribute: &str) -> String {
+fn blade_budget<'a>(region: &'a Region<'_, '_>) -> BladeResult<&'a oxblade::engine::RenderBudget> {
+    region
+        .request()
+        .budget
+        .as_ref()
+        .ok_or_else(|| blade_error("missing island render budget"))
+}
+
+fn inject_trigger(
+    body: oxblade::MarkedHtml,
+    attribute: &str,
+    budget: &oxblade::engine::RenderBudget,
+) -> BladeResult<oxblade::MarkedHtml> {
+    use oxblade::{extend::MarkedResponse, shape::Html};
+    let html = body.html().as_str();
     let attr = format!(" {attribute}=\"__lazyLoadIsland\"");
     let bytes = html.as_bytes();
     for (at, _) in html.match_indices('<') {
@@ -1026,10 +1073,14 @@ fn inject_trigger(html: &str, attribute: &str) -> String {
             .is_some_and(|b| b.is_ascii_whitespace() || *b == b'>')
             || bytes.get(end..end + 2) == Some(b"/>")
         {
-            return format!("{}{attr}{}", &html[..end], &html[end..]);
+            return body.with_html_inserted(end, &Html::new(attr), budget);
         }
     }
-    format!("<span{attr}>{html}</span>")
+    let mut wrapped = MarkedResponse::new(budget);
+    wrapped.write_html(&Html::new(format!("<span{attr}>")))?;
+    wrapped.write_marked(body)?;
+    wrapped.write_html(&Html::new("</span>"))?;
+    Ok(wrapped.into_marked_html())
 }
 
 fn valid_name(name: &str) -> bool {

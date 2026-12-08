@@ -26,6 +26,7 @@ The dotted names below describe fields, not environment variable names.
 | `oxwire.bind` | `BindMode::Off` | Snapshot binding mode (`off`, `session`, or `strict`). |
 | `oxwire.csp` | `false` | Use Livewire's CSP bundle. |
 | `oxwire.inject_assets` | `true` | Inject styles and scripts into qualifying HTML documents. |
+| `oxwire.inject_morph_markers` | `true` | Emit Livewire structural comments around Blade branches and loops in component responses. Slot and island protocol comments remain enabled when this option is off. |
 | `oxwire.show_progress_bar` | `true` | Show the navigation progress bar. |
 | `oxwire.progress_bar_color` | `"#2299dd"` | Navigation progress bar color. |
 | `oxwire.render_on_redirect` | `false` | Render before returning a redirect effect. |

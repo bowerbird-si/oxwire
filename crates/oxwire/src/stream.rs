@@ -255,6 +255,32 @@ impl Stream<'_> {
         self.send(markup.as_str(), "replace").await
     }
 
+    /// Append a Blade carrier, preserving structural sites in the stream frame.
+    ///
+    /// ```no_run
+    /// # async fn action(cx: &oxwire::Cx) -> oxwire::Result<()> {
+    /// let markup = oxwire::render_hook_view_marked(&laravel::view::view("receipt", ()))?;
+    /// cx.stream("status").append_marked(markup).await
+    /// # }
+    /// ```
+    pub async fn append_marked(self, markup: oxblade::MarkedHtml) -> Result<()> {
+        self.send(&crate::page::finalize_hook_view(markup)?, "default")
+            .await
+    }
+
+    /// Replace the target with a Blade carrier, preserving structural sites.
+    ///
+    /// ```no_run
+    /// # async fn action(cx: &oxwire::Cx) -> oxwire::Result<()> {
+    /// let markup = oxwire::render_hook_view_marked(&laravel::view::view("receipt", ()))?;
+    /// cx.stream("status").replace_marked(markup).await
+    /// # }
+    /// ```
+    pub async fn replace_marked(self, markup: oxblade::MarkedHtml) -> Result<()> {
+        self.send(&crate::page::finalize_hook_view(markup)?, "replace")
+            .await
+    }
+
     async fn send(self, content: &str, mode: &str) -> Result<()> {
         let writer = self
             .writer

@@ -18,11 +18,17 @@ use laravel::{
     session::Session,
     view::{Html, View},
 };
-use oxblade::engine::RequestContext;
+use oxblade::{
+    MarkedHtml,
+    engine::{RenderBudget, RequestContext},
+    extend::{MarkedResponse, StructuralInstrumentation},
+    shape::Html as BladeHtml,
+    value::ValueMap as BladeValues,
+};
 use oxblade::{
     attributes::{AttributeBag, AttributeValue},
     error::{Error as BladeError, ErrorKind},
-    extend::{DirectiveArgs, DirectiveContext, PrefixComponentRender},
+    extend::{DirectiveArgs, DirectiveContext, PrefixComponentOptions, PrefixComponentRender},
     value::Value as BladeValue,
 };
 use oxblade_laravel::BladeExtensions;
@@ -30,7 +36,9 @@ use oxblade_laravel::BladeExtensions;
 mod directives;
 mod injection;
 mod inline;
-pub use inline::render_hook_view;
+mod wire_attribute;
+pub(crate) use inline::finalize_hook_view;
+pub use inline::{render_hook_view, render_hook_view_marked};
 
 use rand::distr::{Alphanumeric, SampleString as _};
 use serde_json::{Value, json};
@@ -336,7 +344,8 @@ struct FullPage {
     load: PageLoad,
 }
 
-type LayoutSlots = BTreeMap<String, String>;
+type LayoutSlots = BTreeMap<String, MarkedHtml>;
+type TagSlots = Vec<(String, MarkedHtml)>;
 
 const INVALID_DIRECTIVE_PROPS: &str = "Oxwire directive props must be an object";
 const NO_UPDATE_URL: &str = "Missing, invalid or shadowed Oxwire update URL";
@@ -756,14 +765,12 @@ struct Mount {
     props: Props,
     template_attributes: bool,
     forwarded: BTreeSet<String>,
-    slots: LayoutSlots,
+    slots: TagSlots,
     page: Option<PageLoad>,
 }
 
 struct Frame {
     budget: Arc<Budget>,
-    named_slots: LayoutSlots,
-    next_slot: usize,
     styles: bool,
     scripts: bool,
     origin: String,
@@ -799,8 +806,6 @@ impl Frame {
     fn new(budget: Arc<Budget>, origin: String, token: String, page: bool) -> Self {
         Self {
             budget,
-            named_slots: LayoutSlots::new(),
-            next_slot: 0,
             styles: false,
             scripts: false,
             origin,
@@ -926,7 +931,10 @@ pub(super) fn with_islands<T>(
         .map_err(|_| blade_error("missing @island component context"))
 }
 
-pub(super) fn island_scope<'a>(invocation: Props) -> oxblade::error::Result<oxblade::value::ValueMap<'a>> {
+pub(super) fn island_scope<'a>(
+    invocation: Props,
+    budget: &RenderBudget,
+) -> oxblade::error::Result<oxblade::value::ValueMap<'a>> {
     let (mut values, mut cx, defaults) = FRAME
         .try_with(|frame| {
             let mut frame = frame.borrow_mut();
@@ -979,12 +987,10 @@ pub(super) fn island_scope<'a>(invocation: Props) -> oxblade::error::Result<oxbl
                 .into_iter()
                 .map(|(key, value)| (key, BladeValue::html(value.into_string()))),
         );
-        scope.extend(
-            frame
-                .island_markup
-                .iter()
-                .map(|(key, value)| (key.clone(), BladeValue::html(value.clone()))),
-        );
+        scope.insert("attributes".into(), BladeValue::object(frame.attributes.clone()));
+        for (name, html) in &frame.island_markup {
+            scope.insert(name.clone(), BladeValue::marked_html(html.forward_copy(budget)?));
+        }
         scope.insert("this".into(), BladeValue::object(CurrentComponent));
         scope.insert("__livewire".into(), BladeValue::object(CurrentComponent));
         Ok(scope)
@@ -1003,35 +1009,41 @@ fn tag_name(name: &str, props: &mut Props) -> oxblade::error::Result<String> {
     crate::finder::normalize(&name).ok_or_else(|| blade_error("invalid Oxwire component name"))
 }
 
-fn tag_slots(frame: &Frame, mut slot: String) -> oxblade::error::Result<LayoutSlots> {
-    let mut slots = LayoutSlots::new();
-    for (marker_and_name, content) in &frame.named_slots {
-        let (marker, name) = marker_and_name
-            .split_once(' ')
-            .ok_or_else(|| blade_error("invalid Oxwire slot marker"))?;
-        if !slot.contains(marker) {
+fn tag_slots(
+    slots: oxblade::render::components::Slots<'_, '_>,
+    paired: bool,
+) -> oxblade::error::Result<TagSlots> {
+    let mut captured = Vec::new();
+    for name in slots.names().filter(|name| *name != "slot").chain(["slot"]) {
+        let Some(content) = slots.marked(name)? else {
             continue;
+        };
+        let name = if name == "slot" {
+            if !paired && content.html().as_str().is_empty() {
+                continue;
+            }
+            "default"
+        } else if name == "default" {
+            return Err(blade_error("Oxwire named slots cannot use the default name"));
+        } else {
+            name
+        };
+        if !valid_slot_name(name) {
+            return Err(blade_error("Oxwire named slots require a valid name"));
         }
-        if slot.match_indices(marker).count() != 1 || slots.insert(name.to_owned(), content.clone()).is_some()
-        {
-            return Err(blade_error("duplicate Oxwire slot"));
-        }
-        slot = slot.replace(marker, "");
+        captured.push((name.to_owned(), content));
     }
-    if !slot.trim().is_empty() {
-        slots.insert("default".into(), slot);
-    }
-    Ok(slots)
+    Ok(captured)
 }
 
 fn render_tag(
     name: &str,
     mut props: Props,
-    slot: String,
+    slots: TagSlots,
     template_attributes: bool,
     forwarded: BTreeSet<String>,
     request: &RequestContext<'_>,
-) -> oxblade::error::Result<String> {
+) -> oxblade::error::Result<MarkedHtml> {
     let valid = |prop: &String| {
         valid_mount_prop_name(prop) && (name != "dynamic-component" || !prop.eq_ignore_ascii_case("is"))
     };
@@ -1039,7 +1051,7 @@ fn render_tag(
         return Err(inline::reject_attribute_name());
     }
     let name = tag_name(name, &mut props)?;
-    inline::tag(name, props, slot, template_attributes, forwarded, request)
+    inline::tag(name, props, slots, template_attributes, forwarded, request)
 }
 
 // Oxblade merges named and forwarded attributes before calling us. Carry an
@@ -1062,10 +1074,23 @@ fn mark_template_attributes(source: &str, table: &oxblade::lexer::DirectiveTable
         let TokenKind::Tag(tag) = &mut token.kind else {
             continue;
         };
+        if tag.name == "oxwire-slot" {
+            let at = token.span.start as usize + if tag.closing { 2 } else { 1 };
+            let Some(original) = source[at..]
+                .strip_prefix("x-oxwire-slot")
+                .map(|_| "x-oxwire-slot")
+                .or_else(|| source[at..].strip_prefix("oxwire:slot").map(|_| "oxwire:slot"))
+            else {
+                continue;
+            };
+            marked.replace_range(at..at + original.len(), "x-slot");
+            continue;
+        }
         if tag.closing || !tag.name.starts_with("oxwire-") {
             continue;
         }
         let offset = tag.attributes.start as usize;
+        let paired = !tag.self_closing;
         // Parse just this opener with the same attribute grammar as Oxblade.
         tag.self_closing = true;
         let parsed = oxblade::parser::parse_tokens(file, source, &[token], Vec::new());
@@ -1097,7 +1122,7 @@ fn mark_template_attributes(source: &str, table: &oxblade::lexer::DirectiveTable
         let count = spreads.len();
         marked.insert_str(
             offset,
-            &format!(r#" :{TEMPLATE_ATTRIBUTE_MARKER}="oxwireTemplateAttributeProof({count})" "#),
+            &format!(r#" :{TEMPLATE_ATTRIBUTE_MARKER}="oxwireTemplateAttributeProof({count}, {paired})" "#),
         );
     }
     marked
@@ -1139,21 +1164,24 @@ fn forwarded_attributes<'a>(args: &[BladeValue<'a>]) -> oxblade::error::Result<B
     .ok_or_else(|| blade_error("Oxwire spread requires an attribute bag"))?
 }
 
-fn template_attribute_proof(props: &mut Props) -> oxblade::error::Result<(bool, BTreeSet<String>)> {
+fn template_attribute_proof(props: &mut Props) -> oxblade::error::Result<(bool, bool, BTreeSet<String>)> {
     let Some(proof) = props.shift_remove(TEMPLATE_ATTRIBUTE_MARKER) else {
-        return Ok((false, BTreeSet::new()));
+        return Ok((false, false, BTreeSet::new()));
     };
     FRAME
         .try_with(|frame| {
             let frame = frame.borrow();
             let nonce = frame.budget.nonce.as_str();
             let invalid = || blade_error("invalid Oxwire mount attribute provenance");
-            let count = proof
+            let (count, paired) = proof
                 .as_str()
                 .and_then(|proof| proof.split_once(':'))
                 .filter(|(token, _)| *token == nonce)
-                .and_then(|(_, count)| count.parse::<usize>().ok())
-                .filter(|count| *count <= props.len())
+                .and_then(|(_, fields)| fields.split_once(':'))
+                .and_then(|(count, paired)| {
+                    Some((count.parse::<usize>().ok()?, paired.parse::<bool>().ok()?))
+                })
+                .filter(|(count, _)| *count <= props.len())
                 .ok_or_else(invalid)?;
             let mut forwarded = BTreeSet::new();
             for index in 0..count {
@@ -1172,7 +1200,7 @@ fn template_attribute_proof(props: &mut Props) -> oxblade::error::Result<(bool, 
                         .map(str::to_owned),
                 );
             }
-            Ok((true, forwarded))
+            Ok((true, paired, forwarded))
         })
         .map_err(|_| blade_error("Oxwire tags require its web middleware"))?
 }
@@ -1285,12 +1313,17 @@ pub(crate) fn extensions(builder: BladeExtensions, config: &laravel::config::Con
         .unwrap_or_else(|error| panic!("Oxwire Blade registration failed: {error}"))
 }
 
+fn morph_instrumentation() -> StructuralInstrumentation {
+    StructuralInstrumentation::new(oxblade::region::Registration::new("oxwire.morph", "1"))
+        .markers("<!--[if BLOCK]><![endif]-->", "<!--[if ENDBLOCK]><![endif]-->")
+}
+
 fn try_extensions(
     mut builder: BladeExtensions,
     config: &laravel::config::Config,
 ) -> oxblade::error::Result<BladeExtensions> {
-    // The Laravel adapter passes JSON and HTML layers only. Introduce a
-    // real object binding inside Oxblade while this render's frame is active.
+    // CurrentComponent is a request-local receiver rather than owned
+    // view data. Bind it through Oxblade's service layer in the active frame.
     builder = builder.prepare_source(|source| {
         FRAME
             .try_with(|frame| {
@@ -1308,6 +1341,9 @@ fn try_extensions(
             })
             .unwrap_or_else(|_| source.to_owned())
     });
+    builder = builder
+        .structural_instrumentation(morph_instrumentation())?
+        .attribute_bag_method(wire_attribute::registration())?;
     builder = directives::register(builder)?;
     builder = crate::islands::register(builder)?.directive_fn("oxwireSelectedRegion", |_, _, cx| {
         inline::selected_region(cx.request())
@@ -1425,79 +1461,75 @@ fn try_extensions(
         .helper(
             "oxwireTemplateAttributeProof",
             Arc::new(|args| {
-                let [BladeValue::Int(count)] = args else {
+                let [BladeValue::Int(count), BladeValue::Bool(paired)] = args else {
                     return Err(blade_error("invalid Oxwire mount attribute provenance"));
                 };
                 FRAME
-                    .try_with(|frame| BladeValue::string(format!("{}:{count}", frame.borrow().budget.nonce)))
+                    .try_with(|frame| {
+                        BladeValue::string(format!("{}:{count}:{paired}", frame.borrow().budget.nonce))
+                    })
                     .map_err(|_| blade_error("Oxwire tags require its web middleware"))
             }),
         )
         .helper("oxwireForwardedAttributes", Arc::new(forwarded_attributes))
         .tag_namespace("oxwire", "oxwire")?
-        .component_prefix("oxwire", |_, name, context, output| {
-            if name == "layout-slot" {
-                let name = context
+        .component_prefix_with_options(
+            "oxwire",
+            PrefixComponentOptions::new()
+                .preserve_slots(true)
+                .preserve_closing_newline(true),
+            |_, name, context, output| {
+                if name == "layout-slot" {
+                    let name = context
+                        .attributes()
+                        .all()
+                        .get("name")
+                        .map(attribute)
+                        .and_then(|value| value.as_str().map(str::to_owned))
+                        .filter(|name| !name.is_empty())
+                        .ok_or_else(|| blade_error("Oxwire layout slots require a name"))?;
+                    let content = context.slots().marked("slot")?;
+                    FRAME
+                        .try_with(|frame| {
+                            if let (Some(slots), Some(content)) =
+                                (&mut frame.borrow_mut().layout_slots, content)
+                            {
+                                slots.insert(name, content);
+                            }
+                        })
+                        .map_err(|_| blade_error("Oxwire layout slots require a component view"))?;
+                    return Ok(PrefixComponentRender::Direct);
+                }
+                let mut props: Props = context
                     .attributes()
                     .all()
-                    .get("name")
-                    .map(attribute)
-                    .and_then(|value| value.as_str().map(str::to_owned))
-                    .filter(|name| !name.is_empty())
-                    .ok_or_else(|| blade_error("Oxwire layout slots require a name"))?;
-                FRAME
-                    .try_with(|frame| {
-                        if let Some(slots) = &mut frame.borrow_mut().layout_slots {
-                            slots.insert(name, context.slots().text("slot"));
-                        }
-                    })
-                    .map_err(|_| blade_error("Oxwire layout slots require a component view"))?;
-                return Ok(PrefixComponentRender::Direct);
-            }
-            if name == "slot" {
-                let name = context
-                    .attributes()
-                    .all()
-                    .get("name")
-                    .map(attribute)
-                    .and_then(|value| value.as_str().map(str::to_owned))
-                    .filter(|value| valid_slot_name(value) && value != "default")
-                    .ok_or_else(|| blade_error("Oxwire named slots require a valid name"))?;
-                let marker = FRAME
-                    .try_with(|frame| {
-                        let mut frame = frame.borrow_mut();
-                        let marker = format!("<!--oxwire-slot:{}:{}-->", frame.budget.nonce, frame.next_slot);
-                        frame.next_slot += 1;
-                        frame
-                            .named_slots
-                            .insert(format!("{marker} {name}"), context.slots().text("slot"));
-                        marker
-                    })
-                    .map_err(|_| blade_error("Oxwire slots require a component view"))?;
-                output.raw(&marker)?;
-                return Ok(PrefixComponentRender::Direct);
-            }
-            let mut props: Props = context
-                .attributes()
-                .all()
-                .iter()
-                .map(|(name, value)| (name.clone(), attribute(value)))
-                .collect();
-            if context.plain_text() {
-                return Err(blade_error("Oxwire mounts require HTML views"));
-            }
-            let (template_attributes, forwarded) = template_attribute_proof(&mut props)?;
-            let html = render_tag(
-                name,
-                props,
-                context.slots().text("slot"),
-                template_attributes,
-                forwarded,
-                context.request(),
-            )?;
-            oxblade_laravel::RenderedView::Html(Html::raw(html)).write_to(output)?;
-            Ok(PrefixComponentRender::Direct)
-        })
+                    .iter()
+                    .map(|(name, value)| (name.clone(), attribute(value)))
+                    .collect();
+                if context.plain_text() {
+                    return Err(blade_error("Oxwire mounts require HTML views"));
+                }
+                let (template_attributes, paired, forwarded) = template_attribute_proof(&mut props)?;
+                // Paired Livewire mounts own a default slot even when it contains
+                // only structural sites and no clean HTML. Self-closing tags
+                // still have no default slot in the protocol.
+                let paired = paired
+                    && context
+                        .request()
+                        .extension::<oxblade::extend::StructuralRender>()
+                        .is_some_and(oxblade::extend::StructuralRender::__adapter_writes_markers);
+                let html = render_tag(
+                    name,
+                    props,
+                    tag_slots(context.slots(), paired)?,
+                    template_attributes,
+                    forwarded,
+                    context.request(),
+                )?;
+                output.write_marked(html)?;
+                Ok(PrefixComponentRender::Direct)
+            },
+        )
         .directive_fn("oxwire", |args, output, context| {
             let name = args.string(0)?;
             let props = match args.values().get(1) {
@@ -1507,10 +1539,10 @@ fn try_extensions(
                     _ => return Err(blade_error(INVALID_DIRECTIVE_PROPS)),
                 },
             };
-            output.raw(&render_tag(
+            output.write_marked(render_tag(
                 name,
                 props,
-                String::new(),
+                TagSlots::new(),
                 false,
                 BTreeSet::new(),
                 context.request(),
@@ -1582,10 +1614,18 @@ fn capture(
         frame.capturing_effect = true;
         Ok(())
     }).map_err(|_| blade_error("Oxwire effects must render in its web middleware"))??;
-    let html = body.render();
+    let html = body.render_marked();
     FRAME.with(|frame| frame.borrow_mut().capturing_effect = false);
     let html = html?;
-    let html = html.as_str();
+    // The effect is a separate transport, not template input. Finalize it with
+    // the same Blade budget and also charge the emitted bytes to Oxwire.
+    let budget = context
+        .request()
+        .budget
+        .as_ref()
+        .ok_or_else(|| blade_error("Oxwire Blade request requires a budget"))?;
+    let html = String::from_utf8(finalize_bytes(html, budget)?)
+        .map_err(|_| blade_error("Oxwire effect body is not UTF-8"))?;
     FRAME
         .try_with(|frame| {
             let mut frame = frame.borrow_mut();
@@ -1601,7 +1641,7 @@ fn capture(
             // stays the same across instances so assets can be shared.
             let key = key.map_or_else(|| context.site().key().to_owned(), Capture::explicit_key);
             if matches!(kind, Kind::Script) || frame.budget.effects.claim_asset(&key)? {
-                frame.captures.push(Capture::new(kind, key, html));
+                frame.captures.push(Capture::new(kind, key, &html));
             }
             Ok(())
         })
@@ -1851,6 +1891,7 @@ impl Render<'_> {
                 memo,
                 cx,
                 placeholder,
+                slots: item.slots,
                 key: item.key,
             },
             instance,
@@ -1862,8 +1903,9 @@ impl Render<'_> {
         mounted: Mounted,
         mut view: ComponentView,
         mut children: inline::Children,
+        blade_budget: &RenderBudget,
     ) -> Result<(
-        String,
+        MarkedHtml,
         inline::RenderedChild,
         LayoutSlots,
         crate::component::PagePresentation,
@@ -1874,15 +1916,18 @@ impl Render<'_> {
             mut cx,
             key,
             placeholder,
-            ..
+            slots,
         } = mounted;
         let lazy = placeholder.is_some();
-        let html = &view.html;
+        let html = view.html.html().as_str();
         self.budget
             .effects
             .component(view.captures, &mut memo, &mut cx.effects)?;
         children.replace_kids(&mut memo);
         finish_slots(&mut memo, &mut cx, children.fragments);
+        if cx.skip_render {
+            persist_slots(&mut memo, slots, blade_budget)?;
+        }
         let tag = root_tag(html).map_err(protocol)?.to_owned();
         let mut html = update_html(html, &memo.id, &memo.name).map_err(protocol)?;
         if view.ran_view {
@@ -1907,7 +1952,8 @@ impl Render<'_> {
             .sign(&memo, &children.hints, &data)
             .map_err(protocol)?;
         let markup = wrap_mount(&html, &snapshot, &memo, cx.effects(), key.as_deref())?;
-        self.budget.charge(markup.len())?;
+        let markup = insert_root_markup(view.html, markup, blade_budget)?;
+        self.budget.charge(markup.html().as_str().len())?;
         #[cfg(feature = "testing")]
         if memo.parent.is_none()
             && let Some(probe) = self.request.extensions.get::<crate::test::Probe>()
@@ -1939,15 +1985,17 @@ impl Render<'_> {
         cx: &mut Cx,
         memo: &mut Memo,
         mut children: inline::Children,
+        blade_budget: &RenderBudget,
     ) -> Result<(Option<String>, Hints, Box<dyn Instance>)> {
         self.budget
             .effects
             .component(view.captures, memo, &mut cx.effects)?;
         children.replace_kids(memo);
         finish_slots(memo, cx, children.fragments);
-        let html = update_html(&view.html, &memo.id, &memo.name).map_err(protocol)?;
+        let html = update_html(view.html.html().as_str(), &memo.id, &memo.name).map_err(protocol)?;
         view.instance.hook(Lifecycle::Rendered(&html), cx).await?;
         let html = generated_attributes(html, memo)?;
+        let html = finalize(insert_root_markup(view.html, html, blade_budget)?, blade_budget)?;
         self.budget.charge(html.len())?;
         Ok((Some(html), children.hints, view.instance))
     }
@@ -2011,10 +2059,11 @@ impl Render<'_> {
         memo: &Memo,
         params: &Props,
         request: &RequestContext<'_>,
-    ) -> Result<String> {
+    ) -> Result<MarkedHtml> {
+        let budget = inline::request_budget(request)?;
         let explicit = (registration.placeholder)();
         if (registration.has_placeholder)() || explicit != "<div></div>" {
-            return Ok(explicit.to_owned());
+            return clean_html(explicit, budget);
         }
 
         let mut frame = Frame::new(self.budget.clone(), memo.origin.clone(), String::new(), false);
@@ -2031,16 +2080,18 @@ impl Render<'_> {
         } else if let Some(name) = &self.runtime.config.component_placeholder {
             laravel::view::view(name.clone(), ())
         } else {
-            return Ok(explicit.to_owned());
+            return clean_html(explicit, budget);
         };
-        let (rendered, frame) = sync_scoped(frame, || inline::render_blade(&view, request));
+        let attributes = component_attributes(memo);
+        let native = native_values(&attributes, &LayoutSlots::new(), budget)?;
+        let (rendered, frame) = sync_scoped(frame, || inline::render_marked(&view, request, native));
         if !frame.captures.is_empty() {
             return Err(laravel::abort_with(
                 500,
                 "Oxwire placeholders cannot mount components or capture effects",
             ));
         }
-        Ok(inline::html(rendered?)?.into_string())
+        rendered
     }
 
     async fn prepare_component_view(mut instance: Box<dyn Instance>, cx: &mut Cx) -> Result<PreparedView> {
@@ -2110,16 +2161,18 @@ impl Render<'_> {
     fn view_sync(
         &self,
         registration: &Registration,
-        inputs: ViewInputs,
+        inputs: ViewInputs<'_>,
         cx: &mut Cx,
         memo: &mut Memo,
         resolved: Option<&mut crate::islands::Resolved>,
-        render: impl FnOnce(&View, Frame, &Memo) -> (Result<Html>, Frame),
+        render: impl FnOnce(&View, Frame, &Memo) -> (Result<MarkedHtml>, Frame),
     ) -> Result<ComponentView> {
         let ViewInputs {
             selection,
             mut data,
             values,
+            slots,
+            blade_budget,
         } = inputs;
         let island_view_defaults = selection
             .as_ref()
@@ -2157,8 +2210,8 @@ impl Render<'_> {
             probe.view(memo, &name, &Value::Object(data.values.clone()));
         }
         let attributes = component_attributes(memo);
-        let markup = component_markup(memo, &attributes)?;
-        let view = component_template(name, data, &markup);
+        let markup = component_markup(memo, slots, blade_budget)?;
+        let view = component_template(name, data);
         let mut frame = Frame::new(self.budget.clone(), memo.origin.clone(), String::new(), false);
         frame.inline = inline;
         frame.islands.component_id.clone_from(&memo.id);
@@ -2180,7 +2233,7 @@ impl Render<'_> {
         if let Some(error) = values.error.take() {
             return Err(error);
         }
-        let html = rendered?.into_string();
+        let html = rendered?;
         frame
             .islands
             .finish(memo, self.runtime.keys()?, &self.runtime.islands, resolved)
@@ -2201,6 +2254,7 @@ struct Mounted {
     memo: Memo,
     cx: Cx,
     placeholder: Option<(bool, String, Props)>,
+    slots: TagSlots,
     key: Option<String>,
 }
 
@@ -2211,7 +2265,9 @@ struct PreparedView {
     instance: Box<dyn Instance>,
 }
 
-struct ViewInputs {
+struct ViewInputs<'a> {
+    slots: &'a TagSlots,
+    blade_budget: &'a RenderBudget,
     selection: Option<crate::RenderView>,
     data: ComponentViewData,
     values: RenderValues,
@@ -2219,22 +2275,70 @@ struct ViewInputs {
 
 struct ComponentView {
     ran_view: bool,
-    html: String,
+    html: MarkedHtml,
     instance: Box<dyn Instance>,
     slots: LayoutSlots,
     captures: Captures,
 }
 
-fn component_template(name: String, data: ComponentViewData, markup: &LayoutSlots) -> View {
-    let view = data
-        .html
+fn component_template(name: String, data: ComponentViewData) -> View {
+    data.html
         .into_iter()
         .fold(laravel::view::view(name, data.values), |view, (key, html)| {
             view.with_html(key, html)
-        });
-    markup.iter().fold(view, |view, (key, html)| {
-        view.with_html(key.clone(), Html::raw(html.clone()))
-    })
+        })
+}
+
+fn native_values<'a>(
+    attributes: &AttributeBag,
+    markup: &LayoutSlots,
+    budget: &RenderBudget,
+) -> Result<BladeValues<'a>> {
+    let mut values = BladeValues::new();
+    values.insert("attributes".into(), BladeValue::object(attributes.clone()));
+    for (name, html) in markup {
+        values.insert(
+            name.clone(),
+            BladeValue::marked_html(html.forward_copy(budget).map_err(marked_failure)?),
+        );
+    }
+    Ok(values)
+}
+
+fn marked_failure(error: BladeError) -> laravel::Error {
+    inline::blade_failure(laravel::Error::new(500, error))
+}
+
+fn clean_html(html: impl Into<String>, budget: &RenderBudget) -> Result<MarkedHtml> {
+    let mut writer = MarkedResponse::new(budget);
+    writer
+        .write_html(&BladeHtml::new(html.into()))
+        .map_err(marked_failure)?;
+    Ok(writer.into_marked_html())
+}
+
+fn finalize_bytes(html: MarkedHtml, budget: &RenderBudget) -> oxblade::error::Result<Vec<u8>> {
+    let mut writer = MarkedResponse::new(budget);
+    writer.write_marked(html)?;
+    Ok(writer.into_response().into_response_bytes())
+}
+
+fn finalize(html: MarkedHtml, budget: &RenderBudget) -> Result<String> {
+    String::from_utf8(finalize_bytes(html, budget).map_err(marked_failure)?)
+        .map_err(|error| laravel::Error::new(500, error))
+}
+
+// The wire protocol only inserts attributes after the root name. Perform
+// the same splice on the opaque carrier without rewriting any marker sites.
+fn insert_root_markup(html: MarkedHtml, spliced: String, budget: &RenderBudget) -> Result<MarkedHtml> {
+    let clean = html.html().as_str();
+    let tag = root_tag(clean).map_err(protocol)?;
+    let at = tag.as_ptr() as usize - clean.as_ptr() as usize + tag.len();
+    let end = spliced.len() - (clean.len() - at);
+    debug_assert_eq!(&clean[..at], &spliced[..at]);
+    debug_assert_eq!(&clean[at..], &spliced[end..]);
+    html.with_html_inserted(at, &BladeHtml::new(spliced[at..end].to_owned()), budget)
+        .map_err(marked_failure)
 }
 
 fn component_attributes(memo: &Memo) -> AttributeBag {
@@ -2245,28 +2349,26 @@ fn component_attributes(memo: &Memo) -> AttributeBag {
         .unwrap_or_default()
 }
 
-fn component_markup(memo: &Memo, attributes: &AttributeBag) -> Result<LayoutSlots> {
+fn component_markup(memo: &Memo, captured: &TagSlots, budget: &RenderBudget) -> Result<LayoutSlots> {
     let mut markup = LayoutSlots::new();
-    let attributes = attributes
-        .to_html()
-        .map_err(|error| laravel::Error::new(500, error))?;
-    markup.insert("attributes".into(), attributes);
     if let Some(slots) = memo.extra.get("slots").and_then(Value::as_array) {
         for entry in slots {
-            let Some(name) = entry
+            let name = entry
                 .get("name")
                 .and_then(Value::as_str)
                 .filter(|name| valid_slot_name(name))
-            else {
-                continue;
+                .ok_or_else(|| protocol(Error::Snapshot))?;
+            let content = match captured.iter().find(|(slot, _)| slot == name) {
+                Some((_, html)) => Some(html.forward_copy(budget).map_err(marked_failure)?),
+                None => None,
             };
-            let content = entry.get("content").and_then(Value::as_str);
             let fragment = slot_fragment(
                 name,
                 &memo.id,
                 memo.parent.as_ref().map(|link| link.0.as_str()),
                 content,
-            );
+                budget,
+            )?;
             let binding = if name == "default" {
                 "slot".into()
             } else {
@@ -2278,13 +2380,51 @@ fn component_markup(memo: &Memo, attributes: &AttributeBag) -> Result<LayoutSlot
     Ok(markup)
 }
 
+// Layout delivery trims the component like Livewire. A native slot
+// capture trims the carrier and moves its sites together, so no response
+// bytes have to be finalized and turned back into template data.
+fn trim_page_markup(markup: MarkedHtml, request: &RequestContext<'_>) -> Result<MarkedHtml> {
+    use oxblade::{engine::Environment, extend::StructuralRender, loader::MemoryLoader};
+
+    let clean = markup.html().as_str();
+    if clean.trim() == clean {
+        return Ok(markup);
+    }
+    if !request
+        .extension::<StructuralRender>()
+        .is_some_and(StructuralRender::__adapter_writes_markers)
+    {
+        return clean_html(clean.trim(), inline::request_budget(request)?);
+    }
+    static TRIM: OnceLock<oxblade::error::Result<Environment<MemoryLoader>>> = OnceLock::new();
+    let env = TRIM
+        .get_or_init(|| {
+            Ok(Environment::builder(
+                MemoryLoader::new().view("page", "<x-layouttrim-trim>{{ content }}</x-layouttrim-trim>"),
+            )
+            .structural_instrumentation(morph_instrumentation())?
+            .component_prefix("layouttrim", |_, _, cx, out| {
+                if let Some(slot) = cx.slots().marked("slot")? {
+                    out.write_marked(slot)?;
+                }
+                Ok(PrefixComponentRender::Direct)
+            })
+            .build())
+        })
+        .as_ref()
+        .map_err(|error| marked_failure(error.clone()))?;
+    let data = BladeValues::from([("content".into(), BladeValue::marked_html(markup))]);
+    env.render_marked_layers("page", [data], request, None)
+        .map_err(marked_failure)
+}
+
 fn layout_view(
     options: &FullPage,
     config: &OxwireConfig,
     presentation: crate::component::PagePresentation,
-    markup: String,
+    markup: MarkedHtml,
     slots: LayoutSlots,
-) -> Result<View> {
+) -> Result<(View, BladeValues<'static>)> {
     let layout = presentation
         .layout
         .or_else(|| options.layout.clone())
@@ -2302,30 +2442,89 @@ fn layout_view(
     }
     data.entry("title")
         .or_insert_with(|| json!(options.title.as_deref().unwrap_or_default()));
-    let markup = Html::raw(markup.trim().to_owned());
     if presentation.extends {
         data.insert("oxwire_page_layout".into(), json!(layout));
         data.insert("oxwire_page_section".into(), json!(slot));
-        return Ok(
-            laravel::view::view("oxwire-inline::page-section", data).with_html("oxwire_page_markup", markup)
-        );
+        return Ok((
+            laravel::view::view("oxwire-inline::page-section", data),
+            BladeValues::from([("oxwire_page_markup".into(), BladeValue::marked_html(markup))]),
+        ));
     }
-    let mut view = laravel::view::view(layout, data);
-    for (name, content) in slots {
-        view = view.with_html(name, Html::raw(content));
-    }
-    Ok(view.with_html(slot, markup))
+    let mut values = slots
+        .into_iter()
+        .map(|(name, content)| (name, BladeValue::marked_html(content)))
+        .collect::<BladeValues<'_>>();
+    values.insert(slot.into(), BladeValue::marked_html(markup));
+    Ok((laravel::view::view(layout, data), values))
 }
 
-fn set_slots(memo: &mut Memo, slots: &LayoutSlots) {
+fn set_slots(memo: &mut Memo, slots: &TagSlots) {
     if slots.is_empty() {
         memo.extra.remove("slots");
         return;
     }
-    let entries = slots.iter().map(|(name, content)| {
-        json!({"name":name, "componentId":memo.id, "parentId":memo.parent.as_ref().map(|link| &link.0), "content":content})
+    let entries = slots.iter().map(|(name, _)| {
+        json!({"name":name, "componentId":memo.id, "parentId":memo.parent.as_ref().map(|link| &link.0)})
     }).collect::<Vec<_>>();
     memo.extra.insert("slots".into(), json!(entries));
+}
+
+const MAX_MARKED_SLOT_BYTES: usize = 16 * 1024 * 1024;
+const MAX_ENCODED_SLOT_BYTES: usize = MAX_MARKED_SLOT_BYTES.div_ceil(3) * 4;
+
+fn persist_slots(memo: &mut Memo, slots: TagSlots, budget: &RenderBudget) -> Result<()> {
+    if let Some(entries) = memo.extra.get_mut("slots").and_then(Value::as_array_mut) {
+        for (entry, (_, html)) in entries.iter_mut().zip(slots) {
+            let bytes = html.to_bytes();
+            if bytes.len() > MAX_MARKED_SLOT_BYTES {
+                return Err(protocol(Error::Limit));
+            }
+            budget.charge_work(bytes.len()).map_err(marked_failure)?;
+            let encoded = STANDARD.encode(bytes);
+            budget.charge_output(encoded.len()).map_err(marked_failure)?;
+            entry["marked"] = json!(encoded);
+        }
+    }
+    Ok(())
+}
+
+// The caller may only supply an already authenticated snapshot. In
+// particular, the unsigned child hint map never supplies slot content.
+pub(crate) fn restore_slots(snapshot: &crate::VerifiedSnapshot, budget: &RenderBudget) -> Result<TagSlots> {
+    let mut restored = TagSlots::new();
+    if let Some(entries) = snapshot.memo().extra.get("slots").and_then(Value::as_array) {
+        for entry in entries {
+            let Some(content) = entry.get("marked") else {
+                if entry.get("content").is_some() {
+                    return Err(protocol(Error::Snapshot));
+                }
+                continue;
+            };
+            let name = entry
+                .get("name")
+                .and_then(Value::as_str)
+                .filter(|name| valid_slot_name(name))
+                .ok_or_else(|| protocol(Error::Snapshot))?;
+            let encoded = content.as_str().ok_or_else(|| protocol(Error::Snapshot))?;
+            if encoded.len() > MAX_ENCODED_SLOT_BYTES {
+                return Err(protocol(Error::Limit));
+            }
+            budget.charge_work(encoded.len()).map_err(marked_failure)?;
+            let bytes = STANDARD.decode(encoded).map_err(|_| protocol(Error::Snapshot))?;
+            if bytes.len() > MAX_MARKED_SLOT_BYTES {
+                return Err(protocol(Error::Limit));
+            }
+            let html = MarkedHtml::from_trusted_bytes(&bytes, budget)
+                .map_err(marked_failure)?
+                .ok_or_else(|| protocol(Error::Snapshot))?;
+            restored.push((name.to_owned(), html));
+        }
+    }
+    Ok(restored)
+}
+
+pub(crate) fn authenticated_slots(snapshot: &crate::VerifiedSnapshot) -> Result<TagSlots> {
+    restore_slots(snapshot, &inline::region_budget()?)
 }
 
 fn wrap_mount(
@@ -2526,7 +2725,13 @@ fn valid_slot_name(name: &str) -> bool {
 }
 
 // Livewire v4.4.11, SupportSlots::Slot and PlaceholderSlot (MIT).
-fn slot_fragment(name: &str, id: &str, parent: Option<&str>, content: Option<&str>) -> String {
+fn slot_fragment(
+    name: &str,
+    id: &str,
+    parent: Option<&str>,
+    content: Option<MarkedHtml>,
+    budget: &RenderBudget,
+) -> Result<MarkedHtml> {
     let token = crate::session::crc32(
         name.bytes()
             .chain(id.bytes())
@@ -2538,10 +2743,19 @@ fn slot_fragment(name: &str, id: &str, parent: Option<&str>, content: Option<&st
         meta.push_str("|parent=");
         meta.push_str(parent);
     }
-    format!(
-        "<!--[if FRAGMENT:{meta}]><![endif]-->{}<!--[if ENDFRAGMENT:{meta}]><![endif]-->",
-        content.unwrap_or_default()
-    )
+    let mut writer = MarkedResponse::new(budget);
+    writer
+        .write_html(&BladeHtml::new(format!("<!--[if FRAGMENT:{meta}]><![endif]-->")))
+        .map_err(marked_failure)?;
+    if let Some(content) = content {
+        writer.write_marked(content).map_err(marked_failure)?;
+    }
+    writer
+        .write_html(&BladeHtml::new(format!(
+            "<!--[if ENDFRAGMENT:{meta}]><![endif]-->"
+        )))
+        .map_err(marked_failure)?;
+    Ok(writer.into_marked_html())
 }
 
 fn finish_slots(memo: &mut Memo, cx: &mut Cx, fragments: Vec<String>) {
@@ -2563,7 +2777,7 @@ fn finish_slots(memo: &mut Memo, cx: &mut Cx, fragments: Vec<String>) {
 fn strip_slot_content(memo: &mut Memo) {
     if let Some(entries) = memo.extra.get_mut("slots").and_then(Value::as_array_mut) {
         for entry in entries.iter_mut().filter_map(Value::as_object_mut) {
-            entry.shift_remove("content");
+            entry.shift_remove("marked");
         }
     }
 }
@@ -2825,5 +3039,51 @@ mod tests {
         memo.extra.insert("ref".into(), json!("0"));
         assert_eq!(render(&memo)?, listener);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod marked_slot_tests {
+    use super::*;
+    use oxblade::engine::Limits;
+
+    fn signed_slot(bytes: &[u8]) -> crate::VerifiedSnapshot {
+        let mut memo = Memo {
+            id: "child".into(),
+            name: "test-child".into(),
+            ..Memo::default()
+        };
+        memo.extra.insert(
+            "slots".into(),
+            json!([{"name":"default", "marked": STANDARD.encode(bytes)}]),
+        );
+        let keys = crate::SnapshotKeys::new(b"0123456789abcdef0123456789abcdef", &[]).unwrap();
+        let snapshot = keys
+            .sign(&memo, &Default::default(), &Default::default())
+            .unwrap();
+        keys.verify(&snapshot).unwrap()
+    }
+
+    #[test]
+    fn oversized_slot_record_is_413_even_inside_a_valid_snapshot() {
+        let snapshot = signed_slot(&vec![0; MAX_MARKED_SLOT_BYTES + 1]);
+        let error = restore_slots(&snapshot, &RenderBudget::new(Limits::default()))
+            .err()
+            .unwrap();
+        assert_eq!(error.status().as_u16(), 413);
+    }
+
+    #[test]
+    fn copying_and_restoring_slots_spend_the_same_allowance() {
+        let source = RenderBudget::new(Limits::default());
+        let html = clean_html("<b>slot</b>", &source).unwrap();
+        let snapshot = signed_slot(&html.to_bytes());
+        let budget = RenderBudget::new(Limits {
+            output: 21,
+            ..Limits::default()
+        });
+        let restored = restore_slots(&snapshot, &budget).unwrap();
+        assert_eq!(restored[0].1.html().as_str(), "<b>slot</b>");
+        assert!(html.forward_copy(&budget).is_err());
     }
 }

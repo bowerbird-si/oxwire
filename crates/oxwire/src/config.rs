@@ -113,6 +113,13 @@ pub struct OxwireConfig {
     pub csp: bool,
     /// Inject styles and client scripts into qualifying HTML documents.
     pub inject_assets: bool,
+    /// Emit Livewire structural morph comments in Blade component responses.
+    ///
+    /// ```
+    /// let config = oxwire::OxwireConfig { inject_morph_markers: false, ..Default::default() };
+    /// assert!(!config.inject_morph_markers);
+    /// ```
+    pub inject_morph_markers: bool,
     /// Show the navigation progress bar.
     pub show_progress_bar: bool,
     /// CSS hexadecimal navigation progress bar color.
@@ -195,6 +202,7 @@ impl Default for OxwireConfig {
             bind: BindMode::Off,
             csp: false,
             inject_assets: true,
+            inject_morph_markers: true,
             show_progress_bar: true,
             progress_bar_color: "#2299dd".into(),
             payload: Limits::default(),

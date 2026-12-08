@@ -1,0 +1,7 @@
+<div>
+<output id="structure">@if(changed)<b>new</b>@else<b>old</b>@endif @foreach(i in [1, 2])<i wire:key="row-{{ i }}">{{ i }}</i>@endforeach @switch(changed)@case(true)<u>B</u>@break @default<u>A</u>@endswitch</output>
+<oxwire:morph-oracle-child data-label="from-tag" wire:model.live.debounce="query" wire:key="eager"><x-oxwire-slot name="caption">@if(true)<strong>{{ if changed { 'new' } else { 'old' } }}</strong>@endif</x-oxwire-slot>@if(true)<em>{{ if changed { 'new' } else { 'old' } }}</em>@endif</oxwire:morph-oracle-child>
+<oxwire:morph-oracle-lazy defer wire:key="lazy">@if(true)<em>lazy</em>@endif</oxwire:morph-oracle-lazy>
+@island(name: 'probe')<output id="island-probe">@if(true){{ trusted }}@endif</output>@endisland
+<output id="pagination-probe">{{ rows.links('morph::links') }}</output>
+</div>

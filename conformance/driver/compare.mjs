@@ -175,12 +175,29 @@ function normalizeRun(run, { backend, origin, s3Origin, compareLimits }) {
       normalizedMemo.parent = [id(normalizedMemo.parent[0]), normalizedMemo.parent[1]];
     }
     if (Array.isArray(normalizedMemo.slots)) {
-      normalizedMemo.slots = normalizedMemo.slots.map(slot => ({
-        ...slot,
-        componentId: id(slot.componentId),
-        parentId: slot.parentId === null ? null : id(slot.parentId),
-        ...(typeof slot.content === 'string' ? { content: markup(slot.content) } : {}),
-      }));
+      normalizedMemo.slots = normalizedMemo.slots.map(({ marked, ...slot }) => {
+        if (marked !== undefined) {
+          assert.equal(backend, 'oxwire', 'unexpected opaque slot record');
+          assert.equal(slot.content, undefined, 'slot must have exactly one content encoding');
+          // Compare the clean body in these browser fixtures. The native
+          // morph test compares emitted sites after the real signed replay.
+          assert.equal(typeof marked, 'string', 'invalid marked slot encoding');
+          assert.ok(marked.length <= Math.ceil((16 * 1024 * 1024) / 3) * 4);
+          const bytes = Buffer.from(marked, 'base64');
+          assert.equal(bytes.toString('base64'), marked, 'noncanonical marked slot encoding');
+          assert.ok(bytes.length >= 62 && bytes.length <= 16 * 1024 * 1024);
+          assert.equal(bytes.subarray(0, 5).toString('hex'), '4f584d4801');
+          const htmlSize = bytes.readBigUInt64LE(6);
+          assert.ok(htmlSize <= BigInt(bytes.length - 62), 'invalid marked slot HTML size');
+          slot.content = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(14, 14 + Number(htmlSize)));
+        }
+        return {
+          ...slot,
+          componentId: id(slot.componentId),
+          parentId: slot.parentId === null ? null : id(slot.parentId),
+          ...(typeof slot.content === 'string' ? { content: markup(slot.content) } : {}),
+        };
+      });
     }
     for (const kind of Object.keys(blockKeys)) {
       if (normalizedMemo[kind]?.length) normalizedMemo[kind] = normalizedMemo[kind].map(key => blockKey(kind, key));

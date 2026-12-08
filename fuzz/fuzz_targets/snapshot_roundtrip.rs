@@ -10,6 +10,7 @@
 use std::collections::BTreeMap;
 
 use arbitrary::Arbitrary;
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use libfuzzer_sys::fuzz_target;
 use oxwire::{
     ChildDescriptor, ChildHint, Error, Memo, ParentLink, VerifiedSnapshot, dehydrate, encode_child_key,
@@ -89,8 +90,30 @@ fuzz_target!(|input: Input| {
         memo.extra
             .insert("childRegistrations".into(), Value::Object(registrations));
     }
+    // Exercise both arbitrary records and a valid carrier. Reuse the
+    // existing mutation controls without changing the corpus input shape.
+    static SLOT: std::sync::LazyLock<Vec<u8>> =
+        std::sync::LazyLock::new(|| oxwire::fuzzing::marked_slot_record().unwrap());
+    let mut slot = match &input.splice {
+        Splice::Raw(raw) => raw.as_bytes().to_vec(),
+        Splice::Hints(_) => SLOT.clone(),
+    };
+    if let Some((at, byte)) = input.mutation
+        && !slot.is_empty()
+    {
+        let index = usize::from(at) % slot.len();
+        slot[index] = byte;
+    }
+    memo.extra.insert(
+        "slots".into(),
+        serde_json::json!([{"name":"default", "marked": STANDARD.encode(slot)}]),
+    );
     let signed = KEYS.sign(&memo, &BTreeMap::new(), &data).unwrap();
     let verified = KEYS.verify(&signed).unwrap();
+    let slots = oxwire::fuzzing::restore_signed_slots(&verified);
+    if input.mutation.is_none() && matches!(input.splice, Splice::Hints(_)) {
+        slots.unwrap();
+    }
     let mut restored: State = verified.hydrate().unwrap();
     restored.cache.clone_from(&input.state.cache);
     assert_eq!(restored, input.state, "a valid snapshot did not round-trip");

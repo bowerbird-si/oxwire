@@ -134,3 +134,36 @@ pub fn decode_island_load(keys: &SnapshotKeys, memo: &Memo, argument: &str) -> R
         .map(|grant| (grant.name, grant.token))
         .map_err(crate::component::protocol)
 }
+
+/// Exercise slot restore after authentication, with an isolated budget for this input.
+pub fn restore_signed_slots(snapshot: &crate::VerifiedSnapshot) -> Result<()> {
+    let budget = oxblade::engine::RenderBudget::new(oxblade::engine::Limits {
+        output: 65_536,
+        ..Default::default()
+    })
+    .with_work_limit(131_072);
+    crate::page::restore_slots(snapshot, &budget).map(|_| ())
+}
+
+/// Create a valid slot record to exercise restore beyond header rejection.
+pub fn marked_slot_record() -> oxblade::error::Result<Vec<u8>> {
+    use oxblade::{
+        engine::{Environment, Limits, RenderBudget, RequestContext},
+        extend::{StructuralInstrumentation, StructuralRender},
+        loader::MemoryLoader,
+        region::Registration,
+    };
+    let env = Environment::builder(MemoryLoader::new().view("slot", "@if(true)<b>slot</b>@endif"))
+        .structural_instrumentation(
+            StructuralInstrumentation::new(Registration::new("fuzz.slot", "1"))
+                .markers("<!--OPEN-->", "<!--CLOSE-->"),
+        )?
+        .build();
+    let request = RequestContext {
+        budget: Some(
+            RenderBudget::new(Limits::default()).with_extension(StructuralRender::new().markers(true)),
+        ),
+        ..RequestContext::default()
+    };
+    Ok(env.render_marked_layers("slot", [], &request, None)?.to_bytes())
+}

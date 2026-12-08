@@ -1,22 +1,16 @@
 <section>
     <h2>Avatar</h2>
     <label>Choose an image <input type="file" accept="image/png,image/jpeg,image/webp" wire:model="photo"></label>
-    <!--[if BLOCK]><![endif]-->
     @error('photo')
         <p role="alert">{{ message }}</p>
     @enderror
-    <!--[if ENDBLOCK]><![endif]-->
     <div>
-        <!--[if BLOCK]><![endif]-->
         @if (preview != '')
             <img src="{{ preview }}" alt="Selected avatar" width="100">
             <button type="button" wire:click="save" wire:loading.attr="disabled">Save avatar</button>
         @endif
-        <!--[if ENDBLOCK]><![endif]-->
     </div>
-    <!--[if BLOCK]><![endif]-->
     @if (saved)
         <p>Saved to the demo’s private disk.</p>
     @endif
-    <!--[if ENDBLOCK]><![endif]-->
 </section>

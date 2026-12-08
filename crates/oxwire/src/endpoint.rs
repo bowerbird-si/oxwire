@@ -501,6 +501,7 @@ async fn process_update(
     for index in order {
         let island_loads = &loads[index];
         let snapshot = &verified[index];
+        let slots = crate::page::authenticated_slots(snapshot)?;
         let entry = registry[index];
         let mut component = updates[index].take().ok_or_else(|| protocol(Error::Child))?;
         let security = routes[index].as_ref().and_then(|state| state.security.as_deref());
@@ -831,6 +832,7 @@ async fn process_update(
             instance,
             &mut cx,
             &mut memo,
+            &slots,
             retained,
             lazy_mounted,
             &mut resolved,

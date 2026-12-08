@@ -292,9 +292,11 @@ templates and manifest, never request data.
   their first local presentation. Grant replay across workers or restarts
   is not tracked. If single use is a security requirement, enforce it in
   the application with an atomic claim in durable storage shared by workers.
-- **Slots.** Slot target ids come from the verified parent-child relationship in `memo.kids`. Lazy slot HTML is
-  restored only from the authenticated `memo.slots`. The CRC tokens in slot markers only pair markers in the DOM
-  and carry no authority.
+- **Slots.** Slot target ids come from the verified parent-child relationship in
+  `memo.kids`. Lazy slot HTML and its opaque Oxblade marker records are restored
+  only from the HMAC-authenticated `memo.slots`. Record checksums detect
+  corruption, not forgery. Record and request budgets apply before replay. The
+  CRC tokens in slot fragments only pair DOM boundaries and carry no authority.
 - **Reactive skip.** A child is answered with `{"skip": true}` only when all of these hold:
   - its updates are empty;
   - its calls are none, or only `$commit`;

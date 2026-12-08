@@ -39,8 +39,28 @@ section and a shared once gate. It compares original HTML passed to every
 decoration on output only. It normalizes generated IDs and decodes snapshot
 attributes for comparison of keys, child stubs and memo. The comparison
 also checks the order after reuse, skip, a mount failure and a failing
-`with()`. Automatic smart keys and generated morph markers need the
-unreleased Oxblade WP66 compiler support and are not covered by this recording.
+`with()`. This recording uses explicit keys. Generated morph markers are covered by
+the separate oracle below.
+
+## Native morph marker oracle
+
+Record the locked Laravel and Livewire responses without a browser:
+
+```sh
+php conformance/php/morph-markers-oracle.php > /tmp/oxwire-wp66.json
+cmp conformance/native/morph-markers/wp66.json /tmp/oxwire-wp66.json
+cargo test --locked -p oxwire --features testing --test morph_markers --test morph_gaps
+```
+
+The HTTP test covers mount, an unchanged update, a state-changing update, and
+lazy resume. It compares root HTML, slot and island fragments, script bodies,
+asset bodies on lazy resume, and child keys. It removes signed transport attributes and substitutes
+per-instance fragment IDs and tokens. It does not reserialize or strip HTML
+comments. The reduced Rust probes isolate renderer behavior from Oxwire's
+lifecycle. The PHP oracle also checks that a Blade comment alone does not
+separate adjacent effect directives. See the
+[decision record](../design/decisions/0015-morph-markers-and-attributes.md)
+for the deliberate differences.
 
 ## Native developer tools oracle
 

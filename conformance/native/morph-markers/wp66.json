@@ -1,0 +1,86 @@
+{
+    "mount": {
+        "html": "<div>\n<output id=\"structure\"><!--[if BLOCK]><![endif]--><b>old</b><!--[if ENDBLOCK]><![endif]--> <!--[if BLOCK]><![endif]--><i wire:key=\"row-1\">1</i><i wire:key=\"row-2\">2</i><!--[if ENDBLOCK]><![endif]--> <!--[if BLOCK]><![endif]--><u>A</u><!--[if ENDBLOCK]><![endif]--></output>\n<section wire:key=\"eager\" id=\"eager\">\n<output id=\"wire-probe\">wire:model.live.debounce=\"query\"|query|model|wire:model.live.debounce|live,debounce|yes||false|false|query</output>\n<!--[if FRAGMENT:name=caption|type=slot|id=*|token=*|mode=morph|parent=*]><![endif]--><!--[if BLOCK]><![endif]--><strong>old</strong><!--[if ENDBLOCK]><![endif]--><!--[if ENDFRAGMENT:name=caption|type=slot|id=*|token=*|mode=morph|parent=*]><![endif]--><!--[if FRAGMENT:name=default|type=slot|id=*|token=*|mode=morph|parent=*]><![endif]--><!--[if BLOCK]><![endif]--><em>old</em><!--[if ENDBLOCK]><![endif]--><!--[if ENDFRAGMENT:name=default|type=slot|id=*|token=*|mode=morph|parent=*]><![endif]-->\n</section>\n    \n<article wire:key=\"lazy\" id=\"lazy\"></article>\n<!--[if FRAGMENT:type=island|name=probe|token=*|mode=morph]><![endif]--><output id=\"island-probe\"><!--[if BLOCK]><![endif]--><b>I</b><!--[if ENDBLOCK]><![endif]--></output><!--[if ENDFRAGMENT:type=island|name=probe|token=*|mode=morph]><![endif]--><output id=\"pagination-probe\"><small><!--[if BLOCK]><![endif]--><a>links</a><!--[if ENDBLOCK]><![endif]--></small>\n</output>\n</div>\n",
+        "structure": "<!--[if BLOCK]><![endif]--><b>old</b><!--[if ENDBLOCK]><![endif]--> <!--[if BLOCK]><![endif]--><i wire:key=\"row-1\">1</i><i wire:key=\"row-2\">2</i><!--[if ENDBLOCK]><![endif]--> <!--[if BLOCK]><![endif]--><u>A</u><!--[if ENDBLOCK]><![endif]-->",
+        "pagination": "<small><!--[if BLOCK]><![endif]--><a>links</a><!--[if ENDBLOCK]><![endif]--></small>\n",
+        "island": "<!--[if BLOCK]><![endif]--><b>I</b><!--[if ENDBLOCK]><![endif]-->",
+        "slots": [
+            [
+                "caption",
+                "<!--[if BLOCK]><![endif]--><strong>old</strong><!--[if ENDBLOCK]><![endif]-->"
+            ],
+            [
+                "default",
+                "<!--[if BLOCK]><![endif]--><em>old</em><!--[if ENDBLOCK]><![endif]-->"
+            ]
+        ],
+        "wire": "wire:model.live.debounce=\"query\"|query|model|wire:model.live.debounce|live,debounce|yes||false|false|query",
+        "scripts": [
+            "<!--[if BLOCK]><![endif]--><script>window.markerProbe = 1</script><!--[if ENDBLOCK]><![endif]-->    "
+        ],
+        "children": [
+            "eager",
+            "lazy"
+        ]
+    },
+    "same": {
+        "html": "<div>\n<output id=\"structure\"><!--[if BLOCK]><![endif]--><b>old</b><!--[if ENDBLOCK]><![endif]--> <!--[if BLOCK]><![endif]--><i wire:key=\"row-1\">1</i><i wire:key=\"row-2\">2</i><!--[if ENDBLOCK]><![endif]--> <!--[if BLOCK]><![endif]--><u>A</u><!--[if ENDBLOCK]><![endif]--></output>\n<section wire:key=\"eager\"></section>\n<article wire:key=\"lazy\"></article>\n<!--[if FRAGMENT:type=island|name=probe|token=*|mode=skip]><![endif]--><!--[if ENDFRAGMENT:type=island|name=probe|token=*|mode=skip]><![endif]--><output id=\"pagination-probe\"><small><!--[if BLOCK]><![endif]--><a>links</a><!--[if ENDBLOCK]><![endif]--></small>\n</output>\n</div>\n",
+        "structure": "<!--[if BLOCK]><![endif]--><b>old</b><!--[if ENDBLOCK]><![endif]--> <!--[if BLOCK]><![endif]--><i wire:key=\"row-1\">1</i><i wire:key=\"row-2\">2</i><!--[if ENDBLOCK]><![endif]--> <!--[if BLOCK]><![endif]--><u>A</u><!--[if ENDBLOCK]><![endif]-->",
+        "pagination": "<small><!--[if BLOCK]><![endif]--><a>links</a><!--[if ENDBLOCK]><![endif]--></small>\n",
+        "children": [
+            "eager",
+            "lazy"
+        ]
+    },
+    "update": {
+        "html": "<div>\n<output id=\"structure\"><!--[if BLOCK]><![endif]--><b>new</b><!--[if ENDBLOCK]><![endif]--> <!--[if BLOCK]><![endif]--><i wire:key=\"row-1\">1</i><i wire:key=\"row-2\">2</i><!--[if ENDBLOCK]><![endif]--> <!--[if BLOCK]><![endif]--><u>B</u><!--[if ENDBLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]--></output>\n<section wire:key=\"eager\"></section>\n<article wire:key=\"lazy\"></article>\n<!--[if FRAGMENT:type=island|name=probe|token=*|mode=skip]><![endif]--><!--[if ENDFRAGMENT:type=island|name=probe|token=*|mode=skip]><![endif]--><output id=\"pagination-probe\"><small><!--[if BLOCK]><![endif]--><a>links</a><!--[if ENDBLOCK]><![endif]--></small>\n</output>\n</div>\n",
+        "structure": "<!--[if BLOCK]><![endif]--><b>new</b><!--[if ENDBLOCK]><![endif]--> <!--[if BLOCK]><![endif]--><i wire:key=\"row-1\">1</i><i wire:key=\"row-2\">2</i><!--[if ENDBLOCK]><![endif]--> <!--[if BLOCK]><![endif]--><u>B</u><!--[if ENDBLOCK]><![endif]--><!--[if ENDBLOCK]><![endif]-->",
+        "slots": [
+            [
+                "caption",
+                "<!--[if BLOCK]><![endif]--><strong>new</strong><!--[if ENDBLOCK]><![endif]-->"
+            ],
+            [
+                "default",
+                "<!--[if BLOCK]><![endif]--><em>new</em><!--[if ENDBLOCK]><![endif]-->"
+            ],
+            [
+                "default",
+                "<!--[if BLOCK]><![endif]--><em>lazy</em><!--[if ENDBLOCK]><![endif]-->"
+            ]
+        ],
+        "slotFragments": [
+            "<!--[if FRAGMENT:name=caption|type=slot|id=*|token=*|mode=morph|parent=*]><![endif]--><!--[if BLOCK]><![endif]--><strong>new</strong><!--[if ENDBLOCK]><![endif]--><!--[if ENDFRAGMENT:name=caption|type=slot|id=*|token=*|mode=morph|parent=*]><![endif]-->",
+            "<!--[if FRAGMENT:name=default|type=slot|id=*|token=*|mode=morph|parent=*]><![endif]--><!--[if BLOCK]><![endif]--><em>new</em><!--[if ENDBLOCK]><![endif]--><!--[if ENDFRAGMENT:name=default|type=slot|id=*|token=*|mode=morph|parent=*]><![endif]-->",
+            "<!--[if FRAGMENT:name=default|type=slot|id=*|token=*|mode=morph|parent=*]><![endif]--><!--[if BLOCK]><![endif]--><em>lazy</em><!--[if ENDBLOCK]><![endif]--><!--[if ENDFRAGMENT:name=default|type=slot|id=*|token=*|mode=morph|parent=*]><![endif]-->"
+        ],
+        "islandFragments": [
+            "<!--[if FRAGMENT:type=island|name=probe|token=*|mode=morph]><![endif]--><output id=\"island-probe\"><!--[if BLOCK]><![endif]--><b>I</b><!--[if ENDBLOCK]><![endif]--></output><!--[if ENDFRAGMENT:type=island|name=probe|token=*|mode=morph]><![endif]-->"
+        ],
+        "island": "<!--[if BLOCK]><![endif]--><b>I</b><!--[if ENDBLOCK]><![endif]-->",
+        "children": [
+            "eager",
+            "lazy"
+        ]
+    },
+    "resume": {
+        "html": "<article id=\"lazy\"><!--[if FRAGMENT:name=default|type=slot|id=*|token=*|mode=morph|parent=*]><![endif]--><!--[if BLOCK]><![endif]--><em>lazy</em><!--[if ENDBLOCK]><![endif]--><!--[if ENDFRAGMENT:name=default|type=slot|id=*|token=*|mode=morph|parent=*]><![endif]--></article>\n    ",
+        "slots": [
+            [
+                "default",
+                "<!--[if BLOCK]><![endif]--><em>lazy</em><!--[if ENDBLOCK]><![endif]-->"
+            ]
+        ],
+        "assets": [
+            "<!--[if BLOCK]><![endif]--><style>#lazy { color: red }</style><!--[if ENDBLOCK]><![endif]-->    "
+        ]
+    },
+    "assetDirectiveIsLiteral": {
+        "adjacent": true,
+        "separated": false
+    },
+    "wireRaw": [
+        "wire:model.live=\"x\\\"<&\"",
+        "x\"<&"
+    ]
+}

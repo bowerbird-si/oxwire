@@ -24,4 +24,5 @@ wildcards = "deny"
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
-allow-git = []
+# Temporary: remove when oxwire switches to the crates.io oxblade 0.3.7 release.
+allow-git = ["https://github.com/bowerbird-si/oxblade"]

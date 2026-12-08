@@ -129,8 +129,11 @@ including the notes on [hydration](../design/parity.md#hydration-boundary-differ
 - Use Rust lifecycle hooks and features in place of PHP trait hooks and
   attribute objects. Generic `Hooks::updated` gets the path and context,
   but not the incoming value. Attributed write hooks can also take the value
-  and relative key. `rendered` sees the original markup before the
-  component's own snapshot, effects and render decorations are inserted.
+  and relative key. `rendered` sees clean HTML before the component's
+  snapshot, effects, and render decorations are inserted. Unlike in
+  Livewire, generated BLOCK and ENDBLOCK comments are not visible to
+  the hook. If a hook needs to inspect a branch, use component state
+  or a stable HTML attribute instead of searching for marker comments.
 - Livewire can skip an unchanged reactive child before its component update.
   Oxwire runs the child's guard and decodes its state first. A skipped child
   still does not run lifecycle hooks. Keep guards and decoders cheap even
@@ -171,7 +174,8 @@ including the notes on [hydration](../design/parity.md#hydration-boundary-differ
 
 - A PHP snapshot is not an Oxwire snapshot. Signatures, release identifiers
   and some server metadata differ. Lazy mount and upload handles are
-  backend-specific too. Reload open pages on cutover. Do not send an
+  backend-specific too. Pending lazy mounts from before Oxwire's marked
+  slot format also need a fresh page load. Reload open pages on cutover. Do not send an
   in-flight commit from one backend to the other.
 - A nullable Rust property retains a signed `None` on hydration. Livewire
   can fall back to a non-null default when it hydrates a null into a typed

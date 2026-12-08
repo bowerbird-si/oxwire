@@ -4,5 +4,5 @@
     <button id="clear" type="button" wire:click="clear">Clear errors</button>
     <output id="trace">{{ validationTrace }}</output>
     <output id="saved">{{ saved }}</output>
-    <output id="error"><!--[if BLOCK]><![endif]-->@error('form.repeat'){{ message }}@enderror<!--[if ENDBLOCK]><![endif]--></output>
+    <output id="error">@error('form.repeat'){{ message }}@enderror</output>
 </div>

@@ -1236,7 +1236,8 @@ fn parent_and_nested_children_share_output_limit() -> Result<()> {
 fn hook_rendered_view_spends_the_same_output_allowance() -> Result<()> {
     oxwire::test::run(async {
         let router = OxwireServiceProvider::router(app(OxwireConfig {
-            max_output_bytes: 6_000,
+            // The marked path also charges wrapper and terminal copies.
+            max_output_bytes: 10_000,
             ..config()
         })?)
         .await?;
@@ -1251,7 +1252,7 @@ fn hook_rendered_view_spends_the_same_output_allowance() -> Result<()> {
 fn nested_children_share_work_limit_only_when_configured() -> Result<()> {
     oxwire::test::run(async {
         let capped = OxwireServiceProvider::router(app(OxwireConfig {
-            work_limit: Some(19_000),
+            work_limit: Some(34_000),
             ..config()
         })?)
         .await?;
@@ -1271,7 +1272,7 @@ fn nested_children_share_work_limit_only_when_configured() -> Result<()> {
 fn update_roots_share_work_and_each_update_gets_a_fresh_budget() -> Result<()> {
     oxwire::test::run(async {
         let router = OxwireServiceProvider::router(app(OxwireConfig {
-            work_limit: Some(19_000),
+            work_limit: Some(34_000),
             ..config()
         })?)
         .await?;
@@ -1398,7 +1399,7 @@ fn lazy_placeholders_share_the_page_blade_allowance() -> Result<()> {
         let (status, html) = request(router.clone(), "/budget/lazy-one").await;
         assert_eq!(status, 200, "{html}");
         assert!(html.contains("__lazyLoad"));
-        assert!(html.contains("pending 1234"));
+        assert!(html.contains("pending <!--[if BLOCK]><![endif]-->1234<!--[if ENDBLOCK]><![endif]-->"));
         let (status, body) = request(router, "/budget/lazy-two").await;
         assert_eq!(
             status,

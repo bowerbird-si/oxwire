@@ -1,0 +1,7 @@
+<section id="eager">
+<output id="wire-probe">{{ attributes.wire('model') }}|{{ attributes.wire('model').value() }}|{{ attributes.wire('model').name() }}|{{ attributes.wire('model').directive() }}|{{ attributes.wire('model').modifiers().join(',') }}|{{ if attributes.wire('model').hasModifier('live') { 'yes' } else { 'no' } }}|{{ attributes.wire('none') }}|{{ if attributes.wire('none').value() == false { 'false' } else { 'other' } }}|{{ if attributes.wire('none').directive() == false { 'false' } else { 'other' } }}|{{ attributes.wire('model').toString() }}</output>
+{{ slot_caption }}{{ slot }}
+</section>
+{{ '    ' }}@script()
+@if(true)<script>window.markerProbe = 1</script>@endif
+{{ '    ' }}@endscript

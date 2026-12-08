@@ -3362,9 +3362,8 @@ checksum = "1a80800c0488c3a21695ea981a54918fbb37abf04f4d0720c453632255e2ff0e"
 
 [[package]]
 name = "oxblade"
-version = "0.3.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "120a23dde36cbc4667e453676437c92a44801ba1237aa69e598a7a448196aecf"
+version = "0.3.6"
+source = "git+https://github.com/bowerbird-si/oxblade?rev=83243033c2afa5deb626cf6f7f8a90d512851c0b#83243033c2afa5deb626cf6f7f8a90d512851c0b"
 dependencies = [
  "blake3",
  "indexmap",
@@ -3372,15 +3371,17 @@ dependencies = [
  "jiff 1.1.0",
  "laravel-rust-format-core",
  "oxblade-macros",
+ "pcre2",
+ "regex",
  "serde",
  "serde_json",
+ "xxhash-rust",
 ]
 
 [[package]]
 name = "oxblade-laravel"
-version = "0.3.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "686190aea1848e2461154008da93c99ce8cfb7279578e552ed0d5ac86ea2b8f5"
+version = "0.3.6"
+source = "git+https://github.com/bowerbird-si/oxblade?rev=83243033c2afa5deb626cf6f7f8a90d512851c0b#83243033c2afa5deb626cf6f7f8a90d512851c0b"
 dependencies = [
  "axum",
  "blake3",
@@ -3395,9 +3396,8 @@ dependencies = [
 
 [[package]]
 name = "oxblade-macros"
-version = "0.3.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "edcb4cf1a7a5a558a13e049baf014c17388537b5f4bbcd9cc4bf85992844481c"
+version = "0.3.6"
+source = "git+https://github.com/bowerbird-si/oxblade?rev=83243033c2afa5deb626cf6f7f8a90d512851c0b#83243033c2afa5deb626cf6f7f8a90d512851c0b"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -5701,6 +5701,12 @@ name = "xmlparser"
 version = "0.13.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "66fee0b777b0f5ac1c69bb06d361268faafa61cd4682ae064a171c16c433e9e4"
+
+[[package]]
+name = "xxhash-rust"
+version = "0.8.21"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "40de123dbb523ebcc00d61ec01840ad192578afc378d859f3429caa38308fad5"
 
 [[package]]
 name = "yoke"
