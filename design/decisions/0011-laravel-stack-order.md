@@ -117,10 +117,10 @@ at 8 stalled on 50 concurrent pages, even with timer-only mounts. The admission 
 
 ### Runtime requirements
 
-- **A multi-thread Tokio runtime is required.** `block_in_place` panics on a current-thread runtime. So the
-  first render checks `Handle::current().runtime_flavor()`. On a current-thread runtime, it fails with a
-  configuration error that names the cause and the fix. It doesn't panic, and it never falls back to another
-  model.
+- **A multi-thread Tokio runtime is required.** `block_in_place` panics on a current-thread runtime.
+  Oxwire rejects that runtime when building the HTTP router and verifies runtime identity for an
+  already-booted app. Provider boot still supports non-rendering console commands. Render admission
+  retains both checks and never silently switches runtimes.
 - **The standard path qualifies:**
   - Laravel for Rust's standard launcher (`Application::run` and the serve command) builds a multi-thread
     runtime;
@@ -136,8 +136,11 @@ at 8 stalled on 50 concurrent pages, even with timer-only mounts. The admission 
   - Tests use a plain `#[test]` with Oxwire's test runtime helper (`oxwire::test::run`). The helper builds the runtime
     through the runtime-builder helper and runs each render on a spawned request task, as the server does.
     Its docs show that pattern.
-  - A test that renders on a current-thread runtime gets the configuration error, not a silent different
-    model.
+  - An existing current-thread test can run the test helper from `spawn_blocking`. Boot the app and
+    serve the embed on the helper's runtime.
+- **Future option:** A bounded render executor or removal of blocking render and async re-entry could
+  support current-thread hosts. Before adopting either, verify request-context propagation, cancellation,
+  and nested rendering.
 
 ### Cancellation, panics and deadlines
 

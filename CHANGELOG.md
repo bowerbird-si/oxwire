@@ -197,6 +197,8 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ### Fixed
 
+- Report unsupported Tokio runtime flavor or identity when building the HTTP router, before the first render.
+
 - Inject root attributes when a descendant has a browser-tolerated empty
   attribute such as `class=`, as in Livewire. Root markup errors log the tag
   and byte offset when available.

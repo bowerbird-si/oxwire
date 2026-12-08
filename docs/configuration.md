@@ -282,8 +282,9 @@ logged as server errors and return 500 before commitment. A committed stream
 ends with a clean EOF and no final update. A deadline still returns 504 before
 commitment.
 
-Current-thread runtimes fail at the first render. `LocalSet` hosts cannot be
-detected and may panic inside Tokio. Serving from a blocking job, sharing the
+Building the Oxwire router on a current-thread runtime fails before you
+serve requests. Boot, build, and serve on the same multi-thread runtime.
+`LocalSet` hosts cannot be detected and may panic inside Tokio. Serving from a blocking job, sharing the
 pool with unrelated long-running work, and blocking synchronously in hooks
 are unsupported. The render deadline cannot interrupt synchronous Blade or
 a hook that does not yield. It rejects the response when control returns.

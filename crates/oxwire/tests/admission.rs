@@ -453,21 +453,32 @@ fn update_refused_at_admission_runs_no_action() -> Result<()> {
     }))
 }
 
+#[tokio::test]
+async fn current_thread_returns_configuration_error_at_router_build() -> Result<()> {
+    let Err(error) = OxwireServiceProvider::router(app(config())?).await else {
+        panic!("current-thread router unexpectedly built");
+    };
+    assert_eq!(error.status(), 500);
+    let body = error.to_string();
+    assert!(body.contains("multi-thread Tokio runtime"), "{body}");
+    assert!(body.contains("oxwire::build_runtime"), "{body}");
+    Ok(())
+}
+
 #[test]
-fn current_thread_returns_configuration_error() -> Result<()> {
-    let _scenario = SCENARIOS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let mut builder = tokio::runtime::Builder::new_current_thread();
-    builder.enable_all();
+fn an_already_booted_app_cannot_build_a_router_on_another_runtime() -> Result<()> {
+    let app = app(config())?;
+    let mut builder = tokio::runtime::Builder::new_multi_thread();
+    builder.worker_threads(2).enable_all();
     let runtime = oxwire::build_runtime(builder, 8).map_err(|error| laravel::Error::new(500, error))?;
-    runtime.block_on(bounded(async {
-        let router = OxwireServiceProvider::router(app(config())?).await?;
-        let (status, body) = request(router, "/probe").await;
-        assert_eq!(status, 500);
-        assert!(body.contains("multi-thread Tokio runtime"), "{body}");
+    runtime.block_on(app.boot())?;
+    oxwire::test::run(async {
+        let Err(error) = OxwireServiceProvider::router(app).await else {
+            panic!("router unexpectedly built on a different runtime");
+        };
+        assert_eq!(error.status(), 500);
         Ok(())
-    }))
+    })
 }
 
 #[test]

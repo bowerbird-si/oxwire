@@ -8,8 +8,12 @@ The client is not a browser engine and does not run JavaScript.
 
 Use plain `#[test]` and run the test body with `oxwire::test::run`.
 The stock `#[tokio::test]` and `#[laravel::test]` runtimes are unsupported
-and get a configuration error on the first render. The helper builds a
-supported runtime and drives the test from a spawned request task.
+for rendering Oxwire. Oxwire rejects a current-thread runtime when you build
+its router. The helper builds a supported runtime and drives the test from a
+spawned request task. In an existing current-thread Tokio test, await
+`tokio::task::spawn_blocking(move || oxwire::test::run(async move { /* ... */ }))`
+with application creation, router build and all Oxwire requests inside that
+async block. Keep the existing test runtime for unrelated setup and assertions.
 
 For a complete example that mounts a component and checks an update, see
 [JSON response assertions](#json-response-assertions).

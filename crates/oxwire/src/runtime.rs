@@ -218,9 +218,27 @@ pub(crate) struct Admission {
     work_limit: Option<usize>,
 }
 
+fn runtime_error() -> laravel::Error {
+    laravel::abort_with(
+        500,
+        "Oxwire must boot and render on the same multi-thread Tokio runtime. Use Application::run or oxwire::build_runtime with Builder::new_multi_thread. In tests use oxwire::test::run.",
+    )
+}
+
+pub(crate) fn render_handle() -> Result<Handle> {
+    Handle::try_current()
+        .ok()
+        .filter(|handle| handle.runtime_flavor() == RuntimeFlavor::MultiThread)
+        .ok_or_else(runtime_error)
+}
+
 impl Admission {
     pub(crate) fn boot(config: &OxwireConfig, target: &OnceLock<Self>) -> Result<()> {
-        let handle = Handle::current();
+        // The framework also boots providers for non-rendering console commands.
+        let handle = Handle::try_current().map_err(|_| runtime_error())?;
+        if let Some(admission) = target.get() {
+            return admission.check_handle(&handle);
+        }
         let pool = Pool::current(&handle);
         for (setting, duration) in [
             ("admission_timeout", config.admission_timeout),
@@ -270,17 +288,22 @@ impl Admission {
             },
             work_limit: config.work_limit,
         });
+        target.get().ok_or_else(runtime_error)?.check_handle(&handle)
+    }
+
+    fn check_handle(&self, handle: &Handle) -> Result<()> {
+        if handle.id() != self.runtime {
+            return Err(runtime_error());
+        }
         Ok(())
     }
 
+    pub(crate) fn check_runtime(&self) -> Result<()> {
+        self.check_handle(&render_handle()?)
+    }
+
     pub(crate) async fn run<T>(&self, future: impl Future<Output = Result<T>>) -> Result<T> {
-        let handle = Handle::current();
-        if handle.runtime_flavor() != RuntimeFlavor::MultiThread || handle.id() != self.runtime {
-            return Err(laravel::abort_with(
-                500,
-                "Oxwire must render on its application's multi-thread Tokio runtime. Use Application::run or oxwire::build_runtime.",
-            ));
-        }
+        self.check_runtime()?;
         let permit = self
             .pool
             .acquire(Kind::Render, self.cap, Instant::now() + self.wait)

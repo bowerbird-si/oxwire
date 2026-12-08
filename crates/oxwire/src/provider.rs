@@ -323,7 +323,8 @@ impl OxwireServiceProvider {
     ///
     /// The public route list is available only on the built application, not
     /// in a provider's boot hook. Serve the router returned here instead of
-    /// calling `Application::into_router` directly.
+    /// calling `Application::into_router` directly. Build and serve it on the
+    /// same multi-thread Tokio runtime.
     ///
     /// ```no_run
     /// # async fn serve(app: laravel::Application) -> oxwire::Result<()> {
@@ -333,8 +334,12 @@ impl OxwireServiceProvider {
     /// # }
     /// ```
     pub async fn router(app: Application) -> Result<axum::Router> {
+        crate::runtime::render_handle()?;
         app.boot().await?;
         let runtime = app.resolve::<Arc<Runtime>>().await;
+        if let Some(admission) = runtime.admission.get() {
+            admission.check_runtime()?;
+        }
         // Laravel 0.2 exposes booted callbacks on ApplicationBuilder, not
         // on a provider's Registrar. This is the provider's post-boot step.
         app.scope(async || {
