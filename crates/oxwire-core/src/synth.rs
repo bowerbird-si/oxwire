@@ -200,7 +200,7 @@ impl<T: Synth> Wire for SynthValue<T> {
     }
 
     fn edit(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
-        Self::shape().check_path(path)?;
+        Shape::invoke(Self::shape).check_path(path)?;
         if path.len() == 1 && value.is_none() && !T::supports_unset() {
             return Err(PathError::UnsupportedUnset);
         }
@@ -232,7 +232,7 @@ pub(crate) fn default_label<T>() -> &'static str {
 /// # Ok::<(), PathError>(())
 /// ```
 pub fn synth_from_plain<T: Synth>(value: Value) -> Result<SynthValue<T>, PathError> {
-    let repr = decode_new(T::Repr::shape(), value)?;
+    let repr = decode_new(Shape::invoke(T::Repr::shape), value)?;
     T::from_wire(repr).map(SynthValue)
 }
 

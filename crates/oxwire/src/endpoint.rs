@@ -12,6 +12,7 @@ use laravel::{
     rate_limit::{self, Limit},
 };
 
+use oxwire_core::__private::Shape;
 use serde_json::Value;
 
 use crate::{
@@ -635,7 +636,7 @@ async fn process_update(
             instance.hook(Lifecycle::Initialize, &mut cx).await?;
             instance.hook(Lifecycle::Hydrate, &mut cx).await?;
             for field in instance.wire_properties() {
-                if !matches!((field.shape)(), oxwire_core::__private::Shape::Skip) {
+                if !matches!(Shape::invoke(field.shape), Shape::Skip) {
                     instance
                         .hook(Lifecycle::HydrateProperty(field.name), &mut cx)
                         .await?;
@@ -968,7 +969,7 @@ fn validate_update_limits(
     let mut forms = Vec::new();
     for (name, value) in updates {
         let path = checked_path(name, runtime)?;
-        let shape = (entry.shape)();
+        let shape = Shape::invoke(entry.shape);
         // Full Wire shapes and opaque range validators can run application
         // code, so these checks follow the component guard.
         if !shape.browser_integers_in_range(path.segments(), value) {
@@ -1025,7 +1026,7 @@ fn expand_form_updates(
         let is_form = instance
             .wire_properties()
             .iter()
-            .any(|field| field.name == name && (field.shape)().is_form());
+            .any(|field| field.name == name && Shape::invoke(field.shape).is_form());
         let root = checked_path(&name, runtime)?;
         if is_form
             && instance.get(&root).is_ok_and(|value| !value.is_null())

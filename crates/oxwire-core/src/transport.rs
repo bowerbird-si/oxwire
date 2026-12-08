@@ -28,11 +28,11 @@ pub fn dehydrate<T: Wire>(state: &T) -> Result<Map<String, Value>, Error> {
     let Value::Object(object) = value else {
         return Err(Error::Dehydrate);
     };
-    transform_object(T::shape(), object, "", Direction::Encode)
+    transform_object(Shape::invoke(T::shape), object, "", Direction::Encode)
 }
 
 pub(crate) fn hydrate<T: Wire>(data: Map<String, Value>) -> Result<T, Error> {
-    let decoded = transform_object(T::shape(), data, "", Direction::Decode)?;
+    let decoded = transform_object(Shape::invoke(T::shape), data, "", Direction::Decode)?;
     serde_json::from_value(Value::Object(decoded)).map_err(|_| Error::Snapshot)
 }
 
@@ -70,7 +70,7 @@ fn transform_object(
         let (inner, as_string) = match &shape {
             Shape::Struct { fields, .. } => {
                 let f = field(fields, &name).map_err(|_| direction.error())?;
-                let inner = (f.shape)();
+                let inner = Shape::invoke(f.shape);
                 if matches!(inner, Shape::Skip) {
                     if matches!(direction, Direction::Decode) {
                         return Err(Error::Snapshot);
@@ -79,7 +79,9 @@ fn transform_object(
                 }
                 (inner, f.as_string)
             }
-            Shape::Map(inner) | Shape::OrderedMap(inner) | Shape::Ordered(_, inner) => (inner(), false),
+            Shape::Map(inner) | Shape::OrderedMap(inner) | Shape::Ordered(_, inner) => {
+                (Shape::invoke(*inner), false)
+            }
             Shape::Leaf(_) => (shape, false),
             _ => return Err(direction.error()),
         };
@@ -100,7 +102,7 @@ fn transform(
         return if value.is_null() {
             Ok(value)
         } else {
-            transform(inner(), value, path, as_string, direction)
+            transform(Shape::invoke(inner), value, path, as_string, direction)
         };
     }
     if as_string {
@@ -134,7 +136,7 @@ fn transform(
             return Err(direction.error());
         }
         let meta = Map::from_iter([("class".into(), class.into()), ("s".into(), key.into())]);
-        let inner = inner();
+        let inner = Shape::invoke(inner);
         let inner_meta = match inner {
             Shape::Ordered(kind, _) => kind.meta(),
             Shape::Struct { .. } | Shape::Map(_) | Shape::List(_) => {
@@ -204,7 +206,7 @@ fn transform(
         let mut entries = crate::value::entries(payload).map_err(|_| direction.error())?;
         for (key, value) in &mut entries {
             *value = transform(
-                inner(),
+                Shape::invoke(inner),
                 std::mem::take(value),
                 &child_path(path, key),
                 false,
@@ -377,7 +379,7 @@ fn transform(
         }
         (Shape::List(_) | Shape::Leaf(_), Value::Array(values)) => {
             let item = if let Shape::List(inner) = shape {
-                inner()
+                Shape::invoke(inner)
             } else {
                 shape
             };

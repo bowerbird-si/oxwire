@@ -421,9 +421,9 @@ impl MountLayout {
             .iter()
             .map(|name| (*name).to_owned())
             .collect();
-        if let Shape::Struct { fields, .. } = (entry.shape)() {
+        if let Shape::Struct { fields, .. } = Shape::invoke(entry.shape) {
             for field in fields {
-                if !matches!((field.shape)(), Shape::Skip) {
+                if !matches!(Shape::invoke(field.shape), Shape::Skip) {
                     props.insert(field.name.to_owned());
                     props.insert(field.name.to_kebab_case());
                 }

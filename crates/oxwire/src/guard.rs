@@ -142,12 +142,12 @@ impl GuardModels {
             entries
                 .filter(|entry| has_default_guard || entry.guard.is_some())
                 .filter_map(|entry| {
-                    let Shape::Struct { fields, .. } = (entry.shape)() else {
+                    let Shape::Struct { fields, .. } = Shape::invoke(entry.shape) else {
                         return None;
                     };
                     let models: Vec<_> = fields
                         .iter()
-                        .filter_map(|field| GuardField::from_shape(field.name, (field.shape)()))
+                        .filter_map(|field| GuardField::from_shape(field.name, Shape::invoke(field.shape)))
                         .collect();
                     (!models.is_empty()).then_some((entry.component_type, models))
                 })
@@ -163,7 +163,7 @@ impl GuardModels {
 impl GuardField {
     fn from_shape(name: &'static str, mut shape: Shape) -> Option<Self> {
         while let Shape::Option(inner) = shape {
-            shape = inner();
+            shape = Shape::invoke(inner);
         }
         let (legacy, collection) = match shape {
             Shape::Model => (false, false),
@@ -244,7 +244,7 @@ pub(crate) type DefaultGuard =
 /// a read-only Laravel request at most once for bodyless lookups.
 pub(crate) struct RequestHead {
     pub parts: Parts,
-    bodyless: OnceLock<Arc<Request>>,
+    bodyless: OnceLock<Option<Arc<Request>>>,
 }
 
 impl RequestHead {
@@ -257,13 +257,12 @@ impl RequestHead {
 
     fn bodyless(&self) -> Result<Arc<Request>> {
         crate::runtime::check_request_poison()?;
-        // Cloning Parts executes application Clone implementations. Gate the
-        // opaque snapshot once, before publishing it to subsequent lookups.
-        if let Some(request) = self.bodyless.get() {
-            return Ok(Arc::clone(request));
-        }
-        let request = crate::runtime::user_callback(|| from_parts(self.parts.clone()))?;
-        Ok(Arc::clone(self.bodyless.get_or_init(|| request)))
+        // A failed clone poisons this request and must not publish the snapshot.
+        let request = self
+            .bodyless
+            .get_or_init(|| crate::runtime::user_callback(|| from_parts(self.parts.clone())).ok());
+        crate::runtime::check_request_poison()?;
+        request.clone().ok_or_else(|| laravel::abort(413))
     }
 }
 
@@ -361,5 +360,34 @@ mod tests {
         );
         assert_eq!(count.load(Ordering::Relaxed), 1);
         Ok(())
+    }
+
+    #[test]
+    fn concurrent_bodyless_lookups_initialize_once() {
+        struct SlowClone(CountClones);
+        impl Clone for SlowClone {
+            fn clone(&self) -> Self {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                Self(self.0.clone())
+            }
+        }
+
+        let count = Arc::new(AtomicUsize::new(0));
+        let mut http = axum::http::Request::new(());
+        http.extensions_mut()
+            .insert(SlowClone(CountClones(Arc::clone(&count))));
+        let head = RequestHead::new(http.into_parts().0);
+        let source = GuardSource::Head(&head);
+        let start = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            let lookup = || {
+                start.wait();
+                source.request().unwrap()
+            };
+            let first = scope.spawn(lookup);
+            let second = lookup();
+            assert!(Arc::ptr_eq(&first.join().unwrap(), &second));
+        });
+        assert_eq!(count.load(Ordering::Relaxed), 1);
     }
 }

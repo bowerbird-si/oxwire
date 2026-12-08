@@ -1485,7 +1485,7 @@ fn collection_owners<T: Wire>(state: &T, path: &[&str]) -> Option<Vec<Value>> {
     use oxwire_core::__private::Shape;
 
     let mut owners = Vec::new();
-    let mut parent = T::shape().unwrapped();
+    let mut parent = Shape::invoke(T::shape).unwrapped();
     for (i, segment) in path.iter().enumerate() {
         let child = parent.shape_at(&[segment])?.unwrapped();
         let container = matches!(
@@ -1674,7 +1674,7 @@ impl<T: Component> Instance for T {
         snapshot: &Props,
     ) -> Result<Option<ApprovedWrite>> {
         use oxwire_core::__private::{Leaf, Shape, snapshot_synth_at, wire_echo_eq};
-        let shape = T::shape();
+        let shape = Shape::invoke(T::shape);
         let target = shape.shape_at(path.segments());
         let remove = !literal && path.segments().len() > 1 && value.as_str() == Some("__rm__");
         if shape.check_path(path.segments()).is_err() {
@@ -1744,9 +1744,9 @@ impl<T: Component> Instance for T {
                     .shape_at(&segments[..segments.len() - 1])
                     .is_some_and(|mut parent| {
                         while let Shape::Option(inner) = parent {
-                            parent = inner();
+                            parent = Shape::invoke(inner);
                         }
-                        matches!(parent, Shape::Tagged { inner, .. } if matches!(inner(), Shape::Struct { .. }))
+                        matches!(parent, Shape::Tagged { inner, .. } if matches!(Shape::invoke(inner), Shape::Struct { .. }))
                     })
                     // A Rust Option or missing collection entry need not
                     // contain the object named by the static declaration.
@@ -1779,7 +1779,7 @@ impl<T: Component> Instance for T {
     }
 
     fn wire_properties(&self) -> &'static [oxwire_core::__private::Field] {
-        match T::shape() {
+        match oxwire_core::__private::Shape::invoke(T::shape) {
             oxwire_core::__private::Shape::Struct { fields, .. } => fields,
             _ => &[],
         }
@@ -1888,7 +1888,7 @@ fn event_array_entry<T: Component>(state: &T, path: &[&str], storage: &mut Optio
 
     fn unwrap(mut shape: Shape) -> Shape {
         while let Shape::Option(inner) | Shape::Tagged { inner, .. } = shape {
-            shape = inner();
+            shape = Shape::invoke(inner);
         }
         shape
     }
@@ -1904,7 +1904,7 @@ fn event_array_entry<T: Component>(state: &T, path: &[&str], storage: &mut Optio
     let Some((_, parent)) = path.split_last().filter(|(_, parent)| !parent.is_empty()) else {
         return Ok(false);
     };
-    let shape = T::shape();
+    let shape = Shape::invoke(T::shape);
     if let Some(parent) = shape.shape_at(parent)
         && !matches!(unwrap(parent), Shape::Dynamic)
     {

@@ -106,20 +106,27 @@ fn scope_for(id: &str, key: &str, instance: &str) -> serde_json::Result<String> 
 // containers preserve both their wire keys and their iteration order.
 fn same_mount_value(shape: Shape, a: &Value, b: &Value) -> bool {
     match (shape, a, b) {
-        (Shape::Option(inner) | Shape::Tagged { inner, .. }, a, b) => same_mount_value(inner(), a, b),
+        (Shape::Option(inner) | Shape::Tagged { inner, .. }, a, b) => {
+            same_mount_value(Shape::invoke(inner), a, b)
+        }
         (Shape::Ordered(_, inner) | Shape::OrderedMap(inner), Value::Object(a), Value::Object(b)) => {
             a.len() == b.len()
                 && a.iter()
                     .zip(b)
-                    .all(|((ka, a), (kb, b))| ka == kb && same_mount_value(inner(), a, b))
+                    .all(|((ka, a), (kb, b))| ka == kb && same_mount_value(Shape::invoke(inner), a, b))
         }
         (Shape::List(inner) | Shape::Ordered(_, inner), Value::Array(a), Value::Array(b)) => {
-            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same_mount_value(inner(), a, b))
+            a.len() == b.len()
+                && a.iter()
+                    .zip(b)
+                    .all(|(a, b)| same_mount_value(Shape::invoke(inner), a, b))
         }
         (Shape::Map(inner), Value::Object(a), Value::Object(b)) => {
             a.len() == b.len()
-                && a.iter()
-                    .all(|(k, a)| b.get(k).is_some_and(|b| same_mount_value(inner(), a, b)))
+                && a.iter().all(|(k, a)| {
+                    b.get(k)
+                        .is_some_and(|b| same_mount_value(Shape::invoke(inner), a, b))
+                })
         }
         (Shape::Struct { fields, .. }, Value::Object(a), Value::Object(b)) => {
             a.len() == b.len()
@@ -128,7 +135,7 @@ fn same_mount_value(shape: Shape, a: &Value, b: &Value) -> bool {
                         fields
                             .iter()
                             .find(|f| f.name == k)
-                            .map_or_else(|| a == b, |f| same_mount_value((f.shape)(), a, b))
+                            .map_or_else(|| a == b, |f| same_mount_value(Shape::invoke(f.shape), a, b))
                     })
                 })
         }

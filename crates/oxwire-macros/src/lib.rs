@@ -376,11 +376,11 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                 ::core::result::Result::Ok(::std::boxed::Box::new(move |state| edit(&mut state.#ident)))
             }));
         }
-        let is_guarded = quote!(#is_locked || #is_key || #p::protected_echo((#shape)()));
+        let is_guarded = quote!(#is_locked || #is_key || #p::protected_echo(#p::Shape::invoke(#shape)));
         guards.push(quote!(#label => {
             if #is_guarded {
                 let tail: &[&::core::primitive::str] = &[];
-                if !(#shape)().same_protected_value(&#read?, incoming) {
+                if !#p::Shape::invoke(#shape).same_protected_value(&#read?, incoming) {
                     return ::core::result::Result::Err(#core::PathError::Protected);
                 }
             }
@@ -439,7 +439,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                 if let ::core::option::Option::Some((head, tail)) = path.split_first() {
                     return check(head, tail, value);
                 }
-                let shape = <Self as #core::Wire>::shape();
+                let shape = #p::Shape::invoke(<Self as #core::Wire>::shape);
                 if !shape.protected() {
                     return value.map_or(::core::result::Result::Ok(()), |value| #p::decode_new::<Self>(shape, value.clone()).map(::core::mem::drop));
                 }
@@ -459,8 +459,8 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                 }
                 let mut value = #p::Value::Object(::core::default::Default::default());
                 if let #p::Value::Object(object) = &mut value {
-                    for field in <Self as #core::Wire>::shape().fields() {
-                        if !::core::matches!((field.shape)(), #p::Shape::Skip) {
+                    for field in #p::Shape::invoke(<Self as #core::Wire>::shape).fields() {
+                        if !::core::matches!(#p::Shape::invoke(field.shape), #p::Shape::Skip) {
                             object.insert(field.name.into(), <Self as #core::Wire>::read(self, &[field.name])?);
                         }
                     }
@@ -478,7 +478,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
             }
             fn edit_after_hook(&self, path: &[&::core::primitive::str], value: ::core::option::Option<#p::Value>) -> ::core::result::Result<#p::Edit<Self>, #core::PathError> {
                 let ::core::option::Option::Some((head, tail)) = path.split_first() else { return <Self as #core::Wire>::edit(self, path, value); };
-                <Self as #core::Wire>::shape().check_path(path)?;
+                #p::Shape::invoke(<Self as #core::Wire>::shape).check_path(path)?;
                 if #is_form && tail.is_empty() && value.is_none() {
                     return ::core::result::Result::Err(#core::PathError::UnsupportedUnset);
                 }
@@ -490,7 +490,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
 
             fn edit(&self, path: &[&::core::primitive::str], value: ::core::option::Option<#p::Value>) -> ::core::result::Result<#p::Edit<Self>, #core::PathError> {
                 if let ::core::option::Option::Some((head, tail)) = path.split_first() {
-                    <Self as #core::Wire>::shape().check_path(path)?;
+                    #p::Shape::invoke(<Self as #core::Wire>::shape).check_path(path)?;
                     if #is_form && tail.is_empty() && value.is_none() {
                         return ::core::result::Result::Err(#core::PathError::UnsupportedUnset);
                     }
@@ -499,7 +499,7 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                         _ => ::core::result::Result::Err(#core::PathError::Protected),
                     };
                 }
-                let shape = <Self as #core::Wire>::shape();
+                let shape = #p::Shape::invoke(<Self as #core::Wire>::shape);
                 let value = value.ok_or(if shape.protected() {
                     #core::PathError::Protected
                 } else {

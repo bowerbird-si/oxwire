@@ -53,18 +53,24 @@ impl Url {
     }
 
     fn mount_with_mode(self, cx: &mut Cx, name: &str, state: &mut impl Wire, literal: bool) -> Result<()> {
+        Shape::with_factory_gate(
+            || crate::runtime::check_request_poison().is_ok(),
+            || crate::runtime::user_callback(|| self.mount_gated(cx, name, state, literal))?,
+        )
+    }
+
+    fn mount_gated(self, cx: &mut Cx, name: &str, state: &mut impl Wire, literal: bool) -> Result<()> {
         let path = Path::parse_with_limit(name, cx.input_limits.max_path_depth.unwrap_or(usize::MAX))
             .map_err(|error| crate::component::protocol(error.into()))?;
         if path
             .segments()
             .first()
             .is_some_and(|root| cx.reactive_roots.contains(root))
-            || crate::runtime::user_callback(|| state_shape(state))?
-                .check_path_with(path.segments(), &|factory| crate::runtime::user_callback(factory))?
-                .is_err()
+            || state_shape(state).check_path(path.segments()).is_err()
         {
             return Ok(());
         }
+        crate::runtime::check_request_poison()?;
         let alias = self.alias.or_else(|| name.rsplit_once('.').map(|(_, leaf)| leaf));
         let key = alias.unwrap_or(name);
         cx.url(
@@ -90,16 +96,12 @@ impl Url {
             return Ok(());
         };
         let mut next = decode(raw.clone(), &cx.input_limits)?;
-        let Some(shape) = path_shape(
-            crate::runtime::user_callback(|| state_shape(state))?,
-            path.segments(),
-        )?
-        else {
+        let Some(shape) = path_shape(state_shape(state), path.segments()) else {
             return Ok(());
         };
         let nullable = self.nullable.unwrap_or(matches!(shape, Shape::Option(_)));
         let inner = match shape {
-            Shape::Option(inner) => crate::runtime::user_callback(inner)?,
+            Shape::Option(inner) => Shape::invoke(inner),
             _ => shape,
         };
         let enum_shape = matches!(
@@ -176,28 +178,26 @@ impl RawUrlString for Option<String> {}
 pub fn require_raw_url_string(_: &impl RawUrlString) {}
 
 fn state_shape<T: Wire>(_: &T) -> Shape {
-    T::shape()
+    Shape::invoke(T::shape)
 }
 
-fn path_shape(mut shape: Shape, path: &[&str]) -> Result<Option<Shape>> {
+fn path_shape(mut shape: Shape, path: &[&str]) -> Option<Shape> {
     for segment in path {
         while let Shape::Option(inner) = shape {
-            shape = crate::runtime::user_callback(inner)?;
+            shape = Shape::invoke(inner);
         }
         let factory = match shape {
             Shape::Map(inner) | Shape::OrderedMap(inner) | Shape::List(inner) | Shape::Ordered(_, inner) => {
                 inner
             }
             _ => {
-                let Some(field) = shape.fields().iter().find(|field| field.name == *segment) else {
-                    return Ok(None);
-                };
+                let field = shape.fields().iter().find(|field| field.name == *segment)?;
                 field.shape
             }
         };
-        shape = crate::runtime::user_callback(factory)?;
+        shape = Shape::invoke(factory);
     }
-    Ok(Some(shape))
+    Some(shape)
 }
 
 fn get_query<'a>(query: &'a Map<String, Value>, key: &str) -> Option<&'a Value> {
@@ -551,12 +551,125 @@ mod tests {
     use super::*;
 
     #[test]
-    fn url_shape_traversal_stops_after_a_factory_poison() {
-        use std::sync::atomic::{AtomicBool, Ordering};
-        static NEXT: AtomicBool = AtomicBool::new(false);
+    fn url_mount_stops_nested_factories_in_path_lookup_and_assignment() {
+        use oxwire_core::__private::{Edit, Field};
+        use std::cell::Cell;
+
+        thread_local! {
+            static STOP_AT: Cell<usize> = const { Cell::new(0) };
+            static OUTER: Cell<usize> = const { Cell::new(0) };
+            static INNER: Cell<usize> = const { Cell::new(0) };
+        }
+
+        fn tagged(inner: fn() -> Shape) -> Shape {
+            Shape::Tagged {
+                key: "test",
+                form: false,
+                class: "Test",
+                inner,
+            }
+        }
+
+        fn outer() -> Shape {
+            let count = OUTER.get() + 1;
+            OUTER.set(count);
+            if count == STOP_AT.get() {
+                crate::runtime::poison_request();
+            }
+            tagged(inner)
+        }
+
+        fn inner() -> Shape {
+            INNER.set(INNER.get() + 1);
+            Shape::named::<Tagged>(
+                &[Field {
+                    name: "label",
+                    shape: String::shape,
+                    locked: false,
+                    as_string: false,
+                }],
+                None,
+            )
+        }
+
+        #[derive(serde::Serialize, serde::Deserialize)]
+        struct Tagged {
+            label: String,
+        }
+
+        impl Wire for Tagged {
+            fn shape() -> Shape {
+                tagged(outer)
+            }
+
+            fn read(&self, path: &[&str]) -> std::result::Result<Value, crate::PathError> {
+                assert_eq!(path, ["label"]);
+                Ok(Value::String(self.label.clone()))
+            }
+
+            fn edit(
+                &self,
+                path: &[&str],
+                value: Option<Value>,
+            ) -> std::result::Result<Edit<Self>, crate::PathError> {
+                assert_eq!(path, ["label"]);
+                let label = serde_json::from_value(value.unwrap()).unwrap();
+                Ok(Box::new(move |state| state.label = label))
+            }
+        }
+
+        #[derive(serde::Serialize, serde::Deserialize, crate::Wire)]
+        struct State {
+            value: Tagged,
+        }
+
+        // Decoded URL mount walks the metadata for admission, tagged field
+        // lookup, default Wire::assign, then the derived Wire::edit.
+        // Literal URL mount skips tagged field lookup, but still assigns.
+        for (literal, passes) in [(false, 4), (true, 3)] {
+            for stop in 0..=passes {
+                STOP_AT.set(stop);
+                OUTER.set(0);
+                INNER.set(0);
+                let request = axum::http::Request::builder()
+                    .uri("/?label=next")
+                    .body(axum::body::Body::empty())
+                    .unwrap();
+                let mut cx = Cx::new(laravel::http::Request::from_http(request), "/".into(), false);
+                let mut state = State {
+                    value: Tagged { label: "old".into() },
+                };
+                let result = crate::runtime::REQUEST_POISON.sync_scope(Default::default(), || {
+                    QueryBinding::form("value.label").options.mount_with_mode(
+                        &mut cx,
+                        "value.label",
+                        &mut state,
+                        literal,
+                    )
+                });
+                if stop == 0 {
+                    result.unwrap();
+                    assert_eq!(OUTER.get(), passes);
+                    assert_eq!(INNER.get(), passes);
+                    assert_eq!(state.value.label, "next");
+                } else {
+                    assert_eq!(
+                        result.unwrap_err().status(),
+                        413,
+                        "literal={literal}, pass={stop}"
+                    );
+                    assert_eq!(OUTER.get(), stop);
+                    assert_eq!(INNER.get(), stop - 1);
+                    assert_eq!(state.value.label, "old");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn url_map_traversal_does_not_dispatch_past_the_gate() {
         fn next() -> Shape {
-            NEXT.store(true, Ordering::Relaxed);
-            Shape::Leaf(Leaf::String)
+            panic!("nested map factory ran after exhaustion");
         }
         fn stop() -> Shape {
             crate::runtime::poison_request();
@@ -564,18 +677,20 @@ mod tests {
         }
 
         for check in [true, false] {
-            let result = crate::runtime::REQUEST_POISON.sync_scope(Default::default(), || {
-                let shape = Shape::Map(stop);
-                if check {
-                    shape
-                        .check_path_with(&["row", "key"], &|factory| crate::runtime::user_callback(factory))
-                        .map(|_| ())
-                } else {
-                    path_shape(shape, &["row", "key"]).map(|_| ())
-                }
+            crate::runtime::REQUEST_POISON.sync_scope(Default::default(), || {
+                Shape::with_factory_gate(
+                    || crate::runtime::check_request_poison().is_ok(),
+                    || {
+                        let shape = Shape::Map(stop);
+                        if check {
+                            assert!(shape.check_path(&["row", "key"]).is_err());
+                        } else {
+                            assert!(path_shape(shape, &["row", "key"]).is_none());
+                        }
+                        assert_eq!(crate::runtime::check_request_poison().unwrap_err().status(), 413);
+                    },
+                );
             });
-            assert_eq!(result.unwrap_err().status(), 413);
-            assert!(!NEXT.load(Ordering::Relaxed));
         }
     }
 

@@ -312,13 +312,13 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
             if !opts.leaf && !opts.as_string {
                 let ty = &field.ty;
                 form_updates.push(quote_spanned! {field.span()=>
-                    if top == #name && <#ty as #core::Wire>::shape().is_form() {
+                    if top == #name && #core::__private::Shape::invoke(<#ty as #core::Wire>::shape).is_form() {
                         let result = #core::__adapter::user_callback(|| #core::__adapter::FormTarget(&mut self.#field_name).update(&relative, value, cx))?;
                         #core::__adapter::recover(self, cx, result)?;
                     }
                 });
                 form_plans.push(quote_spanned! {field.span()=>
-                    if <#ty as #core::Wire>::shape().is_form() {
+                    if #core::__private::Shape::invoke(<#ty as #core::Wire>::shape).is_form() {
                         let form_path = only.and_then(|path| {
                             if path == #name { ::core::option::Option::Some(path) } else { path.strip_prefix(::core::concat!(#name, ".")) }
                         });
@@ -336,7 +336,7 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                     }
                 });
                 form_fields.push(quote_spanned! {field.span()=>
-                    if <#ty as #core::Wire>::shape().is_form() {
+                    if #core::__private::Shape::invoke(<#ty as #core::Wire>::shape).is_form() {
                         #core::__adapter::user_callback(|| #core::__adapter::FormTarget(&mut self.#field_name).boot(cx))??;
                     }
                 });
@@ -365,7 +365,7 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                     quote!(#core::__private::Shape::Leaf(#core::__private::Leaf::Opaque))
                 } else {
                     let ty = &field.ty;
-                    quote!(<#ty as #core::Wire>::shape())
+                    quote!(#core::__private::Shape::invoke(<#ty as #core::Wire>::shape))
                 };
 
                 let key = custom.map_or_else(
@@ -564,8 +564,8 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                         && let ::core::option::Option::Some(&top) = path.segments().first()
                     {
                         let field = path.segments().join(".");
-                        let is_form = <Self as #core::Wire>::shape().fields().iter()
-                            .any(|property| property.name == top && (property.shape)().is_form());
+                        let is_form = #core::__private::Shape::invoke(<Self as #core::Wire>::shape).fields().iter()
+                            .any(|property| property.name == top && #core::__private::Shape::invoke(property.shape).is_form());
                         let form_live = is_form &&
                             #core::__adapter::user_callback(|| #core::__adapter::RulesTarget(&*self).triggers_live(&field))?;
                         let relative = match path.segments() {

@@ -1,4 +1,5 @@
 use std::any::type_name;
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::BuildHasher;
 
@@ -122,9 +123,13 @@ pub trait Wire: Serialize + DeserializeOwned + 'static {
     /// # Ok::<(), oxwire_core::PathError>(())
     /// ```
     fn assign(&mut self, path: &Path<'_>, value: Value) -> Result<(), PathError> {
-        Self::shape().check_path(path.segments())?;
+        Shape::invoke(Self::shape).check_path(path.segments())?;
         check_edit_depth(path.segments().len(), &value)?;
-        self.edit(path.segments(), Some(value))?(self);
+        let edit = self.edit(path.segments(), Some(value))?;
+        if !shape_factory_allowed() {
+            return Err(PathError::Protected);
+        }
+        edit(self);
         Ok(())
     }
 
@@ -138,8 +143,12 @@ pub trait Wire: Serialize + DeserializeOwned + 'static {
     /// # Ok::<(), oxwire_core::PathError>(())
     /// ```
     fn unset(&mut self, path: &Path<'_>) -> Result<(), PathError> {
-        Self::shape().check_path(path.segments())?;
-        self.edit(path.segments(), None)?(self);
+        Shape::invoke(Self::shape).check_path(path.segments())?;
+        let edit = self.edit(path.segments(), None)?;
+        if !shape_factory_allowed() {
+            return Err(PathError::Protected);
+        }
+        edit(self);
         Ok(())
     }
 
@@ -153,7 +162,7 @@ pub trait Wire: Serialize + DeserializeOwned + 'static {
     /// # Ok::<(), oxwire_core::PathError>(())
     /// ```
     fn locked(path: &Path<'_>) -> bool {
-        Self::shape().check_path(path.segments()).is_err()
+        Shape::invoke(Self::shape).check_path(path.segments()).is_err()
     }
 
     #[doc(hidden)]
@@ -164,7 +173,7 @@ pub trait Wire: Serialize + DeserializeOwned + 'static {
     /// Decode the declared input type without consulting locks or live membership.
     #[doc(hidden)]
     fn validate_input(path: &[&str], value: Option<&Value>) -> Result<(), PathError> {
-        let shape = Self::shape();
+        let shape = Shape::invoke(Self::shape);
         if matches!(
             shape,
             Shape::Model
@@ -318,7 +327,45 @@ pub enum Shape {
     OrderedMap(fn() -> Shape),
 }
 
+type ShapeFactoryGate = fn() -> bool;
+
+thread_local! {
+    static SHAPE_FACTORY_GATE: Cell<Option<ShapeFactoryGate>> = const { Cell::new(None) };
+}
+
+fn shape_factory_allowed() -> bool {
+    SHAPE_FACTORY_GATE.get().is_none_or(|allowed| allowed())
+}
+
 impl Shape {
+    /// Scope the runtime's request gate to a synchronous shape walk, including
+    /// any nested walks inside Wire methods. The caller reports the request error.
+    pub fn with_factory_gate<R>(allowed: fn() -> bool, walk: impl FnOnce() -> R) -> R {
+        struct Restore(Option<ShapeFactoryGate>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                SHAPE_FACTORY_GATE.set(self.0);
+            }
+        }
+
+        let _restore = Restore(SHAPE_FACTORY_GATE.replace(Some(allowed)));
+        walk()
+    }
+
+    /// The invocation point for all framework-owned shape factories.
+    /// A closed gate hides the shape even when the factory itself closed it.
+    pub fn invoke(factory: fn() -> Self) -> Self {
+        if !shape_factory_allowed() {
+            return Self::Skip;
+        }
+        let shape = factory();
+        if shape_factory_allowed() {
+            shape
+        } else {
+            Self::Skip
+        }
+    }
+
     /// Build a named-field policy.
     pub fn named<T>(fields: &'static [Field], key: Option<&'static str>) -> Self {
         Self::Struct {
@@ -352,13 +399,15 @@ impl Shape {
                         || (visited.insert(name)
                             && fields
                                 .iter()
-                                .any(|f| f.locked || walk((f.shape)(), true, visited)))
+                                .any(|f| f.locked || walk(Shape::invoke(f.shape), true, visited)))
                 }
-                Shape::Option(inner) | Shape::Tagged { inner, .. } => walk(inner(), include_key, visited),
+                Shape::Option(inner) | Shape::Tagged { inner, .. } => {
+                    walk(Shape::invoke(inner), include_key, visited)
+                }
                 Shape::List(inner)
                 | Shape::Map(inner)
                 | Shape::OrderedMap(inner)
-                | Shape::Ordered(_, inner) => walk(inner(), true, visited),
+                | Shape::Ordered(_, inner) => walk(Shape::invoke(inner), true, visited),
                 Shape::Leaf(_) | Shape::Scalar(_) | Shape::Dynamic => false,
             }
         }
@@ -371,14 +420,14 @@ impl Shape {
             match shape {
                 Shape::Model | Shape::Models | Shape::LegacyModel | Shape::TypedModel(_) => true,
                 Shape::Struct { name, fields, .. } => {
-                    visited.insert(name) && fields.iter().any(|f| walk((f.shape)(), visited))
+                    visited.insert(name) && fields.iter().any(|f| walk(Shape::invoke(f.shape), visited))
                 }
                 Shape::Option(inner)
                 | Shape::List(inner)
                 | Shape::Map(inner)
                 | Shape::OrderedMap(inner)
                 | Shape::Ordered(_, inner)
-                | Shape::Tagged { inner, .. } => walk(inner(), visited),
+                | Shape::Tagged { inner, .. } => walk(Shape::invoke(inner), visited),
                 Shape::Upload | Shape::Skip | Shape::Leaf(_) | Shape::Scalar(_) | Shape::Dynamic => false,
             }
         }
@@ -387,58 +436,41 @@ impl Shape {
 
     /// Validate a path against this shape before any value is decoded.
     pub fn check_path(&self, path: &[&str]) -> Result<(), PathError> {
-        match self.check_path_with(path, &|factory| Ok::<_, std::convert::Infallible>(factory())) {
-            Ok(result) => result,
-            Err(never) => match never {},
-        }
-    }
-
-    /// Check a path while dispatching each shape factory through the supplied gate.
-    ///
-    /// The outer error belongs to the dispatcher. The inner error rejects the path.
-    #[doc(hidden)]
-    pub fn check_path_with<E>(
-        &self,
-        path: &[&str],
-        dispatch: &impl Fn(fn() -> Shape) -> Result<Shape, E>,
-    ) -> Result<Result<(), PathError>, E> {
         let mut target = *self;
         let mut remaining = path;
         loop {
             let mut candidate = target;
             while let Self::Option(inner) = candidate {
-                candidate = dispatch(inner)?;
+                candidate = Self::invoke(inner);
             }
-            if protected_echo(candidate) || matches!(target, Self::Skip) {
-                return Ok(Err(PathError::Protected));
+            if protected_echo(candidate)
+                || matches!(target, Self::Skip)
+                || (matches!(candidate, Self::Skip) && !shape_factory_allowed())
+            {
+                return Err(PathError::Protected);
             }
             let Some((head, tail)) = remaining.split_first() else {
-                return Ok(Ok(()));
+                return Ok(());
             };
             let (factory, next) = match target {
                 Self::Struct { fields, key, .. } => {
-                    let f = match field(fields, head) {
-                        Ok(f) => f,
-                        Err(error) => return Ok(Err(error)),
-                    };
+                    let f = field(fields, head)?;
                     if key == Some(*head) || f.locked {
-                        return Ok(Err(PathError::Protected));
+                        return Err(PathError::Protected);
                     }
                     (f.shape, tail)
                 }
                 Self::Option(inner) | Self::Tagged { inner, .. } => (inner, remaining),
                 Self::List(inner) => {
-                    if let Err(error) = index(head) {
-                        return Ok(Err(error));
-                    }
+                    index(head)?;
                     (inner, tail)
                 }
                 Self::Map(inner) | Self::OrderedMap(inner) | Self::Ordered(_, inner) => (inner, tail),
-                Self::LegacyModel | Self::Dynamic => return Ok(Ok(())),
-                Self::TypedModel(codec) if codec.legacy => return Ok(Ok(())),
-                _ => return Ok(Err(PathError::Unknown)),
+                Self::LegacyModel | Self::Dynamic => return Ok(()),
+                Self::TypedModel(codec) if codec.legacy => return Ok(()),
+                _ => return Err(PathError::Unknown),
             };
-            target = dispatch(factory)?;
+            target = Self::invoke(factory);
             remaining = next;
         }
     }
@@ -449,10 +481,10 @@ impl Shape {
             return Some(self);
         };
         match self {
-            Self::Option(inner) | Self::Tagged { inner, .. } => inner().shape_at(path),
-            Self::Struct { fields, .. } => (field(fields, head).ok()?.shape)().shape_at(tail),
+            Self::Option(inner) | Self::Tagged { inner, .. } => Shape::invoke(inner).shape_at(path),
+            Self::Struct { fields, .. } => Shape::invoke(field(fields, head).ok()?.shape).shape_at(tail),
             Self::List(inner) | Self::Map(inner) | Self::OrderedMap(inner) | Self::Ordered(_, inner) => {
-                inner().shape_at(tail)
+                Shape::invoke(inner).shape_at(tail)
             }
             _ => None,
         }
@@ -463,33 +495,33 @@ impl Shape {
         if let Some((head, tail)) = path.split_first() {
             return match self {
                 Self::Option(inner) | Self::Tagged { inner, .. } => {
-                    inner().browser_integers_in_range(path, value)
+                    Shape::invoke(inner).browser_integers_in_range(path, value)
                 }
                 Self::Struct { fields, .. } => field(fields, head).map_or(true, |f| {
-                    f.as_string || (f.shape)().browser_integers_in_range(tail, value)
+                    f.as_string || Shape::invoke(f.shape).browser_integers_in_range(tail, value)
                 }),
                 Self::List(inner) | Self::Map(inner) | Self::OrderedMap(inner) | Self::Ordered(_, inner) => {
-                    inner().browser_integers_in_range(tail, value)
+                    Shape::invoke(inner).browser_integers_in_range(tail, value)
                 }
                 _ => self.browser_integers_in_range(&[], value),
             };
         }
         match (self, value) {
             (Self::Option(inner) | Self::Tagged { inner, .. }, _) => {
-                inner().browser_integers_in_range(&[], value)
+                Shape::invoke(inner).browser_integers_in_range(&[], value)
             }
             (Self::Struct { fields, .. }, Value::Object(values)) => values.iter().all(|(name, value)| {
                 field(fields, name).map_or(true, |f| {
-                    f.as_string || (f.shape)().browser_integers_in_range(&[], value)
+                    f.as_string || Shape::invoke(f.shape).browser_integers_in_range(&[], value)
                 })
             }),
             (Self::List(inner) | Self::Ordered(_, inner), Value::Array(values)) => values
                 .iter()
-                .all(|value| inner().browser_integers_in_range(&[], value)),
+                .all(|value| Shape::invoke(inner).browser_integers_in_range(&[], value)),
             (Self::Map(inner) | Self::OrderedMap(inner) | Self::Ordered(_, inner), Value::Object(values)) => {
                 values
                     .values()
-                    .all(|value| inner().browser_integers_in_range(&[], value))
+                    .all(|value| Shape::invoke(inner).browser_integers_in_range(&[], value))
             }
             (Self::Leaf(Leaf::Signed | Leaf::Unsigned) | Self::Scalar(ScalarCodec::EnumInteger(_)), _) => {
                 integer_input_in_range(value)
@@ -535,7 +567,7 @@ impl Shape {
     ) -> Option<Value> {
         match (self, value) {
             (Self::Option(inner) | Self::Tagged { inner, .. }, value) => {
-                inner().project_write(value, keep_id, mode, path)
+                Shape::invoke(inner).project_write(value, keep_id, mode, path)
             }
             (Self::Struct { fields, key, .. }, Value::Object(mut object)) => {
                 let was_empty = object.is_empty();
@@ -543,7 +575,7 @@ impl Shape {
                     let Ok(field) = field(fields, name) else {
                         return true;
                     };
-                    let shape = (field.shape)();
+                    let shape = Shape::invoke(field.shape);
                     if let Some(key) = key.filter(|key| *key == name.as_str()) {
                         return keep_id || mode.is_new(path, key);
                     }
@@ -564,7 +596,7 @@ impl Shape {
             }
             (Self::List(inner) | Self::Ordered(_, inner), Value::Array(values)) => {
                 let mut visible = values.is_empty();
-                let element = inner();
+                let element = Shape::invoke(inner);
                 let matched = mode.keyed_slots(path, element);
                 let values = values
                     .into_iter()
@@ -585,7 +617,7 @@ impl Shape {
             ) => {
                 let ordered = matches!(self, Self::Ordered(_, _) | Self::OrderedMap(_));
                 let mut visible = values.is_empty();
-                let element = inner();
+                let element = Shape::invoke(inner);
                 let matched = matches!(self, Self::Ordered(_, _))
                     .then(|| mode.keyed_slots(path, element))
                     .flatten();
@@ -628,7 +660,9 @@ impl Shape {
 
     fn echo_eq(self, current: &Value, incoming: &Value, partial: bool) -> bool {
         match (self, current, incoming) {
-            (Self::Option(inner) | Self::Tagged { inner, .. }, a, b) => inner().echo_eq(a, b, partial),
+            (Self::Option(inner) | Self::Tagged { inner, .. }, a, b) => {
+                Shape::invoke(inner).echo_eq(a, b, partial)
+            }
             (Self::Struct { fields, key, .. }, Value::Object(a), Value::Object(b)) => {
                 (partial || a.len() == b.len())
                     && b.iter().all(|(name, b)| {
@@ -636,23 +670,28 @@ impl Shape {
                             if key == Some(name.as_str()) {
                                 return crate::php_json::wire_echo_eq(a, b);
                             }
-                            field(fields, name).is_ok_and(|f| (f.shape)().echo_eq(a, b, partial))
+                            field(fields, name).is_ok_and(|f| Shape::invoke(f.shape).echo_eq(a, b, partial))
                         })
                     })
             }
             (Self::List(inner) | Self::Ordered(_, inner), Value::Array(a), Value::Array(b)) => {
-                a.len() == b.len() && a.iter().zip(b).all(|(a, b)| inner().echo_eq(a, b, partial))
+                a.len() == b.len()
+                    && a.iter()
+                        .zip(b)
+                        .all(|(a, b)| Shape::invoke(inner).echo_eq(a, b, partial))
             }
             (Self::Ordered(_, inner) | Self::OrderedMap(inner), Value::Object(a), Value::Object(b)) => {
                 a.len() == b.len()
                     && a.iter()
                         .zip(b)
-                        .all(|((ka, a), (kb, b))| ka == kb && inner().echo_eq(a, b, partial))
+                        .all(|((ka, a), (kb, b))| ka == kb && Shape::invoke(inner).echo_eq(a, b, partial))
             }
             (Self::Map(inner), Value::Object(a), Value::Object(b)) => {
                 a.len() == b.len()
-                    && b.iter()
-                        .all(|(key, b)| a.get(key).is_some_and(|a| inner().echo_eq(a, b, partial)))
+                    && b.iter().all(|(key, b)| {
+                        a.get(key)
+                            .is_some_and(|a| Shape::invoke(inner).echo_eq(a, b, partial))
+                    })
             }
             (Self::TypedModel(codec), Value::Object(a), Value::Object(b)) if codec.legacy && partial => {
                 b.iter().all(|(key, value)| a.get(key) == Some(value))
@@ -664,7 +703,7 @@ impl Shape {
     /// Ignore nullable and declared synthesizer wrappers when inspecting a path.
     pub fn unwrapped(mut self) -> Self {
         while let Self::Option(inner) | Self::Tagged { inner, .. } = self {
-            self = inner();
+            self = Shape::invoke(inner);
         }
         self
     }
@@ -672,7 +711,7 @@ impl Shape {
     /// Whether this whole-value edit could relax keyed collection membership.
     pub fn guards_collection_members(self) -> bool {
         match self.unwrapped() {
-            Self::List(element) | Self::Ordered(_, element) => element().protects_membership(),
+            Self::List(element) | Self::Ordered(_, element) => Shape::invoke(element).protects_membership(),
             _ => false,
         }
     }
@@ -743,7 +782,7 @@ impl Shape {
     /// Whether this property uses a Livewire form wrapper.
     pub fn is_form(&self) -> bool {
         match self {
-            Self::Option(inner) => inner().is_form(),
+            Self::Option(inner) => Shape::invoke(*inner).is_form(),
             Self::Tagged { form, .. } => *form,
             _ => false,
         }
@@ -754,7 +793,7 @@ impl Shape {
         if let Self::Struct { fields, .. } = self {
             fields
         } else if let Self::Tagged { inner, .. } = self {
-            inner().fields()
+            Shape::invoke(*inner).fields()
         } else {
             &[]
         }
@@ -1467,7 +1506,7 @@ fn normalize_new(shape: Shape, value: Value) -> Result<Value, PathError> {
             value
         }
         Shape::Scalar(codec) => codec.edit(value)?,
-        Shape::Tagged { inner, .. } => normalize_new(inner(), value)?,
+        Shape::Tagged { inner, .. } => normalize_new(Shape::invoke(inner), value)?,
         Shape::Dynamic => {
             serde_json::to_value(crate::PhpValue::from_plain(value)?).map_err(|_| PathError::Value)?
         }
@@ -1476,7 +1515,7 @@ fn normalize_new(shape: Shape, value: Value) -> Result<Value, PathError> {
             crate::value::ordered_value(
                 entries
                     .into_iter()
-                    .map(|(key, value)| Ok((key, normalize_new(inner(), value)?)))
+                    .map(|(key, value)| Ok((key, normalize_new(Shape::invoke(inner), value)?)))
                     .collect::<Result<_, PathError>>()?,
             )
         }
@@ -1489,13 +1528,13 @@ fn normalize_new(shape: Shape, value: Value) -> Result<Value, PathError> {
             return Err(PathError::Protected);
         }
         Shape::Option(inner) => {
-            if inner().protects_membership() && value.is_null() {
+            if Shape::invoke(inner).protects_membership() && value.is_null() {
                 return Err(PathError::Protected);
             }
-            if value.is_null() || clears_scalar(inner(), &value) {
+            if value.is_null() || clears_scalar(Shape::invoke(inner), &value) {
                 Value::Null
             } else {
-                normalize_new(inner(), value)?
+                normalize_new(Shape::invoke(inner), value)?
             }
         }
         Shape::Struct { fields, key, .. } => {
@@ -1510,7 +1549,7 @@ fn normalize_new(shape: Shape, value: Value) -> Result<Value, PathError> {
                 if f.locked {
                     return Err(PathError::Protected);
                 }
-                *value = normalize_new((f.shape)(), std::mem::take(value))?;
+                *value = normalize_new(Shape::invoke(f.shape), std::mem::take(value))?;
             }
             Value::Object(object)
         }
@@ -1521,7 +1560,7 @@ fn normalize_new(shape: Shape, value: Value) -> Result<Value, PathError> {
             Value::Array(
                 values
                     .into_iter()
-                    .map(|value| normalize_new(inner(), value))
+                    .map(|value| normalize_new(Shape::invoke(inner), value))
                     .collect::<Result<_, _>>()?,
             )
         }
@@ -1532,7 +1571,7 @@ fn normalize_new(shape: Shape, value: Value) -> Result<Value, PathError> {
             Value::Object(
                 values
                     .into_iter()
-                    .map(|(key, value)| Ok((key, normalize_new(inner(), value)?)))
+                    .map(|(key, value)| Ok((key, normalize_new(Shape::invoke(inner), value)?)))
                     .collect::<Result<_, PathError>>()?,
             )
         }
@@ -1661,7 +1700,9 @@ impl<T: Wire> Wire for Option<T> {
         Shape::Option(T::shape)
     }
     fn validate_input(path: &[&str], value: Option<&Value>) -> Result<(), PathError> {
-        if path.is_empty() && value.is_none_or(|value| value.is_null() || clears_scalar(T::shape(), value)) {
+        if path.is_empty()
+            && value.is_none_or(|value| value.is_null() || clears_scalar(Shape::invoke(T::shape), value))
+        {
             return Ok(());
         }
         T::validate_input(path, value)
@@ -1691,7 +1732,7 @@ fn edit_option<T: Wire>(
     after_hook: bool,
 ) -> Result<Edit<Option<T>>, PathError> {
     // Option<ModelKey<_>> and Option<UploadHandle> do not have a writable outer shell.
-    let shape = T::shape();
+    let shape = Shape::invoke(T::shape);
     if matches!(shape, Shape::Model | Shape::Models | Shape::Upload | Shape::Skip) {
         return Err(PathError::Protected);
     }
@@ -1717,7 +1758,7 @@ fn edit_option<T: Wire>(
     } else if !path.is_empty() {
         return Err(PathError::Unknown);
     }
-    let next = decode_new(Option::<T>::shape(), value.ok_or(PathError::Value)?)?;
+    let next = decode_new(Shape::invoke(Option::<T>::shape), value.ok_or(PathError::Value)?)?;
     Ok(Box::new(move |state| *state = next))
 }
 
@@ -1787,7 +1828,7 @@ fn edit_vec<T: Wire>(
     value: Option<Value>,
     after_hook: bool,
 ) -> Result<Edit<Vec<T>>, PathError> {
-    let element = T::shape();
+    let element = Shape::invoke(T::shape);
     let protected = element.protected();
     let Some((head, tail)) = path.split_first() else {
         let value = value.ok_or(if protected {
@@ -1796,7 +1837,7 @@ fn edit_vec<T: Wire>(
             PathError::Value
         })?;
         if !protected {
-            let next = decode_new(Vec::<T>::shape(), value)?;
+            let next = decode_new(Shape::invoke(Vec::<T>::shape), value)?;
             return Ok(Box::new(move |state| *state = next));
         }
         return keyed_edit(
@@ -1968,15 +2009,15 @@ macro_rules! map {
                 self.edit(path, value)
             }
             fn edit(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
-                let protected = T::shape().protected();
+                let protected = Shape::invoke(T::shape).protected();
                 let Some((head, tail)) = path.split_first() else {
                     if protected { return Err(PathError::Protected); }
-                    let next = decode_new(Self::shape(), value.ok_or(PathError::Value)?)?;
+                    let next = decode_new(Shape::invoke(Self::shape), value.ok_or(PathError::Value)?)?;
                     return Ok(Box::new(move |state| *state = next));
                 };
                 let key = (*head).to_owned();
                 if tail.is_empty() && value.is_none() {
-                    if T::shape().protects_membership() { return Err(PathError::Protected); }
+                    if Shape::invoke(T::shape).protects_membership() { return Err(PathError::Protected); }
                     return Ok(Box::new(move |state| { state.$remove(&key); }));
                 }
                 if let Some(old) = self.get(*head) {
@@ -1986,7 +2027,7 @@ macro_rules! map {
                     }));
                 }
                 if !tail.is_empty() { return Err(PathError::Unknown); }
-                let next = decode_new(T::shape(), value.ok_or(PathError::Value)?)?;
+                let next = decode_new(Shape::invoke(T::shape), value.ok_or(PathError::Value)?)?;
                 Ok(Box::new(move |state| { state.insert(key, next); }))
             }
         }
@@ -2002,7 +2043,7 @@ pub fn protected_echo(shape: Shape) -> bool {
     match shape {
         Shape::Model | Shape::Models | Shape::Upload => true,
         Shape::TypedModel(codec) => !codec.legacy,
-        Shape::Option(inner) => protected_echo(inner()),
+        Shape::Option(inner) => protected_echo(Shape::invoke(inner)),
         _ => false,
     }
 }
@@ -2017,7 +2058,7 @@ impl<T: StringInteger> StringInteger for Option<T> {}
 
 /// Obtain the schema of a supported string-encoded integer.
 pub fn as_string_shape<T: StringInteger>() -> Shape {
-    T::shape()
+    Shape::invoke(T::shape)
 }
 /// Read a string-encoded integer as the browser sees it.
 pub fn read_as_string<T: StringInteger>(state: &T, path: &[&str]) -> Result<Value, PathError> {

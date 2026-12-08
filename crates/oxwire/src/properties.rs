@@ -88,7 +88,7 @@ pub trait Properties: Wire + Default {
     /// assert_eq!(draft.count, 2);
     /// ```
     fn fill<K: AsRef<str>>(&mut self, values: impl IntoIterator<Item = (K, Value)>) -> Result<(), PathError> {
-        let shape = Self::shape();
+        let shape = oxwire_core::__private::Shape::invoke(Self::shape);
         for (name, value) in values {
             let path = Path::parse(name.as_ref())?;
             if !shape
@@ -197,7 +197,7 @@ fn reset_top<T: Properties>(state: &mut T, defaults: &T, except: &[&str]) -> Res
         path: &mut Vec<&str>,
         edits: &mut Vec<Edit<T>>,
     ) -> Result<(), PathError> {
-        T::shape().check_path(path)?;
+        Shape::invoke(T::shape).check_path(path)?;
         if !shape.protected() {
             edits.push(state.edit(path, Some(defaults.read(path)?))?);
             return Ok(());
@@ -211,10 +211,10 @@ fn reset_top<T: Properties>(state: &mut T, defaults: &T, except: &[&str]) -> Res
             return Err(PathError::Protected);
         }
         while let Shape::Option(inner) = shape {
-            shape = inner();
+            shape = Shape::invoke(inner);
         }
         if let Shape::List(element) | Shape::Ordered(_, element) = shape
-            && matches!(element(), Shape::Struct { key: Some(_), .. })
+            && matches!(Shape::invoke(element), Shape::Struct { key: Some(_), .. })
         {
             let entries = |value: &Value| {
                 value
@@ -234,8 +234,8 @@ fn reset_top<T: Properties>(state: &mut T, defaults: &T, except: &[&str]) -> Res
         }
         for field in fields {
             path.push(field.name);
-            if T::shape().check_path(path).is_ok() {
-                stage(state, defaults, (field.shape)(), path, edits)?;
+            if Shape::invoke(T::shape).check_path(path).is_ok() {
+                stage(state, defaults, Shape::invoke(field.shape), path, edits)?;
             }
             path.pop();
         }
@@ -243,20 +243,20 @@ fn reset_top<T: Properties>(state: &mut T, defaults: &T, except: &[&str]) -> Res
     }
 
     let mut edits = Vec::new();
-    for field in T::shape().fields() {
+    for field in Shape::invoke(T::shape).fields() {
         let path = Path::parse(field.name)?;
         if !except.contains(&field.name) && !T::locked(&path) {
             stage(
                 state,
                 defaults,
-                (field.shape)(),
+                Shape::invoke(field.shape),
                 &mut vec![field.name],
                 &mut edits,
             )?;
         }
     }
     // Preserve the trait's map behavior for roots without named fields.
-    if T::shape().fields().is_empty() {
+    if Shape::invoke(T::shape).fields().is_empty() {
         for name in state
             .all()?
             .keys()

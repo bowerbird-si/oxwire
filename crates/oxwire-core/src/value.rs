@@ -138,7 +138,7 @@ pub fn scalar_edit<T: Wire>(path: &[&str], value: Option<Value>) -> Result<Edit<
     if !path.is_empty() {
         return Err(PathError::Unknown);
     }
-    let next = decode_new(T::shape(), value.ok_or(PathError::Value)?)?;
+    let next = decode_new(Shape::invoke(T::shape), value.ok_or(PathError::Value)?)?;
     Ok(Box::new(move |state| *state = next))
 }
 
@@ -404,7 +404,7 @@ fn ordered_edit<T: Wire>(
     value: Option<Value>,
     after_hook: bool,
 ) -> Result<EntriesEdit<T>, PathError> {
-    let shape = T::shape();
+    let shape = Shape::invoke(T::shape);
     let protected = shape.protected();
     let Some((head, tail)) = path.split_first() else {
         enum Entry<T> {

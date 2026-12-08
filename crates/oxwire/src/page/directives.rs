@@ -12,7 +12,7 @@ pub(super) struct BindingPolicy {
 impl BindingPolicy {
     pub(super) fn new(registration: &Registration, cx: &Cx) -> Self {
         Self {
-            shape: (registration.shape)(),
+            shape: Shape::invoke(registration.shape),
             reactive: registration.reactive,
             max_depth: cx.input_limits.max_path_depth.unwrap_or(usize::MAX),
         }

@@ -238,7 +238,7 @@ impl Wire for Paginators {
         <BTreeMap<String, Position> as Wire>::__STATIC_SHAPE;
 
     fn shape() -> Shape {
-        <BTreeMap<String, Position> as Wire>::shape()
+        Shape::invoke(<BTreeMap<String, Position> as Wire>::shape)
     }
 
     fn read(&self, path: &[&str]) -> std::result::Result<Value, PathError> {

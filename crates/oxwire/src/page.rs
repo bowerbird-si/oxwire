@@ -46,6 +46,7 @@ mod wire_attribute;
 pub(crate) use inline::finalize_hook_view;
 pub use inline::{render_hook_view, render_hook_view_marked};
 
+use oxwire_core::__private::Shape;
 use rand::distr::{Alphanumeric, SampleString as _};
 use serde_json::{Value, json};
 
@@ -2885,7 +2886,7 @@ pub(crate) fn reactive_values(instance: &dyn Instance, fields: &[String]) -> Res
 async fn dehydrate_hooks(instance: &mut dyn Instance, cx: &mut Cx) -> Result<()> {
     instance.hook(Lifecycle::Dehydrate, cx).await?;
     for field in instance.wire_properties() {
-        if !matches!((field.shape)(), oxwire_core::__private::Shape::Skip) {
+        if !matches!(Shape::invoke(field.shape), Shape::Skip) {
             instance
                 .hook(Lifecycle::DehydrateProperty(field.name), cx)
                 .await?;
