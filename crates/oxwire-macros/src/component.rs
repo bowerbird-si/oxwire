@@ -603,11 +603,13 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
             fn __exception(&mut self, error: &#core::__adapter::ApplicationError, cx: &mut #core::Cx) -> #core::Handled {
                 #[allow(unused_imports)]
                 use #core::__adapter::NoHooks as _;
-                if #core::__adapter::HookTarget(&mut *self).caught(error, cx) == #core::Handled::Yes {
+                let handled = #core::__adapter::HookTarget(&mut *self).caught(error, cx);
+                if cx.__check_request_limits().is_err() || handled == #core::Handled::Yes {
                     return #core::Handled::Yes;
                 }
                 #(
-                    if #core::Feature::exception(&(#features), self, error, cx) == #core::Handled::Yes {
+                    let handled = #core::Feature::exception(&(#features), self, error, cx);
+                    if cx.__check_request_limits().is_err() || handled == #core::Handled::Yes {
                         return #core::Handled::Yes;
                     }
                 )*
@@ -1198,7 +1200,11 @@ fn shim(method: &mut ImplItemFn, core: &Tokens, mount: bool, options: &MethodOpt
     let mut typed_policies = Vec::new();
     for (policy, arguments) in &options.policies {
         if arguments.is_empty() && typed_policies.is_empty() {
-            early_policies.push(quote!(#core::__adapter::authorize_decision((#policy)(cx).await)?;));
+            early_policies.push(quote! {
+                let decision = (#policy)(cx).await;
+                cx.__check_request_limits()?;
+                #core::__adapter::authorize_decision(decision)?;
+            });
         } else {
             let arguments = arguments
                 .iter()
@@ -1209,7 +1215,9 @@ fn shim(method: &mut ImplItemFn, core: &Tokens, mount: bool, options: &MethodOpt
                 })
                 .collect::<Result<Vec<_>>>()?;
             typed_policies.push(quote!(
-                #core::__adapter::authorize_decision((#policy)(cx, #(&#arguments),*).await)?;
+                let decision = (#policy)(cx, #(&#arguments),*).await;
+                cx.__check_request_limits()?;
+                #core::__adapter::authorize_decision(decision)?;
             ));
         }
     }
@@ -1261,6 +1269,7 @@ fn shim(method: &mut ImplItemFn, core: &Tokens, mount: bool, options: &MethodOpt
                         #prepare
                     })
             }.await?;
+            cx.__check_request_limits()?;
             prepared.effect(cx).await
         });
     }
@@ -1281,7 +1290,10 @@ fn shim(method: &mut ImplItemFn, core: &Tokens, mount: bool, options: &MethodOpt
                     ::core::result::Result::Err(error) => ::core::result::Result::Err(error),
                 }};
                 match result {
-                    ::core::result::Result::Ok(value) => value?.effect(cx).await,
+                    ::core::result::Result::Ok(value) => {
+                        cx.__check_request_limits()?;
+                        value?.effect(cx).await
+                    }
                     ::core::result::Result::Err(error) => {
                         #core::__adapter::recover(state, cx, ::core::result::Result::Err::<(), _>(error))?;
                         ::core::result::Result::Ok(#core::__adapter::Value::Null)
@@ -1297,6 +1309,7 @@ fn shim(method: &mut ImplItemFn, core: &Tokens, mount: bool, options: &MethodOpt
                     let value = (#expression) #q;
                     #prepare
                 }?;
+                cx.__check_request_limits()?;
                 result.effect(cx).await
             }
         }
@@ -1510,7 +1523,10 @@ fn callback(method: &mut ImplItemFn, core: &Tokens, property: bool, write: bool)
                 let _: ::core::option::Option<()> = #core::__adapter::recover(self, cx, result)?;
             })
         } else {
-            Ok(quote!(let (): () = #expression;))
+            Ok(quote! {
+                let (): () = #expression;
+                cx.__check_request_limits()?;
+            })
         }
     } else if fallible {
         Ok(quote! {

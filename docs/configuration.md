@@ -197,7 +197,7 @@ both have to allow the request.
 | `oxwire.payload.max_string_bytes` | `1048576` (1 MiB) | Bytes in a decoded string or object key. |
 | `oxwire.payload.max_container_entries` | `16384` | Entries in an update or call parameter container. |
 | `oxwire.max_validation_paths` | `4096` | Concrete paths expanded during validation in one request. |
-| `oxwire.max_validation_path_bytes` | `262144` (256 KiB) | Total UTF-8 bytes in those paths, including dot separators. |
+| `oxwire.max_validation_path_bytes` | `262144` (256 KiB) | Bytes for path expansion, partial selectors and literal-key encoding. Presentation and dependent parameters share a separate allowance of the same size. |
 
 The body, component count, calls and path depth limits are independent
 `Option<usize>` settings. Defaults are wrapped in `Some`. Set an individual

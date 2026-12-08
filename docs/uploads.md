@@ -35,7 +35,8 @@ Enable Oxwire's `s3` feature, register a private S3 disk in Laravel,
 and select it as the temporary upload disk. Allow PUT from your site's
 origin in the bucket's CORS settings. The browser uploads one file at a
 time to a signed staging URL. Oxwire checks the declared length against
-the rules and signs the exact `Content-Length` of the PUT. The browser adds
+the configured minimum and maximum before it signs the exact `Content-Length`
+of the PUT. The browser adds
 that header itself. Oxwire checks the stored object's size and detects its
 type again before retaining it. S3 previews go through Oxwire by default.
 

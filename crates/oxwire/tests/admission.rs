@@ -247,9 +247,12 @@ fn cap8_acceptance_fifty_three_level_timer_pages() -> Result<()> {
 #[derive(Default, Serialize, Deserialize)]
 struct DeadlineProbe {
     proof: String,
+    next: bool,
 }
 
 static ACTIONS: AtomicUsize = AtomicUsize::new(0);
+static AFTER_LIMIT: AtomicUsize = AtomicUsize::new(0);
+static SWALLOWED_LIMIT: AtomicUsize = AtomicUsize::new(0);
 
 #[derive(Default, Clone)]
 struct Gates {
@@ -300,6 +303,28 @@ impl DeadlineProbe {
             _ => {}
         }
         Ok(())
+    }
+
+    #[updated(proof)]
+    async fn swallow_limit(&mut self, #[cx] cx: &mut oxwire::Cx) {
+        let result = if self.proof == "render" {
+            self.render_hook().await
+        } else {
+            self.validate_paths(cx).await
+        };
+        if let Err(error) = result {
+            assert_eq!(error.status().as_u16(), 413);
+            SWALLOWED_LIMIT.fetch_add(1, SeqCst);
+        }
+    }
+
+    #[updated(next)]
+    fn after_limit_hook(&mut self) {
+        AFTER_LIMIT.fetch_add(1, SeqCst);
+    }
+
+    pub fn after_limit(&mut self) {
+        AFTER_LIMIT.fetch_add(1, SeqCst);
     }
 
     #[json]
@@ -1279,6 +1304,39 @@ fn validation_expansion_limit_is_request_wide_even_for_json_actions() -> Result<
             .await?;
             let update = update_request(router.clone(), "validate_paths").await;
             assert_eq!(send(router, update).await.status(), expected);
+        }
+        Ok(())
+    }))
+}
+
+#[test]
+fn a_swallowed_updated_hook_limit_stops_later_hooks_and_actions() -> Result<()> {
+    oxwire::test::run(bounded(async {
+        for (trigger, expected) in [("validation", 413), ("render", 413), ("allowed", 200)] {
+            let router = OxwireServiceProvider::router(app(OxwireConfig {
+                max_validation_paths: if trigger == "validation" { 1 } else { 2 },
+                max_output_bytes: if trigger == "render" {
+                    3000
+                } else {
+                    config().max_output_bytes
+                },
+                ..config()
+            })?)
+            .await?;
+            let update = update_request(router.clone(), "after_limit").await;
+            let (parts, body) = update.into_parts();
+            let mut payload: serde_json::Value = serde_json::from_slice(&to_bytes(body, 2_000_000).await?)?;
+            payload["components"][0]["updates"] = serde_json::json!({"proof": trigger, "next": true});
+            AFTER_LIMIT.store(0, SeqCst);
+            SWALLOWED_LIMIT.store(0, SeqCst);
+            let response = send(
+                router,
+                Request::from_parts(parts, Body::from(payload.to_string())),
+            )
+            .await;
+            assert_eq!(response.status(), expected, "{trigger}");
+            assert_eq!(SWALLOWED_LIMIT.load(SeqCst), usize::from(expected == 413));
+            assert_eq!(AFTER_LIMIT.load(SeqCst), if expected == 200 { 2 } else { 0 });
         }
         Ok(())
     }))

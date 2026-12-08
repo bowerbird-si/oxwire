@@ -36,6 +36,14 @@ fn declared_file(settings: &UploadConfig, field: &UploadField, value: &Value) ->
             "Temporary upload exceeds the size limit",
         ));
     }
+    if settings.rules.iter().chain(field.rules).any(|rule| {
+        matches!(rule, UploadRule::MinKilobytes(size) if file.size < (*size as u64).saturating_mul(1024))
+    }) {
+        return Err(laravel::abort_with(
+            422,
+            "Temporary upload is below the minimum size",
+        ));
+    }
     Ok(file)
 }
 
@@ -328,6 +336,24 @@ async fn configure_cleanup(client: &aws_sdk_s3::Client, bucket: &str, prefix: &s
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn declared_upload_size_uses_the_strictest_inclusive_minimum() -> Result<()> {
+        let global = UploadConfig {
+            rules: vec![UploadRule::MinKilobytes(2)],
+            ..Default::default()
+        };
+        let field = UploadField::new::<Option<TemporaryUpload>>("photo", &[UploadRule::MinKilobytes(1)]);
+        for (settings, minimum) in [(&global, 2048), (&UploadConfig::default(), 1024)] {
+            let file = |size| json!({"name": "photo.png", "size": size});
+            let Err(error) = declared_file(settings, &field, &file(minimum - 1)) else {
+                panic!("accepted a declaration below the minimum");
+            };
+            assert_eq!(error.status().as_u16(), 422);
+            assert_eq!(declared_file(settings, &field, &file(minimum))?.size, minimum);
+        }
+        Ok(())
+    }
 
     #[test]
     fn declared_upload_size_uses_the_strictest_cap() -> Result<()> {

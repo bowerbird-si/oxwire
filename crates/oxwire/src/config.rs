@@ -219,7 +219,9 @@ pub struct OxwireConfig {
     /// config.max_validation_paths = 8192;
     /// ```
     pub max_validation_paths: usize,
-    /// Total UTF-8 bytes in concrete validation paths, including dot separators.
+    /// Request-wide byte allowance for validation path expansion, including partial
+    /// selectors and literal key encoding. Presentation and dependent parameters
+    /// use a separate allowance of the same size.
     ///
     /// ```
     /// let mut config = oxwire::OxwireConfig::default();

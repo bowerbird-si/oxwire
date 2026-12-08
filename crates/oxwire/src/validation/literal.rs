@@ -16,6 +16,11 @@ pub(super) struct ParsedData<'a> {
 
 impl<'a> ParsedData<'a> {
     pub(super) fn new(input: &'a Props) -> Self {
+        Self::bounded(input, &mut super::PathBudget::unlimited())
+            .unwrap_or_else(|_| unreachable!("unlimited validation input"))
+    }
+
+    pub(super) fn bounded(input: &'a Props, budget: &mut super::PathBudget) -> crate::Result<Self> {
         fn any_key(object: &Props, test: &impl Fn(&str) -> bool) -> bool {
             fn visit(value: &Value, test: &impl Fn(&str) -> bool) -> bool {
                 match value {
@@ -43,6 +48,40 @@ impl<'a> ParsedData<'a> {
             original: None,
         };
         if any_key(input, &|key| key.contains(['.', '*'])) {
+            // Escaping requires an owned validator tree and an original
+            // tree for custom callbacks. Reserve both before copying either.
+            fn reserve(
+                value: &Value,
+                data: &ParsedData<'_>,
+                budget: &mut super::PathBudget,
+            ) -> crate::Result<()> {
+                budget.charge_bytes(2)?;
+                match value {
+                    Value::Object(object) => reserve_keys(object, data, budget),
+                    Value::Array(values) => values.iter().try_for_each(|value| reserve(value, data, budget)),
+                    Value::String(value) => budget.charge_bytes(value.len().saturating_mul(2)),
+                    _ => Ok(()),
+                }
+            }
+
+            fn reserve_keys(
+                object: &Props,
+                data: &ParsedData<'_>,
+                budget: &mut super::PathBudget,
+            ) -> crate::Result<()> {
+                for (key, value) in object {
+                    let bytes = key
+                        .len()
+                        .saturating_mul(2)
+                        .saturating_add(key.matches('.').count().saturating_mul(data.dot.len() - 1))
+                        .saturating_add(key.matches('*').count().saturating_mul(data.star.len() - 1));
+                    budget.charge_bytes(bytes)?;
+                    reserve(value, data, budget)?;
+                }
+                Ok(())
+            }
+
+            reserve_keys(input, &data, budget)?;
             data.input = Cow::Owned(map_keys(input.clone(), &|key| {
                 key.replace('.', &data.dot).replace('*', &data.star)
             }));
@@ -50,7 +89,7 @@ impl<'a> ParsedData<'a> {
                 data.original = Some(Arc::new(original));
             }
         }
-        data
+        Ok(data)
     }
 
     pub(super) fn snapshot(&self) -> ParsedData<'static> {
@@ -64,8 +103,27 @@ impl<'a> ParsedData<'a> {
 
     /// Illuminate Validator::setRules encodes escaped dots only. Unescaped dots
     /// retain their meaning as path separators.
-    pub(super) fn rule_path(&self, path: &str) -> String {
-        path.replace("\\.", &self.dot)
+    pub(super) fn rule_path<'p>(&self, path: &'p str) -> Cow<'p, str> {
+        if path.contains("\\.") {
+            Cow::Owned(path.replace("\\.", &self.dot))
+        } else {
+            Cow::Borrowed(path)
+        }
+    }
+
+    pub(super) fn bounded_rule_path<'p>(
+        &self,
+        path: &'p str,
+        budget: &mut super::PathBudget,
+    ) -> crate::Result<Cow<'p, str>> {
+        let escaped = path.matches("\\.").count();
+        if escaped != 0 {
+            budget.charge_bytes(
+                path.len()
+                    .saturating_add(escaped.saturating_mul(self.dot.len() - 2)),
+            )?;
+        }
+        Ok(self.rule_path(path))
     }
 
     pub(super) fn value_marker(&self, index: usize) -> String {

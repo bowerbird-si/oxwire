@@ -301,7 +301,7 @@ pub struct Cx {
     // callbacks. Both storing and taking the callback require exclusive access.
     validator: std::sync::Mutex<Option<crate::validation::ConfigureValidator>>,
     pub(crate) validation_uploads: bool,
-    pub(crate) validation_budget: Option<std::sync::Arc<std::sync::Mutex<crate::validation::PathBudget>>>,
+    pub(crate) request_budget: Option<std::sync::Arc<crate::page::Budget>>,
     pub(crate) computed_state: crate::computed::ComputedState,
     pub(crate) persisted: Option<crate::PersistedKeys>,
     pub(crate) input_limits: crate::Limits,
@@ -318,6 +318,14 @@ pub struct Cx {
 }
 
 impl Cx {
+    #[doc(hidden)]
+    pub fn __check_request_limits(&self) -> Result<()> {
+        if let Some(budget) = &self.request_budget {
+            budget.check_limits()?;
+        }
+        crate::runtime::check_render_limit()
+    }
+
     pub(crate) fn new(request: Request, page_url: String, is_update: bool) -> Self {
         Self {
             #[cfg(feature = "testing")]
@@ -343,7 +351,7 @@ impl Cx {
             errors: Default::default(),
             validator: Default::default(),
             validation_uploads: false,
-            validation_budget: None,
+            request_budget: None,
             computed_state: Default::default(),
             persisted: None,
             input_limits: crate::Limits::default(),
@@ -1559,7 +1567,12 @@ impl<T: Component> Instance for T {
     }
 
     fn mount<'a>(&'a mut self, cx: &'a mut Cx, props: &'a mut Props) -> ActionFuture<'a> {
-        self.__mount(cx, props)
+        Box::pin(async move {
+            cx.__check_request_limits()?;
+            let result = self.__mount(cx, props).await;
+            cx.__check_request_limits()?;
+            result
+        })
     }
 
     fn call<'a>(&'a mut self, cx: &'a mut Cx, call: Call) -> ActionFuture<'a> {
@@ -1749,7 +1762,12 @@ impl<T: Component> Instance for T {
     }
 
     fn hook<'a>(&'a mut self, phase: Lifecycle<'a>, cx: &'a mut Cx) -> HookFuture<'a> {
-        self.__hook(phase, cx)
+        Box::pin(async move {
+            cx.__check_request_limits()?;
+            let result = self.__hook(phase, cx).await;
+            cx.__check_request_limits()?;
+            result
+        })
     }
 
     fn wire_properties(&self) -> &'static [oxwire_core::__private::Field] {
@@ -1776,7 +1794,10 @@ impl<T: Component> Instance for T {
                 values: fields,
                 ..Default::default()
             };
-            data.extend(self.__with_view_data(cx).await?);
+            cx.__check_request_limits()?;
+            let result = self.__with_view_data(cx).await;
+            cx.__check_request_limits()?;
+            data.extend(result?);
             Ok(data)
         })
     }

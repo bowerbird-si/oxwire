@@ -3,9 +3,9 @@ use std::sync::{Arc, Mutex};
 use laravel::validation::{Field, RuleError, ValidationRule};
 
 use super::{
-    ConcreteRule, ValidationErrors,
+    ConcreteRule, SharedPathBudget, ValidationErrors,
     dependent::{self, Outcome, Stop},
-    literal, message_case,
+    literal, message_case, reserve_presentation,
 };
 use crate::__adapter::Props;
 
@@ -26,6 +26,7 @@ pub(super) struct Ordered {
     pub(super) nullable: bool,
     pub(super) collides: bool,
     pub(super) ledger: Arc<Mutex<Ledger>>,
+    pub(super) budget: Option<SharedPathBudget>,
 }
 
 impl ValidationRule for Ordered {
@@ -63,7 +64,7 @@ impl ValidationRule for Ordered {
                                 dependent::native_messages(rule.clone(), field, input, &self.path, &[], &[])
                                     .await?
                             } else {
-                                message_case::validate_ready(rule, field, &kind).await?
+                                message_case::validate_ready(rule, field, &kind, self.budget.as_ref()).await?
                             };
                         Outcome {
                             messages,
@@ -71,10 +72,15 @@ impl ValidationRule for Ordered {
                         }
                     }
                 }
-                ConcreteRule::Dependent(rule) => rule.validate(field, self.nullable).await?,
+                ConcreteRule::Dependent(rule) => {
+                    rule.validate(field, self.nullable, self.budget.as_ref()).await?
+                }
             };
             let failed = !outcome.messages.is_empty();
-            errors.extend(outcome.messages);
+            for message in outcome.messages {
+                reserve_presentation(self.budget.as_ref(), message.len())?;
+                errors.insert(message);
+            }
             failed_implicit |= failed && outcome.stop == Stop::Implicit;
 
             // Laravel checks the stop condition after visiting a rule, even

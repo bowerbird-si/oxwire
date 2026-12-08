@@ -468,7 +468,9 @@ async fn process_update(
         if previous.is_none() && !runtime.request_hooks.is_empty() {
             let before = serde_json::to_vec(&input).map_err(|_| protocol(Error::Dehydrate))?;
             for hook in &runtime.request_hooks {
-                hook(&raw, &mut input)?;
+                let result = hook(&raw, &mut input);
+                crate::runtime::check_render_limit()?;
+                result?;
             }
             let after = serde_json::to_vec(&input).map_err(|_| protocol(Error::Dehydrate))?;
             if after != before {
@@ -704,6 +706,7 @@ async fn process_update(
         let mut returns = Vec::with_capacity(calls.len());
         let mut all_renderless = !calls.is_empty();
         for (index, call) in calls.into_iter().enumerate() {
+            cx.__check_request_limits()?;
             cx.call_renderless = call
                 .metadata
                 .get("renderless")
@@ -720,6 +723,7 @@ async fn process_update(
                 let previous_rules = std::mem::take(&mut cx.failed_rules);
                 let previous = cx.take_errors();
                 let result = instance.call(&mut cx, call).await;
+                cx.__check_request_limits()?;
                 let errors = cx.take_errors();
                 cx.put_errors(previous);
                 #[cfg(feature = "testing")]
@@ -749,10 +753,10 @@ async fn process_update(
                     }
                 }
             } else {
-                match call.method.as_str() {
-                    "$refresh" | "$commit" | "$sync" | "$set" | "__lazyLoadIsland" => serde_json::Value::Null,
+                let result = match call.method.as_str() {
+                    "$refresh" | "$commit" | "$sync" | "$set" | "__lazyLoadIsland" => Ok(Value::Null),
                     "__lazyLoad" if memo.extra.get("lazyLoaded") == Some(&Value::Bool(true)) => {
-                        serde_json::Value::Null
+                        Ok(Value::Null)
                     }
                     // Livewire 4.4.11 rejects a direct lifecycle call before
                     // searching its action table.
@@ -769,12 +773,13 @@ async fn process_update(
                             &mut cx,
                             &call,
                         ))
-                        .await?
+                        .await
                     }
-                    _ => instance.call(&mut cx, call).await?,
-                }
+                    _ => instance.call(&mut cx, call).await,
+                };
+                cx.__check_request_limits()?;
+                result?
             };
-            render.budget.check_validation()?;
             all_renderless &= cx.call_renderless;
             returns.push(result);
             let mut islands = std::mem::take(&mut cx.island_calls);
@@ -839,7 +844,7 @@ async fn process_update(
             &mut resolved,
             morphs.into_values(),
         )?;
-        render.budget.check_validation()?;
+        cx.__check_request_limits()?;
         if html.is_some() {
             for (key, old) in &snapshot.memo().kids {
                 if memo.kids.get(key).is_none_or(|new| new.id != old.id) {

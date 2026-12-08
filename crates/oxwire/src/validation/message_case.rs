@@ -1,7 +1,7 @@
 use laravel::validation::{Field, Rule};
 use rand::distr::{Alphanumeric, SampleString};
 
-use super::{dependent, literal};
+use super::{SharedPathBudget, dependent, literal, reserve_presentation};
 
 // Only the Laravel replacers that keep case. For example, present_unless
 // and missing_unless intentionally only replace lowercase :other / :value.
@@ -132,16 +132,17 @@ pub(super) async fn validate_ready(
     rule: &Rule,
     field: &Field<'_>,
     kind: &str,
+    budget: Option<&SharedPathBudget>,
 ) -> Result<Vec<String>, laravel::Error> {
     if (!replacements(kind).is_empty() || lowercase_only(kind))
         && let Some(template) = literal::rule_message(rule)
     {
-        let bridge = Bridge::new(kind, &template, None);
+        let bridge = Bridge::new(kind, &template, None, budget)?;
         if !bridge.markers.is_empty() {
             let mut messages =
                 dependent::single_message(&rule.clone().message(&bridge.template), field).await?;
             for message in &mut messages {
-                bridge.restore(message, rule, |path| field.other_label(path));
+                bridge.restore(message, rule, |path| field.other_label(path), budget)?;
             }
             return Ok(messages);
         }
@@ -172,7 +173,13 @@ pub(super) struct Bridge<'a> {
 }
 
 impl<'a> Bridge<'a> {
-    pub(super) fn new(kind: &str, template: &str, value_override: Option<&'a str>) -> Self {
+    pub(super) fn new(
+        kind: &str,
+        template: &str,
+        value_override: Option<&'a str>,
+        budget: Option<&SharedPathBudget>,
+    ) -> Result<Self, laravel::Error> {
+        reserve_presentation(budget, template.len())?;
         let mut bridge = Self {
             template: template.to_owned(),
             markers: Vec::new(),
@@ -207,6 +214,11 @@ impl<'a> Bridge<'a> {
                 } else {
                     format!(":{name}")
                 };
+                let count = bridge.template.matches(&token).count();
+                reserve_presentation(
+                    budget,
+                    count.saturating_mul(start.len().saturating_add(native.len()).saturating_add(end.len())),
+                )?;
                 bridge.template = bridge.template.replace(&token, &format!("{start}{native}{end}"));
                 bridge.markers.push(Marker {
                     start,
@@ -218,10 +230,16 @@ impl<'a> Bridge<'a> {
                 });
             }
         }
-        bridge
+        Ok(bridge)
     }
 
-    pub(super) fn restore(&self, message: &mut String, rule: &Rule, label: impl Fn(&str) -> String) {
+    pub(super) fn restore(
+        &self,
+        message: &mut String,
+        rule: &Rule,
+        label: impl Fn(&str) -> String,
+        budget: Option<&SharedPathBudget>,
+    ) -> Result<(), laravel::Error> {
         let initial_list = std::cell::OnceCell::new();
         for marker in &self.markers {
             let mut offset = 0;
@@ -232,6 +250,16 @@ impl<'a> Bridge<'a> {
                     break;
                 };
                 let value = marker.value.unwrap_or(&message[body..end]);
+                let bytes = match marker.case {
+                    Case::Lower => value.len(),
+                    Case::Upper => value
+                        .chars()
+                        .flat_map(char::to_uppercase)
+                        .map(char::len_utf8)
+                        .sum(),
+                    Case::Initial => value.len().saturating_mul(2),
+                };
+                reserve_presentation(budget, bytes)?;
                 let value = match marker.case {
                     Case::Lower => value.to_owned(),
                     Case::Upper => value.to_uppercase(),
@@ -253,5 +281,6 @@ impl<'a> Bridge<'a> {
                 offset = start + value.len();
             }
         }
+        Ok(())
     }
 }

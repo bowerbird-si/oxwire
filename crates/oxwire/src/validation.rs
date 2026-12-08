@@ -467,6 +467,8 @@ impl ValidationRules {
         let mut rules = CompiledRules::default();
         let mut fields = ProjectedFields::new();
         let context = std::cell::OnceCell::new();
+        let messages = Presentation::new(&self.messages);
+        let attributes = Presentation::new(&self.attributes);
         let expanded: Vec<_> = self
             .fields
             .iter()
@@ -474,7 +476,7 @@ impl ValidationRules {
                 !field.rules.is_empty() && only.is_none_or(|path| matches_selector(pattern, path))
             })
             .map(|(pattern, field)| {
-                let pattern = data.rule_path(pattern);
+                let pattern = data.bounded_rule_path(pattern, budget)?;
                 let paths = concrete_fields(&data.input, &pattern, budget)?;
                 Ok((pattern, field, paths))
             })
@@ -486,7 +488,7 @@ impl ValidationRules {
         for (index, (pattern, _, paths)) in expanded.iter().enumerate() {
             if pattern.split('.').any(|part| part == "*") {
                 for path in paths {
-                    implicit.entry(path.as_slice()).or_insert(pattern.as_str());
+                    implicit.entry(path.as_slice()).or_insert(pattern.as_ref());
                 }
             } else {
                 for path in paths {
@@ -499,9 +501,17 @@ impl ValidationRules {
         // reaches that explicit declaration in the original rule array.
         for wildcard in [false, true] {
             for (index, (pattern, field, paths)) in expanded.iter().enumerate() {
-                if wildcard != pattern.split('.').any(|part| part == "*") {
+                if paths.is_empty() || wildcard != pattern.split('.').any(|part| part == "*") {
                     continue;
                 }
+                let attached: Vec<_> = field
+                    .rules
+                    .iter()
+                    .map(|(_, declared)| match declared {
+                        DeclaredRule::Ready(rule) => literal::rule_message(rule),
+                        DeclaredRule::Dependent(..) => None,
+                    })
+                    .collect();
                 for segments in paths {
                     if wildcard
                         && explicit
@@ -513,14 +523,42 @@ impl ValidationRules {
                     let encoded = segments.join(".");
                     let path = data.public(&encoded);
                     let primary = implicit.get(segments.as_slice());
+                    // Reserve the display spelling and each message before
+                    // passing owned copies to the framework's schema.
+                    let declared_label = attributes.label(&path);
+                    let label = if let Some(label) = declared_label {
+                        budget.charge_presentation(label.len())?;
+                        Some(label.to_owned())
+                    } else if data.has_placeholders(&encoded) {
+                        budget.charge_presentation(path.len().saturating_mul(2))?;
+                        Some(display_label(&path))
+                    } else if primary.is_some() {
+                        budget.charge_presentation(path.len())?;
+                        Some(path.clone())
+                    } else {
+                        None
+                    };
                     let captures = std::cell::OnceCell::new();
                     let entry = rules.fields.entry(segments.clone()).or_default();
-                    for (name, declared) in &field.rules {
+                    for ((name, declared), attached) in field.rules.iter().zip(&attached) {
                         let message = if tagged {
                             Some(name.as_str())
                         } else {
-                            self.message_for(&path, name)
+                            messages.message(&path, name)
                         };
+                        if let Some(template) = attached.as_deref() {
+                            budget.charge_presentation(template.len())?;
+                        }
+                        if let Some(template) = message {
+                            budget.charge_presentation(template.len())?;
+                        }
+                        if let Some(template) = message.or(attached.as_deref()) {
+                            reserve_message_attribute(budget, template, label.as_deref(), &path)?;
+                        } else if let Some(label) = declared_label {
+                            // The concrete-path charge already bounds synthesized
+                            // labels. A declared label can be much longer.
+                            budget.charge_presentation(label.len())?;
+                        }
                         entry.rules.push(match declared {
                             DeclaredRule::Ready(rule) => {
                                 ConcreteRule::Ready(if let Some(message) = message {
@@ -557,20 +595,6 @@ impl ValidationRules {
                             }
                         });
                     }
-                    // addFailure formats messages under the restored path, not
-                    // the encoded wildcard key. Only an ordinary wildcard path
-                    // retains its implicit attribute's display spelling.
-                    let label = lookup_pattern(&self.attributes, &path)
-                        .map(str::to_owned)
-                        .or_else(|| {
-                            if data.has_placeholders(&encoded) {
-                                Some(display_label(&path))
-                            } else if primary.is_some() {
-                                Some(path.clone())
-                            } else {
-                                None
-                            }
-                        });
                     entry.nullable |= field.nullable;
                     entry.label = label;
                     let prune = field
@@ -581,25 +605,13 @@ impl ValidationRules {
                 }
             }
         }
-        rules.labels.extend(
-            self.attributes
-                .iter()
-                .filter(|(path, _)| !path.contains('*'))
-                .map(|(path, label)| (data.rule_path(path), label.clone())),
-        );
+        for (path, label) in self.attributes.iter().filter(|(path, _)| !path.contains('*')) {
+            budget.charge_presentation(path.len().saturating_add(label.len()))?;
+            rules
+                .labels
+                .push((data.bounded_rule_path(path, budget)?.into_owned(), label.clone()));
+        }
         Ok((rules, fields))
-    }
-
-    fn message_for(&self, path: &str, rule: &str) -> Option<&str> {
-        let specific = format!("{path}.{rule}");
-        // FormatsMessages::getFromLocalArray checks candidate keys in this
-        // order. Within each candidate the first declared matching entry wins.
-        [specific.as_str(), rule, path].into_iter().find_map(|candidate| {
-            self.messages
-                .iter()
-                .find(|(pattern, _)| matches_presentation(pattern, candidate))
-                .map(|(_, message)| message.as_str())
-        })
     }
 
     fn with_defaults(mut self, defaults: impl FnOnce() -> Self) -> Self {
@@ -632,14 +644,88 @@ impl ValidationRules {
     }
 }
 
-fn lookup_pattern<'a>(map: &'a indexmap::IndexMap<String, String>, key: &str) -> Option<&'a str> {
-    map.get(key)
-        .or_else(|| {
-            map.iter()
-                .find(|(pattern, _)| matches_presentation(pattern, key))
-                .map(|(_, value)| value)
-        })
-        .map(String::as_str)
+// Keep declaration order for overlapping message patterns. Exact attributes
+// take precedence; exact messages compete with earlier wildcard entries.
+struct Presentation<'a> {
+    entries: &'a indexmap::IndexMap<String, String>,
+    wildcards: std::borrow::Cow<'a, [usize]>,
+}
+
+impl<'a> Presentation<'a> {
+    fn new(entries: &'a indexmap::IndexMap<String, String>) -> Self {
+        Self {
+            entries,
+            wildcards: Self::wildcard_indices(entries).into(),
+        }
+    }
+
+    fn wildcard_indices(entries: &indexmap::IndexMap<String, String>) -> Vec<usize> {
+        entries
+            .iter()
+            .enumerate()
+            .filter_map(|(i, (key, _))| key.contains('*').then_some(i))
+            .collect()
+    }
+
+    fn lookup(&self, key: &str, exact_first: bool) -> Option<&'a str> {
+        let exact = self.entries.get_full(key);
+        if exact_first && let Some((_, _, value)) = exact {
+            return Some(value);
+        }
+        self.wildcards
+            .iter()
+            .take_while(|&&i| exact.is_none_or(|(index, _, _)| i < index))
+            .filter_map(|&i| self.entries.get_index(i))
+            .find(|(pattern, _)| matches_presentation(pattern, key))
+            .map(|(_, value)| value.as_str())
+            .or_else(|| exact.map(|(_, _, value)| value.as_str()))
+    }
+
+    fn label(&self, path: &str) -> Option<&'a str> {
+        self.lookup(path, true)
+    }
+
+    fn message(&self, path: &str, rule: &str) -> Option<&'a str> {
+        let specific = format!("{path}.{rule}");
+        [specific.as_str(), rule, path]
+            .into_iter()
+            .find_map(|key| self.lookup(key, false))
+    }
+}
+
+fn message_placeholders(template: &str) -> impl Iterator<Item = &str> {
+    template.split(':').skip(1).map(|part| {
+        part.split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .next()
+            .unwrap_or_default()
+    })
+}
+
+fn reserve_message_attribute(
+    budget: &mut PathBudget,
+    template: &str,
+    label: Option<&str>,
+    path: &str,
+) -> Result<()> {
+    for name in message_placeholders(template) {
+        let bytes = match name {
+            "attribute" => label.map_or(path.len().saturating_mul(3), str::len),
+            "Attribute" => label
+                .map_or(path.len().saturating_mul(3), str::len)
+                .saturating_add(8),
+            "ATTRIBUTE" => label.map_or(path.len().saturating_mul(3), |label| {
+                label
+                    .chars()
+                    .flat_map(char::to_uppercase)
+                    .map(char::len_utf8)
+                    .sum()
+            }),
+            "index" | "position" => 21,
+            _ => continue,
+        };
+        budget.charge_presentation(bytes)?;
+    }
+    Ok(())
 }
 
 // FormatsMessages gives each star zero or more characters within one segment.
@@ -683,18 +769,18 @@ fn laravel_array_message(rule: Rule) -> Rule {
     }
 }
 
-fn display_value(input: &Props, path: &str) -> String {
+fn display_value<'a>(input: &'a Props, path: &str) -> std::borrow::Cow<'a, str> {
     let mut keys = path.split('.');
     match keys
         .next()
         .and_then(|root| input.get(root))
         .and_then(|root| keys.try_fold(root, at))
     {
-        None | Some(Value::Null) => "empty".to_owned(),
-        Some(Value::Object(_) | Value::Array(_)) => "array".to_owned(),
-        Some(Value::String(value)) => value.clone(),
-        Some(Value::Number(value)) => php_number_text(value),
-        Some(Value::Bool(value)) => value.to_string(),
+        None | Some(Value::Null) => "empty".into(),
+        Some(Value::Object(_) | Value::Array(_)) => "array".into(),
+        Some(Value::String(value)) => value.as_str().into(),
+        Some(Value::Number(value)) => php_number_text(value).into(),
+        Some(Value::Bool(value)) => value.to_string().into(),
     }
 }
 
@@ -777,6 +863,7 @@ impl std::error::Error for ExpansionLimit {}
 pub(crate) struct PathBudget {
     paths: usize,
     bytes: usize,
+    presentation: usize,
     exceeded: bool,
 }
 
@@ -785,6 +872,7 @@ impl PathBudget {
         Self {
             paths,
             bytes,
+            presentation: bytes,
             exceeded: false,
         }
     }
@@ -802,12 +890,37 @@ impl PathBudget {
     }
 
     fn charge(&mut self, bytes: usize) -> Result<()> {
-        self.exceeded |= self.paths == 0 || bytes > self.bytes;
-        self.check()?;
+        self.exceeded |= self.paths == 0;
+        self.charge_bytes(bytes)?;
         self.paths -= 1;
+        Ok(())
+    }
+
+    fn charge_bytes(&mut self, bytes: usize) -> Result<()> {
+        self.exceeded |= bytes > self.bytes;
+        self.check()?;
         self.bytes -= bytes;
         Ok(())
     }
+
+    fn charge_presentation(&mut self, bytes: usize) -> Result<()> {
+        self.exceeded |= bytes > self.presentation;
+        self.check()?;
+        self.presentation -= bytes;
+        Ok(())
+    }
+}
+
+pub(crate) type SharedPathBudget = Arc<Mutex<PathBudget>>;
+
+fn reserve_presentation(budget: Option<&SharedPathBudget>, bytes: usize) -> Result<()> {
+    if let Some(budget) = budget {
+        budget
+            .lock()
+            .map_err(|_| laravel::abort(500))?
+            .charge_presentation(bytes)?;
+    }
+    Ok(())
 }
 
 fn concrete_fields(input: &Props, pattern: &str, budget: &mut PathBudget) -> Result<Vec<Vec<String>>> {
@@ -821,7 +934,7 @@ fn concrete_fields(input: &Props, pattern: &str, budget: &mut PathBudget) -> Res
         fn len(self) -> usize {
             match self {
                 Self::Key(key) => key.len(),
-                Self::Index(index) => index.checked_ilog10().unwrap_or(0) as usize + 1,
+                Self::Index(index) => decimal_len(index),
             }
         }
 
@@ -951,13 +1064,14 @@ struct CompiledRules {
 
 impl CompiledRules {
     fn framework(self) -> FrameworkRules {
-        self.install(None, None)
+        self.install(None, None, None)
     }
 
     fn install(
         self,
         data: Option<&ParsedData<'_>>,
         ledger: Option<&Arc<Mutex<ordered::Ledger>>>,
+        budget: Option<&SharedPathBudget>,
     ) -> FrameworkRules {
         let mut rules = FrameworkRules::new();
         // Native dotted lookup checks the head in its schema. Register
@@ -1011,6 +1125,7 @@ impl CompiledRules {
                             nullable,
                             collides,
                             ledger: ledger.clone(),
+                            budget: budget.cloned(),
                         })]
                     } else {
                         field
@@ -1040,12 +1155,21 @@ impl CompiledRules {
         rules
     }
 
+    #[cfg(any(test, feature = "testing"))]
     async fn validate(self, data: &ParsedData<'_>) -> Result<ValidationErrors> {
+        self.validate_bounded(data, None).await
+    }
+
+    async fn validate_bounded(
+        self,
+        data: &ParsedData<'_>,
+        budget: Option<&SharedPathBudget>,
+    ) -> Result<ValidationErrors> {
         // Every declaration runs in the same root context, on one encoded
         // input. Restore and coalesce public error paths in validator order.
         let ledger = Arc::new(Mutex::new(ordered::Ledger::default()));
         match self
-            .install(Some(data), Some(&ledger))
+            .install(Some(data), Some(&ledger), budget)
             .validate(&data.input)
             .await
         {
@@ -1058,6 +1182,7 @@ impl CompiledRules {
                     let messages = ledger.compound.get(field).unwrap_or(messages);
                     let errors = errors.entry(data.public(field)).or_default();
                     for message in messages {
+                        reserve_presentation(budget, message.len())?;
                         let message = data.public(message);
                         if !errors.contains(&message) {
                             errors.push(message);
@@ -1079,33 +1204,47 @@ fn at<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
 }
 
 fn array_index(key: &str) -> Option<usize> {
-    let index = key.parse::<usize>().ok()?;
-    (key == index.to_string()).then_some(index)
+    if key.is_empty() || (key.len() > 1 && key.starts_with('0')) || !key.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    key.parse().ok()
 }
 
 // Livewire selects a rule before pruning the collections traversed by it.
 // A concrete wildcard key is created even when it did not exist in the input.
-fn scoped_input(input: Props, pattern: &str, only: &str) -> Props {
-    fn scope(value: &mut Value, path: &[(&str, &str)]) {
-        let Some((&(rule, key), tail)) = path.split_first() else {
-            return;
+fn scoped_input(input: &mut Props, pattern: &str, only: &str, budget: &mut PathBudget) -> Result<()> {
+    type Selector<'a> = std::iter::Zip<std::str::Split<'a, char>, std::str::Split<'a, char>>;
+    fn scope(value: &mut Value, mut rest: Selector<'_>, budget: &mut PathBudget) -> Result<()> {
+        let Some((rule, key)) = rest.next() else {
+            return Ok(());
         };
         if key == "*" {
             match value {
-                Value::Array(values) => values.iter_mut().for_each(|v| scope(v, tail)),
-                Value::Object(values) => values.values_mut().for_each(|v| scope(v, tail)),
+                Value::Array(values) => {
+                    for v in values {
+                        scope(v, rest.clone(), budget)?;
+                    }
+                }
+                Value::Object(values) => {
+                    for v in values.values_mut() {
+                        scope(v, rest.clone(), budget)?;
+                    }
+                }
                 _ => {}
             }
-            return;
+            return Ok(());
         }
         if rule == "*" {
+            // Reserve the new entry even if the selected key is absent or
+            // becomes index zero of a singleton list.
+            budget.charge_bytes(key.len().max(1))?;
             let selected = match value {
                 Value::Object(values) => values.shift_remove(key),
                 Value::Array(values) => array_index(key).and_then(|i| values.get_mut(i).map(std::mem::take)),
                 _ => None,
             };
             let mut selected = selected.unwrap_or(Value::Null);
-            scope(&mut selected, tail);
+            scope(&mut selected, rest, budget)?;
             *value = if key == "0" {
                 Value::Array(vec![selected])
             } else {
@@ -1115,8 +1254,15 @@ fn scoped_input(input: Props, pattern: &str, only: &str) -> Props {
             && let Some(i) = array_index(key)
             && let Some(selected) = values.get_mut(i)
         {
-            scope(selected, tail);
+            scope(selected, rest, budget)?;
         } else {
+            if let Value::Array(values) = value {
+                // Inserting a named key converts all existing list indices
+                // to object keys. Reserve those keys before converting.
+                for i in 0..values.len() {
+                    budget.charge_bytes(decimal_len(i))?;
+                }
+            }
             if !value.is_object() {
                 let previous = std::mem::take(value);
                 *value = Value::Object(match previous {
@@ -1129,18 +1275,30 @@ fn scoped_input(input: Props, pattern: &str, only: &str) -> Props {
                 });
             }
             if let Value::Object(values) = value {
-                scope(values.entry(key).or_insert(Value::Null), tail);
+                if let Some(selected) = values.get_mut(key) {
+                    scope(selected, rest, budget)?;
+                } else {
+                    budget.charge_bytes(key.len().max(1))?;
+                    let mut selected = Value::Null;
+                    scope(&mut selected, rest, budget)?;
+                    values.insert(key.to_owned(), selected);
+                }
             }
         }
+        Ok(())
     }
 
-    let path: Vec<_> = pattern.split('.').zip(only.split('.')).collect();
-    let mut value = Value::Object(input);
-    scope(&mut value, &path);
-    match value {
-        Value::Object(input) => input,
-        _ => Props::new(),
+    let path = pattern.split('.').zip(only.split('.'));
+    let mut value = Value::Object(std::mem::take(input));
+    let result = scope(&mut value, path, budget);
+    if let Value::Object(value) = value {
+        *input = value;
     }
+    result
+}
+
+fn decimal_len(index: usize) -> usize {
+    index.checked_ilog10().unwrap_or(0) as usize + 1
 }
 
 // Effective, concrete rules in validator order. The flag is true for plain
@@ -1341,7 +1499,9 @@ impl<'a> IntoFuture for Validate<'a> {
             plans,
             overrides,
         } = self;
-        let plans = plans(only.as_deref(), &overrides);
+        let plans = cx
+            .__check_request_limits()
+            .and_then(|()| plans(only.as_deref(), &overrides));
         Box::pin(async move {
             let plans = plans?;
             let has_upload_rules = cx.validation_uploads
@@ -1461,6 +1621,7 @@ impl ValidationPlan {
     }
 
     pub async fn apply(self, cx: &mut Cx, form: Option<&str>) -> Result<()> {
+        cx.__check_request_limits()?;
         self.preflight()?;
         let prefix = form.unwrap_or_default();
         let preserved = self
@@ -1497,27 +1658,37 @@ impl ValidationPlan {
     }
 
     async fn run(mut self, cx: &mut Cx, prefix: &str, validator: &mut Validator) -> Result<(bool, Props)> {
-        if let Some(only) = self.only.as_deref()
-            && let Some((pattern, _)) = self
+        cx.__check_request_limits()?;
+        let budget = cx
+            .request_budget
+            .as_ref()
+            .map(|budget| budget.validation.clone())
+            .unwrap_or_else(|| {
+                let config = crate::OxwireConfig::default();
+                Arc::new(Mutex::new(PathBudget::new(
+                    config.max_validation_paths,
+                    config.max_validation_path_bytes,
+                )))
+            });
+        let (data, rules, fields) = {
+            let mut limit = budget.lock().map_err(|_| laravel::abort(500))?;
+            limit.check()?;
+            if let Some(only) = self.only.as_deref()
+                && let Some((pattern, _)) = self
+                    .rules
+                    .fields
+                    .iter()
+                    .find(|(pattern, field)| !field.rules.is_empty() && matches_selector(pattern, only))
+            {
+                scoped_input(&mut self.input, pattern, only, &mut limit)?;
+            }
+            let data = ParsedData::bounded(&self.input, &mut limit)?;
+            let (rules, fields) = self
                 .rules
-                .fields
-                .iter()
-                .find(|(pattern, field)| !field.rules.is_empty() && matches_selector(pattern, only))
-        {
-            self.input = scoped_input(self.input, pattern, only);
-        }
-        let data = ParsedData::new(&self.input);
-        let (rules, fields) = if let Some(budget) = &cx.validation_budget {
-            let mut budget = budget.lock().map_err(|_| laravel::abort(500))?;
-            self.rules
-                .compile(&data, self.only.as_deref(), false, &mut budget)?
-        } else {
-            let config = crate::OxwireConfig::default();
-            let mut budget = PathBudget::new(config.max_validation_paths, config.max_validation_path_bytes);
-            self.rules
-                .compile(&data, self.only.as_deref(), false, &mut budget)?
+                .compile(&data, self.only.as_deref(), false, &mut limit)?;
+            (data, rules, fields)
         };
-        let mut errors = rules.validate(&data).await?;
+        let mut errors = rules.validate_bounded(&data, Some(&budget)).await?;
         #[cfg(feature = "testing")]
         if cx.testing && !errors.is_empty() {
             let (tagged, _) =
@@ -1534,6 +1705,7 @@ impl ValidationPlan {
         }
         for callback in std::mem::take(&mut validator.after) {
             callback(&self.input, &mut errors);
+            cx.__check_request_limits()?;
         }
         let valid = errors.is_empty();
         for (field, messages) in errors {
@@ -1668,6 +1840,89 @@ mod tests {
             };
             assert!(error.is::<ExpansionLimit>());
             assert_eq!(error.status().as_u16(), 413);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn partial_scope_reserves_each_insert_and_array_conversion_before_allocating() {
+        // A selector may keep a branch wildcard but fill a concrete index
+        // inside every branch, including missing keys.
+        let mut input = Props::from_iter([("rows".into(), json!([[], [], []]))]);
+        let pattern = "rows.*.*.name";
+        let selector = "rows.*.abcdefgh.name";
+        let mut budget = PathBudget::new(10, "abcdefgh".len() + "name".len());
+        assert!(scoped_input(&mut input, pattern, selector, &mut budget).is_err());
+        assert_eq!(input["rows"], json!([{"abcdefgh":{"name":null}}, [], []]));
+        assert!(budget.check().is_err());
+
+        let mut input = Props::from_iter([("rows".into(), json!([[1, 2, 3]]))]);
+        let mut budget = PathBudget::new(10, 2);
+        assert!(scoped_input(&mut input, "rows.*.name", "rows.*.name", &mut budget).is_err());
+        assert_eq!(input["rows"], json!([[1, 2, 3]]));
+    }
+
+    #[test]
+    fn literal_keys_reserve_the_encoded_copy_before_allocating() -> Result<()> {
+        let input = Props::from_iter([("rows".into(), json!({"a.*": "item"}))]);
+        let mut budget = PathBudget::new(10, 32);
+        assert!(ParsedData::bounded(&input, &mut budget).is_err());
+        assert!(budget.check().is_err());
+        assert_eq!(input["rows"], json!({"a.*": "item"}));
+
+        let mut budget = PathBudget::new(10, 128);
+        let data = ParsedData::bounded(&input, &mut budget)?;
+        assert_eq!(data.restore(data.input.clone().into_owned()), input);
+        Ok(())
+    }
+
+    #[test]
+    fn wildcard_presentation_and_label_substitutions_share_an_allowance() {
+        let input = Props::from_iter([("rows".into(), json!(["a", "b", "c"]))]);
+        let data = ParsedData::new(&input);
+        let rules = || ValidationRules::new().field("rows.*", [("required", Rule::required())]);
+        let template = "A".repeat(25);
+        let label = "B".repeat(25);
+        for rules in [
+            rules().message("rows.*.required", template),
+            rules().attribute("rows.*", label.clone()),
+            rules()
+                .attribute("rows.*", label)
+                .message("rows.*.required", ":attribute :Attribute :ATTRIBUTE"),
+        ] {
+            let mut budget = PathBudget::new(3, 80);
+            let Err(error) = rules.compile(&data, None, false, &mut budget) else {
+                panic!("expanded presentation exceeded its allowance");
+            };
+            assert!(error.is::<ExpansionLimit>());
+            assert_eq!(budget.paths, 0, "all concrete paths fit");
+        }
+    }
+
+    #[tokio::test]
+    async fn dependent_padding_spends_one_allowance_across_rows() -> Result<()> {
+        let rules = ValidationRules::new().field_with_paths(
+            "rows.*",
+            "required",
+            DeferredRuleKind::Implicit,
+            |path| {
+                // Isolate formatting cost from message rendering.
+                let _ = path("rows.%1$64s");
+                Rule::required()
+            },
+        );
+        for count in [1, 2] {
+            let input = Props::from_iter([("rows".into(), json!(vec!["a"; count]))]);
+            let data = ParsedData::new(&input);
+            let mut budget = PathBudget::new(2, 240);
+            let (compiled, _) = rules.compile(&data, None, false, &mut budget)?;
+            let budget = Arc::new(Mutex::new(budget));
+            let result = compiled.validate_bounded(&data, Some(&budget)).await;
+            if count == 1 {
+                assert!(result?.is_empty());
+            } else {
+                assert!(result.is_err_and(|error| error.is::<ExpansionLimit>()));
+            }
         }
         Ok(())
     }
@@ -2191,7 +2446,8 @@ mod tests {
             ("account".into(), json!("main")),
         ]);
         let rule = "items.*.name";
-        let scoped = scoped_input(input.clone(), rule, "items.1.name");
+        let mut scoped = input.clone();
+        scoped_input(&mut scoped, rule, "items.1.name", &mut PathBudget::unlimited()).unwrap();
         assert_eq!(
             json!(scoped),
             json!({
@@ -2199,12 +2455,14 @@ mod tests {
                 "account": "main",
             })
         );
-        let missing = scoped_input(input.clone(), rule, "items.3.name");
+        let mut missing = input.clone();
+        scoped_input(&mut missing, rule, "items.3.name", &mut PathBudget::unlimited()).unwrap();
         assert_eq!(
             json!(missing),
             json!({"items": {"3": {"name": null}}, "account": "main"})
         );
-        let all = scoped_input(input.clone(), rule, rule);
+        let mut all = input.clone();
+        scoped_input(&mut all, rule, rule, &mut PathBudget::unlimited()).unwrap();
         assert_eq!(all, input);
     }
 }

@@ -312,7 +312,10 @@ impl Admission {
         ACTIVE
             .scope(
                 permit,
-                DEADLINE.scope(deadline, BLADE_BUDGET.scope(budget, stage(future))),
+                DEADLINE.scope(
+                    deadline,
+                    BLADE_BUDGET.scope(budget, RENDER_LIMIT.scope(Default::default(), stage(future))),
+                ),
             )
             .await
     }
@@ -323,6 +326,18 @@ tokio::task_local! {
     static DEADLINE: Instant;
     pub(crate) static BLADE_BUDGET: SharedBudget;
     static LIFECYCLE: ();
+    static RENDER_LIMIT: std::cell::Cell<bool>;
+}
+
+pub(crate) fn mark_render_limit() {
+    let _ = RENDER_LIMIT.try_with(|limit| limit.set(true));
+}
+
+pub(crate) fn check_render_limit() -> Result<()> {
+    if RENDER_LIMIT.try_with(std::cell::Cell::get).unwrap_or(false) {
+        return Err(crate::component::protocol(crate::Error::Limit));
+    }
+    Ok(())
 }
 
 fn deadline() -> Result<Instant> {
@@ -343,6 +358,7 @@ async fn stage<T>(future: impl Future<Output = Result<T>>) -> Result<T> {
     let result = timeout_at(deadline()?, future)
         .await
         .map_err(|_| laravel::abort(504))?;
+    check_render_limit()?;
     check()?;
     result
 }

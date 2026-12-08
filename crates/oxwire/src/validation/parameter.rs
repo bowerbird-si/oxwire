@@ -30,19 +30,27 @@ pub(super) fn comparison_text(value: &RuleValue) -> Option<String> {
 // vsprintf(str_replace('*', '%s', parameter), captures) to every parameter
 // when there are explicit keys. Never interpret percent signs in a capture
 // itself, or in a declaration that has no captures.
-pub(super) fn expand(parameter: String, captures: &[&String]) -> Result<Vec<u8>, &'static str> {
+pub(super) fn expand(
+    parameter: String,
+    captures: &[&String],
+    mut reserve: impl FnMut(usize) -> Result<(), &'static str>,
+) -> Result<Vec<u8>, &'static str> {
     if captures.is_empty() || !parameter.contains(['*', '%']) {
+        reserve(parameter.len())?;
         return Ok(parameter.into_bytes());
     }
 
+    reserve(parameter.len().saturating_add(parameter.matches('*').count()))?;
     let format = parameter.replace('*', "%s");
     let mut remaining = format.as_bytes();
     let mut output = Vec::new();
     let mut sequential = 0;
     while let Some(index) = remaining.iter().position(|&byte| byte == b'%') {
+        reserve(index)?;
         output.extend_from_slice(&remaining[..index]);
         remaining = &remaining[index + 1..];
         if let Some(tail) = remaining.strip_prefix(b"%") {
+            reserve(1)?;
             output.push(b'%');
             remaining = tail;
             continue;
@@ -55,8 +63,9 @@ pub(super) fn expand(parameter: String, captures: &[&String]) -> Result<Vec<u8>,
             index
         });
         let capture = captures.get(index).ok_or("not enough wildcard captures")?;
-        spec.write(capture, &mut output)?;
+        spec.write(capture, &mut output, &mut reserve)?;
     }
+    reserve(remaining.len())?;
     output.extend_from_slice(remaining);
     Ok(output)
 }
@@ -122,10 +131,16 @@ impl Specifier {
         })
     }
 
-    fn write(&self, capture: &str, output: &mut Vec<u8>) -> Result<(), &'static str> {
+    fn write(
+        &self,
+        capture: &str,
+        output: &mut Vec<u8>,
+        reserve: &mut impl FnMut(usize) -> Result<(), &'static str>,
+    ) -> Result<(), &'static str> {
         let owned;
         let bytes = match self.kind {
             b'%' => {
+                reserve(1)?;
                 output.push(b'%');
                 return Ok(());
             }
@@ -155,6 +170,7 @@ impl Specifier {
 
         // PHP formats infinities without the requested field width.
         if matches!(bytes, b"INF" | b"-INF") && !matches!(self.kind, b's' | b'X') {
+            reserve(bytes.len())?;
             output.extend_from_slice(
                 if bytes == b"INF" && self.plus && !self.left && self.pad == b'0' {
                     b"+NF"
@@ -170,6 +186,7 @@ impl Specifier {
         if padding > 65_536 {
             return Err("format padding exceeds 65536 bytes");
         }
+        reserve(bytes.len().saturating_add(padding))?;
         let pad = if self.left && self.pad == b'0' && matches!(self.kind, b'd' | b'u') {
             b' '
         } else {
@@ -305,6 +322,21 @@ fn format_float(kind: u8, input: &str, precision: Option<usize>, plus: bool) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn expand(parameter: String, captures: &[&String]) -> Result<Vec<u8>, &'static str> {
+        super::expand(parameter, captures, |_| Ok(()))
+    }
+
+    #[test]
+    fn formatting_reserves_padding_before_materializing_it() {
+        let mut charges = Vec::new();
+        let error = super::expand("%1$4096s".into(), &[&"a".into()], |bytes| {
+            charges.push(bytes);
+            if bytes > 32 { Err("budget") } else { Ok(()) }
+        });
+        assert_eq!(error, Err("budget"));
+        assert_eq!(charges, [8, 0, 4096]);
+    }
 
     #[test]
     fn formatting_uses_php_positions_bytes_and_numeric_casts() {

@@ -452,10 +452,7 @@ impl Middleware for PageRender {
         frame.capture_security = runtime.capture_security;
 
         let (mut response, mut frame) = scoped(frame, next.run(Request::from_http(request))).await;
-        if budget.exceeded.load(Ordering::Relaxed) {
-            return Err(protocol(Error::Limit));
-        }
-        budget.check_validation()?;
+        budget.check_limits()?;
         frame.check_update_url()?;
         let document = response.extensions_mut().remove::<Document>();
         if document.is_none()
@@ -710,7 +707,7 @@ pub(crate) struct Budget {
     exceeded: AtomicBool,
     limit: usize,
     max_output: usize,
-    validation: std::sync::Arc<std::sync::Mutex<crate::validation::PathBudget>>,
+    pub(crate) validation: crate::validation::SharedPathBudget,
     seeds: std::sync::Mutex<BTreeMap<String, ChildSeed>>,
 }
 
@@ -740,7 +737,10 @@ impl Budget {
         }
     }
 
-    pub(crate) fn check_validation(&self) -> Result<()> {
+    pub(crate) fn check_limits(&self) -> Result<()> {
+        if self.exceeded.load(Ordering::Relaxed) {
+            return Err(protocol(Error::Limit));
+        }
         self.validation.lock().map_err(|_| laravel::abort(500))?.check()
     }
 
@@ -791,7 +791,10 @@ impl Budget {
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |total| {
                 total.checked_add(bytes).filter(|total| *total <= self.max_output)
             })
-            .map_err(|_| protocol(Error::Limit))?;
+            .map_err(|_| {
+                self.exceeded.store(true, Ordering::Relaxed);
+                protocol(Error::Limit)
+            })?;
         Ok(())
     }
 }
@@ -1811,7 +1814,7 @@ impl Render<'_> {
         let is_update = self.runtime.config.is_update_route(&request);
         let mut cx = Cx::new(request, format!("{}/{}", memo.origin, memo.path), is_update);
         cx.input_limits = self.runtime.config.payload;
-        cx.validation_budget = Some(self.budget.validation.clone());
+        cx.request_budget = Some(self.budget.clone());
         cx.reactive_roots = registration.reactive;
         cx.validation_uploads = !registration.uploads.is_empty();
         cx.session_instance = memo.id.clone();
