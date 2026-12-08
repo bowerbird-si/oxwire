@@ -23,6 +23,8 @@ Next release: **0.2.0**.
 
 ### Fixed
 
+- Share bodyless request snapshots across guards and binding lookups instead of
+  cloning the extension map on each lookup (#90).
 - Dispatch each custom URL shape factory through the request gate (#92).
 - Count only unescaped dots toward the validation declaration depth limit (#91).
 - Apply the same mount-prop checks to bound bags and echo spreads on Blade-only aliases

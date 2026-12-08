@@ -12,8 +12,8 @@ use crate::islands::{Binding, Resolved};
 
 struct RequestState {
     runtime: Arc<Runtime>,
-    request: Arc<Parts>,
-    security_request: Option<Parts>,
+    request: Arc<crate::guard::RequestHead>,
+    security_request: Option<Arc<Request>>,
     security_context: Option<Context>,
 }
 
@@ -321,7 +321,7 @@ fn render_view<T>(frame: Frame, render: impl FnOnce() -> Result<T>) -> (Result<T
 pub(super) fn page(
     runtime: &Arc<Runtime>,
     budget: &Arc<Budget>,
-    parts: Arc<Parts>,
+    parts: Arc<crate::guard::RequestHead>,
     memo: &Memo,
     document: Document,
     mut frame: Frame,
@@ -863,7 +863,7 @@ impl Render<'_> {
     fn request_state(&self, runtime: Arc<Runtime>) -> Arc<RequestState> {
         Arc::new(RequestState {
             runtime,
-            request: Arc::new(self.request.clone()),
+            request: Arc::clone(self.request),
             security_request: self.security_request.cloned(),
             security_context: self.security_context.cloned(),
         })

@@ -18,7 +18,7 @@ use crate::{
     BindMode, CallParams, ComponentResponse, Error, Lifecycle, Memo, Path, Result, SnapshotKeys,
     UpdateRequest, VerifiedSnapshot,
     component::{Denied, Instance, InvalidArguments, protocol},
-    guard::{GuardInput, bodyless, scoped},
+    guard::{GuardInput, GuardSource, RequestHead, scoped},
     page::{
         Budget, Render, SIGNED_UPDATE_PARAMS, SIGNED_UPDATE_PATH, cache_headers, reactive_values,
         restore_locale,
@@ -179,7 +179,7 @@ type IslandLoads = std::collections::HashMap<String, BTreeSet<String>>;
 async fn preflight(
     runtime: &Runtime,
     replay: &Replay,
-    parts: &axum::http::request::Parts,
+    head: &RequestHead,
     origin: &str,
     client: std::net::IpAddr,
     input: &UpdateRequest,
@@ -190,6 +190,7 @@ async fn preflight(
     update_params: Option<&Value>,
     previous: Option<&Preflight>,
 ) -> Result<std::ops::ControlFlow<Response, Preflight>> {
+    let parts = &head.parts;
     // Authenticate every snapshot before authorizing routes or running any
     // application action. Never inspect a release token from unauthenticated data.
     let mut verified = Vec::with_capacity(input.components.len());
@@ -249,8 +250,9 @@ async fn preflight(
         let binding = if runtime.config.bind == BindMode::Off {
             None
         } else {
+            let request = GuardSource::Head(head).request()?;
             runtime
-                .check_binding(&bodyless(parts)?, snapshot.memo().bind.as_deref())
+                .check_binding(&request, snapshot.memo().bind.as_deref())
                 .await?
         };
         bindings.push(binding);
@@ -315,9 +317,7 @@ async fn preflight(
         if runtime.config.bind == BindMode::Strict {
             let state = current_security.ok_or_else(|| protocol(Error::Snapshot))?;
             scoped(Some(&state.context), async {
-                runtime
-                    .check_binding(&bodyless(&state.parts)?, memo.bind.as_deref())
-                    .await
+                runtime.check_binding(&state.request, memo.bind.as_deref()).await
             })
             .await?;
         }
@@ -432,10 +432,12 @@ async fn process_update(
     };
     let session = request.extension::<laravel::session::Session>().cloned();
     let (parts, _) = request.into_http().into_parts();
+    let head = Arc::new(RequestHead::new(parts));
+    let parts = &head.parts;
     let render = Render {
         runtime,
         budget: Arc::new(Budget::new(&runtime.config)),
-        request: &parts,
+        request: &head,
         security_request: None,
         security_context: None,
     };
@@ -454,7 +456,7 @@ async fn process_update(
         let admitted = preflight(
             runtime,
             &replay,
-            &parts,
+            &head,
             &origin,
             client,
             &input,
@@ -516,7 +518,9 @@ async fn process_update(
         let entry = registry[index];
         let mut component = updates[index].take().ok_or_else(|| protocol(Error::Child))?;
         let security = routes[index].as_ref().and_then(|state| state.security.as_deref());
-        let security_parts = security.map_or(&parts, |state| &state.parts);
+        let source = security.map_or(GuardSource::Head(&head), |state| {
+            GuardSource::Captured(&state.request)
+        });
         // Livewire updates each component to completion before hydrating the
         // next one. Oxwire guards precede that component's application decoders.
         scoped(
@@ -524,7 +528,7 @@ async fn process_update(
             runtime.guard(
                 entry,
                 GuardInput {
-                    parts: security_parts,
+                    source,
                     memo: snapshot.memo(),
                     data: snapshot.encoded_data(),
                     signed: true,
@@ -542,7 +546,7 @@ async fn process_update(
             runtime: render.runtime,
             budget: render.budget.clone(),
             request: render.request,
-            security_request: security.map(|state| &state.parts),
+            security_request: security.map(|state| &state.request),
             security_context: security.map(|state| &state.context),
         };
         let seed = render.budget.take_seed(&memo.id)?;

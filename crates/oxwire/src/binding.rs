@@ -1,9 +1,8 @@
-use axum::http::request::Parts;
 use futures_util::future::BoxFuture;
 use laravel::{auth::Authenticatable, http::Request};
 use serde_json::Value;
 
-use crate::{BindMode, Error, Result, component::protocol, guard::bodyless, provider::Runtime};
+use crate::{BindMode, Error, Result, component::protocol, guard::GuardSource, provider::Runtime};
 
 const SECRET: &str = "_oxwire_bind";
 pub(crate) type User = for<'a> fn(&'a Request) -> BoxFuture<'a, Result<Option<Value>>>;
@@ -64,11 +63,12 @@ impl Runtime {
         }
     }
 
-    pub(crate) async fn bind_mount(&self, parts: &Parts) -> Result<Option<String>> {
+    pub(crate) async fn bind_mount(&self, source: GuardSource<'_>) -> Result<Option<String>> {
         if self.config.bind == BindMode::Off {
             return Ok(None);
         }
-        let scope = self.binding_scope(&bodyless(parts)?, true).await?;
+        let request = source.request()?;
+        let scope = self.binding_scope(&request, true).await?;
         Ok(Some(self.keys()?.sign_binding(&scope).map_err(protocol)?))
     }
 

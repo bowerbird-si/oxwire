@@ -351,7 +351,7 @@ impl<T: 'static> Page<T> {
         move |request: Request| async move {
             let name = crate::finder::normalize(&name)
                 .ok_or_else(|| laravel::abort_with(500, "invalid Oxwire page component name"))?;
-            capture_security(&request.into_http());
+            capture_security_owned(request)?;
             if FRAME.try_with(|_| ()).is_err() {
                 return Err(laravel::abort_with(
                     500,
@@ -395,7 +395,7 @@ struct UpdateEndpoint {
 
 struct PageUpdate {
     runtime: Arc<Runtime>,
-    request: Arc<Parts>,
+    request: Arc<crate::guard::RequestHead>,
     // Both the snapshot and the script must use the same result. Remember
     // failure too, so catching a Blade error cannot publish a partial page.
     resolved: OnceLock<Option<UpdateEndpoint>>,
@@ -404,7 +404,7 @@ struct PageUpdate {
 impl PageUpdate {
     fn resolve(&self) -> Result<&UpdateEndpoint> {
         let resolved = self.resolved.get_or_init(|| {
-            let request = crate::guard::bodyless(&self.request).ok()?;
+            let request = crate::guard::GuardSource::Head(&self.request).request().ok()?;
             let runtime = &self.runtime;
             let mut params = Vec::new();
             let endpoint = crate::config::resolve_endpoint(&runtime.config.update_path(), |name| {
@@ -448,7 +448,7 @@ impl Middleware for PageRender {
             .map_or_else(String::new, Session::token);
         let runtime = &self.0;
         let request = request.into_http();
-        let parts = Arc::new(clone_parts(&request));
+        let parts = Arc::new(crate::guard::RequestHead::new(clone_parts(&request)));
         let budget = Arc::new(Budget::new(&runtime.config));
         let mut frame = Frame::new(budget.clone(), facts.origin.clone(), token, true);
         frame.update = Some(Box::new(PageUpdate {
@@ -682,13 +682,31 @@ pub(crate) fn clone_parts(request: &axum::http::Request<Body>) -> Parts {
     clone.into_parts().0
 }
 
-pub(crate) fn capture_security(request: &axum::http::Request<Body>) {
-    let _ = FRAME.try_with(|frame| {
-        let mut frame = frame.borrow_mut();
-        if frame.capture_security {
-            frame.security_request = Some(clone_parts(request));
-        }
-    });
+fn captures_security() -> bool {
+    FRAME
+        .try_with(|frame| frame.borrow().capture_security)
+        .unwrap_or(false)
+}
+
+fn store_security(request: Arc<Request>) {
+    let _ = FRAME.try_with(|frame| frame.borrow_mut().security_request = Some(request));
+}
+
+pub(crate) fn capture_security(request: &axum::http::Request<Body>) -> Result<()> {
+    if captures_security() {
+        let request = crate::runtime::user_callback(|| crate::guard::from_parts(clone_parts(request)))?;
+        store_security(request);
+    }
+    Ok(())
+}
+
+fn capture_security_owned(request: Request) -> Result<()> {
+    if captures_security() {
+        crate::runtime::check_request_poison()?;
+        let (parts, _) = request.into_http().into_parts();
+        store_security(crate::guard::from_parts(parts));
+    }
+    Ok(())
 }
 
 struct PageFacts {
@@ -842,7 +860,7 @@ struct Frame {
     placeholder: bool,
     capturing_effect: bool,
     capture_security: bool,
-    security_request: Option<Parts>,
+    security_request: Option<Arc<Request>>,
     layout_slots: Option<LayoutSlots>,
     computed: Option<RenderValues>,
     binding: Option<directives::BindingPolicy>,
@@ -1867,8 +1885,8 @@ type Hints = BTreeMap<String, ChildHint>;
 pub(crate) struct Render<'a> {
     pub runtime: &'a Runtime,
     pub budget: Arc<Budget>,
-    pub request: &'a Parts,
-    pub security_request: Option<&'a Parts>,
+    pub request: &'a Arc<crate::guard::RequestHead>,
+    pub security_request: Option<&'a Arc<Request>>,
     pub security_context: Option<&'a laravel::context::Context>,
 }
 
@@ -1886,7 +1904,7 @@ impl Render<'_> {
 
     pub(crate) fn cx(&self, memo: &Memo, registration: &Registration) -> Cx {
         let request = Request::from_http(axum::http::Request::from_parts(
-            self.request.clone(),
+            self.request.parts.clone(),
             Body::empty(),
         ));
         let is_update = self.runtime.config.is_update_route(&request);
@@ -1951,7 +1969,13 @@ impl Render<'_> {
         cx.page_mount = item.page.is_some();
         let lazy = lazy_mode(&mut item.props, item.page, registration.lazy);
         #[cfg(feature = "testing")]
-        let lazy = lazy.filter(|_| self.request.extensions.get::<crate::test::Eager>().is_none());
+        let lazy = lazy.filter(|_| {
+            self.request
+                .parts
+                .extensions
+                .get::<crate::test::Eager>()
+                .is_none()
+        });
         if item.template_attributes
             && let Some(reference) = item.props.shift_remove("wire:ref")
         {
@@ -1981,20 +2005,23 @@ impl Render<'_> {
             memo.extra
                 .insert("generatedAttributes".into(), Value::Object(generated));
         }
-        let parts = self.security_request.unwrap_or(self.request);
+        let source = self.security_request.map_or(
+            crate::guard::GuardSource::Head(self.request),
+            crate::guard::GuardSource::Captured,
+        );
         crate::guard::scoped(self.security_context, async {
             self.runtime
                 .guard(
                     registration,
                     crate::guard::GuardInput {
-                        parts,
+                        source,
                         memo: &memo,
                         data: &item.props,
                         signed: false,
                     },
                 )
                 .await?;
-            memo.bind = self.runtime.bind_mount(parts).await?;
+            memo.bind = self.runtime.bind_mount(source).await?;
             Ok::<(), laravel::Error>(())
         })
         .await?;
@@ -2120,7 +2147,7 @@ impl Render<'_> {
         self.budget.charge(markup.html().as_str().len())?;
         #[cfg(feature = "testing")]
         if memo.parent.is_none()
-            && let Some(probe) = self.request.extensions.get::<crate::test::Probe>()
+            && let Some(probe) = self.request.parts.extensions.get::<crate::test::Probe>()
         {
             probe.finish(&memo, view.instance, &cx);
         }
@@ -2371,7 +2398,7 @@ impl Render<'_> {
         data.insert("errors".into(), crate::component::action_value(cx.errors())?);
         #[cfg(feature = "testing")]
         if memo.parent.is_none()
-            && let Some(probe) = self.request.extensions.get::<crate::test::Probe>()
+            && let Some(probe) = self.request.parts.extensions.get::<crate::test::Probe>()
         {
             probe.view(memo, &name, &Value::Object(data.values.clone()));
         }

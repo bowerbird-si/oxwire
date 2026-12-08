@@ -1049,7 +1049,7 @@ pub(crate) struct Authorized {
 }
 
 pub(crate) struct SecurityRequest {
-    pub parts: axum::http::request::Parts,
+    pub request: Arc<Request>,
     pub context: Context,
 }
 
@@ -1064,7 +1064,10 @@ async fn authorized(request: Request) -> Result<Response> {
     {
         let context = Context::current().ok_or_else(|| laravel::abort(500))?;
         let (parts, _) = request.into_http().into_parts();
-        Some(Arc::new(SecurityRequest { parts, context }))
+        Some(Arc::new(SecurityRequest {
+            request: crate::guard::from_parts(parts),
+            context,
+        }))
     } else {
         None
     };

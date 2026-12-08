@@ -1,9 +1,14 @@
-use std::{any::TypeId, collections::HashMap, future::Future};
+use std::{
+    any::TypeId,
+    collections::HashMap,
+    future::Future,
+    sync::{Arc, OnceLock},
+};
 
-use axum::{body::Body, extract::FromRequestParts, http::request::Parts};
+use axum::{body::Body, http::request::Parts};
 use futures_util::future::BoxFuture;
 use laravel::{
-    auth::{Ability, Authenticatable, Authenticated},
+    auth::{Ability, Authenticatable},
     http::Request,
 };
 use oxwire_core::__private::Shape;
@@ -38,7 +43,7 @@ pub(crate) type Guard = for<'a> fn(&'a mut GuardCx) -> GuardFuture<'a>;
 /// }
 /// ```
 pub struct GuardCx {
-    request: Request,
+    request: Arc<Request>,
     page_url: String,
     keys: Props,
 }
@@ -71,14 +76,10 @@ impl GuardCx {
     /// }
     /// ```
     pub async fn require_auth<U: Authenticatable>(&mut self) -> Result<U> {
-        let request = std::mem::replace(
-            &mut self.request,
-            Request::from_http(axum::http::Request::new(Body::empty())),
-        );
-        let (mut parts, body) = request.into_http().into_parts();
-        let result = Authenticated::<U>::from_request_parts(&mut parts, &()).await;
-        self.request = Request::from_http(axum::http::Request::from_parts(parts, body));
-        result.map(|Authenticated(user)| user)
+        self.request
+            .user()
+            .await?
+            .ok_or_else(laravel_http::auth::unauthenticated)
     }
 
     /// Check a Laravel policy against the current user. Laravel controls the denial response.
@@ -113,7 +114,7 @@ impl GuardCx {
 }
 
 pub(crate) struct GuardInput<'a> {
-    pub parts: &'a Parts,
+    pub source: GuardSource<'a>,
     pub memo: &'a crate::Memo,
     pub data: &'a Props,
     pub signed: bool,
@@ -222,7 +223,7 @@ impl Runtime {
             }
         }
         let mut cx = GuardCx {
-            request: bodyless(input.parts)?,
+            request: input.source.request()?,
             page_url: format!("{}/{}", input.memo.origin, input.memo.path),
             keys,
         };
@@ -239,12 +240,56 @@ impl Runtime {
 pub(crate) type DefaultGuard =
     std::sync::Arc<dyn for<'a> Fn(&'a mut GuardCx) -> GuardFuture<'a> + Send + Sync>;
 
-pub(crate) fn bodyless(parts: &Parts) -> Result<Request> {
-    // HTTP extensions clone as one opaque operation, unlike the explicitly
-    // registered replay extensions that Oxwire dispatches one at a time.
-    crate::runtime::user_callback(|| {
-        Request::from_http(axum::http::Request::from_parts(parts.clone(), Body::empty()))
-    })
+/// Keep the original parts for lifecycle extractors and replay. Materialize
+/// a read-only Laravel request at most once for bodyless lookups.
+pub(crate) struct RequestHead {
+    pub parts: Parts,
+    bodyless: OnceLock<Arc<Request>>,
+}
+
+impl RequestHead {
+    pub(crate) fn new(parts: Parts) -> Self {
+        Self {
+            parts,
+            bodyless: OnceLock::new(),
+        }
+    }
+
+    fn bodyless(&self) -> Result<Arc<Request>> {
+        crate::runtime::check_request_poison()?;
+        // Cloning Parts executes application Clone implementations. Gate the
+        // opaque snapshot once, before publishing it to subsequent lookups.
+        if let Some(request) = self.bodyless.get() {
+            return Ok(Arc::clone(request));
+        }
+        let request = crate::runtime::user_callback(|| from_parts(self.parts.clone()))?;
+        Ok(Arc::clone(self.bodyless.get_or_init(|| request)))
+    }
+}
+
+pub(crate) fn from_parts(parts: Parts) -> Arc<Request> {
+    Arc::new(Request::from_http(axum::http::Request::from_parts(
+        parts,
+        Body::empty(),
+    )))
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum GuardSource<'a> {
+    Head(&'a RequestHead),
+    Captured(&'a Arc<Request>),
+}
+
+impl GuardSource<'_> {
+    pub(crate) fn request(self) -> Result<Arc<Request>> {
+        match self {
+            Self::Head(head) => head.bodyless(),
+            Self::Captured(request) => {
+                crate::runtime::check_request_poison()?;
+                Ok(Arc::clone(request))
+            }
+        }
+    }
 }
 
 pub(crate) async fn scoped<T>(
@@ -276,7 +321,45 @@ pub struct CaptureGuardContext;
 impl laravel::http::Middleware for CaptureGuardContext {
     async fn handle(&self, request: Request, next: laravel::http::Next) -> Result<laravel::http::Response> {
         let request = request.into_http();
-        crate::page::capture_security(&request);
+        crate::page::capture_security(&request)?;
         Ok(next.run(Request::from_http(request)).await)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct CountClones(Arc<AtomicUsize>);
+    impl Clone for CountClones {
+        fn clone(&self) -> Self {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            Self(Arc::clone(&self.0))
+        }
+    }
+
+    #[test]
+    fn bodyless_lookups_share_typed_extensions() -> Result<()> {
+        let count = Arc::new(AtomicUsize::new(0));
+        let mut http = axum::http::Request::new(());
+        http.extensions_mut().insert(CountClones(Arc::clone(&count)));
+        let head = RequestHead::new(http.into_parts().0);
+        let source = GuardSource::Head(&head);
+        let first = source.request()?;
+        let next = source.request()?;
+        assert!(Arc::ptr_eq(&first, &next));
+        assert!(next.extension::<CountClones>().is_some());
+        assert_eq!(count.load(Ordering::Relaxed), 1);
+
+        let captured = from_parts(head.parts);
+        assert!(
+            GuardSource::Captured(&captured)
+                .request()?
+                .extension::<CountClones>()
+                .is_some()
+        );
+        assert_eq!(count.load(Ordering::Relaxed), 1);
+        Ok(())
     }
 }
