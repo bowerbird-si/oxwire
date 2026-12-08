@@ -6,17 +6,22 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+Next release: **0.2.0**.
+
 ### Changed
 
-- **Breaking:** Require `oxblade` and `oxblade-laravel` 0.5 from crates.io. If your application
-  also depends on Blade directly, update those dependencies to `"0.5"` so it uses
-  the same Blade engine as Oxwire.
+- **Breaking:** Public APIs now use Oxblade 0.5 types, including `Html`, `MarkedHtml` and
+  `oxblade::error::Error`. If your application uses Blade directly, change its
+  `oxblade` and `oxblade-laravel` dependency versions from `"0.4"` to `"0.5"`.
+- **Breaking:** Mounts on aliases registered only through `BladeEngine::tag_namespace`
+  now validate and render instead of rejecting forwarded attributes outright.
 
 ### Fixed
 
-- Apply the same mount-prop checks to bound bags and echo spreads on aliases
-  registered directly with `BladeEngine::tag_namespace` as on `oxwire:` tags.
-  Templates can no longer supply their own mount attribute provenance (#85).
+- Apply the same mount-prop checks to bound bags and echo spreads on Blade-only aliases
+  as on `oxwire:` tags. Fail closed if a mount's spread provenance is unavailable,
+  including tags emitted by Blade template directives, or if a spread does not yield a
+  verified native attribute bag (#85).
 
 ## [0.1.0] - 2026-12-08
 

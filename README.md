@@ -60,7 +60,8 @@ See [runtime and render capacity](docs/configuration.md#tokio-runtime-and-render
 
 Oxwire uses crates.io releases of `oxblade` and `oxblade-laravel` 0.5.
 Keep any direct Blade dependencies in your application on the same minor version.
-Oxwire requests Oxblade's `structural` feature for morph markers.
+Oxwire requests Oxblade's `structural` feature for morph markers and `check`
+for native attribute-bag methods.
 The 0.5 Laravel adapter also enables Oxblade's default features.
 
 <!-- kit:compatibility -->
@@ -72,7 +73,7 @@ The 0.5 Laravel adapter also enables Oxblade's default features.
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-373 tests · 12 fuzz targets (counted by `kit readme`)
+374 tests · 12 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->

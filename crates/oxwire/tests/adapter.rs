@@ -243,6 +243,27 @@ impl Middleware for Policy {
     }
 }
 
+#[derive(Debug)]
+struct NotAnAttributeBag;
+
+impl<'a> oxblade::value::Object<'a> for NotAnAttributeBag {
+    fn type_name(&self) -> &'static str {
+        "attribute bag"
+    }
+
+    fn method(
+        &self,
+        name: &str,
+        _: Vec<oxblade::library::Arg<'a, '_>>,
+    ) -> Option<oxblade::error::Result<oxblade::value::Value<'a>>> {
+        matches!(name, "when" | "oxwireCaptureSpread").then(|| {
+            Ok(oxblade::value::Value::object(
+                oxblade::attributes::AttributeBag::default(),
+            ))
+        })
+    }
+}
+
 fn application(provider: OxwireServiceProvider) -> ApplicationBuilder {
     Application::configure()
         .replace_env(Env::default())
@@ -254,6 +275,18 @@ fn application(provider: OxwireServiceProvider) -> ApplicationBuilder {
                 BladeEngine::new()
                     .tag_namespace("blade-only", "oxwire")
                     .unwrap_or_else(|error| panic!("invalid test namespace: {error}"))
+                    .extend(|builder| {
+                        builder
+                            .directive(
+                                "generatedOxwireMount",
+                                r#"<blade-only:attribute-child :attributes="attributes" />"#,
+                            )
+                            .unwrap_or_else(|error| panic!("invalid test directive: {error}"))
+                    })
+                    .helper(
+                        "testAttributeObject",
+                        std::sync::Arc::new(|_| Ok(oxblade::value::Value::object(NotAnAttributeBag))),
+                    )
             }));
             providers.add(provider);
         })
@@ -2248,6 +2281,49 @@ fn registered_tag_namespaces_validate_forwarded_mount_props() -> TestResult {
             assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY, "{mode}");
         }
 
+        Ok(())
+    })
+}
+
+#[test]
+fn mount_requires_a_record_of_the_opener_and_native_spreads() -> TestResult {
+    oxwire::test::run(async {
+        let router = router(None, false, false).await?;
+        let initial = page(&router, "/attribute-parent", None).await?;
+        let mount =
+            |mode: &str, options| component(&initial, json!({"mode":mode,"options":options}), json!([]));
+
+        // No post-expansion hook in Blade 0.5. Even a generated opener with
+        // only declared keys must fail until its provenance can be verified.
+        for options in [json!({"label":"declared"}), json!({"title":"forwarded"})] {
+            let response = send(
+                &router,
+                &initial,
+                &initial.token,
+                vec![mount("generated", options)],
+            )
+            .await?;
+            assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        }
+
+        let response = send(
+            &router,
+            &initial,
+            &initial.token,
+            vec![mount("non-native-bag", json!({}))],
+        )
+        .await?;
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+        let result = update(&router, &initial, vec![mount("tag", json!({"label":"recorded"}))]).await?;
+        let html = result["components"][0]["effects"]["html"]
+            .as_str()
+            .ok_or("missing HTML")?;
+        assert!(
+            html.contains(">recorded</i>") && html.contains(r#"data-template="owned""#),
+            "{html}"
+        );
+        assert!(!html.contains("oxwire-forwarded-attributes"), "{html}");
         Ok(())
     })
 }
