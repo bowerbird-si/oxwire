@@ -19,7 +19,7 @@ base64 = "0.22"
 hmac = "0.13"
 laravel = { package = "laravel-rust", version = "0.2", default-features = false }
 libfuzzer-sys = "0.4"
-oxblade-laravel = { version = "=0.3.6", git = "https://github.com/bowerbird-si/oxblade", rev = "83243033c2afa5deb626cf6f7f8a90d512851c0b" } # switch to crates.io 0.3.7
+oxblade-laravel = "=0.3.7"
 oxwire = { path = "../crates/oxwire" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
