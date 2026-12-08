@@ -623,10 +623,10 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                 ::core::result::Result::Ok(::core::option::Option::None)
             }
 
-            fn __with<'a>(
+            fn __with_view_data<'a>(
                 &'a mut self,
                 cx: &'a mut #core::Cx,
-            ) -> #core::__adapter::ActionFuture<'a> {
+            ) -> #core::__adapter::ViewDataFuture<'a> {
                 #[allow(unused_imports)]
                 use #core::__adapter::Defaults as _;
                 self.__oxwire_with(cx)
@@ -892,7 +892,7 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
             let call = callback(method, &core, false, false)?;
             with = Some(quote! {
                 #(#cfg)*
-                fn __oxwire_with<'a>(&'a mut self, cx: &'a mut #core::Cx) -> #core::__adapter::ActionFuture<'a> {
+                fn __oxwire_with<'a>(&'a mut self, cx: &'a mut #core::Cx) -> #core::__adapter::ViewDataFuture<'a> {
                     ::std::boxed::Box::pin(async move { #call })
                 }
             });
@@ -1506,9 +1506,18 @@ fn callback(method: &mut ImplItemFn, core: &Tokens, property: bool, write: bool)
             Ok(quote!(let (): () = #expression;))
         }
     } else if fallible {
-        Ok(serialize_callback(core, quote!(self), expression))
+        Ok(quote! {
+            let error = match #expression {
+                ::core::result::Result::Ok(value) => {
+                    return #core::__adapter::IntoComponentViewData::into_component_view_data(value);
+                }
+                ::core::result::Result::Err(error) => error,
+            };
+            #core::__adapter::recover(self, cx, ::core::result::Result::Err::<(), _>(error))?;
+            ::core::result::Result::Ok(#core::ComponentViewData::default())
+        })
     } else {
-        Ok(quote!(#core::__adapter::action_value(#expression)))
+        Ok(quote!(#core::__adapter::IntoComponentViewData::into_component_view_data(#expression)))
     }
 }
 

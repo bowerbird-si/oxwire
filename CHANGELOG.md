@@ -35,6 +35,9 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ### Added
 
+- Pass trusted Laravel HTML to component views with `RenderView::with_html`
+  or return `ComponentViewData` from `with()`. Neither stores markup in snapshots.
+
 - Select full-page layouts and sections with `RenderView`, pass layout-only
   data, and mutate the initial response after the layout.
 - Render `@persist`, `@teleport`, `@entangle` and `@this`; track Vite tags

@@ -40,7 +40,7 @@ use crate::{
     Result,
     assets::{self, ScriptOptions, Scripts},
     blade_effects::{Capture, Captures, EffectsBuffer, Kind},
-    component::{Instance, Props, Registration, protocol},
+    component::{ComponentViewData, Instance, Props, Registration, protocol},
     computed::{ComputedState, RenderValues},
     escape_attribute,
     provider::Runtime,
@@ -937,16 +937,13 @@ pub(super) fn island_scope<'a>(invocation: Props) -> oxblade::error::Result<oxbl
         values.fields = fields.clone();
         fields.extend(invocation);
         let mut data = values.instance.view_data(&mut cx, fields).await?;
-        if let Some(data) = data.as_object_mut() {
-            data.extend(cx.view_attributes.clone());
-            data.insert("errors".into(), crate::component::action_value(cx.errors())?);
-        }
+        data.extend_values(cx.view_attributes.clone());
+        data.insert("errors".into(), crate::component::action_value(cx.errors())?);
         Ok(data)
     });
     std::mem::swap(&mut values.state, &mut cx.computed_state);
     let mut data = match result {
-        Ok(Value::Object(data)) => Some(data),
-        Ok(_) => Some(Props::new()),
+        Ok(data) => Some(data),
         Err(error) => {
             values.error = Some(error);
             None
@@ -960,9 +957,15 @@ pub(super) fn island_scope<'a>(invocation: Props) -> oxblade::error::Result<oxbl
             .take()
             .ok_or_else(|| blade_error("Oxwire island view data failed"))?;
         let mut scope = data
+            .values
             .into_iter()
             .map(|(key, value)| (key, owned_blade_value(value)))
             .collect::<oxblade::value::ValueMap<'a>>();
+        scope.extend(
+            data.html
+                .into_iter()
+                .map(|(key, value)| (key, BladeValue::html(value.into_string()))),
+        );
         scope.extend(
             frame
                 .island_markup
@@ -2106,10 +2109,8 @@ impl Render<'_> {
             values,
         } = inputs;
         let (name, inline) = if let Some(mut selection) = selection {
-            if let Value::Object(fields) = data {
-                selection.data.extend(fields);
-            }
-            data = Value::Object(selection.data);
+            selection.data.extend(data);
+            data = selection.data;
             cx.view_presentation = selection.presentation;
             match selection.source {
                 crate::component::RenderSource::Named(name) => (name, None),
@@ -2130,15 +2131,13 @@ impl Render<'_> {
             };
             (name, inline)
         };
-        if let Some(data) = data.as_object_mut() {
-            data.extend(cx.view_attributes.clone());
-            data.insert("errors".into(), crate::component::action_value(cx.errors())?);
-        }
+        data.extend_values(cx.view_attributes.clone());
+        data.insert("errors".into(), crate::component::action_value(cx.errors())?);
         #[cfg(feature = "testing")]
         if memo.parent.is_none()
             && let Some(probe) = self.request.extensions.get::<crate::test::Probe>()
         {
-            probe.view(memo, &name, &data);
+            probe.view(memo, &name, &Value::Object(data.values.clone()));
         }
         let attributes = component_attributes(memo);
         let markup = component_markup(memo, &attributes)?;
@@ -2189,14 +2188,14 @@ struct Mounted {
 
 struct PreparedView {
     selection: Option<crate::RenderView>,
-    data: Value,
+    data: ComponentViewData,
     fields: Props,
     instance: Box<dyn Instance>,
 }
 
 struct ViewInputs {
     selection: Option<crate::RenderView>,
-    data: Value,
+    data: ComponentViewData,
     values: RenderValues,
 }
 
@@ -2208,12 +2207,16 @@ struct ComponentView {
     captures: Captures,
 }
 
-fn component_template(name: String, data: Value, markup: &LayoutSlots) -> View {
-    markup
-        .iter()
-        .fold(laravel::view::view(name, data), |view, (key, html)| {
-            view.with_html(key.clone(), Html::raw(html.clone()))
-        })
+fn component_template(name: String, data: ComponentViewData, markup: &LayoutSlots) -> View {
+    let view = data
+        .html
+        .into_iter()
+        .fold(laravel::view::view(name, data.values), |view, (key, html)| {
+            view.with_html(key, html)
+        });
+    markup.iter().fold(view, |view, (key, html)| {
+        view.with_html(key.clone(), Html::raw(html.clone()))
+    })
 }
 
 fn component_attributes(memo: &Memo) -> AttributeBag {

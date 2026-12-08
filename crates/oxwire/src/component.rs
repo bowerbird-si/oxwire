@@ -1,7 +1,7 @@
 use std::{future::Future, pin::Pin};
 
 use axum::{body::Body, extract::FromRequestParts, response::IntoResponse as _};
-use laravel::{http::Request, session::Session};
+use laravel::{http::Request, session::Session, view::Html};
 use serde::{Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
 
@@ -24,7 +24,7 @@ pub type Result<T> = laravel::Result<T>;
 pub struct RenderView {
     pub(crate) source: RenderSource,
     pub(crate) presentation: PagePresentation,
-    pub(crate) data: Props,
+    pub(crate) data: ComponentViewData,
 }
 
 pub(crate) enum RenderSource {
@@ -53,7 +53,7 @@ impl RenderView {
         Self {
             source: RenderSource::Named(name.into()),
             presentation: PagePresentation::default(),
-            data: Props::new(),
+            data: ComponentViewData::default(),
         }
     }
 
@@ -71,7 +71,7 @@ impl RenderView {
                 blade: blade.into(),
             },
             presentation: PagePresentation::default(),
-            data: Props::new(),
+            data: ComponentViewData::default(),
         }
     }
 
@@ -161,8 +161,112 @@ impl RenderView {
     /// let view = oxwire::RenderView::named("mail::inbox").with("caption", "Inbox");
     /// ```
     pub fn with(mut self, key: impl Into<String>, value: impl Into<Value>) -> Self {
-        self.data.insert(key.into(), value.into());
+        self.data = self.data.with(key, value);
         self
+    }
+
+    /// Supply trusted HTML to this view only. Component fields and `with()` take precedence.
+    ///
+    /// Pass only server-rendered or sanitized markup, not raw client input.
+    ///
+    /// ```
+    /// let view = oxwire::RenderView::named("inbox")
+    ///     .with_html("caption", laravel::view::Html::raw("<b>Inbox</b>"));
+    /// ```
+    pub fn with_html(mut self, name: impl Into<String>, value: Html) -> Self {
+        self.data = self.data.with_html(name, value);
+        self
+    }
+}
+
+/// Presentation-only values that a component can return from its `with()` hook.
+///
+/// These values are not writable component properties or snapshot data.
+///
+/// ```
+/// use laravel::view::Html;
+/// use oxwire::ComponentViewData;
+/// let data = ComponentViewData::default()
+///     .with("title", "Inbox")
+///     .with_html("intro", Html::raw("<b>Welcome</b>"));
+/// ```
+#[derive(Default)]
+pub struct ComponentViewData {
+    pub(crate) values: Props,
+    pub(crate) html: std::collections::BTreeMap<String, Html>,
+}
+
+impl ComponentViewData {
+    /// Add an ordinary value, which Blade does not treat as trusted HTML.
+    ///
+    /// ```
+    /// let data = oxwire::ComponentViewData::default().with("title", "Inbox");
+    /// ```
+    pub fn with(mut self, name: impl Into<String>, value: impl Into<Value>) -> Self {
+        self.insert(name.into(), value.into());
+        self
+    }
+
+    /// Add trusted HTML without compiling it as Blade source.
+    ///
+    /// ```
+    /// let data = oxwire::ComponentViewData::default()
+    ///     .with_html("intro", laravel::view::Html::raw("<b>Welcome</b>"));
+    /// ```
+    pub fn with_html(mut self, name: impl Into<String>, value: Html) -> Self {
+        let name = name.into();
+        self.values.remove(&name);
+        self.html.insert(name, value);
+        self
+    }
+
+    pub(crate) fn insert(&mut self, name: String, value: Value) {
+        self.html.remove(&name);
+        self.values.insert(name, value);
+    }
+
+    pub(crate) fn extend_values(&mut self, values: Props) {
+        for (name, value) in values {
+            self.insert(name, value);
+        }
+    }
+
+    pub(crate) fn extend(&mut self, other: Self) {
+        self.extend_values(other.values);
+        for (name, value) in other.html {
+            self.values.remove(&name);
+            self.html.insert(name, value);
+        }
+    }
+}
+
+#[doc(hidden)]
+pub type ViewDataFuture<'a> = Pin<Box<dyn Future<Output = Result<ComponentViewData>> + Send + 'a>>;
+
+#[doc(hidden)]
+pub trait IntoComponentViewData {
+    fn into_component_view_data(self) -> Result<ComponentViewData>;
+}
+
+impl IntoComponentViewData for ComponentViewData {
+    fn into_component_view_data(self) -> Result<ComponentViewData> {
+        Ok(self)
+    }
+}
+
+impl<T: Serialize> IntoComponentViewData for T {
+    fn into_component_view_data(self) -> Result<ComponentViewData> {
+        match action_value(self)? {
+            Value::Null => Ok(ComponentViewData::default()),
+            Value::Object(values) => Ok(ComponentViewData {
+                values,
+                ..Default::default()
+            }),
+            _ => Err(laravel::abort_with(
+                500,
+                "Oxwire with() must return a view-data object",
+            )),
+        }
     }
 }
 
@@ -930,6 +1034,11 @@ pub trait Component: Wire + Default + Send + 'static {
     }
 
     #[doc(hidden)]
+    fn __with_view_data<'a>(&'a mut self, cx: &'a mut Cx) -> ViewDataFuture<'a> {
+        Box::pin(async { self.__with(cx).await?.into_component_view_data() })
+    }
+
+    #[doc(hidden)]
     fn __session_declarations() -> &'static [(&'static str, Option<&'static str>)] {
         &[]
     }
@@ -1042,8 +1151,8 @@ pub trait Defaults: Sized + 'static {
     }
 
     /// No additional async view data.
-    fn __oxwire_with<'a>(&'a mut self, _: &'a mut Cx) -> ActionFuture<'a> {
-        Box::pin(async { Ok(Value::Null) })
+    fn __oxwire_with<'a>(&'a mut self, _: &'a mut Cx) -> ViewDataFuture<'a> {
+        Box::pin(async { Ok(ComponentViewData::default()) })
     }
 
     /// Reject calls when the component has no actions.
@@ -1339,7 +1448,7 @@ pub(crate) trait Instance: Send {
     fn hook<'a>(&'a mut self, phase: Lifecycle<'a>, cx: &'a mut Cx) -> HookFuture<'a>;
     fn wire_properties(&self) -> &'static [oxwire_core::__private::Field];
     fn paginators(&self) -> Option<&crate::Paginators>;
-    fn view_data<'a>(&'a mut self, cx: &'a mut Cx, data: Props) -> ActionFuture<'a>;
+    fn view_data<'a>(&'a mut self, cx: &'a mut Cx, data: Props) -> ViewDataFuture<'a>;
     fn view_fields(&self) -> Result<Props>;
     fn compute(&self, name: &str) -> Result<Value>;
     fn dehydrate(&self) -> Result<Props>;
@@ -1567,19 +1676,14 @@ impl<T: Component> Instance for T {
         T::paginators(self)
     }
 
-    fn view_data<'a>(&'a mut self, cx: &'a mut Cx, mut data: Props) -> ActionFuture<'a> {
+    fn view_data<'a>(&'a mut self, cx: &'a mut Cx, fields: Props) -> ViewDataFuture<'a> {
         Box::pin(async move {
-            match self.__with(cx).await? {
-                Value::Null => {}
-                Value::Object(additional) => data.extend(additional),
-                _ => {
-                    return Err(laravel::abort_with(
-                        500,
-                        "Oxwire with() must return a view-data object",
-                    ));
-                }
-            }
-            Ok(Value::Object(data))
+            let mut data = ComponentViewData {
+                values: fields,
+                ..Default::default()
+            };
+            data.extend(self.__with_view_data(cx).await?);
+            Ok(data)
         })
     }
 

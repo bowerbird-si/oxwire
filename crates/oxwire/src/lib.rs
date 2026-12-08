@@ -78,7 +78,7 @@ pub use url::{QueryBinding, QueryString, Url};
 pub use upload::{PreviewFile, TemporaryUpload, UploadConfig, UploadRule, UploadStore, temporary_url};
 mod validation;
 
-pub use component::{Component, Cx, RenderView, Result};
+pub use component::{Component, ComponentViewData, Cx, RenderView, Result};
 pub use effects::{Dispatch, Download, Redirect};
 pub use guard::{CaptureGuardContext, GuardCx, GuardFuture};
 pub use laravel::validation::Rule;
@@ -111,8 +111,8 @@ pub mod prelude {
 pub mod __adapter {
     pub use crate::component::{
         Action, ActionFuture, Argument, Arguments, BoundArguments, DecodeArgument, Defaults, HookFuture,
-        InvokeLocal, MethodSpec, Props, Registration, action_value, authorize_decision, capture_reactive,
-        mount_arg, prop, protocol, unknown_action,
+        IntoComponentViewData, InvokeLocal, MethodSpec, Props, Registration, ViewDataFuture, action_value,
+        authorize_decision, capture_reactive, mount_arg, prop, protocol, unknown_action,
     };
     pub use crate::computed::{Compute, ComputedScope, ComputedSpec, PersistedComputed};
     pub use crate::effects::{ActionReturn, Return, SerializeReturn};

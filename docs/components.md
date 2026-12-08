@@ -107,6 +107,13 @@ action table. View data supplied with `RenderView::with` is a default. Component
 fields take precedence, followed by the data returned from the component's
 `with()` method.
 
+Pass server-rendered or sanitized markup as Laravel `Html` with
+`RenderView::with_html`. To supply trusted markup from `with()` without
+selecting a view, return `oxwire::ComponentViewData` and call its `with_html`
+builder. Blade renders these values as HTML, never as template source. They
+are not component state and are absent from snapshots. Ordinary string data
+remains untrusted, even in a raw echo.
+
 `RenderView::inline(identity, source)` is for trusted inline templates. Give it
 a stable, app-relative identity and supply user input as view data. On full-page
 mounts, `RenderView::layout` and `RenderView::title` override the route defaults.
