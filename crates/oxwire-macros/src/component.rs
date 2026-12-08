@@ -1189,7 +1189,8 @@ fn shim(method: &mut ImplItemFn, core: &Tokens, mount: bool, options: &MethodOpt
 
     let ident = &sig.ident;
     let await_ = sig.asyncness.map(|_| quote!(.await));
-    let args = (!mount).then(|| quote!(let mut args = #core::__adapter::Arguments::new(params);));
+    let args =
+        (!mount).then(|| quote!(let mut args = #core::__adapter::Arguments::for_action(cx, params).await?;));
     let finish = (!mount).then(|| quote!(args.resolve().await?;));
     let state = if mount { quote!(self) } else { quote!(state) };
     let expression = quote!(#state.#ident(#(#pass),*) #await_);

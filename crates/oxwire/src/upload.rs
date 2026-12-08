@@ -93,13 +93,13 @@ pub struct UploadConfig {
     pub directory: String,
     /// Global rules replacing the defaults when assigned. Field rules are additive.
     pub rules: Vec<UploadRule>,
-    /// Maximum number of upload requests per minute per client IP.
+    /// Maximum uploads per minute per client IP (multipart) or per session (direct S3 issuance).
     pub requests_per_minute: u32,
     /// Previewable detected extensions, such as `"png"` and `"jpeg"`.
     pub preview_mimes: Vec<String>,
     /// Lifetime of the signed ingress URL, in minutes.
     pub max_upload_time: u64,
-    /// Maximum bytes read from a direct-upload staging object at finalization.
+    /// Maximum bytes allowed in a direct-upload PUT and checked again at finalization.
     pub max_direct_bytes: u64,
     /// Sweep expired local uploads after finalization and when the cleanup command runs.
     pub cleanup: bool,
@@ -182,12 +182,66 @@ struct Metadata {
 /// file.store("avatars").disk("public").await
 /// # }
 /// ```
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct TemporaryUpload {
+    #[serde(flatten)]
+    reference: UploadReference,
+    meta: Metadata,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
+struct UploadReference {
     handle: String,
     scope: Field,
     seal: String,
+}
+
+// The serialized state also serves as a preview hint, never as the
+// authority for action arguments or storage operations.
+#[derive(Deserialize)]
+struct StoredUpload {
+    #[serde(flatten)]
+    reference: UploadReference,
     meta: Metadata,
+}
+
+#[derive(Default)]
+pub(crate) struct ResolvedArguments(std::sync::Arc<std::collections::HashMap<UploadReference, Metadata>>);
+
+// The borrowed action map never stays active across an await. Separate
+// scopes distinguish unsigned parameters from verified snapshot restoration.
+tokio::task_local! {
+    static VERIFIED_STATE: ();
+}
+tokio::task_local! {
+    static RESOLVED_ARGUMENTS: ResolvedArguments;
+}
+
+pub(crate) fn decode_verified<T>(decode: impl FnOnce() -> T) -> T {
+    VERIFIED_STATE.sync_scope((), decode)
+}
+
+impl ResolvedArguments {
+    pub(crate) fn decode<T>(&self, decode: impl FnOnce() -> T) -> T {
+        RESOLVED_ARGUMENTS.sync_scope(Self(self.0.clone()), decode)
+    }
+}
+
+impl<'de> Deserialize<'de> for TemporaryUpload {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        use serde::de::Error as _;
+        if VERIFIED_STATE.try_with(|()| ()).is_ok() {
+            let StoredUpload { reference, meta } = StoredUpload::deserialize(deserializer)?;
+            return Ok(Self { reference, meta });
+        }
+        let reference = UploadReference::deserialize(deserializer)?;
+        let meta = RESOLVED_ARGUMENTS
+            .try_with(|resolved| resolved.0.get(&reference).cloned())
+            .ok()
+            .flatten()
+            .ok_or_else(|| D::Error::custom("expected a resolved Oxwire upload reference"))?;
+        Ok(Self { reference, meta })
+    }
 }
 
 impl TemporaryUpload {
@@ -232,14 +286,12 @@ impl TemporaryUpload {
     /// # }
     /// ```
     pub fn store(&self, directory: impl Into<String>) -> UploadStore<'_> {
-        let mut name = random_name();
-        if let Some(ext) = &self.meta.extension
-            && ext.bytes().all(|byte| byte.is_ascii_alphanumeric())
-        {
-            name.push('.');
-            name.push_str(ext);
+        UploadStore {
+            file: self,
+            directory: directory.into(),
+            name: None,
+            disk: None,
         }
-        self.store_as(directory, name)
     }
 
     /// Copy the file under an application-chosen name, e.g. `file.store_as("avatars", "user.png").await`.
@@ -253,7 +305,7 @@ impl TemporaryUpload {
         UploadStore {
             file: self,
             directory: directory.into(),
-            name: name.into(),
+            name: Some(name.into()),
             disk: None,
         }
     }
@@ -276,10 +328,16 @@ impl TemporaryUpload {
 
     async fn key(&self, settings: &UploadConfig) -> Result<String> {
         let runtime = laravel::resolve::<std::sync::Arc<Runtime>>().await?;
-        let session = laravel::session::csrf_token()?;
+        self.reference
+            .key(runtime.keys()?, settings, &laravel::session::csrf_token()?)
+    }
+}
+
+impl UploadReference {
+    fn key(&self, keys: &SnapshotKeys, settings: &UploadConfig, session: &str) -> Result<String> {
         let (id, expires, _) = parse_handle(&self.handle)?;
-        let payload = self.scope.mac("storage", &session, id, expires)?;
-        if !runtime.keys()?.verify_upload(&payload, &self.seal) || now() >= expires {
+        let payload = self.scope.mac("storage", session, id, expires)?;
+        if !keys.verify_upload(&payload, &self.seal) || now() >= expires {
             return Err(forbidden());
         }
         Ok(settings.key(id))
@@ -313,7 +371,7 @@ impl crate::Wire for TemporaryUpload {
 pub struct UploadStore<'a> {
     file: &'a TemporaryUpload,
     directory: String,
-    name: String,
+    name: Option<String>,
     disk: Option<String>,
 }
 
@@ -341,23 +399,34 @@ impl<'a> IntoFuture for UploadStore<'a> {
             let settings = &config.section::<crate::OxwireConfig>().temporary_file_upload;
             let source = settings.disk()?;
             let key = self.file.key(settings).await?;
+            let meta: Metadata = source.json(&sidecar(&key)).await?;
+            let name = self.name.unwrap_or_else(|| durable_name(&meta));
             let target = storage::disk(self.disk.as_deref().unwrap_or(&config.filesystems.default))?;
-            if self.name.is_empty()
-                || self.name.contains(['/', '\\'])
-                || matches!(self.name.as_str(), "." | "..")
-            {
+            if name.is_empty() || name.contains(['/', '\\']) || matches!(name.as_str(), "." | "..") {
                 return Err(laravel::abort(400));
             }
             let directory = self.directory.trim_end_matches('/');
             let destination = if directory.is_empty() {
-                self.name
+                name
             } else {
-                format!("{directory}/{}", self.name)
+                format!("{directory}/{name}")
             };
             source.copy_to_disk_as(&target, &key, &destination).await?;
             Ok(destination)
         })
     }
+}
+
+fn durable_name(meta: &Metadata) -> String {
+    let mut name = random_name();
+    if let Some(ext) = &meta.extension
+        && !ext.is_empty()
+        && ext.bytes().all(|byte| byte.is_ascii_alphanumeric())
+    {
+        name.push('.');
+        name.push_str(ext);
+    }
+    name
 }
 
 /// A type accepted by an upload field.
@@ -392,7 +461,7 @@ impl UploadField {
     }
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
 pub(crate) struct Field {
     pub(crate) component: String,
     pub(crate) instance: String,
@@ -722,15 +791,26 @@ pub(crate) fn preview_allowed_extension(settings: &UploadConfig, extension: Opti
 /// # }
 /// ```
 pub fn temporary_url(upload: &TemporaryUpload) -> Result<String> {
+    preview_url(&upload.reference, &upload.meta)
+}
+
+pub(crate) fn view_preview_url(json: &str) -> Result<String> {
+    // Blade computes a URL, not a TemporaryUpload. The preview route
+    // authenticates the reference and checks the actual sidecar again.
+    let StoredUpload { reference, meta } = serde_json::from_str(json)?;
+    preview_url(&reference, &meta)
+}
+
+fn preview_url(reference: &UploadReference, meta: &Metadata) -> Result<String> {
     let config = laravel::config();
     let settings = &config.section::<crate::OxwireConfig>().temporary_file_upload;
-    if !preview_allowed(settings, &upload.meta) {
+    if !preview_allowed(settings, meta) {
         return Err(laravel::abort(404));
     }
     // Livewire 4.4.11, TemporaryUploadedFile::temporaryUrl (MIT).
     let expires = now().saturating_add(1800).div_ceil(3600) * 3600;
-    let mut params = upload.scope.params().to_vec();
-    params.push(("filename", &upload.handle));
+    let mut params = reference.scope.params().to_vec();
+    params.push(("filename", &reference.handle));
     laravel::url::temporary_signed_route(preview, expiration(expires)?, params)
 }
 
@@ -893,8 +973,7 @@ pub(crate) async fn call(
                         "S3 direct upload accepts one file per request",
                     ));
                 }
-                let payload =
-                    s3::start(runtime.keys()?, &scope, &session, settings, &files[0], expires).await?;
+                let payload = s3::start(runtime, field, &scope, &session, &files[0], expires).await?;
                 cx.dispatch("upload:generatedSignedUrlForS3")
                     .with(json!({"name": name, "payload": payload}))
                     .to_self();
@@ -965,9 +1044,11 @@ pub(crate) async fn call(
                 let proof = scope.mac("storage", &laravel::session::csrf_token()?, id, expires)?;
                 let seal = runtime.keys()?.sign_upload(&proof).map_err(protocol)?;
                 uploads.push(crate::component::action_value(TemporaryUpload {
-                    handle: token.into(),
-                    scope: scope.clone(),
-                    seal,
+                    reference: UploadReference {
+                        handle: token.into(),
+                        scope: scope.clone(),
+                        seal,
+                    },
                     meta,
                 })?);
                 names.push(token.to_owned());
@@ -997,7 +1078,7 @@ pub(crate) async fn call(
                 return Ok(Value::Null);
             };
             verify(runtime.keys()?, "file", &scope, &session, token)?;
-            let upload: TemporaryUpload = serde_json::from_value(values.remove(index))?;
+            let upload: TemporaryUpload = decode_verified(|| serde_json::from_value(values.remove(index)))?;
             // A repeated finish may have appended this same file twice.
             // Match Livewire's filter and discard every copy, in order.
             values.retain(|file| file["handle"].as_str() != Some(token));
@@ -1051,6 +1132,89 @@ pub(crate) async fn call(
     Ok(Value::Null)
 }
 
+// Use only the handle, scope and seal from unsigned action values. Scan
+// before serde so nested temporary uploads use the same verified metadata.
+pub(crate) async fn resolve_arguments(cx: &Cx, params: &CallParams) -> Result<ResolvedArguments> {
+    fn references(value: &Value, found: &mut Vec<UploadReference>) {
+        match value {
+            Value::Object(object) => {
+                if object.contains_key("handle")
+                    && object.contains_key("scope")
+                    && object.contains_key("seal")
+                    && let Ok(reference) = UploadReference::deserialize(value)
+                {
+                    found.push(reference);
+                }
+                for value in object.values() {
+                    references(value, found);
+                }
+            }
+            Value::Array(values) => {
+                for value in values {
+                    references(value, found);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    let mut found = Vec::new();
+    match params {
+        CallParams::Positional(values) => {
+            for value in values {
+                references(value, &mut found);
+            }
+        }
+        CallParams::Named(values) => {
+            for value in values.values() {
+                references(value, &mut found);
+            }
+        }
+    }
+    let mut resolved = std::collections::HashMap::new();
+    if !found.is_empty()
+        && let Some(session) = cx.session()
+    {
+        let runtime = laravel::resolve::<std::sync::Arc<Runtime>>().await?;
+        if let Some(entry) = runtime.component(&cx.computed_state.component) {
+            let session_id = session.id();
+            let csrf = laravel::session::csrf_token()?;
+            let settings = &runtime.config.temporary_file_upload;
+            let keys = runtime.keys()?;
+            for reference in found {
+                let scope = &reference.scope;
+                if scope.component != cx.computed_state.component
+                    || scope.instance != cx.computed_state.id
+                    || resolved.contains_key(&reference)
+                {
+                    continue;
+                }
+                let Ok(field) = upload_field(entry, &scope.field) else {
+                    continue;
+                };
+                if verify(keys, "file", scope, &session_id, &reference.handle).is_err() {
+                    continue;
+                }
+                let Ok(key) = reference.key(keys, settings, &csrf) else {
+                    continue;
+                };
+                let disk = settings.disk()?;
+                let meta: Metadata = match disk.json(&sidecar(&key)).await {
+                    Ok(meta) => meta,
+                    Err(error) if error.downcast_ref::<storage::NotFound>().is_some() => continue,
+                    Err(error) => return Err(error),
+                };
+                if meta.policy == validation_policy(settings.rules.iter().chain(field.rules).copied())
+                    && disk.exists(&key).await?
+                {
+                    resolved.insert(reference, meta);
+                }
+            }
+        }
+    }
+    Ok(ResolvedArguments(resolved.into()))
+}
+
 // Only re-check files which were validated at ingress. Never reinterpret an
 // arbitrary client value as an UploadedFile or read its indicated path.
 pub(crate) async fn validate_metadata(
@@ -1081,8 +1245,10 @@ pub(crate) async fn validate_metadata(
         let mut field_valid = true;
         for value in files {
             let check = async {
-                let file: TemporaryUpload = serde_json::from_value(value.clone())?;
-                if file.scope.field != field.name || file.scope.instance != cx.computed_state.id {
+                let file: TemporaryUpload = decode_verified(|| serde_json::from_value(value.clone()))?;
+                if file.reference.scope.field != field.name
+                    || file.reference.scope.instance != cx.computed_state.id
+                {
                     return Ok(false);
                 }
                 let settings = &runtime.config.temporary_file_upload;
@@ -1131,7 +1297,7 @@ async fn write(
     value: Value,
 ) -> Result<()> {
     instance.hook(Lifecycle::Updating(path, &value), cx).await?;
-    instance.seed(name, value.clone())?;
+    decode_verified(|| instance.seed(name, value.clone()))?;
     crate::component::finish_write(instance, path, value, cx).await
 }
 
@@ -1204,6 +1370,50 @@ impl CleanUploads {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn action_decode_uses_resolved_metadata_at_every_depth() -> Result<()> {
+        #[derive(Deserialize)]
+        struct Nested {
+            files: Vec<TemporaryUpload>,
+        }
+
+        let reference = UploadReference {
+            handle: "reference".into(),
+            scope: Field {
+                component: "form".into(),
+                instance: "instance".into(),
+                field: "photo".into(),
+            },
+            seal: "seal".into(),
+        };
+        let verified = Metadata {
+            policy: "policy".into(),
+            name: "original.png".into(),
+            size: 64,
+            content_type: "image/png".into(),
+            extension: Some("png".into()),
+        };
+        let mut value = serde_json::to_value(&reference)?;
+        value["meta"] = json!({"size": 1, "content_type": "text/plain", "extension": "txt"});
+        assert!(serde_json::from_value::<TemporaryUpload>(value.clone()).is_err());
+        let resolved = ResolvedArguments(
+            [(reference, verified.clone())]
+                .into_iter()
+                .collect::<std::collections::HashMap<_, _>>()
+                .into(),
+        );
+        let file: TemporaryUpload = resolved.decode(|| serde_json::from_value(value.clone()))?;
+        assert_eq!(file.size(), 64);
+        assert_eq!(file.content_type(), "image/png");
+        let nested: Nested = resolved.decode(|| serde_json::from_value(json!({"files": [value]})))?;
+        assert_eq!(nested.files[0].meta, verified);
+        assert!(durable_name(&nested.files[0].meta).ends_with(".png"));
+        let signed_state: TemporaryUpload =
+            decode_verified(|| serde_json::from_value(serde_json::to_value(file)?))?;
+        assert_eq!(signed_state.meta, verified);
+        Ok(())
+    }
 
     #[tokio::test]
     async fn upload_handles_only_authenticate_in_their_original_scope() -> Result<()> {

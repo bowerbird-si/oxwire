@@ -572,8 +572,22 @@ struct UploadPanel {
     checked: Option<crate::TemporaryUpload>,
 }
 
+#[derive(Deserialize)]
+struct UploadSelection {
+    files: Vec<crate::TemporaryUpload>,
+}
+
 #[crate::actions]
 impl UploadPanel {
+    pub fn file_size(&mut self, file: crate::TemporaryUpload) -> u64 {
+        file.size()
+    }
+
+    pub async fn store_selection(&mut self, selection: UploadSelection) -> Result<String> {
+        let file = selection.files.first().ok_or_else(|| laravel::abort(422))?;
+        file.store("uploads").await
+    }
+
     pub async fn save(&mut self, #[cx] cx: &mut Cx) -> Result<Option<String>> {
         cx.validate(self).await?;
         if let Some(photo) = &self.photo {
@@ -699,6 +713,31 @@ fn temporary_files_are_scoped_and_served_as_attachments() -> Result<()> {
             .send(Request::get(preview.as_str()).body(Body::empty())?)
             .await;
         assert_eq!(other.status(), StatusCode::FORBIDDEN);
+
+        let file = panel
+            .instance()
+            .photo
+            .as_ref()
+            .ok_or_else(|| laravel::abort(500))?;
+        let size = file.size();
+        let mut reference = serde_json::to_value(file)?;
+        if let Value::Object(object) = &mut reference {
+            object.shift_remove("meta");
+        }
+        panel
+            .call("file_size", json!([&reference]))
+            .await
+            .assert_ok()
+            .assert_returned(size);
+        panel
+            .call("store_selection", json!([{"files": [reference]}]))
+            .await
+            .assert_ok()
+            .assert_returned_where(|value| {
+                value
+                    .as_str()
+                    .is_some_and(|path| path.ends_with(".svg") && dir.0.join(path).is_file())
+            });
 
         panel.call("save", ()).await.assert_ok();
         assert!(dir.0.join("avatars/avatar.svg").is_file());

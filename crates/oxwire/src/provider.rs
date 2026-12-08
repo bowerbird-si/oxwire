@@ -463,6 +463,8 @@ pub(crate) struct Runtime {
     pub preview_signer: Option<Arc<crate::upload::PreviewSigner>>,
     pub upload_cleanup_at: std::sync::Mutex<Option<std::time::Instant>>,
     pub default_upload_throttle: bool,
+    #[cfg(feature = "s3")]
+    pub upload_s3: tokio::sync::OnceCell<aws_sdk_s3::Client>,
 }
 
 impl Runtime {
@@ -589,6 +591,8 @@ impl ServiceProvider for OxwireServiceProvider {
             preview_signer: self.preview_signer.clone(),
             upload_cleanup_at: Default::default(),
             default_upload_throttle: self.upload_middleware.is_none(),
+            #[cfg(feature = "s3")]
+            upload_s3: Default::default(),
         });
         app.commands().add::<crate::upload::CleanUploads>();
         #[cfg(unix)]

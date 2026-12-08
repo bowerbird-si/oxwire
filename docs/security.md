@@ -211,7 +211,10 @@ The order matters when more than one check could reject an update.
    renders and signs the next snapshot. A pending lazy render decodes its
    slot bodies from the authenticated memo at render time. A corrupt or
    old-format record returns 419. A slot that exceeds the budget returns
-   413. Neither error can override a guard denial. A later error does not
+   413. Validation charges the concrete path count and UTF-8 bytes before
+   copying paths, across rules, forms and components in the admitted
+   request. Exhaustion returns 413, including in a JSON action. Neither
+   limit can override a guard denial. A later error does not
    roll back earlier writes.
 10. Oxwire clears newly flashed values if no component redirected. It
     assembles the response in the original bundle order, runs response
@@ -237,7 +240,16 @@ and [streaming](streaming.md).
 
 Use private temporary storage, limited upload rules and a dedicated
 prefix. Local ingress requires a signed URL and is rate limited.
-Direct S3 uploads are staged and checked before use. Do not trust a
+Temporary upload action arguments, including files nested inside other
+arguments, are references. Oxwire checks the component, field and session
+and reads the accepted file's metadata from private storage. The browser
+cannot supply the size, detected type or generated storage extension.
+
+Direct S3 upload URL issuance is rate limited per session. Oxwire checks
+the declared length against the upload rules and signs the exact
+`Content-Length`. Finalization rechecks the length and detects the type
+from the stored bytes. See [direct S3 uploads](uploads.md#direct-s3-uploads)
+for the lifecycle policy that expires abandoned files. Do not trust a
 browser filename, declared content type or supplied object path.
 Restrict previews to the types you need. Treat a signed preview URL
 as a temporary credential, and store accepted files under names chosen

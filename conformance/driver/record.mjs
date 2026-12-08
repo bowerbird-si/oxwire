@@ -340,40 +340,48 @@ async function record(bundle) {
           assert.ok(event);
           const url = new URL(event.params.payload.url);
           assert.equal(url.origin, process.env.OXWIRE_FIXTURE_S3_ENDPOINT);
+          assert.ok(url.searchParams.get('X-Amz-SignedHeaders').split(';').includes('content-length'));
+          assert.ok(!Object.keys(event.params.payload.headers).some(key => key.toLowerCase() === 'content-length'));
+          const original = await before.body();
+          const mismatch = await page.request.put(url.href, {
+            data: Buffer.concat([original, Buffer.from([0])]), headers: event.params.payload.headers,
+          });
+          assert.equal(mismatch.status(), 403);
           const retry = await page.request.put(url.href, {
-            data: 'bytes written after validation', headers: event.params.payload.headers,
+            data: Buffer.alloc(original.length), headers: event.params.payload.headers,
           });
           assert.equal(retry.status(), 200);
           const after = await page.request.get(signed);
           assert.equal(after.status(), 200);
-          assert.deepEqual(await after.body(), await before.body());
-          // The PHP oracle lets the uploaded bytes reach component state.
-          // Oxwire must reject a spoofed or oversized object at finalize.
+          assert.deepEqual(await after.body(), original);
+
+          // Issue no URL for a declaration above the field's one KiB cap.
           const latest = (await idle()).at(-1);
-          const validate = body => page.request.post(latest.url, {
+          const send = body => page.request.post(latest.url, {
             headers: latest.request.headers, data: body, maxRedirects: 0,
           });
-          for (const bad of [Buffer.from('not a PNG'), Buffer.alloc(1025, 65)]) {
-            const payload = structuredClone(latest.request.body);
-            const [component] = payload.components;
-            component.snapshot = latest.response.body.components[0].snapshot;
-            component.updates = {};
-            component.calls = [{ method: '_startUpload', params: ['photo', [
-              { name: 'spoofed.png', type: 'image/png', size: 1 },
-            ], false], metadata: {} }];
-            const begin = await validate(payload);
-            assert.equal(begin.status(), 200);
-            const uploaded = (await begin.json()).components[0];
-            const [{ params: { payload: staged } }] = uploaded.effects.dispatches;
-            assert.equal(new URL(staged.url).origin, process.env.OXWIRE_FIXTURE_S3_ENDPOINT);
-            const result = await page.request.put(staged.url, {
-              data: bad, headers: { ...staged.headers, 'content-type': 'image/png' },
-            });
-            assert.equal(result.status(), 200);
-            component.snapshot = uploaded.snapshot;
-            component.calls = [{ method: '_finishUpload', params: ['photo', [staged.path], false, false], metadata: {} }];
-            assert.equal((await validate(payload)).status(), 422);
-          }
+          const payload = structuredClone(latest.request.body);
+          const [component] = payload.components;
+          component.snapshot = latest.response.body.components[0].snapshot;
+          component.updates = {};
+          const file = { name: 'fixture.png', type: 'image/png', size: 1025 };
+          component.calls = [{ method: '_startUpload', params: ['photo', [file], false], metadata: {} }];
+          assert.equal((await send(payload)).status(), 422);
+
+          // Even when the length is correct, finalize must detect the actual type.
+          const text = Buffer.from('not a PNG');
+          file.size = text.length;
+          const begin = await send(payload);
+          assert.equal(begin.status(), 200);
+          const uploaded = (await begin.json()).components[0];
+          const [{ params: { payload: staged } }] = uploaded.effects.dispatches;
+          const result = await page.request.put(staged.url, {
+            data: text, headers: { ...staged.headers, 'content-type': 'image/png' },
+          });
+          assert.equal(result.status(), 200);
+          component.snapshot = uploaded.snapshot;
+          component.calls = [{ method: '_finishUpload', params: ['photo', [staged.path], false, false], metadata: {} }];
+          assert.equal((await send(payload)).status(), 422);
         }
       } else if (step.uploadConfiguration) {
         const [response] = ingress;

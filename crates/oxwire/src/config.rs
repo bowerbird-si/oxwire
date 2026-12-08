@@ -212,6 +212,20 @@ pub struct OxwireConfig {
     /// assert_eq!(config.work_limit, Some(1_073_741_824));
     /// ```
     pub work_limit: Option<usize>,
+    /// Total number of concrete field paths expanded across validation in a request.
+    ///
+    /// ```
+    /// let mut config = oxwire::OxwireConfig::default();
+    /// config.max_validation_paths = 8192;
+    /// ```
+    pub max_validation_paths: usize,
+    /// Total UTF-8 bytes in concrete validation paths, including dot separators.
+    ///
+    /// ```
+    /// let mut config = oxwire::OxwireConfig::default();
+    /// config.max_validation_path_bytes = 512 * 1024;
+    /// ```
+    pub max_validation_path_bytes: usize,
     /// Default theme selected by the Oxwire pagination view helper.
     pub pagination_theme: crate::PaginationTheme,
     /// Settings for multipart uploads and previews.
@@ -278,6 +292,8 @@ impl Default for OxwireConfig {
             admission_timeout: std::time::Duration::from_secs(5),
             render_timeout: std::time::Duration::from_secs(30),
             work_limit: None,
+            max_validation_paths: 4096,
+            max_validation_path_bytes: 256 * 1024,
             pagination_theme: Default::default(),
             temporary_file_upload: Default::default(),
             max_download_bytes: 10 * 1024 * 1024,

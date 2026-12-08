@@ -353,6 +353,7 @@ impl<T> NoHooks for HookTarget<'_, T> {
 pub fn recover<T: crate::Component, R>(state: &mut T, cx: &mut Cx, result: Result<R>) -> Result<Option<R>> {
     match result {
         Ok(value) => Ok(Some(value)),
+        Err(error) if error.is::<crate::validation::ExpansionLimit>() => Err(error),
         Err(error) => {
             let handled = state.__exception(&error, cx);
             if handled == Handled::Yes || error.downcast_ref::<crate::validation::Rejected>().is_some() {

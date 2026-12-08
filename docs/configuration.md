@@ -196,13 +196,15 @@ both have to allow the request.
 | `oxwire.payload.max_path_depth` | `10` | Segments in an update path. |
 | `oxwire.payload.max_string_bytes` | `1048576` (1 MiB) | Bytes in a decoded string or object key. |
 | `oxwire.payload.max_container_entries` | `16384` | Entries in an update or call parameter container. |
+| `oxwire.max_validation_paths` | `4096` | Concrete paths expanded during validation in one request. |
+| `oxwire.max_validation_path_bytes` | `262144` (256 KiB) | Total UTF-8 bytes in those paths, including dot separators. |
 
 The body, component count, calls and path depth limits are independent
 `Option<usize>` settings. Defaults are wrapped in `Some`. Set an individual
 limit to `None` to disable it, not to zero. Oxwire still checks decoded
 value sizes, JSON recursion and render budgets. Body and decoding budget
 violations return 413. The Livewire component count, call count and path
-depth limits return 500. See the
+depth limits return 500. Validation path limit violations return 413. See the
 [update endpoint](security.md#update-endpoint) for the order of checks.
 
 `OxwireServiceProvider::on_request` can observe the raw request or transform
@@ -231,7 +233,9 @@ them. Oxwire does not remove any header your application has set.
 
 These keys are fields on `OxwireConfig::temporary_file_upload`. Oxwire
 also sets `max_direct_bytes` to 12 MiB by default, an independent cap on
-the bytes it reads back from a staging object when validating a direct upload.
+the size signed for a direct PUT and the bytes read at finalization.
+S3 issuance uses `requests_per_minute` per session, independent of custom
+local upload middleware.
 
 Livewire's `navigate` table is flat here. Legacy model binding is an explicit
 wrapper. Oxwire does not generate smart wire keys. Use explicit keys for

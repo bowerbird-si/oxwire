@@ -728,6 +728,7 @@ async fn process_update(
                 }
                 match result {
                     Ok(value) => value,
+                    Err(error) if error.is::<crate::validation::ExpansionLimit>() => return Err(error),
                     Err(error) => {
                         let meta = if error.downcast_ref::<Denied>().is_some() {
                             serde_json::json!({"status": 403})
@@ -773,6 +774,7 @@ async fn process_update(
                     _ => instance.call(&mut cx, call).await?,
                 }
             };
+            render.budget.check_validation()?;
             all_renderless &= cx.call_renderless;
             returns.push(result);
             let mut islands = std::mem::take(&mut cx.island_calls);
@@ -837,6 +839,7 @@ async fn process_update(
             &mut resolved,
             morphs.into_values(),
         )?;
+        render.budget.check_validation()?;
         if html.is_some() {
             for (key, old) in &snapshot.memo().kids {
                 if memo.kids.get(key).is_none_or(|new| new.id != old.id) {

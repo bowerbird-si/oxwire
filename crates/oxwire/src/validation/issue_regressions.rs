@@ -8,7 +8,7 @@ use super::*;
 async fn check(input: Value, rules: ValidationRules, expected: &Value) -> Result<()> {
     let input = serde_json::from_value(input)?;
     let data = ParsedData::new(&input);
-    let (compiled, _) = rules.compile(&data, None, false);
+    let (compiled, _) = rules.compile(&data, None, false, &mut PathBudget::unlimited())?;
     let actual = compiled.validate(&data).await?;
     if actual.is_empty() {
         assert_eq!(*expected, json!([]));
@@ -304,7 +304,7 @@ async fn wildcard_expansions_keep_only_one_rows_parameters_alive() -> Result<()>
         }
     });
     let data = ParsedData::new(&input);
-    let (compiled, _) = rules.compile(&data, None, false);
+    let (compiled, _) = rules.compile(&data, None, false, &mut PathBudget::unlimited())?;
     assert!(compiled.validate(&data).await?.is_empty());
     assert_eq!(allocations.total.load(Ordering::Relaxed), ROWS);
     assert_eq!(allocations.peak.load(Ordering::Relaxed), WIDTH);

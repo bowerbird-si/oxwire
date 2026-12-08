@@ -76,7 +76,7 @@ symlinks.
 | Lazy islands (`__lazyLoadIsland`) | a name and a mode | a signed lazy grant and matching mounted entry inside the verified component snapshot |
 | Upload endpoint (`POST /oxwire/upload`) | multipart files, the signed URL, `X-CSRF-TOKEN` | the signed URL's scope, the ingress rules |
 | `_finishUpload`, `_removeUpload` | upload handles | full-length MACs scoped to session, instance, field and expiry |
-| S3 direct upload | bytes PUT straight to the bucket | validation of the stored object at `_finishUpload` |
+| S3 direct upload | bytes PUT straight to the bucket | signed exact length at ingress and validation of the stored object at `_finishUpload` |
 | Preview route | a signed file name | the signed URL; the sniffed type |
 | Module routes (`/oxwire/js`, `/oxwire/css`) | a component name | a manifest generated at build time |
 | Persistent middleware | the signed `memo.route`, path, method and origin | the **current** route table and middleware |
@@ -132,9 +132,13 @@ that untrusted input can't reach application code; it is a claim that it can't c
    The same policy guards the magic writers (`$set`, `_finishUpload`, `_removeUpload`). The client consolidates
    nested changes into whole-object writes when keys, size or order change (`js/utils.js:277-336`), so the tests
    prove that a legitimate sibling edit next to a locked field still succeeds.
-4. **Bounded decoding.** A body cap (1 MiB by default), at most 200 components and 50 calls per request, 10
+4. **Bounded decoding.** A body cap (1 MiB by default), at most 200 components and 50 calls per component, 10
    path segments, serde_json's recursion limit, and per-string and per-array caps on update values, all
-   configurable. Limits fail with 413.
+   configurable. See the [endpoint check order](../docs/security.md#update-endpoint)
+   for the statuses.
+5. **Bounded validation plans.** Concrete field expansion spends a shared request budget for path count
+   and joined UTF-8 bytes, including separators. The traversal borrows map keys and charges before copying
+   a path. Multiple rule declarations and forms use the same budget. Exhaustion after guards returns 413.
 
 ## Signing
 
@@ -240,6 +244,11 @@ missing (404) to avoid disclosing their existence through a later 403.
   **full-length MAC'd handle** (upload key) binding the stored name, the session, the component instance, the
   field and an expiry. `_finishUpload` checks it in constant time (403 on failure). `_removeUpload` may only
   remove a file that is currently in that field.
+- **Action arguments** use only the upload reference. The component, field and session must match, and
+  the file and its ingress metadata must still be present under the current rule policy. The same check
+  supplies metadata for nested file arguments. Authenticated component snapshots still hydrate their
+  protected upload fields. Permanent copies reread the sidecar and use its detected extension for
+  generated names.
 - **Previews** follow Livewire: the types in `preview_mimes` (Livewire's list), from a signed URL that expires 30
   minutes ahead, rounded up to the hour. Hardening that a normal `<img>` or `<video>` can't observe:
   - `Content-Type` from sniffing, `X-Content-Type-Options: nosniff` and
@@ -253,16 +262,12 @@ missing (404) to avoid disclosing their existence through a later 403.
 - **S3 direct uploads** follow Livewire's contract. `_startUpload` answers with
   `upload:generatedSignedUrlForS3 {name, payload: {path, url, headers}}` for a single file and rejects multiple
   files, as Livewire does. `path` is Oxwire's full-length handle; the URL is a presigned PUT to a random key in
-  the temporary prefix. The app never sees those bytes on the way in, so `_finishUpload` validates the stored
-  object itself, and the app then reads, previews or saves only that validated version:
-  1. `HEAD` the object for size and content type;
-  2. read the first bytes for sniffing;
-  3. apply the field's `#[upload]` rules;
-  4. store the validated bytes under a new random private key and delete the staging object. Later reads,
-     previews and saves use only that copy.
-
-  The framework's S3 signer sets only bucket and key, so content type and size are checked after the upload
-  instead of in the signature.
+  the temporary prefix. Issuance is rate limited per session. Oxwire caps the declared length with
+  both the global and field limits and signs that exact length for the PUT. The browser sets
+  `Content-Length` from its file body. On `_finishUpload`, Oxwire checks the length from HEAD, reads a bounded
+  body, and validates its length and detected type against the current rules. It pins the validated bytes
+  under a new private key and deletes the staging object. A bucket lifecycle policy expires abandoned
+  staging objects, their sidecars and temporary pinned files.
 - Temporary files older than 24 hours are removed by a scheduled job (`oxwire:clean-uploads`) on local disks.
   `oxwire:configure-s3-upload-cleanup` sets the bucket lifecycle rule, as Livewire's command does.
 

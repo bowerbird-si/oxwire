@@ -301,6 +301,7 @@ pub struct Cx {
     // callbacks. Both storing and taking the callback require exclusive access.
     validator: std::sync::Mutex<Option<crate::validation::ConfigureValidator>>,
     pub(crate) validation_uploads: bool,
+    pub(crate) validation_budget: Option<std::sync::Arc<std::sync::Mutex<crate::validation::PathBudget>>>,
     pub(crate) computed_state: crate::computed::ComputedState,
     pub(crate) persisted: Option<crate::PersistedKeys>,
     pub(crate) input_limits: crate::Limits,
@@ -342,6 +343,7 @@ impl Cx {
             errors: Default::default(),
             validator: Default::default(),
             validation_uploads: false,
+            validation_budget: None,
             computed_state: Default::default(),
             persisted: None,
             input_limits: crate::Limits::default(),
@@ -1258,6 +1260,7 @@ pub struct Arguments {
     values: CallParams,
     index: usize,
     models: crate::model::Batches,
+    uploads: Option<crate::upload::ResolvedArguments>,
 }
 
 impl Arguments {
@@ -1267,7 +1270,19 @@ impl Arguments {
             values,
             index: 0,
             models: Default::default(),
+            uploads: None,
         }
+    }
+
+    /// Begin binding action arguments, resolving signed temporary file references.
+    #[doc(hidden)]
+    pub async fn for_action(cx: &Cx, values: CallParams) -> Result<Self> {
+        let mut arguments = Self::new(values);
+        if cx.validation_uploads {
+            arguments.uploads =
+                Some(Box::pin(crate::upload::resolve_arguments(cx, &arguments.values)).await?);
+        }
+        Ok(arguments)
     }
 
     /// Decode the next argument into its declared type.
@@ -1277,12 +1292,17 @@ impl Arguments {
             CallParams::Named(values) => values.shift_remove(name),
         };
         self.index += 1;
-        oxwire_core::__private::decode_argument(match value {
+        let value = match value {
             Some(value) => value,
             None if optional => Value::Null,
             None => return Err(InvalidArguments::error()),
-        })
-        .map_err(|_| InvalidArguments::error())
+        };
+        let decode = || oxwire_core::__private::decode_argument(value);
+        let decoded = match &self.uploads {
+            Some(uploads) => uploads.decode(decode),
+            None => decode(),
+        };
+        decoded.map_err(|_| InvalidArguments::error())
     }
 
     /// Reject extra positional or named arguments.
@@ -1959,7 +1979,11 @@ impl Registration {
             computed: || T::__computed().iter().map(|(spec, _)| *spec).collect(),
             sessions: T::__session_declarations,
             new: || Box::new(T::default()),
-            hydrate: |snapshot| Ok(Box::new(snapshot.hydrate::<T>().map_err(protocol)?)),
+            hydrate: |snapshot| {
+                Ok(Box::new(
+                    crate::upload::decode_verified(|| snapshot.hydrate::<T>()).map_err(protocol)?,
+                ))
+            },
         }
     }
     /// Register the component's preflight guard.

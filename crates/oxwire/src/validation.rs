@@ -47,7 +47,13 @@ pub trait Rules: Serialize {
     /// ```
     fn rules() -> FrameworkRules {
         Self::definitions()
-            .compile(&ParsedData::new(&Props::new()), None, false)
+            .compile(
+                &ParsedData::new(&Props::new()),
+                None,
+                false,
+                &mut PathBudget::unlimited(),
+            )
+            .unwrap_or_else(|_| unreachable!("static rules have no expansion budget"))
             .0
             .framework()
     }
@@ -456,7 +462,8 @@ impl ValidationRules {
         data: &ParsedData<'_>,
         only: Option<&str>,
         tagged: bool,
-    ) -> (CompiledRules, ProjectedFields) {
+        budget: &mut PathBudget,
+    ) -> Result<(CompiledRules, ProjectedFields)> {
         let mut rules = CompiledRules::default();
         let mut fields = ProjectedFields::new();
         let context = std::cell::OnceCell::new();
@@ -468,10 +475,10 @@ impl ValidationRules {
             })
             .map(|(pattern, field)| {
                 let pattern = data.rule_path(pattern);
-                let paths = concrete_fields(&data.input, &pattern);
-                (pattern, field, paths)
+                let paths = concrete_fields(&data.input, &pattern, budget)?;
+                Ok((pattern, field, paths))
             })
-            .collect();
+            .collect::<Result<_>>()?;
         // getPrimaryAttribute uses the first wildcard declaration that
         // generated the path, including for dependent rules on explicit fields.
         let mut implicit = std::collections::HashMap::new();
@@ -580,7 +587,7 @@ impl ValidationRules {
                 .filter(|(path, _)| !path.contains('*'))
                 .map(|(path, label)| (data.rule_path(path), label.clone())),
         );
-        (rules, fields)
+        Ok((rules, fields))
     }
 
     fn message_for(&self, path: &str, rule: &str) -> Option<&str> {
@@ -756,43 +763,133 @@ pub(crate) fn matches_error(mut pattern: &str, mut key: &str) -> bool {
     key.ends_with(pattern)
 }
 
-fn concrete_fields(input: &Props, pattern: &str) -> Vec<Vec<String>> {
-    fn expand(
-        value: Option<&Value>,
-        mut rest: std::str::Split<'_, char>,
-        prefix: &mut Vec<String>,
+#[derive(Debug)]
+pub(crate) struct ExpansionLimit;
+
+impl std::fmt::Display for ExpansionLimit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Oxwire validation path expansion limit exceeded")
+    }
+}
+
+impl std::error::Error for ExpansionLimit {}
+
+pub(crate) struct PathBudget {
+    paths: usize,
+    bytes: usize,
+    exceeded: bool,
+}
+
+impl PathBudget {
+    pub(crate) const fn new(paths: usize, bytes: usize) -> Self {
+        Self {
+            paths,
+            bytes,
+            exceeded: false,
+        }
+    }
+
+    pub(crate) fn check(&self) -> Result<()> {
+        if self.exceeded {
+            Err(laravel::Error::new(413, ExpansionLimit))
+        } else {
+            Ok(())
+        }
+    }
+
+    const fn unlimited() -> Self {
+        Self::new(usize::MAX, usize::MAX)
+    }
+
+    fn charge(&mut self, bytes: usize) -> Result<()> {
+        self.exceeded |= self.paths == 0 || bytes > self.bytes;
+        self.check()?;
+        self.paths -= 1;
+        self.bytes -= bytes;
+        Ok(())
+    }
+}
+
+fn concrete_fields(input: &Props, pattern: &str, budget: &mut PathBudget) -> Result<Vec<Vec<String>>> {
+    #[derive(Clone, Copy)]
+    enum Segment<'a> {
+        Key(&'a str),
+        Index(usize),
+    }
+
+    impl Segment<'_> {
+        fn len(self) -> usize {
+            match self {
+                Self::Key(key) => key.len(),
+                Self::Index(index) => index.checked_ilog10().unwrap_or(0) as usize + 1,
+            }
+        }
+
+        fn owned(self) -> String {
+            match self {
+                Self::Key(key) => key.to_owned(),
+                Self::Index(index) => index.to_string(),
+            }
+        }
+    }
+
+    fn expand<'a>(
+        value: Option<&'a Value>,
+        mut rest: std::str::Split<'a, char>,
+        prefix: &mut Vec<Segment<'a>>,
+        bytes: usize,
         paths: &mut Vec<Vec<String>>,
-    ) {
+        budget: &mut PathBudget,
+    ) -> Result<()> {
         let Some(key) = rest.next() else {
-            paths.push(prefix.clone());
-            return;
+            // The traversal borrows keys and keeps array indices on the stack.
+            // Charge the full joined length before materializing any path.
+            budget.charge(bytes)?;
+            paths.push(prefix.iter().map(|segment| segment.owned()).collect());
+            return Ok(());
         };
-        let mut next = |key: &str, value| {
-            prefix.push(key.to_owned());
-            expand(value, rest.clone(), prefix, paths);
+        let mut next = |segment: Segment<'a>, value| {
+            prefix.push(segment);
+            let result = expand(
+                value,
+                rest.clone(),
+                prefix,
+                bytes.saturating_add(1).saturating_add(segment.len()),
+                paths,
+                budget,
+            );
             prefix.pop();
+            result
         };
         match (key, value) {
             ("*", Some(Value::Array(values))) => {
                 for (i, value) in values.iter().enumerate() {
-                    next(&i.to_string(), Some(value));
+                    next(Segment::Index(i), Some(value))?;
                 }
             }
             ("*", Some(Value::Object(values))) => {
                 for (key, value) in values {
-                    next(key, Some(value));
+                    next(Segment::Key(key), Some(value))?;
                 }
             }
             ("*", _) => {}
-            (key, value) => next(key, value.and_then(|v| at(v, key))),
+            (key, value) => next(Segment::Key(key), value.and_then(|v| at(v, key)))?,
         }
+        Ok(())
     }
 
     let mut keys = pattern.split('.');
     let root = keys.next().unwrap_or_default();
     let mut paths = Vec::new();
-    expand(input.get(root), keys, &mut vec![root.into()], &mut paths);
-    paths
+    expand(
+        input.get(root),
+        keys,
+        &mut vec![Segment::Key(root)],
+        root.len(),
+        &mut paths,
+        budget,
+    )?;
+    Ok(paths)
 }
 
 fn read_segments<'a>(input: &'a Props, path: &[String]) -> Option<&'a Value> {
@@ -1410,11 +1507,22 @@ impl ValidationPlan {
             self.input = scoped_input(self.input, pattern, only);
         }
         let data = ParsedData::new(&self.input);
-        let (rules, fields) = self.rules.compile(&data, self.only.as_deref(), false);
+        let (rules, fields) = if let Some(budget) = &cx.validation_budget {
+            let mut budget = budget.lock().map_err(|_| laravel::abort(500))?;
+            self.rules
+                .compile(&data, self.only.as_deref(), false, &mut budget)?
+        } else {
+            let config = crate::OxwireConfig::default();
+            let mut budget = PathBudget::new(config.max_validation_paths, config.max_validation_path_bytes);
+            self.rules
+                .compile(&data, self.only.as_deref(), false, &mut budget)?
+        };
         let mut errors = rules.validate(&data).await?;
         #[cfg(feature = "testing")]
         if cx.testing && !errors.is_empty() {
-            let (tagged, _) = self.rules.compile(&data, self.only.as_deref(), true);
+            let (tagged, _) =
+                self.rules
+                    .compile(&data, self.only.as_deref(), true, &mut PathBudget::unlimited())?;
             if let Ok(tags) = tagged.validate(&data).await {
                 for (field, names) in tags {
                     cx.failed_rules
@@ -1545,6 +1653,43 @@ mod tests {
     use super::*;
 
     #[test]
+    fn expansion_charges_bytes_and_paths_across_declarations() -> Result<()> {
+        let input = serde_json::from_value(json!({"rows": {"café": [{"a": 1, "b": 2}, {"a": 3, "b": 4}]}}))?;
+        let data = ParsedData::new(&input);
+        let rules = ValidationRules::new()
+            .field("rows.*.*.a", [("required", Rule::required())])
+            .field("rows.*.*.b", [("required", Rule::required())]);
+        let bytes = 4 * "rows.café.0.a".len();
+        let (_, paths) = rules.compile(&data, None, false, &mut PathBudget::new(4, bytes))?;
+        assert_eq!(paths.len(), 4);
+        for mut budget in [PathBudget::new(3, bytes), PathBudget::new(4, bytes - 1)] {
+            let Err(error) = rules.compile(&data, None, false, &mut budget) else {
+                panic!("validation plan accepted more than its budget");
+            };
+            assert!(error.is::<ExpansionLimit>());
+            assert_eq!(error.status().as_u16(), 413);
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn default_expansion_budget_accepts_a_nested_order_form() -> Result<()> {
+        let input = serde_json::from_value(json!({
+            "order": {"items": vec![json!({"sku": "A-001", "quantity": 3}); 200]},
+        }))?;
+        let data = ParsedData::new(&input);
+        let rules = ValidationRules::new()
+            .field("order.items.*.sku", [("required", Rule::required())])
+            .field("order.items.*.quantity", [("required", Rule::required())]);
+        let config = crate::OxwireConfig::default();
+        let mut budget = PathBudget::new(config.max_validation_paths, config.max_validation_path_bytes);
+        let (compiled, paths) = rules.compile(&data, None, false, &mut budget)?;
+        assert_eq!(paths.len(), 400);
+        assert!(compiled.validate(&data).await?.is_empty());
+        Ok(())
+    }
+
+    #[test]
     fn projections_never_copy_unvalidated_siblings_from_list_parents() {
         let input = Props::from_iter([(
             "items".into(),
@@ -1564,7 +1709,9 @@ mod tests {
                 .field("items.*.name", child),
         ] {
             let data = ParsedData::new(&input);
-            let (_, fields) = rules.compile(&data, None, false);
+            let (_, fields) = rules
+                .compile(&data, None, false, &mut PathBudget::unlimited())
+                .unwrap_or_else(|error| panic!("{error}"));
             assert_eq!(
                 json!(data.restore(validated_input(&data.input, &fields))),
                 json!({
@@ -1577,14 +1724,18 @@ mod tests {
             .field("items", [("list", Rule::list())])
             .field("items.*.name", [("required", Rule::required())]);
         let data = ParsedData::new(&input);
-        let (_, fields) = rules.compile(&data, Some("items"), false);
+        let (_, fields) = rules
+            .compile(&data, Some("items"), false, &mut PathBudget::unlimited())
+            .unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(data.restore(validated_input(&data.input, &fields)), input);
 
         let rules = ValidationRules::new()
             .field("items", [("list", Rule::list())])
             .field("items.*.details.*.name", [("required", Rule::required())]);
         let data = ParsedData::new(&input);
-        let (_, fields) = rules.compile(&data, None, false);
+        let (_, fields) = rules
+            .compile(&data, None, false, &mut PathBudget::unlimited())
+            .unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(data.restore(validated_input(&data.input, &fields)), input);
     }
 
@@ -1608,7 +1759,9 @@ mod tests {
                 "Too long.".into(),
             )]));
         let data = ParsedData::new(&input);
-        let (compiled, fields) = rules.compile(&data, None, false);
+        let (compiled, fields) = rules
+            .compile(&data, None, false, &mut PathBudget::unlimited())
+            .unwrap_or_else(|error| panic!("{error}"));
         let errors = compiled
             .validate(&data)
             .await
@@ -1659,7 +1812,9 @@ mod tests {
             .field("items.*.missing", [("required", Rule::required())])
             .message("items.a.b.name.observe", "Check :attribute.");
         let data = ParsedData::new(&input);
-        let (compiled, _) = rules.compile(&data, None, false);
+        let (compiled, _) = rules
+            .compile(&data, None, false, &mut PathBudget::unlimited())
+            .unwrap_or_else(|error| panic!("{error}"));
         let errors = compiled
             .validate(&data)
             .await
@@ -1689,7 +1844,9 @@ mod tests {
                 [("required", Rule::required()), ("present", Rule::present())],
             );
         let data = ParsedData::new(&input);
-        let (compiled, _) = rules.compile(&data, None, false);
+        let (compiled, _) = rules
+            .compile(&data, None, false, &mut PathBudget::unlimited())
+            .unwrap_or_else(|error| panic!("{error}"));
         let errors = compiled.validate(&data).await?;
 
         assert_eq!(
@@ -1958,7 +2115,9 @@ mod tests {
             .attribute("groups.north.east.zone.items.a.b.c.name", "Dotted name")
             .attribute("groups.*.items.*.name", "Group item name");
         let data = ParsedData::new(&input);
-        let (compiled, _) = rules.compile(&data, None, false);
+        let (compiled, _) = rules
+            .compile(&data, None, false, &mut PathBudget::unlimited())
+            .unwrap_or_else(|error| panic!("{error}"));
         let errors = compiled.validate(&data).await?;
         assert_eq!(
             json!({
@@ -1984,7 +2143,9 @@ mod tests {
             .attribute("items.*", "Wildcard label")
             .attribute("items.plain", "Exact label");
             let data = ParsedData::new(&input);
-            let (compiled, _) = rules.compile(&data, None, false);
+            let (compiled, _) = rules
+                .compile(&data, None, false, &mut PathBudget::unlimited())
+                .unwrap_or_else(|error| panic!("{error}"));
             let errors = compiled.validate(&data).await?;
             assert_eq!(json!(errors), oracle["same_encoded_path"][case]);
         }
@@ -2005,7 +2166,9 @@ mod tests {
             )
             .field("groups.*.*.name", [("min", Rule::min_length(4))]);
         let data = ParsedData::new(&input);
-        let (compiled, fields) = rules.compile(&data, None, false);
+        let (compiled, fields) = rules
+            .compile(&data, None, false, &mut PathBudget::unlimited())
+            .unwrap_or_else(|error| panic!("{error}"));
         assert!(compiled.validate(&data).await?.is_empty());
         let projected = data.restore(validated_input(&data.input, &fields));
         let groups = projected["groups"]

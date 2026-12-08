@@ -455,6 +455,7 @@ impl Middleware for PageRender {
         if budget.exceeded.load(Ordering::Relaxed) {
             return Err(protocol(Error::Limit));
         }
+        budget.check_validation()?;
         frame.check_update_url()?;
         let document = response.extensions_mut().remove::<Document>();
         if document.is_none()
@@ -709,6 +710,7 @@ pub(crate) struct Budget {
     exceeded: AtomicBool,
     limit: usize,
     max_output: usize,
+    validation: std::sync::Arc<std::sync::Mutex<crate::validation::PathBudget>>,
     seeds: std::sync::Mutex<BTreeMap<String, ChildSeed>>,
 }
 
@@ -721,6 +723,10 @@ impl Budget {
     pub(crate) fn new(config: &OxwireConfig) -> Self {
         Self {
             nonce: random_id(32),
+            validation: std::sync::Arc::new(std::sync::Mutex::new(crate::validation::PathBudget::new(
+                config.max_validation_paths,
+                config.max_validation_path_bytes,
+            ))),
             effects: EffectsBuffer::default(),
             force_assets: AtomicBool::new(false),
             limit: config.max_mounts,
@@ -732,6 +738,10 @@ impl Budget {
             seeds: Default::default(),
             modules: Default::default(),
         }
+    }
+
+    pub(crate) fn check_validation(&self) -> Result<()> {
+        self.validation.lock().map_err(|_| laravel::abort(500))?.check()
     }
 
     pub(crate) fn record_history_cache(&self, cx: &Cx) {
@@ -1443,9 +1453,7 @@ pub(crate) fn extensions(
                 };
                 let json = oxblade::encode::json(value, None, None)
                     .map_err(|_| blade_error("invalid temporary upload"))?;
-                let upload =
-                    serde_json::from_str(&json).map_err(|_| blade_error("invalid temporary upload"))?;
-                crate::temporary_url(&upload)
+                crate::upload::view_preview_url(&json)
                     .map(BladeValue::string)
                     .map_err(|_| blade_error("temporary upload is not previewable"))
             }),
@@ -1803,6 +1811,7 @@ impl Render<'_> {
         let is_update = self.runtime.config.is_update_route(&request);
         let mut cx = Cx::new(request, format!("{}/{}", memo.origin, memo.path), is_update);
         cx.input_limits = self.runtime.config.payload;
+        cx.validation_budget = Some(self.budget.validation.clone());
         cx.reactive_roots = registration.reactive;
         cx.validation_uploads = !registration.uploads.is_empty();
         cx.session_instance = memo.id.clone();

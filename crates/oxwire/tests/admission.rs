@@ -302,6 +302,23 @@ impl DeadlineProbe {
         Ok(())
     }
 
+    #[json]
+    pub async fn validate_paths(&mut self, #[cx] cx: &mut oxwire::Cx) -> Result<()> {
+        #[derive(Serialize, oxwire::Rules)]
+        struct Form {
+            items: Vec<String>,
+        }
+        let form = Form {
+            items: vec!["sku".into()],
+        };
+        for _ in 0..2 {
+            let rule =
+                oxwire::ValidationRules::new().field("items.*", [("required", oxwire::Rule::required())]);
+            cx.validate_with(&form, rule).await?;
+        }
+        Ok(())
+    }
+
     pub async fn record(&mut self) {
         ACTIONS.fetch_add(1, SeqCst);
     }
@@ -1249,6 +1266,22 @@ fn nested_children_share_the_configured_request_work_limit() -> Result<()> {
         assert_eq!(status, 200, "{html}");
         Ok(())
     })
+}
+
+#[test]
+fn validation_expansion_limit_is_request_wide_even_for_json_actions() -> Result<()> {
+    oxwire::test::run(bounded(async {
+        for (limit, expected) in [(1, 413), (2, 200)] {
+            let router = OxwireServiceProvider::router(app(OxwireConfig {
+                max_validation_paths: limit,
+                ..config()
+            })?)
+            .await?;
+            let update = update_request(router.clone(), "validate_paths").await;
+            assert_eq!(send(router, update).await.status(), expected);
+        }
+        Ok(())
+    }))
 }
 
 #[test]

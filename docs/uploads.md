@@ -34,10 +34,18 @@ lifecycle rules.
 Enable Oxwire's `s3` feature, register a private S3 disk in Laravel,
 and select it as the temporary upload disk. Allow PUT from your site's
 origin in the bucket's CORS settings. The browser uploads one file at a
-time to a signed staging URL. Oxwire checks the object against byte and
-file rules before retaining it. By default S3 previews still go through Oxwire.
-Use the `oxwire:configure-s3-upload-cleanup` console command to set up bucket
-expiration for the temporary prefix.
+time to a signed staging URL. Oxwire checks the declared length against
+the rules and signs the exact `Content-Length` of the PUT. The browser adds
+that header itself. Oxwire checks the stored object's size and detects its
+type again before retaining it. S3 previews go through Oxwire by default.
+
+Set a bucket lifecycle rule on the dedicated temporary prefix
+(`oxwire-tmp/` by default), including its `incoming/` subdirectory.
+A file the browser never finalizes may stay in the bucket until that rule
+expires it. Use `oxwire:configure-s3-upload-cleanup` to install the
+recommended policy without replacing unrelated rules. It expires
+objects and noncurrent versions after one day and aborts incomplete
+multipart uploads after one day. Keep permanent files outside that prefix.
 
 ## Provider preview URLs
 

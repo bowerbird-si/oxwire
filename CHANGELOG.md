@@ -279,6 +279,15 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   identical blocks at different positions have distinct keys. Explicit
   keys are unchanged.
 
+### Security
+
+- Limit the total count and bytes of expanded validation paths before copying field names.
+  Requests that exceed either configurable limit return HTTP 413.
+- Resolve temporary upload arguments against server-side metadata. Use the detected
+  extension from accepted metadata when generating permanent filenames.
+- Check direct S3 upload lengths before issuing URLs and sign the exact PUT length.
+  Rate-limit issuance per session and revalidate the stored object's size and type before use.
+
 ### Migration for date APIs
 
 If you pass or receive `jiff` types through Oxwire, update your application's
