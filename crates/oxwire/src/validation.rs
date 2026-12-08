@@ -488,7 +488,7 @@ impl ValidationRules {
                 !field.rules.is_empty() && only.is_none_or(|path| matches_selector(pattern, path))
             })
             .map(|(pattern, field)| {
-                check_validation_depth(pattern)?;
+                check_declaration_depth(pattern)?;
                 let pattern = data.bounded_rule_path(pattern, budget)?;
                 let paths = concrete_fields(&data.input, &pattern, budget)?;
                 Ok((pattern, field, paths))
@@ -1125,7 +1125,21 @@ fn reserve_presentation(budget: Option<&SharedValidationBudget>, bytes: usize) -
 const MAX_VALIDATION_DEPTH: usize = 64;
 
 fn check_validation_depth(path: &str) -> Result<()> {
-    if path.split('.').take(MAX_VALIDATION_DEPTH + 1).count() > MAX_VALIDATION_DEPTH {
+    check_separator_count(path.bytes().filter(|&byte| byte == b'.'))
+}
+
+fn check_declaration_depth(path: &str) -> Result<()> {
+    // Match rule_path's literal replacement of backslash-dot. Selectors and
+    // already encoded paths have no declaration escapes.
+    check_separator_count(
+        path.bytes()
+            .zip(std::iter::once(0).chain(path.bytes()))
+            .filter_map(|(byte, previous)| (byte == b'.' && previous != b'\\').then_some(byte)),
+    )
+}
+
+fn check_separator_count(separators: impl Iterator<Item = u8>) -> Result<()> {
+    if separators.take(MAX_VALIDATION_DEPTH).count() == MAX_VALIDATION_DEPTH {
         crate::runtime::poison_request();
         return Err(laravel::abort_with(
             413,
@@ -1519,7 +1533,7 @@ fn array_index(key: &str) -> Option<usize> {
 // Livewire selects a rule before pruning the collections traversed by it.
 // A concrete wildcard key is created even when it did not exist in the input.
 fn scoped_input(input: &mut Props, pattern: &str, only: &str, budget: &mut ValidationBudget) -> Result<()> {
-    check_validation_depth(pattern)?;
+    check_declaration_depth(pattern)?;
     check_validation_depth(only)?;
     type Selector<'a> = std::iter::Zip<std::str::Split<'a, char>, std::str::Split<'a, char>>;
     fn scope(value: &mut Value, mut rest: Selector<'_>, budget: &mut ValidationBudget) -> Result<()> {
@@ -2013,7 +2027,7 @@ impl ValidationPlan {
             if rules.rules.is_empty() {
                 continue;
             }
-            check_validation_depth(path)?;
+            check_declaration_depth(path)?;
             let root = literal::root_property(path, Some(budget))?;
             if !self.input.contains_key(root.as_ref()) {
                 return Err(laravel::abort_with(
@@ -2259,6 +2273,20 @@ mod tests {
                 .status(),
             413
         );
+    }
+
+    #[tokio::test]
+    async fn literal_dots_do_not_count_toward_declaration_depth() -> Result<()> {
+        let key = "segment.".repeat(80) + "leaf";
+        let declaration = format!("root.{}", key.replace('.', r"\."));
+        let input = Props::from_iter([("root".into(), json!({ (key.as_str()): "" }))]);
+        let mut budget = ValidationBudget::unlimited();
+        let data = ParsedData::bounded(&input, &mut budget)?;
+        let rules = ValidationRules::new().field(&declaration, [("required", Rule::required())]);
+        let (compiled, _) = rules.compile(&data, None, false, &mut budget)?;
+        let errors = compiled.validate(&data).await?;
+        assert!(errors.contains_key(&format!("root.{key}")));
+        Ok(())
     }
 
     #[tokio::test]

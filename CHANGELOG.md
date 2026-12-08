@@ -18,6 +18,7 @@ Next release: **0.2.0**.
 
 ### Fixed
 
+- Count only unescaped dots toward the validation declaration depth limit (#91).
 - Apply the same mount-prop checks to bound bags and echo spreads on Blade-only aliases
   as on `oxwire:` tags. Fail closed if a mount's spread provenance is unavailable,
   including tags emitted by Blade template directives, or if a spread does not yield a
