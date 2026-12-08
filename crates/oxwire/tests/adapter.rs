@@ -2550,13 +2550,10 @@ async fn stack_router(iterations: usize) -> TestResult<axum::Router> {
             providers.add(BladeServiceProvider::new(move |_| {
                 let flip = Arc::new(AtomicBool::new(false));
                 BladeEngine::new()
-                    .options(oxblade::engine::Options {
-                        limits: oxblade::engine::Limits {
-                            iterations,
-                            ..Default::default()
-                        },
-                        ..Default::default()
-                    })
+                    .options(
+                        oxblade::engine::Options::default()
+                            .with_limits(oxblade::engine::Limits::default().with_iterations(iterations)),
+                    )
                     .extend(move |builder| {
                         let flip = flip.clone();
                         builder.helper(

@@ -6,6 +6,16 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+- **Breaking:** Requires `oxblade` and `oxblade-laravel` 0.4 from crates.io.
+  Update the Blade dependencies in your application's manifest to `"0.4"`.
+- **Breaking:** Blade now defaults to 1,073,741,824 work units per render.
+  Oxwire deliberately leaves the request-wide work allowance uncapped when
+  `oxwire.work_limit` is unset, without disabling Blade's own ceiling.
+  A configured Oxwire allowance still caps combined work across the request.
+  Work exhaustion at either ceiling returns HTTP 413 before commitment.
+  For trusted views that need more work per render, raise the Blade engine's
+  work ceiling separately.
+
 - **Breaking:** Component responses emit structural morph markers by default.
   Set `inject_morph_markers: false` to opt out. Add
   `inject_morph_markers: true` to exhaustive `OxwireConfig` literals to keep

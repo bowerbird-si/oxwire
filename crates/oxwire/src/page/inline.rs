@@ -166,14 +166,11 @@ pub(super) fn region_budget() -> Result<RenderBudget> {
 }
 
 fn blade_request(markers: bool) -> Result<RequestContext<'static>> {
-    Ok(RequestContext {
-        budget: Some(
-            region_budget()?
-                .with_render_state(RenderState::with_shared_sections())
-                .with_extension(StructuralRender::new().markers(markers)),
-        ),
-        ..Default::default()
-    })
+    Ok(RequestContext::default().with_budget(
+        region_budget()?
+            .with_render_state(RenderState::with_shared_sections())
+            .with_extension(StructuralRender::new().markers(markers)),
+    ))
 }
 
 fn component_request<'r, 'a>(
@@ -296,14 +293,11 @@ pub fn render_hook_view_marked(view: &View) -> Result<MarkedHtml> {
     // Check admission before reading the active app's configuration.
     let budget = region_budget()?;
     let markers = laravel::config().section::<OxwireConfig>().inject_morph_markers;
-    let request = RequestContext {
-        budget: Some(
-            budget
-                .with_render_state(RenderState::with_shared_sections())
-                .with_extension(StructuralRender::new().markers(markers)),
-        ),
-        ..Default::default()
-    };
+    let request = RequestContext::default().with_budget(
+        budget
+            .with_render_state(RenderState::with_shared_sections())
+            .with_extension(StructuralRender::new().markers(markers)),
+    );
     in_place(|| crate::runtime::sync_lifecycle(|| render_marked(view, &request, BladeValues::new())))
 }
 

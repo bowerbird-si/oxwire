@@ -137,11 +137,8 @@ pub fn decode_island_load(keys: &SnapshotKeys, memo: &Memo, argument: &str) -> R
 
 /// Exercise slot restore after authentication, with an isolated budget for this input.
 pub fn restore_signed_slots(snapshot: &crate::VerifiedSnapshot) -> Result<()> {
-    let budget = oxblade::engine::RenderBudget::new(oxblade::engine::Limits {
-        output: 65_536,
-        ..Default::default()
-    })
-    .with_work_limit(131_072);
+    use oxblade::engine::{Limits, RenderBudget};
+    let budget = RenderBudget::new(Limits::default().with_output(65_536).with_work(131_072));
     crate::page::restore_slots(snapshot, &budget).map(|_| ())
 }
 
@@ -159,11 +156,8 @@ pub fn marked_slot_record() -> oxblade::error::Result<Vec<u8>> {
                 .markers("<!--OPEN-->", "<!--CLOSE-->"),
         )?
         .build();
-    let request = RequestContext {
-        budget: Some(
-            RenderBudget::new(Limits::default()).with_extension(StructuralRender::new().markers(true)),
-        ),
-        ..RequestContext::default()
-    };
+    let request = RequestContext::default().with_budget(
+        RenderBudget::new(Limits::default()).with_extension(StructuralRender::new().markers(true)),
+    );
     Ok(env.render_marked_layers("slot", [], &request, None)?.to_bytes())
 }

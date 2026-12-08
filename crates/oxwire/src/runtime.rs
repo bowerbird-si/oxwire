@@ -1,6 +1,6 @@
 //! Runtime sizing and render admission.
 
-use oxblade::engine::{Limits, SharedBudget};
+use oxblade::engine::{Limits, SharedBudget, UNLIMITED_WORK_LIMIT};
 use std::{
     collections::HashMap,
     future::Future,
@@ -215,7 +215,6 @@ pub(crate) struct Admission {
     wait: Duration,
     timeout: Duration,
     blade_limits: Limits,
-    work_limit: Option<usize>,
 }
 
 fn runtime_error() -> laravel::Error {
@@ -280,13 +279,13 @@ impl Admission {
             cap,
             wait: config.admission_timeout,
             timeout: config.render_timeout,
-            blade_limits: Limits {
-                output: config.max_output_bytes,
-                iterations: config.max_blade_iterations,
-                expansion: config.max_blade_expansions,
-                ..Limits::default()
-            },
-            work_limit: config.work_limit,
+            blade_limits: Limits::default()
+                .with_output(config.max_output_bytes)
+                .with_iterations(config.max_blade_iterations)
+                .with_expansion(config.max_blade_expansions)
+                // No extra request-wide work cap by default. Blade still applies
+                // its configured ceiling to each render using this shared budget.
+                .with_work(config.work_limit.unwrap_or(UNLIMITED_WORK_LIMIT)),
         });
         target.get().ok_or_else(runtime_error)?.check_handle(&handle)
     }
@@ -310,10 +309,6 @@ impl Admission {
             .await?;
         let deadline = Instant::now() + self.timeout;
         let budget = SharedBudget::new(self.blade_limits);
-        let budget = match self.work_limit {
-            Some(limit) => budget.with_work_limit(limit),
-            None => budget,
-        };
         ACTIVE
             .scope(
                 permit,

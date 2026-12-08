@@ -35,7 +35,7 @@ The dotted names below describe fields, not environment variable names.
 | `oxwire.render_concurrency` | Half the runtime's blocking pool, capped by worker headroom | Maximum admitted pages or update bundles. Set an explicit cap with `Some(n)`. |
 | `oxwire.admission_timeout` | 5 seconds | Time a request can wait for admission before returning 503. |
 | `oxwire.render_timeout` | 30 seconds | Deadline from admission. Returns 504, or clean EOF if an update already streamed a frame. |
-| `oxwire.work_limit` | `None` (unlimited) | Optional request-wide limit on Blade evaluation work. Zero is rejected at boot. |
+| `oxwire.work_limit` | `None` | Optional request-wide limit on Blade evaluation work, in addition to the Blade engine ceiling. Zero is rejected at boot. |
 | `oxwire.max_output_bytes` | `8388608` (8 MiB) | Request-wide Blade output allowance, including intermediate output. Nested output is charged again at each enclosing level. The same value independently caps final HTML and total encoded stream frames. Zero is rejected at boot. |
 | `oxwire.max_blade_iterations` | `100000` | Total Blade loop iterations per request. Zero is rejected at boot. Each single render is still capped by the Blade engine's own limit (100,000 by default), so raising this above it raises only the request-wide total. |
 | `oxwire.max_blade_expansions` | `100000` | Total Blade collection expansion entries per request. Zero is rejected at boot. Each single render is still capped by the Blade engine's own limit (100,000 by default), so raising this above it raises only the request-wide total. |
@@ -252,8 +252,9 @@ the same output, iteration and collection-expansion allowances. Intermediate
 Blade output counts even if it is later discarded. Oxwire also caps the final
 HTML and encoded stream frames separately.
 
-To opt in, start with 1,073,741,824 work units, available as
-`oxwire::RECOMMENDED_WORK_LIMIT`.
+The Blade engine defaults to a ceiling of 1,073,741,824 work units per
+render. To also cap the combined work across an admitted request, start with
+`oxwire::RECOMMENDED_WORK_LIMIT`, which is the same amount.
 
 ```rust
 use laravel::Application;
@@ -265,8 +266,10 @@ let app = Application::configure().with_config(|config, _| {
 ```
 
 Evaluation work measures engine operations, not elapsed time or the cost of
-application callbacks. Leaving the setting unset keeps work unlimited without
-disabling the other limits. Tighter limits set on the Blade engine still apply.
+application callbacks. Leaving the setting unset adds no shared work cap.
+The Blade engine's ceiling still applies to each render, and setting a higher
+request-wide allowance does not raise it. Output, iteration and expansion
+limits still apply.
 
 For a Blade view rendered in a lifecycle hook or action, call
 `oxwire::render_hook_view(&view)` so it spends from the same allowance.

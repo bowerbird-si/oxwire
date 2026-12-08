@@ -1,4 +1,4 @@
-<main>@budgetunlimited()
+<main>
 @if(mode == 'one')
 <oxwire:budget-branch key="branch" :first="true" :second="false" />
 @elseif(mode == 'other')
@@ -16,6 +16,8 @@
 @if(mode == 'lazy-two')
 <oxwire:budget-worker key="second" :lazy="true" />
 @endif
+@elseif(mode == 'engine-work-limit')
+@spendDefaultWork()
 @elseif(mode == 'bundle')
 <oxwire:budget-worker key="first" />
 <oxwire:budget-worker key="second" />

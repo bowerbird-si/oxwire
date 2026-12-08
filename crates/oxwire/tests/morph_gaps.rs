@@ -26,10 +26,7 @@ fn prefix_options() -> PrefixComponentOptions {
 
 fn response(env: &Environment<MemoryLoader>, view: &str) -> oxblade::error::Result<String> {
     let budget = RenderBudget::new(Limits::default()).with_extension(StructuralRender::new().markers(true));
-    let request = RequestContext {
-        budget: Some(budget.clone()),
-        ..Default::default()
-    };
+    let request = RequestContext::default().with_budget(budget.clone());
     let body = env.render_marked_layers(view, [], &request, None)?;
     finalize(body, &budget)
 }

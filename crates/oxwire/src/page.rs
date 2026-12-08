@@ -3101,10 +3101,7 @@ mod marked_slot_tests {
         let source = RenderBudget::new(Limits::default());
         let html = clean_html("<b>slot</b>", &source).unwrap();
         let snapshot = signed_slot(&html.to_bytes());
-        let budget = RenderBudget::new(Limits {
-            output: 21,
-            ..Limits::default()
-        });
+        let budget = RenderBudget::new(Limits::default().with_output(21));
         let restored = restore_slots(&snapshot, &budget).unwrap();
         assert_eq!(restored[0].1.html().as_str(), "<b>slot</b>");
         assert!(html.forward_copy(&budget).is_err());

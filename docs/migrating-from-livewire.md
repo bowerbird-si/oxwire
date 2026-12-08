@@ -57,11 +57,11 @@ The mount changes from `<livewire:counter />` to
 
 ## Convert the Blade views
 
-Use the [oxblade migration command](https://github.com/bowerbird-si/oxblade/blob/v0.3.5/docs/cli.md)
+Use the [oxblade migration command](https://github.com/bowerbird-si/oxblade/blob/v0.4.0/docs/cli.md)
 to convert the view expressions and write a report of what needs review.
 
 ```sh
-cargo install --locked oxblade-cli --version 0.3.5
+cargo install --locked oxblade-cli --version 0.4.0
 oxblade migrate resources/views --out next/resources/views --preset livewire --report migrate-report.json
 ```
 

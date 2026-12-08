@@ -136,7 +136,10 @@ pub struct OxwireConfig {
     pub admission_timeout: std::time::Duration,
     /// Maximum elapsed time from admission before returning 504.
     pub render_timeout: std::time::Duration,
-    /// Optional request-wide Blade work allowance. None is unlimited. Zero is invalid.
+    /// Optional request-wide Blade work allowance. Zero is invalid.
+    ///
+    /// None adds no request-wide work ceiling. The Blade engine's own work limit
+    /// (finite by default) still applies to each render.
     ///
     /// ```
     /// let config = oxwire::OxwireConfig {

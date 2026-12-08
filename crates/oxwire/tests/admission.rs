@@ -99,14 +99,15 @@ fn app(config: OxwireConfig) -> Result<Application> {
                             Ok(())
                         })
                         .unwrap_or_else(|error| panic!("{error}"))
-                        .directive_fn("budgetunlimited", |_, out, context| {
-                            let budget = context.request().budget.as_ref();
-                            if budget.is_some_and(|budget| {
-                                budget.remaining_work() == oxblade::engine::DEFAULT_WORK_LIMIT
-                            }) {
-                                out.raw("unlimited work")?;
-                            }
-                            Ok(())
+                        .directive_fn("spendDefaultWork", |_, _, context| {
+                            // Model expensive evaluation without doing a billion operations.
+                            let Some(budget) = context.request().budget.as_ref() else {
+                                panic!("admitted render must have a Blade budget");
+                            };
+                            let remaining = budget.remaining_work();
+                            assert!((1..=oxblade::engine::DEFAULT_WORK_LIMIT).contains(&remaining));
+                            budget.charge_work(remaining)?;
+                            budget.charge_work(1)
                         })
                         .unwrap_or_else(|error| panic!("{error}"))
                         .helper(
@@ -1249,7 +1250,7 @@ fn hook_rendered_view_spends_the_same_output_allowance() -> Result<()> {
 }
 
 #[test]
-fn nested_children_share_work_limit_only_when_configured() -> Result<()> {
+fn nested_children_share_the_configured_request_work_limit() -> Result<()> {
     oxwire::test::run(async {
         let capped = OxwireServiceProvider::router(app(OxwireConfig {
             work_limit: Some(34_000),
@@ -1260,10 +1261,20 @@ fn nested_children_share_work_limit_only_when_configured() -> Result<()> {
         assert_eq!(status, 200, "{html}");
         assert_eq!(request(capped, "/budget/two").await.0, 413);
 
-        let unlimited = OxwireServiceProvider::router(app(config())?).await?;
-        let (status, html) = request(unlimited, "/budget/two").await;
+        let uncapped_request = OxwireServiceProvider::router(app(config())?).await?;
+        let (status, html) = request(uncapped_request, "/budget/two").await;
         assert_eq!(status, 200, "{html}");
-        assert!(html.contains("unlimited work"));
+        Ok(())
+    })
+}
+
+#[test]
+fn exceeding_default_blade_work_limit_returns_413() -> Result<()> {
+    oxwire::test::run(async {
+        // The default Oxwire configuration sets no additional request work cap.
+        let router = OxwireServiceProvider::router(app(config())?).await?;
+        let (status, body) = request(router, "/budget/engine-work-limit").await;
+        assert_eq!(status, 413, "{body}");
         Ok(())
     })
 }

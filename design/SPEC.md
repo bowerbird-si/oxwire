@@ -1303,7 +1303,7 @@ One repository, `bowerbird-si/oxwire`, kind `original`, `security_sensitive = tr
 | --- | --- | --- |
 | `oxwire-core` | Protocol types (request, snapshot, memo, effects), the transport encoding and snapshot writer, signing and key derivation, the `Wire` trait and the path type, limits, root-attribute splicing, the stream chunk format. No framework, no I/O. Most fuzz targets live here. | `serde`, `serde_json`, `hmac`, `sha2`, `hkdf`, `subtle` |
 | `oxwire-macros` | `#[component]`, `#[actions]`, `#[derive(Wire)]`, `#[derive(Rules)]`, `#[derive(WireModel)]` | `syn`, `quote` |
-| `oxwire` | The Laravel for Rust adapter: service provider, routes, middleware, `Cx`, the component registry, the lifecycle runner, models, validation, uploads, pagination, events, the oxblade integration (tag namespace, directives, block markers), assets and auto-injection, `oxwire::test` (feature `testing`) | `oxwire-core`, `oxwire-macros`, `laravel-rust = "0.2"`, `oxblade-laravel = "0.3"`, and `oxblade` and `inventory` where it uses their APIs |
+| `oxwire` | The Laravel for Rust adapter: service provider, routes, middleware, `Cx`, the component registry, the lifecycle runner, models, validation, uploads, pagination, events, the oxblade integration (tag namespace, directives, block markers), assets and auto-injection, `oxwire::test` (feature `testing`) | `oxwire-core`, `oxwire-macros`, `laravel-rust = "0.2"`, `oxblade-laravel = "0.4.0"`, and `oxblade` and `inventory` where it uses their APIs |
 
 ### oxblade integration
 
