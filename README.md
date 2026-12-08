@@ -69,7 +69,7 @@ Oxwire uses crates.io releases of `oxblade` and `oxblade-laravel` 0.4.
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-370 tests · 11 fuzz targets (counted by `kit readme`)
+372 tests · 12 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->
