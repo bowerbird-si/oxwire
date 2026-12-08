@@ -598,9 +598,72 @@ pub fn reject_with(field: &Field<'_>, template: &str, replacements: &[(&'static 
 /// # }
 /// ```
 pub fn bounded_regex(pattern: &str, size_limit: usize, dfa_size_limit: usize) -> Result<Rule, regex::Error> {
+    limited_matcher(pattern, size_limit, dfa_size_limit).map(Rule::from)
+}
+
+/// Compile a negative regex rule with the same byte limits as [`bounded_regex`].
+///
+/// ```
+/// # fn example() -> Result<(), regex::Error> {
+/// let rule = oxwire::bounded_not_regex(r"(?i)admin|root", 1 << 20, 1 << 16)?;
+/// let rules = oxwire::ValidationRules::new().field("name", [("not_regex", rule)]);
+/// # Ok(())
+/// # }
+/// ```
+pub fn bounded_not_regex(
+    pattern: &str,
+    size_limit: usize,
+    dfa_size_limit: usize,
+) -> Result<Rule, regex::Error> {
+    limited_matcher(pattern, size_limit, dfa_size_limit).map(not_regex_from)
+}
+
+/// Build a negative regex rule from a compiled matcher without changing its flags or limits.
+///
+/// ```
+/// # fn example() -> Result<(), regex::Error> {
+/// let matcher = regex::RegexBuilder::new("^admin$").case_insensitive(true).build()?;
+/// let rule = oxwire::not_regex_from(matcher);
+/// # Ok(())
+/// # }
+/// ```
+pub fn not_regex_from(matcher: regex::Regex) -> Rule {
+    // Rule::custom shares its implementation through an Arc. Do not retain
+    // a separate regex cache per concrete field in a wildcard declaration.
+    Rule::custom(NotRegex(matcher))
+}
+
+fn limited_matcher(
+    pattern: &str,
+    size_limit: usize,
+    dfa_size_limit: usize,
+) -> Result<regex::Regex, regex::Error> {
     regex::RegexBuilder::new(pattern)
         .size_limit(size_limit)
         .dfa_size_limit(dfa_size_limit)
         .build()
-        .map(Rule::from)
+}
+
+struct NotRegex(regex::Regex);
+
+impl ValidationRule for NotRegex {
+    async fn validate(&self, field: &Field<'_>) -> Result<(), RuleError> {
+        let valid = match field.value {
+            Some(InputValue::String(text)) => !self.0.is_match(text),
+            Some(InputValue::Number(number)) => {
+                let text = number.as_str();
+                if let Some(float) = number.as_f64().filter(|_| text.contains(['.', 'e', 'E'])) {
+                    !self.0.is_match(&super::php_float_text(float))
+                } else {
+                    !self.0.is_match(text)
+                }
+            }
+            _ => false,
+        };
+        if valid {
+            Ok(())
+        } else {
+            Err(field.reject(Message::rule("not_regex")))
+        }
+    }
 }

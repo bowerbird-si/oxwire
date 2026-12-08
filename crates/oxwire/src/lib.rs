@@ -90,7 +90,7 @@ pub use oxwire_macros::{Rules, actions, component};
 pub use properties::Properties;
 pub use validation::{
     DeferredRuleKind, Rules, Validate, ValidationErrors, ValidationHooks, ValidationRules, Validator,
-    bounded_regex, reject_with,
+    bounded_not_regex, bounded_regex, not_regex_from, reject_with,
 };
 
 /// Common imports for declaring Oxwire components and actions.

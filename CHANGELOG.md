@@ -16,6 +16,11 @@ Next release: **0.2.0**.
 - **Breaking:** Mounts on aliases registered only through `BladeEngine::tag_namespace`
   now validate and render instead of rejecting forwarded attributes outright.
 
+### Added
+
+- Set explicit engine limits for positive and negative regex rules and keep custom
+  builder flags when sharing a matcher across wildcard fields (#89).
+
 ### Fixed
 
 - Count only unescaped dots toward the validation declaration depth limit (#91).

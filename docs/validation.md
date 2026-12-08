@@ -176,7 +176,12 @@ replacement values. The native API renders those messages inside the rule
 and returns the finished string, which Oxwire cannot meter before allocation.
 
 Oxwire shares a ready regex rule's matcher across fields matched by its
-wildcard. Use `oxwire::bounded_regex` for explicitly limited compilation and
-DFA cache sizes. A native regex rule retains the limits selected when it was
-built. Keep regex declarations and builder settings under application
-control.
+wildcard. Use `oxwire::bounded_regex` or `oxwire::bounded_not_regex` to set the
+compiled size and DFA cache limits in bytes. The default `RegexBuilder` limits
+are 10 MiB for compiled size and 2 MiB for the DFA cache. Pass a configured
+matcher to `Rule::from` for a positive rule or `oxwire::not_regex_from` for a
+negative rule to retain its flags and limits.
+
+Keep regex declarations and builder settings under application control. A
+per-field rule factory that compiles a regex for each resolved field does not
+share the matcher the way a ready wildcard rule does.

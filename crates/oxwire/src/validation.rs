@@ -845,6 +845,10 @@ fn php_number_text(number: &serde_json::Number) -> String {
     let Ok(value) = number.as_str().parse::<f64>() else {
         return number.to_string();
     };
+    php_float_text(value)
+}
+
+fn php_float_text(value: f64) -> String {
     if !value.is_finite() {
         return if value.is_sign_negative() { "-INF" } else { "INF" }.to_owned();
     }
@@ -1254,7 +1258,7 @@ fn read_segments<'a>(input: &'a Props, path: &[String]) -> Option<&'a Value> {
 }
 
 mod literal;
-pub use literal::{bounded_regex, reject_with};
+pub use literal::{bounded_not_regex, bounded_regex, not_regex_from, reject_with};
 mod message_case;
 
 enum ConcreteRule {
@@ -2316,6 +2320,29 @@ mod tests {
                 ("other.0".into(), vec!["negative other.0".into()]),
             ])
         );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn bounded_regex_rules_share_limits_and_keep_builder_flags() -> Result<()> {
+        let pattern = r"\w+";
+        assert!(bounded_regex(pattern, 1, 64 * 1024).is_err());
+        assert!(bounded_not_regex(pattern, 1, 64 * 1024).is_err());
+
+        let matcher = regex::RegexBuilder::new("^a$")
+            .case_insensitive(true)
+            .build()
+            .unwrap();
+        let rules = ValidationRules::new()
+            .field("items.*", [("not_regex", not_regex_from(matcher))])
+            .message("items.0.not_regex", "negative :attribute");
+        let input = Props::from_iter([("items".into(), json!(["A", "B", 12.0, false]))]);
+        let data = ParsedData::new(&input);
+        let (compiled, _) = rules.compile(&data, None, false, &mut ValidationBudget::unlimited())?;
+        let errors = compiled.validate(&data).await?;
+        assert_eq!(errors.get("items.0").unwrap(), &["negative items.0"]);
+        assert!(errors.contains_key("items.3"));
+        assert_eq!(errors.len(), 2);
         Ok(())
     }
 
