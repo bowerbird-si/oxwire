@@ -947,10 +947,44 @@ impl Cx {
 /// A component registered by [`crate::component`].
 ///
 /// ```
-/// #[oxwire::component]
+/// use oxwire::{Component, Paginators};
+///
+/// #[oxwire::component(
+///     view = "reports::summary", release = "2", layout = "layouts::admin",
+///     title = "Reports", isolate, lazy, without_url_pagination
+/// )]
 /// #[derive(serde::Serialize, serde::Deserialize, Default)]
-/// struct Counter { count: i64 }
-/// assert_eq!(<Counter as oxwire::Component>::NAME, "counter");
+/// struct ReportSummary {
+///     #[reactive]
+///     total: u32,
+///     #[modelable]
+///     filter: String,
+///     paginators: Paginators,
+/// }
+///
+/// #[oxwire::actions]
+/// impl ReportSummary {
+///     fn mount(&mut self, filter: String) { self.filter = filter; }
+///     fn placeholder() -> &'static str { "<div>Loading reports</div>" }
+/// }
+///
+/// assert_eq!(ReportSummary::NAME, "report-summary");
+/// assert_eq!(ReportSummary::VIEW, Some("reports::summary"));
+/// assert_eq!(ReportSummary::TEMPLATE, None);
+/// assert_eq!(ReportSummary::RELEASE, "2");
+/// assert_eq!(ReportSummary::LAYOUT, Some("layouts::admin"));
+/// assert_eq!(ReportSummary::TITLE, Some("Reports"));
+/// assert!(ReportSummary::ISOLATE && ReportSummary::LAZY && ReportSummary::WITHOUT_URL_PAGINATION);
+/// assert_eq!(ReportSummary::REACTIVE, &["total"]);
+/// assert_eq!(ReportSummary::MODELABLE, Some("filter"));
+/// assert!(ReportSummary::mount_args().contains(&"filter"));
+/// assert_eq!(<ReportSummary as Component>::placeholder(), "<div>Loading reports</div>");
+///
+/// let mut report = ReportSummary::default();
+/// assert!(report.paginators().is_some());
+/// report.set_composition_prop("total", serde_json::json!(4))?;
+/// assert_eq!(report.total, 4);
+/// # Ok::<(), laravel::Error>(())
 /// ```
 pub trait Component: Wire + Default + Send + 'static {
     /// The registry name that appears on the wire, e.g. `counter`.
@@ -996,6 +1030,16 @@ pub trait Component: Wire + Default + Send + 'static {
 
     /// Initialize view properties from authenticated mount parameters.
     /// The component macro implements this without running mount hooks.
+    ///
+    /// ```
+    /// fn restore<T: oxwire::Component>(
+    ///     component: &mut T,
+    ///     cx: &oxwire::Cx,
+    ///     mount_props: &serde_json::Map<String, serde_json::Value>,
+    /// ) -> oxwire::Result<()> {
+    ///     component.apply_mount_props(cx, mount_props)
+    /// }
+    /// ```
     fn apply_mount_props(&mut self, _: &Cx, _: &Props) -> Result<()> {
         Ok(())
     }

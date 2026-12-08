@@ -88,6 +88,15 @@ pub enum Error {
     /// Rendered HTML does not have exactly one root element.
     RootElement,
     /// Invalid root structure at a tag or other markup boundary.
+    ///
+    /// ```
+    /// let html = "<div><span></div>";
+    /// let Err(oxwire_core::Error::RootMarkup { tag, offset }) = oxwire_core::root_tag(html) else {
+    ///     panic!("expected mismatched closing tag");
+    /// };
+    /// assert_eq!(tag, "div");
+    /// assert_eq!(&html[offset..], "</div>");
+    /// ```
     RootMarkup {
         /// Tag name, or a marker for text, comment or declaration.
         tag: String,

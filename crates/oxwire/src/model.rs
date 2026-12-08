@@ -24,6 +24,9 @@ use crate::{PathError, Result, Wire};
 /// struct Note(u64);
 /// impl WireModel for Note {
 ///     type Key = u64;
+///     const PHP_CLASS: Option<&'static str> = Some("App\\Models\\Note");
+///     const MORPH_ALIAS: Option<&'static str> = Some("note");
+///     const PHP_COLLECTION: &'static str = "Illuminate\\Database\\Eloquent\\Collection";
 ///     fn wire_key(&self) -> u64 { self.0 }
 ///     async fn load(key: u64) -> oxwire::Result<Option<Self>> { Ok(Some(Note(key))) }
 /// }

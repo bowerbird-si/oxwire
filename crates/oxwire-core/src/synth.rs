@@ -14,6 +14,8 @@ use crate::{
 /// struct Tags(PhpArray<String>);
 /// impl Synth for Tags {
 ///     type Repr = PhpArray<String>;
+///     const KEY: &'static str = "wrbl";
+///     const PHP_CLASS: Option<&'static str> = Some("App\\Tags");
 ///     fn to_wire(&self) -> Result<Self::Repr, PathError> { Ok(self.0.clone()) }
 ///     fn from_wire(value: Self::Repr) -> Result<Self, PathError> { Ok(Self(value)) }
 /// }
@@ -304,6 +306,9 @@ impl ModelCodec {
 /// let comments = oxwire_core::LegacyRelation::many(
 ///     "comments", "id", "Comment", "Comment", "Illuminate\\Database\\Eloquent\\Collection",
 /// );
+/// assert_eq!(comments.name, "comments");
+/// assert_eq!(comments.key, "id");
+/// assert!(comments.codec.collection.is_some());
 /// ```
 #[derive(Clone, Copy)]
 #[non_exhaustive]

@@ -8,9 +8,13 @@ use crate::{Cx, Path, Result, Wire};
 /// Options for one generated or runtime URL-bound property.
 ///
 /// ```
-/// let binding = oxwire::QueryBinding::legacy("filters.query");
-/// let options: oxwire::Url = binding.options;
-/// assert!(options.history);
+/// let mut search = oxwire::QueryBinding::form("filters.query");
+/// search.options.alias = Some("q");
+/// search.options.history = true;
+/// search.options.keep = false;
+/// search.options.except = serde_json::json!("");
+/// search.options.nullable = Some(false);
+/// assert_eq!(search.path, "filters.query");
 /// ```
 pub struct Url {
     /// Alternate query key.

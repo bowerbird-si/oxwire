@@ -38,8 +38,9 @@ impl<'a> From<&'a str> for ErrorExpectation<'a> {
 /// # #[derive(Default, Serialize, Deserialize)]
 /// # struct Counter { count: u32 }
 /// use oxwire::test::PageAssertions as _;
-/// # fn example(html: &str) {
-/// html.assert_see_oxwire::<Counter>();
+/// # fn example(dashboard: &str, login: &str) {
+/// dashboard.assert_see_oxwire::<Counter>();
+/// login.assert_dont_see_oxwire::<Counter>();
 /// # }
 /// ```
 pub trait PageAssertions {

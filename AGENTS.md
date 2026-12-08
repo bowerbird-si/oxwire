@@ -22,7 +22,10 @@ matching one before you start:
 
 - `scripts/kit ci` passes before every pull request.
 - Before pushing Rust changes, build every fuzz target with the pinned command in `CONTRIBUTING.md`.
-- Every public item has a doc comment, with an example.
+- Every public API item has a doc comment and a usage example. A struct, enum, or trait example may
+  cover its fields, variants, or associated items together if it demonstrates each one explicitly.
+  Keep Rust examples runnable or compile-checked when possible. A rustdoc build alone does not run
+  doctests.
 - `design/SPEC.md` is the authority on behaviour. Record each open choice in `design/decisions/`.
 - Vendored skills in `.agents/skills/` are never edited here; `kit upgrade` replaces them.
 - No telemetry, no network calls the package's purpose doesn't need.

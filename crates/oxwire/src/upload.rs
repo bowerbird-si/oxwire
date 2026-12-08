@@ -33,7 +33,14 @@ const MAX_FILES: usize = 20;
 /// The server-side checks that apply to temporary uploads.
 /// ```
 /// use oxwire::UploadRule;
-/// let rules = [UploadRule::Image, UploadRule::MaxKilobytes(1024)];
+/// let rules = [
+///     UploadRule::File,
+///     UploadRule::Image,
+///     UploadRule::Mimes(&["jpg", "png"]),
+///     UploadRule::MinKilobytes(1),
+///     UploadRule::MaxKilobytes(1024),
+/// ];
+/// assert_eq!(rules.len(), 5);
 /// ```
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
@@ -64,8 +71,18 @@ impl UploadRule {
 
 /// Settings for the temporary upload disk, rules, and previews.
 /// ```
-/// let mut config = oxwire::OxwireConfig::default();
-/// config.temporary_file_upload.rules.push(oxwire::UploadRule::MaxKilobytes(2048));
+/// let config = oxwire::OxwireConfig::default().with(|wire| {
+///     let uploads = &mut wire.temporary_file_upload;
+///     uploads.disk = Some("private".into());
+///     uploads.directory = "avatar-tmp".into();
+///     uploads.rules = vec![oxwire::UploadRule::File, oxwire::UploadRule::MaxKilobytes(2048)];
+///     uploads.requests_per_minute = 30;
+///     uploads.preview_mimes = vec!["png".into(), "jpeg".into()];
+///     uploads.max_upload_time = 3;
+///     uploads.max_direct_bytes = 2 * 1024 * 1024;
+///     uploads.cleanup = true;
+/// });
+/// assert_eq!(config.temporary_file_upload.max_upload_time, 3);
 /// ```
 #[derive(Clone, Debug)]
 #[non_exhaustive]
@@ -721,6 +738,10 @@ pub fn temporary_url(upload: &TemporaryUpload) -> Result<String> {
 ///
 /// ```
 /// # async fn sign(file: oxwire::PreviewFile) -> oxwire::Result<String> {
+/// if file.disk_name != "private" || !file.content_type.starts_with("image/") {
+///     return Err(laravel::abort(403));
+/// }
+/// let _label = file.original_name;
 /// file.disk.temporary_url(&file.key, file.expires_at).await
 /// # }
 /// ```

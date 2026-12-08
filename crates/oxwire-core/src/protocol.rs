@@ -8,7 +8,15 @@ use crate::{Error, Path, VerifiedSnapshot, json};
 /// Resource budgets to check before verification and typed hydration.
 ///
 /// ```
-/// assert_eq!(oxwire_core::Limits::default().max_components, Some(200));
+/// let limits = oxwire_core::Limits::default().with(|limits| {
+///     limits.max_body_bytes = Some(256 * 1024);
+///     limits.max_components = Some(50);
+///     limits.max_calls = Some(10);
+///     limits.max_path_depth = Some(8);
+///     limits.max_string_bytes = 16 * 1024;
+///     limits.max_container_entries = 256;
+/// });
+/// assert_eq!(limits.max_components, Some(50));
 /// ```
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
@@ -86,6 +94,7 @@ fn input_error(error: json::Invalid) -> Error {
 ///     br#"{"_token":"csrf","components":[{"snapshot":"opaque","updates":{},"calls":[]}]}"#,
 ///     &Default::default(),
 /// )?;
+/// assert_eq!(request.token, "csrf");
 /// assert_eq!(request.components.len(), 1);
 /// # Ok::<(), oxwire_core::Error>(())
 /// ```
@@ -255,7 +264,9 @@ fn check_value(value: &Value, limits: &Limits) -> Result<(), Error> {
 /// ```
 /// let update: oxwire_core::ComponentUpdate =
 ///     serde_json::from_str(r#"{"snapshot":"opaque","updates":{},"calls":[]}"#)?;
+/// assert_eq!(update.snapshot, "opaque");
 /// assert!(update.updates.is_empty());
+/// assert!(update.calls.is_empty());
 /// # Ok::<(), serde_json::Error>(())
 /// ```
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -307,7 +318,9 @@ pub enum CallParams {
 /// A successful update, including any page-level assets.
 ///
 /// ```
-/// let response = oxwire_core::UpdateResponse::default();
+/// let mut response = oxwire_core::UpdateResponse::default();
+/// response.components.push(oxwire_core::ComponentResponse::Skipped { id: "child-1".into() });
+/// assert!(response.assets.0.is_empty());
 /// assert_eq!(serde_json::to_value(response)?["assets"], serde_json::json!([]));
 /// # Ok::<(), serde_json::Error>(())
 /// ```
@@ -366,6 +379,7 @@ impl Serialize for ComponentResponse {
 ///
 /// ```
 /// let assets = oxwire_core::Assets::default();
+/// assert!(assets.0.is_empty());
 /// assert_eq!(serde_json::to_value(assets)?, serde_json::json!([]));
 /// # Ok::<(), serde_json::Error>(())
 /// ```
@@ -385,8 +399,27 @@ impl Serialize for Assets {
 /// Values the client applies after a component update.
 ///
 /// ```
-/// let effects = oxwire_core::Effects { html: Some("<div>Saved</div>".into()), ..Default::default() };
-/// assert_eq!(serde_json::to_string(&effects).ok().as_deref(), Some(r#"{"html":"<div>Saved</div>"}"#));
+/// use oxwire_core::Effects;
+/// use serde_json::json;
+///
+/// let mut effects = Effects {
+///     html: Some("<div>Saved</div>".into()),
+///     returns: Some(vec![json!(42)]),
+///     returns_meta: [(0, json!({"status": 200}))].into(),
+///     dispatches: vec![json!({"name": "saved", "params": {"id": 42}})],
+///     listeners: vec!["refresh".into()],
+///     ..Default::default()
+/// };
+/// effects.extra.insert("scripts".into(), json!({"notice": "<script></script>"}));
+/// assert_eq!(serde_json::to_value(&effects)?["returns"], json!([42]));
+///
+/// let redirect = Effects {
+///     redirect: Some("/reports".into()),
+///     redirect_using_navigate: true,
+///     ..Default::default()
+/// };
+/// assert_eq!(serde_json::to_value(redirect)?["redirectUsingNavigate"], true);
+/// # Ok::<(), serde_json::Error>(())
 /// ```
 #[derive(Clone, Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -455,6 +488,7 @@ const fn is_false(value: &bool) -> bool {
 ///
 /// ```
 /// let hint: oxwire_core::ChildHint = serde_json::from_str(r#"["div","child-1"]"#)?;
+/// assert_eq!(hint.0, "div");
 /// assert_eq!(hint.1, "child-1");
 /// # Ok::<(), serde_json::Error>(())
 /// ```
@@ -503,8 +537,26 @@ pub struct ParentLink(
 /// Signed snapshot memo. Unsigned `children` is carried separately.
 ///
 /// ```
-/// let memo = oxwire_core::Memo { id: "counter-1".into(), name: "counter".into(), ..Default::default() };
-/// assert!(memo.kids.is_empty());
+/// use oxwire_core::Memo;
+/// use serde_json::json;
+///
+/// let mut memo = Memo {
+///     id: "counter-1".into(),
+///     name: "counter".into(),
+///     path: "reports".into(),
+///     method: "GET".into(),
+///     origin: "https://example.test".into(),
+///     release: "reports-v2".into(),
+///     locale: "en".into(),
+///     ..Default::default()
+/// };
+/// memo.extra.insert("lazyLoaded".into(), json!(true));
+/// assert!(memo.route.is_none());
+/// assert!(memo.scripts.is_empty() && memo.assets.is_empty());
+/// assert_eq!(memo.errors, json!([]));
+/// assert!(memo.islands.is_empty() && memo.kids.is_empty());
+/// assert!(memo.parent.is_none() && memo.bind.is_none());
+/// assert!(memo.props.is_empty() && memo.bindings.is_empty());
 /// ```
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]

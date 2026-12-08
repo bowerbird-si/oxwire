@@ -10,8 +10,12 @@ use crate::Limits;
 ///
 /// ```
 /// use oxwire::{MakeFormat, OxwireConfig};
-/// let config = OxwireConfig::default().with(|wire| wire.make_command.kind = MakeFormat::Mfc);
+/// let default = OxwireConfig::default();
+/// assert_eq!(default.make_command.kind, MakeFormat::Sfc);
+/// let config = default.with(|wire| wire.make_command.kind = MakeFormat::Mfc);
 /// assert_eq!(config.make_command.kind, MakeFormat::Mfc);
+/// let config = config.with(|wire| wire.make_command.kind = MakeFormat::Class);
+/// assert_eq!(config.make_command.kind, MakeFormat::Class);
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, clap::ValueEnum)]
 #[non_exhaustive]
@@ -31,8 +35,10 @@ pub enum MakeFormat {
 ///
 /// ```
 /// let mut files = oxwire::MakeWith::default();
+/// files.js = true;
+/// files.css = true;
 /// files.test = true;
-/// assert!(files.test);
+/// assert!(files.js && files.css && files.test);
 /// ```
 #[derive(Clone, Debug, Default)]
 #[non_exhaustive]
@@ -48,9 +54,13 @@ pub struct MakeWith {
 /// Defaults for `make:oxwire`.
 ///
 /// ```
-/// let options = oxwire::MakeCommand::default();
-/// assert!(options.emoji);
-/// assert!(!options.with.test);
+/// use oxwire::{MakeFormat, OxwireConfig};
+/// let config = OxwireConfig::default().with(|wire| {
+///     wire.make_command.kind = MakeFormat::Mfc;
+///     wire.make_command.emoji = false;
+///     wire.make_command.with.js = true;
+/// });
+/// assert_eq!(config.make_command.kind, MakeFormat::Mfc);
 /// ```
 #[derive(Clone, Debug)]
 #[non_exhaustive]
@@ -76,10 +86,48 @@ impl Default for MakeCommand {
 /// The Oxwire configuration section, registered by [`crate::OxwireServiceProvider`].
 ///
 /// ```
-/// use oxwire::OxwireConfig;
-/// let mut config = OxwireConfig::default();
-/// config.csp = true;
-/// assert_eq!(config.path, "/oxwire");
+/// use oxwire::{BindMode, Limits, OxwireConfig, PaginationTheme};
+/// use std::time::Duration;
+///
+/// let config = OxwireConfig::default().with(|wire| {
+///     // Routes and view discovery.
+///     wire.path = "/panel/oxwire".into();
+///     wire.update_uri = Some("/panel/update".into());
+///     wire.script_uri = Some("/assets/oxwire.js".into());
+///     wire.view_path = "panel".into();
+///     wire.component_locations = vec!["resources/views/panel".into()];
+///     wire.component_namespaces.insert("admin".into(), "resources/views/admin".into());
+///     wire.component_aliases.insert("totals".into(), "sales-totals".into());
+///     wire.component_view_bindings.insert("report".into(), "daily-report".into());
+///     wire.component_placeholder = Some("shared::loading".into());
+///     wire.component_layout = "layouts::panel".into();
+///
+///     // Scaffolds and deployment.
+///     wire.make_command.with.test = true;
+///     wire.class_path = "src/panel".into();
+///     wire.class_view_path = "resources/views/panel".into();
+///     wire.release = "panel-v2".into();
+///     wire.timezone = "Europe/Brussels".into();
+///     wire.bind = BindMode::Session;
+///     wire.csp = true;
+///     wire.inject_assets = false;
+///     wire.show_progress_bar = false;
+///     wire.progress_bar_color = "#336699".into();
+///     wire.pagination_theme = PaginationTheme::Bootstrap;
+///     wire.render_on_redirect = true;
+///
+///     // Request, render and file budgets.
+///     wire.payload = Limits::default().with(|limits| limits.max_calls = Some(10));
+///     wire.max_mounts = 100;
+///     wire.max_mount_depth = 8;
+///     wire.render_concurrency = Some(4);
+///     wire.admission_timeout = Duration::from_secs(2);
+///     wire.render_timeout = Duration::from_secs(15);
+///     wire.temporary_file_upload.requests_per_minute = 30;
+///     wire.max_download_bytes = 4 * 1024 * 1024;
+///     wire.max_output_bytes = 2 * 1024 * 1024;
+/// });
+/// assert_eq!(config.update_path(), "/panel/update");
 /// ```
 #[derive(Clone, Debug)]
 #[non_exhaustive]
@@ -376,8 +424,12 @@ pub(crate) fn resolve_endpoint(
 ///
 /// ```
 /// use oxwire::{BindMode, OxwireConfig};
-/// let config = OxwireConfig::default().with(|config| config.bind = BindMode::Session);
+/// let config = OxwireConfig::default();
+/// assert_eq!(config.bind, BindMode::Off);
+/// let config = config.with(|config| config.bind = BindMode::Session);
 /// assert_eq!(config.bind, BindMode::Session);
+/// let config = config.with(|config| config.bind = BindMode::Strict);
+/// assert_eq!(config.bind, BindMode::Strict);
 /// ```
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "lowercase")]

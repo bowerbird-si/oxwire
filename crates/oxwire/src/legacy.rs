@@ -17,9 +17,15 @@ use crate::{
 ///
 /// ```
 /// use laravel::validation::Rule;
-/// use oxwire::{LegacyPolicy, LegacyRules};
+/// use oxwire::{LegacyPolicy, LegacyRelation, LegacyRules};
 /// struct EditPost;
 /// impl LegacyPolicy for EditPost {
+///     const CONNECTION: Option<Option<&'static str>> = Some(Some("archive"));
+///     const RELATIONS: &'static [&'static str] = &["author"];
+///     const RELATION_CODECS: &'static [LegacyRelation] = &[
+///         LegacyRelation::one("author", "id", "App\\Models\\User"),
+///     ];
+///
 ///     fn rules() -> LegacyRules {
 ///         LegacyRules::default().field("title", [Rule::required()])
 ///     }

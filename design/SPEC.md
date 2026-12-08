@@ -909,9 +909,13 @@ pub fn routes(r: &mut Router) {
   render them as `{{ slot_actions }}` in the child view. The default slot is `{{ slot }}`.
 - **Islands** (`@island(name: 'revenue', lazy: true) … @endisland`, `wire:island`, `.append` and `.prepend`,
   `$wire.$island`) use oxblade regions with an explicit component body scope. Inline regions do not see outer
-  template locals. Bundle admission pins every signed island occurrence on the worker that mounted it.
-  A missing binding returns 419 before component code, even when the request names no island. See
-  [island differences](parity.md#island-differences) for current adapter limits.
+  template locals. Bundle admission checks and pins every signed island occurrence on the worker
+  handling the update, even when the request targets no island. On a cache miss, a fresh worker can
+  reopen a registered view or static component template from its signed descriptor without rendering
+  a page first. A runtime string passed to `RenderView::inline` can only be reopened on a worker that
+  still has the source cached. If the defining view changed or cannot be reopened, admission returns
+  HTTP 419 before request hooks, component guards, hydration or actions. See
+  [island source and pinning](../docs/islands.md#view-registration-and-worker-restarts) for details.
 - Child mounts are async, inside oxblade's synchronous render, in native execution order.
   See [decision 0011](decisions/0011-laravel-stack-order.md).
 
@@ -1141,8 +1145,13 @@ let router = OxwireServiceProvider::router(app).await?;
 
 ## Configuration
 
-Every `config/livewire.php` key with a meaning on the server is available under `oxwire.*`, with Livewire
-4.4.11's default. Oxwire adds a few keys of its own, marked below.
+The table maps supported settings from Livewire 4.4.11 to Oxwire and lists Oxwire's
+defaults, which are not always the same as Livewire's. Oxwire does not provide
+`smart_wire_keys`, global `legacy_model_binding`, or PHP-specific controls. Give dynamic
+loops explicit stable keys and opt in to legacy binding per property with the typed
+`LegacyModel` wrapper. The complete default set has no differential test. See the
+[migration guide](../docs/migrating-from-livewire.md#partial-support-in-01). Oxwire-only
+settings are marked below.
 
 | Key | Type | Default | Notes |
 | --- | --- | --- | --- |

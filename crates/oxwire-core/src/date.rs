@@ -49,8 +49,8 @@ pub trait DateKind: 'static {
 }
 
 macro_rules! kind {
-    ($(#[$doc:meta] $name:ident = $tag:literal),+ $(,)?) => {$(
-        #[$doc]
+    ($( $(#[$doc:meta])+ $name:ident = $tag:literal),+ $(,)?) => {$(
+        $(#[$doc])+
         #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
         pub struct $name;
         impl DateKind for $name { const PHP_KIND: &'static str = $tag; }
@@ -59,14 +59,39 @@ macro_rules! kind {
 
 kind!(
     /// Native PHP DateTime.
+    ///
+    /// ```
+    /// use oxwire_core::{DateKind, NativeDate};
+    /// assert_eq!(NativeDate::PHP_KIND, "native");
+    /// ```
     NativeDate = "native",
     /// Native PHP DateTimeImmutable.
+    ///
+    /// ```
+    /// use oxwire_core::{DateKind, NativeImmutableDate};
+    /// assert_eq!(NativeImmutableDate::PHP_KIND, "nativeImmutable");
+    /// ```
     NativeImmutableDate = "nativeImmutable",
     /// Mutable Carbon DateTime.
+    ///
+    /// ```
+    /// use oxwire_core::{DateKind, CarbonDate};
+    /// assert_eq!(CarbonDate::PHP_KIND, "carbon");
+    /// ```
     CarbonDate = "carbon",
     /// Immutable Carbon DateTime.
+    ///
+    /// ```
+    /// use oxwire_core::{DateKind, CarbonImmutableDate};
+    /// assert_eq!(CarbonImmutableDate::PHP_KIND, "carbonImmutable");
+    /// ```
     CarbonImmutableDate = "carbonImmutable",
     /// Illuminate's Carbon DateTime.
+    ///
+    /// ```
+    /// use oxwire_core::{DateKind, IlluminateDate};
+    /// assert_eq!(IlluminateDate::PHP_KIND, "illuminate");
+    /// ```
     IlluminateDate = "illuminate",
 );
 
