@@ -62,6 +62,10 @@ jobs:
         run: |
           php conformance/php/http-assertions-oracle.php > "$RUNNER_TEMP/oxwire-http-assertions.json"
           cmp conformance/native/devtools/http-assertions.json "$RUNNER_TEMP/oxwire-http-assertions.json"
+      - name: Compare root attribute splicing against native Livewire
+        run: |
+          php conformance/php/root-attributes-oracle.php > "$RUNNER_TEMP/oxwire-root-attributes.json"
+          cmp conformance/native/root-attributes/cases.json "$RUNNER_TEMP/oxwire-root-attributes.json"
       - name: Record and compare native PHP value codecs
         run: |
           for fixture in conformance/native/*.json; do

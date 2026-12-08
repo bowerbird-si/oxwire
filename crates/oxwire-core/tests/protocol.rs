@@ -577,8 +577,10 @@ fn rejects_bad_payload_roots_before_reading_children() {
 
 #[test]
 fn root_injection_matches_livewire_on_browser_tolerated_attributes() {
-    let cases: Vec<serde_json::Value> =
-        serde_json::from_str(include_str!("../../../conformance/native/root-attributes.json")).unwrap();
+    let cases: Vec<serde_json::Value> = serde_json::from_str(include_str!(
+        "../../../conformance/native/root-attributes/cases.json"
+    ))
+    .unwrap();
     for case in cases {
         let input = case["input"].as_str().unwrap();
         let actual = splice_root(input, &[("wire:id", "example")]).unwrap();
