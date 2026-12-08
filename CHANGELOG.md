@@ -35,6 +35,9 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ### Added
 
+- Opt into literal decoded query text on `String` and `Option<String>`
+  fields with `#[url(raw)]`, without changing browser history effects.
+
 - Pass trusted Laravel HTML to component views with `RenderView::with_html`
   or return `ComponentViewData` from `with()`. Neither stores markup in snapshots.
 

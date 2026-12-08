@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use oxwire_core::__private::{Leaf, ScalarCodec, Shape};
 use serde_json::{Map, Value};
 
@@ -20,6 +22,15 @@ pub struct Url {
 impl Url {
     /// Read one URL-bound path at mount and register its browser effect.
     pub fn mount(self, cx: &mut Cx, name: &str, state: &mut impl Wire) -> Result<()> {
+        self.mount_with_mode(cx, name, state, false)
+    }
+
+    #[doc(hidden)]
+    pub fn mount_raw(self, cx: &mut Cx, name: &str, state: &mut impl Wire) -> Result<()> {
+        self.mount_with_mode(cx, name, state, true)
+    }
+
+    fn mount_with_mode(self, cx: &mut Cx, name: &str, state: &mut impl Wire, literal: bool) -> Result<()> {
         let path = Path::parse_with_limit(name, cx.input_limits.max_path_depth.unwrap_or(usize::MAX))
             .map_err(|error| crate::component::protocol(error.into()))?;
         if path
@@ -41,6 +52,13 @@ impl Url {
                 "except": self.except
             }),
         );
+
+        if literal {
+            if let Some(text) = cx.raw_mount_query(key) {
+                let _ = state.assign(&path, Value::String(text.to_owned()));
+            }
+            return Ok(());
+        }
 
         let raw = get_query(cx.mount_query(), key);
         let Some(raw) = raw else {
@@ -115,6 +133,14 @@ impl Url {
         Ok(())
     }
 }
+
+#[doc(hidden)]
+pub trait RawUrlString {}
+impl RawUrlString for String {}
+impl RawUrlString for Option<String> {}
+
+#[doc(hidden)]
+pub fn require_raw_url_string(_: &impl RawUrlString) {}
 
 fn state_shape<T: Wire>(_: &T) -> Shape {
     T::shape()
@@ -219,6 +245,16 @@ fn shape(value: Map<String, Value>) -> Value {
 
 pub(crate) fn query(uri: &axum::http::Uri) -> Map<String, Value> {
     component_query(uri, false, &crate::Limits::default())
+}
+
+pub(crate) fn literal_query(uri: &axum::http::Uri, limits: &crate::Limits) -> BTreeMap<String, String> {
+    let Some(raw) = uri.query().filter(|query| query.len() <= limits.max_string_bytes) else {
+        return BTreeMap::new();
+    };
+    form_urlencoded::parse(raw.as_bytes())
+        .take(1_000)
+        .map(|(name, value)| (name.into_owned(), value.into_owned()))
+        .collect()
 }
 
 pub(crate) fn component_query(

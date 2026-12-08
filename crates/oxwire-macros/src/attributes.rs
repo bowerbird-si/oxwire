@@ -13,6 +13,7 @@ pub(super) struct PropertyAttrs {
 
 #[derive(Default)]
 pub(super) struct Url {
+    pub raw: bool,
     alias: Option<LitStr>,
     history: Option<bool>,
     keep: Option<bool>,
@@ -64,6 +65,8 @@ pub(super) fn take(attrs: &mut Vec<Attribute>) -> Result<PropertyAttrs> {
                         url.alias = Some(meta.value()?.parse()?);
                     } else if meta.path.is_ident("except") && url.except.is_none() {
                         url.except = Some(meta.value()?.parse()?);
+                    } else if meta.path.is_ident("raw") && !url.raw && !meta.input.peek(Token![=]) {
+                        url.raw = true;
                     } else {
                         let target = if meta.path.is_ident("history") {
                             &mut url.history

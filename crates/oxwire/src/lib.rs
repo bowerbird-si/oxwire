@@ -121,7 +121,7 @@ pub mod __adapter {
     pub use crate::pagination::{NoPagination, PaginationTarget};
     pub use crate::session::{restore as restore_session, session_key, store as store_session};
     pub use crate::upload::UploadField;
-    pub use crate::url::{NoQueryString, QueryTarget, Url};
+    pub use crate::url::{NoQueryString, QueryTarget, Url, require_raw_url_string};
     pub use crate::validation::{
         NoRules, NoValidationHooks, RulesTarget, ValidationPlan, ValidationTarget, resolve_dependent_value,
     };

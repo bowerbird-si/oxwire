@@ -127,6 +127,15 @@ empty query value is assigned. A missing parameter does not overwrite the
 field. Sparse bracket keys merge without renumbering. A child mounted
 during an update reads the originating Referer rather than the update URL.
 
+Use `#[url(raw)]` on a `String` or `Option<String>` to bind literal
+query text instead. Keys and values use standard form URL decoding
+(including `+` as a space), with no PHP key rewriting, trimming, JSON
+decoding, or scalar coercion. For duplicate exact keys, the last value wins.
+Both `?q` and `?q=` give an empty string (or `Some(String::new())`);
+an absent key leaves the property unchanged. `nullable` does not change
+this mode. You can combine `raw` with `as` or `history`; browser effects
+are unchanged.
+
 For legacy query-string configuration, implement `QueryString` to
 supply `QueryBinding` entries at mount. Component entries override feature
 entries for the same path. A legacy binding defaults to push history.

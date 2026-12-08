@@ -759,3 +759,113 @@ fn reset_reuses_ordered_keyed_policy_for_php_arrays_and_collections() {
     assert_eq!(projection["mixed"]["named"]["title"], "default");
     assert_eq!(projection["mixed"]["named"]["owner"], "owner");
 }
+
+#[cfg(feature = "testing")]
+mod raw_url {
+    use axum::{
+        body::{Body, to_bytes},
+        http::Request,
+    };
+    use laravel::{Application, config::Env};
+    use oxblade_laravel::{BladeEngine, BladeServiceProvider};
+    use oxwire::{OxwireServiceProvider, prelude::*};
+    use tower::ServiceExt as _;
+
+    #[oxwire::component(template = "<article>query</article>")]
+    #[derive(Serialize, Deserialize)]
+    struct LiteralQuery {
+        #[url(raw, as = "filter.value", history)]
+        value: String,
+        #[url(raw, as = "filter.value")]
+        optional: Option<String>,
+        #[url(as = "filter_value")]
+        compatible: String,
+    }
+
+    impl Default for LiteralQuery {
+        fn default() -> Self {
+            Self {
+                value: "default".into(),
+                optional: None,
+                compatible: "default".into(),
+            }
+        }
+    }
+
+    #[test]
+    fn raw_url_preserves_decoded_text_and_keeps_history_effects() -> Result<()> {
+        oxwire::test::run(async {
+            let app = Application::configure()
+                .replace_env(Env::default())
+                .with_env("APP_URL", "http://app.test")
+                .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+                .with_providers(|providers| {
+                    providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+                    providers.add(OxwireServiceProvider::default());
+                })
+                .with_views(|views, _| {
+                    views.namespace("oxwire-test", laravel::embed!("tests/views"));
+                })
+                .with_routing(|routes, _| {
+                    routes.web(|routes| {
+                        routes.get(
+                            "/",
+                            oxwire::page::<LiteralQuery>()
+                                .layout("oxwire-test::lazy-layout")
+                                .handler(),
+                        );
+                    });
+                })
+                .try_create()
+                .unwrap();
+            let router = OxwireServiceProvider::router(app).await.unwrap();
+            for (query, expected, compatible) in [
+                ("", None, "default"),
+                ("?filter.value=true", Some("true"), "1"),
+                ("?filter.value=false", Some("false"), ""),
+                ("?filter.value=null", Some("null"), "null"),
+                ("?filter.value=%22approved%22", Some("\"approved\""), "approved"),
+                (
+                    "?filter.value=first&filter%2Evalue=+%09last%20",
+                    Some(" \tlast "),
+                    "last",
+                ),
+                ("?filter.value=", Some(""), ""),
+                ("?filter.value", Some(""), ""),
+            ] {
+                let response = router
+                    .clone()
+                    .oneshot(
+                        Request::get(format!("http://app.test/{query}"))
+                            .body(Body::empty())
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(response.status(), 200);
+                let body = to_bytes(response.into_body(), 100_000).await.unwrap();
+                let doc = scraper::Html::parse_document(std::str::from_utf8(&body).unwrap());
+                let root = doc
+                    .select(&scraper::Selector::parse("article").unwrap())
+                    .next()
+                    .unwrap();
+                let data: Value = serde_json::from_str(root.attr("wire:snapshot").unwrap()).unwrap();
+                let effects: Value = serde_json::from_str(root.attr("wire:effects").unwrap()).unwrap();
+                assert_eq!(
+                    data["data"]["value"],
+                    json!(expected.unwrap_or("default")),
+                    "{query}"
+                );
+                assert_eq!(data["data"]["optional"], json!(expected), "{query}");
+                assert_eq!(data["data"]["compatible"], json!(compatible), "{query}");
+                assert_eq!(
+                    effects["url"]["value"],
+                    json!({
+                        "as": "filter.value", "use": "push", "alwaysShow": false, "except": null
+                    })
+                );
+            }
+            Ok(())
+        })
+    }
+}

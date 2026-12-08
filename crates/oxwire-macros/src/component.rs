@@ -395,9 +395,15 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                     ));
                 }
                 let options = url.tokens(&core);
-                mount_attributes.push(quote_spanned! {field.span()=>
-                    (#options).mount(cx, #name, self)?;
-                });
+                let mount = if url.raw {
+                    quote! {
+                        #core::__adapter::require_raw_url_string(&self.#field_name);
+                        (#options).mount_raw(cx, #name, self)?;
+                    }
+                } else {
+                    quote!((#options).mount(cx, #name, self)?;)
+                };
+                mount_attributes.push(quote_spanned! {field.span()=> #mount });
             }
             if mount_attributes.len() == attribute_start + 2 && !attrs.session_first {
                 mount_attributes.swap(attribute_start, attribute_start + 1);

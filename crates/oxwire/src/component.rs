@@ -279,6 +279,7 @@ pub struct Cx {
     request: Request,
     page_url: String,
     mount_query: std::sync::OnceLock<Props>,
+    raw_mount_query: std::sync::OnceLock<std::collections::BTreeMap<String, String>>,
     pub(crate) effects: crate::Effects,
     pub(crate) max_download_bytes: usize,
     pub(crate) island_mount: bool,
@@ -326,6 +327,7 @@ impl Cx {
             page_url,
             is_update,
             mount_query: Default::default(),
+            raw_mount_query: Default::default(),
             effects: Default::default(),
             max_download_bytes: 0,
             island_mount: false,
@@ -386,14 +388,14 @@ impl Cx {
         self.selected_view = Some(view);
     }
 
+    fn mount_referer(&self) -> Option<axum::http::Uri> {
+        self.request.header(laravel::http::header::REFERER)?.parse().ok()
+    }
+
     pub(crate) fn mount_query(&self) -> &Props {
         self.mount_query.get_or_init(|| {
             if self.is_update {
-                let referer = self
-                    .request
-                    .header(laravel::http::header::REFERER)
-                    .and_then(|value| value.parse::<axum::http::Uri>().ok());
-                referer
+                self.mount_referer()
                     .as_ref()
                     .map(|uri| crate::url::component_query(uri, false, &self.input_limits))
                     .unwrap_or_default()
@@ -401,6 +403,22 @@ impl Cx {
                 crate::url::component_query(self.request.uri(), true, &self.input_limits)
             }
         })
+    }
+
+    pub(crate) fn raw_mount_query(&self, key: &str) -> Option<&str> {
+        self.raw_mount_query
+            .get_or_init(|| {
+                if self.is_update {
+                    self.mount_referer()
+                        .as_ref()
+                        .map(|uri| crate::url::literal_query(uri, &self.input_limits))
+                        .unwrap_or_default()
+                } else {
+                    crate::url::literal_query(self.request.uri(), &self.input_limits)
+                }
+            })
+            .get(key)
+            .map(String::as_str)
     }
 
     pub(crate) fn url(&mut self, field: &str, value: Value) {
