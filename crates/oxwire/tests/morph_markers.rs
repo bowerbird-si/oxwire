@@ -146,6 +146,14 @@ impl MorphOracleIncludes {
     }
 }
 
+#[oxwire::component(template_file = "tests/effect-views/lf.blade.html")]
+#[derive(Serialize, Deserialize, Default)]
+struct MorphEffectsLf {}
+
+#[oxwire::component(template_file = "tests/effect-views/crlf.blade.html")]
+#[derive(Serialize, Deserialize, Default)]
+struct MorphEffectsCrlf {}
+
 #[oxwire::component(view = "morph::named-slots")]
 #[derive(Serialize, Deserialize, Default)]
 struct MorphOracleNamedSlots {}
@@ -209,6 +217,9 @@ async fn router(markers: bool) -> Result<Router> {
                 );
                 routes.get("/bundled-pagination", || async {
                     oxwire::view("morph::pagination-page", ())
+                });
+                routes.get("/effect-boundaries", || async {
+                    oxwire::view("morph::effect-boundaries", ())
                 });
                 routes.get("/includes", || async { oxwire::view("morph::includes-page", ()) });
                 routes.get("/named-slots", || async {
@@ -624,6 +635,47 @@ fn assert_bytes(actual: &str, expected: &str, label: &str) {
             preview(expected)
         );
     }
+}
+
+#[test]
+fn effect_capture_boundaries_match_php_with_and_without_markers() -> Result<()> {
+    oxwire::test::run(async {
+        let fixture = oracle();
+        for (mode, markers) in [("marked", true), ("clean", false)] {
+            let response = router(markers)
+                .await?
+                .oneshot(Request::get("http://app.test/effect-boundaries").body(Body::empty())?)
+                .await?;
+            let status = response.status();
+            let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
+            assert_eq!(status, StatusCode::OK, "{html}");
+            let mut assets = String::new();
+            for name in ["lf", "crlf"] {
+                let fixture = &fixture["effectBoundaries"][mode][name];
+                let component = content(&html, name);
+                assert_bytes(
+                    &transport_independent(component),
+                    fixture["html"].as_str().unwrap(),
+                    &format!("{mode}/{name} HTML"),
+                );
+                let effects: Value = serde_json::from_str(&attr(component, "wire:effects"))?;
+                let scripts: Vec<_> = effects["scripts"].as_object().unwrap().values().collect();
+                assert_eq!(json!(scripts), fixture["scripts"], "{mode}/{name} scripts");
+                for asset in fixture["assets"].as_array().unwrap() {
+                    assets.push_str(asset.as_str().unwrap());
+                }
+            }
+            let head = html
+                .split_once("<head>")
+                .unwrap()
+                .1
+                .split_once("</head>")
+                .unwrap()
+                .0;
+            assert_bytes(head, &assets, &format!("{mode} assets"));
+        }
+        Ok(())
+    })
 }
 
 #[test]

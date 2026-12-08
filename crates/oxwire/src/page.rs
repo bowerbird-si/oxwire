@@ -1619,11 +1619,11 @@ fn try_extensions(
                 parse_script_options(args, false)?,
             )?)
         })?
-        .block_directive_fn_lazy("script", "endscript", |args, body, _, context| {
-            capture(Kind::Script, args, body, context)
+        .block_directive_fn_lazy("script", "endscript", |args, body, output, context| {
+            capture(Kind::Script, args, body, output, context)
         })?
-        .block_directive_fn_lazy("assets", "endassets", |args, body, _, context| {
-            capture(Kind::Asset, args, body, context)
+        .block_directive_fn_lazy("assets", "endassets", |args, body, output, context| {
+            capture(Kind::Asset, args, body, output, context)
         })
 }
 
@@ -1631,6 +1631,7 @@ fn capture(
     kind: Kind,
     args: DirectiveArgs<'_, '_>,
     body: oxblade::extend::Body<'_>,
+    output: &mut oxblade::extend::DirectiveOutput<'_>,
     context: &DirectiveContext<'_, '_>,
 ) -> oxblade::error::Result<()> {
     if crate::runtime::in_lifecycle() {
@@ -1647,6 +1648,12 @@ fn capture(
             ));
         }
     };
+    // Livewire 4.4.11's SupportScriptsAndAssets heredocs leave four literal
+    // spaces before each generated <?php. At the opener those bytes precede
+    // ob_start() and belong to the enclosing output. At the closer they
+    // precede ob_get_clean() and belong to the effect, after any end marker.
+    // Oxblade already handles the newline consumed by each closing PHP tag.
+    const BEFORE_CAPTURE_TAG: &str = "    ";
     FRAME.try_with(|frame| {
         let mut frame = frame.borrow_mut();
         if frame.capturing_effect || frame.placeholder {
@@ -1658,7 +1665,7 @@ fn capture(
         frame.capturing_effect = true;
         Ok(())
     }).map_err(|_| blade_error("Oxwire effects must render in its web middleware"))??;
-    let html = body.render_marked();
+    let html = output.raw(BEFORE_CAPTURE_TAG).and_then(|()| body.render_marked());
     FRAME.with(|frame| frame.borrow_mut().capturing_effect = false);
     let html = html?;
     // The effect is a separate transport, not template input. Finalize it with
@@ -1668,8 +1675,10 @@ fn capture(
         .budget
         .as_ref()
         .ok_or_else(|| blade_error("Oxwire Blade request requires a budget"))?;
-    let html = String::from_utf8(finalize_bytes(html, budget)?)
+    let mut html = String::from_utf8(finalize_bytes(html, budget)?)
         .map_err(|_| blade_error("Oxwire effect body is not UTF-8"))?;
+    budget.charge_output(BEFORE_CAPTURE_TAG.len())?;
+    html.push_str(BEFORE_CAPTURE_TAG);
     FRAME
         .try_with(|frame| {
             let mut frame = frame.borrow_mut();

@@ -149,6 +149,48 @@
             ]
         ]
     },
+    "effectBoundaries": {
+        "marked": {
+            "lf": {
+                "html": "<main>\n        </main>\n",
+                "scripts": [
+                    "<!--[if BLOCK]><![endif]--><script>1</script><!--[if ENDBLOCK]><![endif]-->    "
+                ],
+                "assets": [
+                    "<style>i{}</style>    "
+                ]
+            },
+            "crlf": {
+                "html": "<main>\r\n\t    \t    </main>\r\n",
+                "scripts": [
+                    "\t<script>2</script>\r\n\t    "
+                ],
+                "assets": [
+                    "\t<!--[if BLOCK]><![endif]-->\t<style>b{}</style>\r\n\t<!--[if ENDBLOCK]><![endif]-->\t    "
+                ]
+            }
+        },
+        "clean": {
+            "lf": {
+                "html": "<main>\n        </main>\n",
+                "scripts": [
+                    "<script>1</script>    "
+                ],
+                "assets": [
+                    "<style>i{}</style>    "
+                ]
+            },
+            "crlf": {
+                "html": "<main>\r\n\t    \t    </main>\r\n",
+                "scripts": [
+                    "\t<script>2</script>\r\n\t    "
+                ],
+                "assets": [
+                    "\t\t<style>b{}</style>\r\n\t\t    "
+                ]
+            }
+        }
+    },
     "wireFloats": [
         [
             1.0,

@@ -44,8 +44,10 @@ is generated with pinned Laravel and Livewire. The Rust test exercises a real
 GET and three update requests. It compares root markup, slot and island
 fragments, pagination, script and asset bodies, and retained child keys.
 The only substitutions in the HTML are transport attributes and opaque
-fragment IDs and tokens. The Rust fixtures spell out the literal spaces
-Livewire's compiled script and asset directives emit at capture boundaries.
+fragment IDs and tokens. Oxwire's effect directives reproduce the literal indentation before
+Livewire's generated PHP tags. The opener contributes four spaces to the
+enclosing HTML and the closer contributes four to the effect. The shared
+templates cover LF, CRLF and tabs with markers on and off.
 
 The reduced regression tests cover adjacent slots and directives, authored
 slot names and whitespace, paired closing newlines, `@parent` in marked

@@ -2013,10 +2013,10 @@ fn blade_effect_keys_follow_template_sites_not_rendered_bodies() -> TestResult {
             assert_eq!(
                 scripts.values().filter_map(Value::as_str).collect::<Vec<_>>(),
                 [
-                    format!("<script>first({count})</script>"),
-                    "<script>same()</script>".into(),
-                    "<script>same()</script>".into(),
-                    "<script>duplicate()</script>".into(),
+                    format!("<script>first({count})</script>    "),
+                    "<script>same()</script>    ".into(),
+                    "<script>same()</script>    ".into(),
+                    "<script>duplicate()</script>    ".into(),
                 ]
             );
             let explicit = "key-a7937b64b8caa58f03721bb6bacf5c78cb235febe0e70b1b84cd99541461a08e";

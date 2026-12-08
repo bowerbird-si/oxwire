@@ -80,6 +80,14 @@ final class MorphOracleSlotReceiver extends Component
     public function render() { return view('morph-oracle-slot-receiver'); }
 }
 
+final class MorphOracleEffects extends Component
+{
+    public static string $source;
+
+    public function render() { return static::$source; }
+}
+
+Livewire::component('morph-oracle-effects', MorphOracleEffects::class);
 Livewire::component('morph-oracle-parent', MorphOracleParent::class);
 Livewire::component('morph-oracle-child', MorphOracleChild::class);
 Livewire::component('morph-oracle-lazy', MorphOracleLazy::class);
@@ -240,6 +248,29 @@ $result['namedSlotCollision'] = [
     'retained' => slotBytes(implode('', $namedUpdate['slotFragments'])),
     'lazyResume' => slotBytes($lazyNamedResume['html']),
 ];
+
+// Use exactly the same unpadded source as the Oxwire test.
+foreach (['marked' => true, 'clean' => false] as $mode => $markers) {
+    config(['livewire.inject_morph_markers' => $markers]);
+    foreach (['lf', 'crlf'] as $name) {
+        Livewire::flushState();
+        $source = file_get_contents(__DIR__."/../../crates/oxwire/tests/effect-views/$name.blade.html");
+        // Laravel caches inline Blade views by the hash of the source.
+        // Expire the compiled view without changing either engine's input.
+        $view = \Livewire\Drawer\Utils::generateBladeView($source);
+        $compiler = app('blade.compiler');
+        $compiler->compile($view->getPath());
+
+        MorphOracleEffects::$source = $source;
+        $html = app('livewire')->mount('morph-oracle-effects');
+        $effects = json_decode(attribute($html, 'wire:effects'), true, flags: JSON_THROW_ON_ERROR);
+        $result['effectBoundaries'][$mode][$name] = [
+            'html' => transportIndependent($html),
+            'scripts' => array_values($effects['scripts']),
+            'assets' => array_values(SupportScriptsAndAssets::getAssets()),
+        ];
+    }
+}
 
 foreach ([1.0, -0.0, 0.0001, 0.00001, 1e13, 1e14, 9.999999999999999e13, 1.23456789012345, 1.23456789012345e14, 1.23456789012345e-7] as $value) {
     $bag = new \Illuminate\View\ComponentAttributeBag(['wire:probe.01' => $value]);
