@@ -182,7 +182,7 @@ impl<K: DateKind> Date<K> {
 
 impl<K: DateKind> Serialize for Date<K> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&self.0.to_string())
+        serializer.serialize_str(&zoned_string(&self.0))
     }
 }
 
@@ -216,6 +216,16 @@ impl<K: DateKind> Wire for Date<K> {
     }
 }
 
+/// The zoned string that `Deserialize` reads back. A zoned string rounds an unnamed offset to whole minutes,
+/// which would move the instant by the dropped seconds. Offsets like that only come from local mean time or an
+/// explicit `+HH:MM:SS`, so those are written as a plain offset datetime instead.
+fn zoned_string(value: &ZonedDateTime) -> String {
+    if value.time_zone().iana_name().is_none() && value.offset().seconds() % 60 != 0 {
+        return value.strftime("%Y-%m-%dT%H:%M:%S%.f%:z").to_string();
+    }
+    value.to_string()
+}
+
 fn atom(value: &ZonedDateTime) -> String {
     value.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string()
 }
@@ -242,16 +252,19 @@ fn absolute(value: &str) -> Option<ZonedDateTime> {
 fn parse_offset(text: &str) -> Option<jiff::tz::Offset> {
     let sign = if text.starts_with('-') { -1 } else { 1 };
     let digits = text.get(1..)?.replace(':', "");
-    let hours: i32 = digits.as_str().get(..2)?.parse().ok()?;
-    let minutes: i32 = match digits.len() {
-        2 => 0,
-        4 => digits.as_str().get(2..)?.parse().ok()?,
+    let field = |start: usize, end: usize| digits.as_str().get(start..end)?.parse::<i32>().ok();
+    let hours = field(0, 2)?;
+    // Zones before standardised time (local mean time) have offsets with seconds, which `atom` writes in full.
+    let (minutes, seconds) = match digits.len() {
+        2 => (0, 0),
+        4 => (field(2, 4)?, 0),
+        6 => (field(2, 4)?, field(4, 6)?),
         _ => return None,
     };
-    if hours > 23 || minutes > 59 {
+    if hours > 23 || minutes > 59 || seconds > 59 {
         return None;
     }
-    jiff::tz::Offset::from_seconds(sign * (hours * 3600 + minutes * 60)).ok()
+    jiff::tz::Offset::from_seconds(sign * (hours * 3600 + minutes * 60 + seconds)).ok()
 }
 
 fn local(dt: civil::DateTime, zone: &TimeZone) -> Result<ZonedDateTime, jiff::Error> {
@@ -303,7 +316,7 @@ fn parse(value: &str, zone: &TimeZone) -> Result<ZonedDateTime, PathError> {
 }
 
 pub(crate) fn edit_date(value: &str) -> Result<String, PathError> {
-    EDIT_ZONE.with(|zone| parse(value, &zone.borrow()).map(|value| value.to_string()))
+    EDIT_ZONE.with(|zone| parse(value, &zone.borrow()).map(|value| zoned_string(&value)))
 }
 
 pub(crate) fn is_atom(value: &str) -> bool {
@@ -371,5 +384,34 @@ impl Wire for WireTime {
 
     fn edit(&self, path: &[&str], value: Option<Value>) -> Result<Edit<Self>, PathError> {
         scalar_edit(path, value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Found by the `date_input` fuzz target: Lord Howe's local mean time is +10:36:20, which `atom` prints with
+    // seconds. The result has to parse again, or a snapshot holding such a date could not be hydrated.
+    #[test]
+    fn offsets_with_seconds_round_trip() {
+        let zone = TimeZone::get("Australia/Lord_Howe").unwrap();
+        let date = Date::parse("1011-02-05T01:45", &zone).unwrap();
+        let atom = date.atom();
+        assert_eq!(atom, "1011-02-05T01:45:00+10:36:20");
+        assert!(is_atom(&atom));
+        let again = Date::parse(&atom, &TimeZone::UTC).unwrap();
+        assert_eq!(again.atom(), atom);
+        assert_eq!(again.zoned().timestamp(), date.zoned().timestamp());
+        let fixed = Date::parse("2026-07-12T10:20:30.5+02:03:59", &TimeZone::UTC).unwrap();
+        let json = serde_json::to_value(&fixed).unwrap();
+        assert_eq!(json, "2026-07-12T10:20:30.5+02:03:59");
+        let back: Date = serde_json::from_value(json).unwrap();
+        assert_eq!(back.zoned().timestamp(), fixed.zoned().timestamp());
+        // The typed wire edit writes the same string, so the second survives that path too.
+        let edited = edit_date("2026-07-12T10:20:30+02:03:59").unwrap();
+        assert_eq!(edited, "2026-07-12T10:20:30+02:03:59");
+        assert!(Date::parse("1011-02-05T01:45:00+10:36:60", &TimeZone::UTC).is_err());
+        assert!(Date::parse("1011-02-05T01:45:00+10:36:2", &TimeZone::UTC).is_err());
     }
 }

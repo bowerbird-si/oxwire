@@ -2474,6 +2474,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "hmac",
+ "jiff 1.1.0",
  "laravel-rust",
  "libfuzzer-sys",
  "oxblade-laravel",

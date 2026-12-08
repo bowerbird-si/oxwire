@@ -392,10 +392,19 @@ fn transform(
             )
         }
         (Shape::Leaf(leaf), value) => {
-            if let Value::Number(number) = &value
-                && !matches!(leaf, crate::wire::Leaf::Float | crate::wire::Leaf::Float32)
-            {
-                check_number(number, path, direction)?;
+            if let Value::Number(number) = &value {
+                if matches!(leaf, crate::wire::Leaf::Float | crate::wire::Leaf::Float32) {
+                    // An exponent past the range (`1E999`) reads as infinity, which no state can dehydrate.
+                    let finite = number.as_f64().is_some_and(|n| {
+                        n.is_finite()
+                            && (!matches!(leaf, crate::wire::Leaf::Float32) || (n as f32).is_finite())
+                    });
+                    if matches!(direction, Direction::Decode) && !finite {
+                        return Err(Error::Snapshot);
+                    }
+                } else {
+                    check_number(number, path, direction)?;
+                }
             }
             value
         }
@@ -663,5 +672,31 @@ fn validate_key(value: &Value, path: &str, direction: Direction) -> Result<(), E
         Value::Array(values) => values.iter().try_for_each(|v| validate_key(v, path, direction)),
         Value::Object(values) => values.values().try_for_each(|v| validate_key(v, path, direction)),
         Value::Null | Value::Bool(_) | Value::String(_) => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::*;
+
+    // Found by the `snapshot` fuzz target: an exponent past the f64 range hydrated as infinity, a state that
+    // `dehydrate` then refused.
+    #[test]
+    fn out_of_range_floats_do_not_hydrate() {
+        let data = |text: &str| -> Map<String, Value> {
+            serde_json::from_str(&format!(r#"{{"ratio":{text}}}"#)).unwrap()
+        };
+        let ok: BTreeMap<String, f64> = hydrate(data("2.5E3")).unwrap();
+        assert_eq!(ok["ratio"], 2500.0);
+        for text in ["1E999", "-1e999", "0.00000000000002E1534901638"] {
+            assert!(
+                matches!(hydrate::<BTreeMap<String, f64>>(data(text)), Err(Error::Snapshot)),
+                "{text}"
+            );
+        }
+        assert!(hydrate::<BTreeMap<String, f32>>(data("1e50")).is_err());
+        assert!(hydrate::<BTreeMap<String, f32>>(data("1e30")).is_ok());
     }
 }
