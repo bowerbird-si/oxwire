@@ -89,7 +89,7 @@
             "layout": "<main><b>layout</b></main>\n"
         },
         "wrapped": {
-            "host": "<main><b>host</b><article wire:key=\"lw-1111709788-0\"><!--[if BLOCK]><![endif]--><b>component</b><!--[if ENDBLOCK]><![endif]--></article>\n</main>\n",
+            "host": "<main><b>host</b><article wire:key=\"lw-0-0\"><!--[if BLOCK]><![endif]--><b>component</b><!--[if ENDBLOCK]><![endif]--></article>\n</main>\n",
             "layout": "<main><b>layout</b><article><!--[if BLOCK]><![endif]--><b>component</b><!--[if ENDBLOCK]><![endif]--></article></main>\n"
         },
         "placeholder": "pending 1234"

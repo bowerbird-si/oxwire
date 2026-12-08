@@ -288,4 +288,8 @@ foreach ([
     $result['wireModifiers'][] = [$modifiers, $needles, array_map($wire->hasModifier(...), $needles)];
 }
 
-echo json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR), "\n";
+// Livewire derives generated keys from crc32 of the view's absolute path, so
+// they differ between checkouts. Oxwire's comparison ignores them; pin them
+// here so the recording is identical on every machine.
+$json = json_encode($result, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR);
+echo preg_replace('/wire:key=\\\\"lw-\\d+-/', 'wire:key=\\\\"lw-0-', $json), "\n";
