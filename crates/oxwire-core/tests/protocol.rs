@@ -421,7 +421,10 @@ fn root_splicing_preserves_original_markup_and_php_escaping() {
         "<div></div>\u{00a0}",
     ] {
         assert!(
-            matches!(splice_root(invalid, &[("wire:id", "x")]), Err(Error::RootElement)),
+            matches!(
+                splice_root(invalid, &[("wire:id", "x")]),
+                Err(Error::RootElement | Error::RootMarkup { .. })
+            ),
             "{invalid}"
         );
     }
@@ -570,4 +573,22 @@ fn rejects_bad_payload_roots_before_reading_children() {
     }
     let valid = br#"{"components":[{"snapshot":"s","updates":[],"calls":[{"method":"x","params":[],"metadata":[]}]}]}"#;
     assert!(UpdateRequest::parse(valid, &limits).is_ok());
+}
+
+#[test]
+fn root_injection_matches_livewire_on_browser_tolerated_attributes() {
+    let cases: Vec<serde_json::Value> =
+        serde_json::from_str(include_str!("../../../conformance/native/root-attributes.json")).unwrap();
+    for case in cases {
+        let input = case["input"].as_str().unwrap();
+        let actual = splice_root(input, &[("wire:id", "example")]).unwrap();
+        assert_eq!(actual, case["output"].as_str().unwrap(), "{input}");
+    }
+    let error = splice_root(
+        "<section><div class='></div></section>",
+        &[("wire:id", "example")],
+    )
+    .unwrap_err();
+    assert!(matches!(error, Error::RootMarkup { ref tag, offset: 9 } if tag == "div"));
+    assert_eq!(error.status(), 500);
 }

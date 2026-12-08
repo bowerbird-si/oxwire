@@ -188,6 +188,10 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ### Fixed
 
+- Inject root attributes when a descendant has a browser-tolerated empty
+  attribute such as `class=`, as in Livewire. Root markup errors log the tag
+  and byte offset when available.
+
 - Match Laravel's bail and implicit-stop order when a literal dotted field
   and a nested field share an error key, even if a deferred rule's message
   name differs from its native kind.

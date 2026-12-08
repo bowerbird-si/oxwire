@@ -77,6 +77,13 @@ pub enum Error {
     UnsafeInteger(String),
     /// Rendered HTML does not have exactly one root element.
     RootElement,
+    /// Invalid root structure at a tag or other markup boundary.
+    RootMarkup {
+        /// Tag name, or a marker for text, comment or declaration.
+        tag: String,
+        /// Byte offset of the markup boundary.
+        offset: usize,
+    },
     /// An inserted attribute name is invalid or already present.
     Attribute,
 }
@@ -99,7 +106,11 @@ impl Error {
             }
             Self::Path(PathError::Date) => 422,
             Self::Checksum | Self::Snapshot | Self::Child | Self::Path(_) => 419,
-            Self::Dehydrate | Self::UnsafeInteger(_) | Self::RootElement | Self::Attribute => 500,
+            Self::Dehydrate
+            | Self::UnsafeInteger(_)
+            | Self::RootElement
+            | Self::RootMarkup { .. }
+            | Self::Attribute => 500,
         }
     }
 }
@@ -129,6 +140,9 @@ impl fmt::Display for Error {
                 write!(f, "integer is outside the safe JavaScript range at {path}")
             }
             Self::RootElement => f.write_str("rendered component must have exactly one root element"),
+            Self::RootMarkup { tag, offset } => {
+                write!(f, "invalid component root markup at {tag:?} (byte {offset})")
+            }
             Self::Attribute => f.write_str("invalid or duplicate root attribute"),
         }
     }

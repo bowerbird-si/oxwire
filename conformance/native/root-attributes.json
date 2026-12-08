@@ -1,0 +1,14 @@
+[
+    {
+        "input": "<section><div class=></div></section>",
+        "output": "<section wire:id=\"example\"><div class=></div></section>"
+    },
+    {
+        "input": "<section><div class= ></div></section>",
+        "output": "<section wire:id=\"example\"><div class= ></div></section>"
+    },
+    {
+        "input": "<section class=><div data-label=a=b></div></section>",
+        "output": "<section wire:id=\"example\" class=><div data-label=a=b></div></section>"
+    }
+]

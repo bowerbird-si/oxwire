@@ -340,3 +340,14 @@ captured assets, a preload and normalized client tags, including
 matches inside comments. The Rust test checks that placement and the
 one existing Oxwire exception: head assets still reach an explicit
 `</head>` when the HTML end tag is omitted.
+
+## Root attribute injection
+
+Regenerate the Livewire 4.4.11 root splicing cases after installing the PHP dependencies.
+
+```sh
+php8.4 conformance/php/root-attributes-oracle.php > conformance/native/root-attributes.json
+```
+
+The `oxwire-core` protocol test compares the exact injected HTML. It separately checks
+that Oxwire still rejects missing or multiple roots and collisions with injected attributes.

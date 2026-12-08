@@ -1229,6 +1229,12 @@ pub fn action_value(value: impl Serialize) -> Result<Value> {
 
 /// Map a protocol error to a framework error without exposing state.
 pub fn protocol(error: Error) -> laravel::Error {
+    if matches!(
+        error,
+        Error::RootElement | Error::RootMarkup { .. } | Error::Attribute
+    ) {
+        tracing::error!(%error, "Oxwire could not inject component root attributes");
+    }
     laravel::abort(error.status())
 }
 

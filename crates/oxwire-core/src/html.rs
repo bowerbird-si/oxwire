@@ -116,12 +116,12 @@ pub fn root_tag(html: &str) -> Result<&str, Error> {
 }
 
 fn root_position(html: &str, inserted_names: &BTreeSet<String>) -> Result<usize, Error> {
-    let mut stack: Vec<(&str, bool)> = Vec::new();
+    let mut stack: Vec<(&str, bool, usize)> = Vec::new();
     let mut root = None;
     let mut i = 0;
     while i < html.len() {
         let start = &html[i..];
-        if let Some((tag, false)) = stack.last()
+        if let Some((tag, false, open_at)) = stack.last()
             && matches_ascii(
                 tag,
                 &[
@@ -129,12 +129,12 @@ fn root_position(html: &str, inserted_names: &BTreeSet<String>) -> Result<usize,
                 ],
             )
         {
-            i += raw_end(start, tag).ok_or(Error::RootElement)?;
+            i += raw_end(start, tag).ok_or_else(|| root_at(tag, *open_at))?;
         } else if start.starts_with("<!--") {
-            i += start.find("-->").ok_or(Error::RootElement)? + 3;
+            i += start.find("-->").ok_or_else(|| root_at("!--", i))? + 3;
             continue;
-        } else if stack.last().is_some_and(|(_, foreign)| *foreign) && start.starts_with("<![CDATA[") {
-            i += start.find("]]>").ok_or(Error::RootElement)? + 3;
+        } else if stack.last().is_some_and(|(_, foreign, _)| *foreign) && start.starts_with("<![CDATA[") {
+            i += start.find("]]>").ok_or_else(|| root_at("![CDATA[", i))? + 3;
             continue;
         } else if start
             .get(..9)
@@ -143,14 +143,14 @@ fn root_position(html: &str, inserted_names: &BTreeSet<String>) -> Result<usize,
             && stack.is_empty()
             && root.is_none()
         {
-            i += start.find('>').ok_or(Error::RootElement)? + 1;
+            i += start.find('>').ok_or_else(|| root_at("!doctype", i))? + 1;
             continue;
         } else if !looks_like_tag(start) {
             let count = start[usize::from(start.starts_with('<'))..]
                 .find('<')
                 .map_or(start.len(), |next| next + usize::from(start.starts_with('<')));
             if stack.is_empty() && !start.as_bytes()[..count].iter().all(|b| whitespace(*b)) {
-                return Err(Error::RootElement);
+                return Err(root_at("(text)", i));
             }
             i += count;
             continue;
@@ -165,7 +165,7 @@ fn root_position(html: &str, inserted_names: &BTreeSet<String>) -> Result<usize,
                 .count();
         let tag = &start[offset..name_end];
         if tag.is_empty() {
-            return Err(Error::RootElement);
+            return Err(root_at(tag, i));
         }
         let attrs = &start[name_end..];
         if closing {
@@ -173,19 +173,23 @@ fn root_position(html: &str, inserted_names: &BTreeSet<String>) -> Result<usize,
             if !tail.starts_with('>')
                 || !stack
                     .pop()
-                    .is_some_and(|(open, _)| open.eq_ignore_ascii_case(tag))
+                    .is_some_and(|(open, _, _)| open.eq_ignore_ascii_case(tag))
             {
-                return Err(Error::RootElement);
+                return Err(root_at(tag, i));
             }
             i += name_end + attrs.len() - tail.len() + 1;
         } else {
             let is_root = stack.is_empty();
             if is_root && root.replace(i + name_end).is_some() {
-                return Err(Error::RootElement);
+                return Err(root_at(tag, i));
             }
-            let (len, self_closing) = scan_attrs(attrs, is_root.then_some(inserted_names))?;
+            let (len, self_closing) =
+                scan_attrs(attrs, is_root.then_some(inserted_names)).map_err(|error| match error {
+                    Error::RootElement => root_at(tag, i),
+                    other => other,
+                })?;
             let foreign = matches_ascii(tag, &["svg", "math"])
-                || stack.last().is_some_and(|(parent, foreign)| {
+                || stack.last().is_some_and(|(parent, foreign, _)| {
                     *foreign && !parent.eq_ignore_ascii_case("foreignObject")
                 });
             let void = !foreign
@@ -197,15 +201,22 @@ fn root_position(html: &str, inserted_names: &BTreeSet<String>) -> Result<usize,
                     ],
                 );
             if !void && !(self_closing && foreign) {
-                stack.push((tag, foreign));
+                stack.push((tag, foreign, i));
             }
             i += name_end + len;
         }
     }
-    if !stack.is_empty() {
-        return Err(Error::RootElement);
+    if let Some((tag, _, offset)) = stack.last() {
+        return Err(root_at(tag, *offset));
     }
     root.ok_or(Error::RootElement)
+}
+
+fn root_at(tag: &str, offset: usize) -> Error {
+    Error::RootMarkup {
+        tag: tag.chars().take(80).collect(),
+        offset,
+    }
 }
 
 fn whitespace(b: u8) -> bool {
@@ -272,13 +283,19 @@ fn scan_attrs(attrs: &str, inserted: Option<&BTreeSet<String>>) -> Result<(usize
         bytes = skip_ws(&bytes[len..]);
         if let Some(tail) = bytes.strip_prefix(b"=") {
             bytes = skip_ws(tail);
+            // The HTML tokenizer treats a closing angle bracket here as an empty value.
+            if bytes.starts_with(b">") {
+                continue;
+            }
             if let [quote @ (b'"' | b'\''), value @ ..] = bytes {
                 let end = value.iter().position(|b| b == quote).ok_or(Error::RootElement)?;
                 bytes = &value[end + 1..];
             } else {
                 let len = bytes
                     .iter()
-                    .take_while(|b| !whitespace(**b) && !b"><='\"\0".contains(b))
+                    .take_while(|b| {
+                        !whitespace(**b) && **b != b'>' && (inserted.is_none() || !b"<='\"\0".contains(b))
+                    })
                     .count();
                 if len == 0 {
                     return Err(Error::RootElement);
