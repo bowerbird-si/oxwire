@@ -58,9 +58,11 @@ let provider = oxwire::OxwireServiceProvider::default().tag_namespace("widgets")
 
 The alias works like `oxwire:`, including `<widgets:dynamic-component>`,
 `<widgets:slot>`, and validation of props supplied by attribute spreads.
-Keep the alias registered on the Oxwire provider. Registering it only
-through `BladeEngine::tag_namespace` makes Blade recognize the tag, but
-Oxwire rejects the mount and logs a missing attribute provenance error.
+If you configure Blade directly, you can instead use
+`BladeEngine::tag_namespace("widgets", "oxwire")`. Both registration paths
+allow bound bags (`:attributes="attributes"`) and echo spreads
+(`{{ attributes }}`). Spread keys must name declared mount props, even when
+the tag also names the same attribute explicitly.
 
 ### Read a wire directive from the bag
 

@@ -90,8 +90,8 @@ impl OxwireServiceProvider {
     /// Register an additional Blade tag namespace for Oxwire mounts.
     ///
     /// The namespace uses the same slot syntax and attribute validation as
-    /// `oxwire:`. Register it here instead of on `BladeEngine` so Oxwire can
-    /// identify forwarded attributes before Blade merges them.
+    /// `oxwire:`. You can also register the alias on `BladeEngine` with
+    /// `tag_namespace("widgets", "oxwire")`.
     ///
     /// ```
     /// # fn main() -> oxblade::error::Result<()> {

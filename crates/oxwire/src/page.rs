@@ -28,7 +28,9 @@ use oxblade::{
 use oxblade::{
     attributes::{AttributeBag, AttributeValue},
     error::{Error as BladeError, ErrorKind},
-    extend::{DirectiveArgs, DirectiveContext, PrefixComponentOptions, PrefixComponentRender},
+    extend::{
+        DirectiveArgs, DirectiveContext, PrecompilerContext, PrefixComponentOptions, PrefixComponentRender,
+    },
     lexer::{DirectiveTable, TagNamespace},
     value::Value as BladeValue,
 };
@@ -710,7 +712,6 @@ impl PageFacts {
 }
 
 pub(crate) struct Budget {
-    nonce: String,
     effects: EffectsBuffer,
     force_assets: AtomicBool,
     modules: std::sync::Mutex<BTreeMap<String, u32>>,
@@ -733,7 +734,6 @@ impl Budget {
     pub(crate) fn new(config: &OxwireConfig) -> Self {
         let poison = crate::runtime::RequestPoison::current();
         Self {
-            nonce: random_id(32),
             validation: std::sync::Arc::new(std::sync::Mutex::new(
                 crate::validation::ValidationBudget::for_request(
                     config.max_validation_paths,
@@ -1126,15 +1126,17 @@ fn render_tag(
 // Oxblade merges named and forwarded attributes before calling us. Track
 // the forwarded names so they can be validated as mount props after the merge.
 pub(crate) const OXWIRE_PREFIX: &str = "oxwire";
-const MOUNT_ATTRIBUTE_PROOF: &str = "oxwire-static-attributes";
 const FORWARDED_ATTRIBUTE_PREFIX: &str = "oxwire-forwarded-attributes-";
+// The component attribute grammar stops at `(`. Only a precompiled spread
+// can add one of these names to a mount. They never reach the child view.
+const SPREAD_NAMES_PREFIX: &str = "oxwire-forwarded-attributes-(";
 
 fn is_oxwire_tag(name: &str) -> bool {
     name.strip_prefix(OXWIRE_PREFIX)
         .is_some_and(|suffix| suffix.starts_with('-'))
 }
 
-fn mark_template_attributes(source: &str, table: &DirectiveTable) -> String {
+fn mark_template_attributes(source: &str, context: PrecompilerContext<'_>) -> String {
     use oxblade::{
         ast::{ComponentAttrKind, NodeKind},
         lexer::{Mode, TokenKind},
@@ -1142,7 +1144,13 @@ fn mark_template_attributes(source: &str, table: &DirectiveTable) -> String {
     };
 
     let file = FileId(0);
-    let lexed = oxblade::lexer::lex(file, source, table, Mode::Template);
+    let mut table = DirectiveTable::new();
+    for (namespace, prefix) in context.tag_namespaces() {
+        if let Ok(registration) = TagNamespace::new(namespace, prefix) {
+            table.register_tag_namespace(registration);
+        }
+    }
+    let lexed = oxblade::lexer::lex(file, source, &table, Mode::Template);
     let mut marked = source.to_owned();
     for mut token in lexed.tokens.into_iter().rev() {
         let TokenKind::Tag(tag) = &mut token.kind else {
@@ -1156,7 +1164,6 @@ fn mark_template_attributes(source: &str, table: &DirectiveTable) -> String {
         if tag.closing || !is_oxwire_tag(&tag.name) {
             continue;
         }
-        let offset = tag.attributes.start as usize;
         // Parse just this opener with the same attribute grammar as Oxblade.
         tag.self_closing = true;
         let parsed = oxblade::parser::parse_tokens(file, source, &[token], Vec::new());
@@ -1182,109 +1189,43 @@ fn mark_template_attributes(source: &str, table: &DirectiveTable) -> String {
             .collect::<Option<Vec<_>>>();
         let Some(spreads) = spreads else { continue };
         for (index, (attr, expr)) in spreads.iter().enumerate() {
-            let wrapped = format!("{{{{ oxwireForwardedAttributes(({expr}), {index}) }}}}");
+            // Evaluate the source bag once. Record its keys before forwarding,
+            // using native bag methods so no template helper can mint or omit
+            // this metadata. Keep the original values and Blade's merge order.
+            let wrapped = format!(
+                "{{{{ ({expr}).when(true, |bag| bag.offset_set('{SPREAD_NAMES_PREFIX}{index}', bag.all().keys())) }}}}"
+            );
             marked.replace_range(attr.span.start as usize..attr.span.end as usize, &wrapped);
         }
-        // A zero count proves that the precompiler saw an opener with no
-        // spreads. A missing proof is not equivalent to a zero count.
-        let count = spreads.len();
-        marked.insert_str(
-            offset,
-            &format!(r#" :{MOUNT_ATTRIBUTE_PROOF}="oxwireMountAttributeProof({count})" "#),
-        );
     }
     marked
 }
 
-fn forwarded_attributes<'a>(args: &[BladeValue<'a>]) -> oxblade::error::Result<BladeValue<'a>> {
-    use oxblade::{
-        encode::{ArrayKey, JsonKind},
-        value::Arg,
-    };
-
-    let [BladeValue::Object(bag), BladeValue::Int(index)] = args else {
-        return Err(blade_error("Oxwire spread requires an attribute bag"));
-    };
-    let JsonKind::Array(entries) = bag.json_kind() else {
-        return Err(blade_error("Oxwire spread requires an attribute bag"));
-    };
-    let mut names = Vec::new();
-    for (name, _) in entries {
-        let ArrayKey::String(name) = name else {
+fn mount_tag_attributes(
+    attributes: &AttributeBag,
+    template_attributes: bool,
+) -> oxblade::error::Result<(Props, BTreeSet<String>)> {
+    let mut props = Props::new();
+    let mut forwarded = BTreeSet::new();
+    for (name, value) in attributes.all() {
+        if !template_attributes || !name.starts_with(SPREAD_NAMES_PREFIX) {
+            props.insert(name.clone(), attribute(value));
+            continue;
+        }
+        let AttributeValue::Array(names) = value else {
             return Err(inline::reject_attribute_name());
         };
-        let name = std::str::from_utf8(name)
-            .ok()
-            .filter(|name| valid_mount_prop_name(name))
-            .ok_or_else(inline::reject_attribute_name)?;
-        names.push(name);
-    }
-    let proof = FRAME
-        .try_with(|frame| format!("{}:{}", frame.borrow().budget.nonce, names.join(",")))
-        .map_err(|_| blade_error("Oxwire tags require its web middleware"))?;
-    bag.method(
-        "offset_set",
-        vec![
-            Arg::Value(BladeValue::string(format!("{FORWARDED_ATTRIBUTE_PREFIX}{index}"))),
-            Arg::Value(BladeValue::string(proof)),
-        ],
-    )
-    .ok_or_else(|| blade_error("Oxwire spread requires an attribute bag"))?
-}
-
-fn mount_attribute_proof<'a>(args: &[BladeValue<'a>]) -> oxblade::error::Result<BladeValue<'a>> {
-    let [BladeValue::Int(count)] = args else {
-        return Err(blade_error("invalid Oxwire mount attribute provenance"));
-    };
-    FRAME
-        .try_with(|frame| BladeValue::string(format!("{}:{count}", frame.borrow().budget.nonce)))
-        .map_err(|_| blade_error("Oxwire tags require its web middleware"))
-}
-
-fn take_forwarded_attribute_names(props: &mut Props) -> oxblade::error::Result<BTreeSet<String>> {
-    let proof = props.shift_remove(MOUNT_ATTRIBUTE_PROOF).ok_or_else(|| {
-        const MESSAGE: &str = "missing Oxwire mount attribute provenance. Register Oxwire tag namespaces through OxwireServiceProvider::tag_namespace";
-        tracing::error!("{MESSAGE}");
-        blade_error(MESSAGE)
-    })?;
-    FRAME
-        .try_with(|frame| {
-            let frame = frame.borrow();
-            let nonce = frame.budget.nonce.as_str();
-            let invalid = || blade_error("invalid Oxwire mount attribute provenance");
-            let count = proof
-                .as_str()
-                .and_then(|proof| proof.split_once(':'))
-                .filter(|(token, _)| *token == nonce)
-                .and_then(|(_, count)| count.parse::<usize>().ok())
-                .filter(|count| {
-                    *count
-                        == props
-                            .keys()
-                            .filter(|name| name.starts_with(FORWARDED_ATTRIBUTE_PREFIX))
-                            .count()
-                })
-                .ok_or_else(invalid)?;
-            let mut forwarded = BTreeSet::new();
-            for index in 0..count {
-                let proof = props.shift_remove(&format!("{FORWARDED_ATTRIBUTE_PREFIX}{index}"));
-                let names = proof
-                    .as_ref()
-                    .and_then(Value::as_str)
-                    .and_then(|proof| proof.split_once(':'))
-                    .filter(|(token, _)| *token == nonce)
-                    .map(|(_, names)| names)
-                    .ok_or_else(invalid)?;
-                forwarded.extend(
-                    names
-                        .split(',')
-                        .filter(|name| !name.is_empty())
-                        .map(str::to_owned),
-                );
+        for name in names.values() {
+            let AttributeValue::Text(name) = name else {
+                return Err(inline::reject_attribute_name());
+            };
+            if !valid_mount_prop_name(name) {
+                return Err(inline::reject_attribute_name());
             }
-            Ok(forwarded)
-        })
-        .map_err(|_| blade_error("Oxwire tags require its web middleware"))?
+            forwarded.insert(name.clone());
+        }
+    }
+    Ok((props, forwarded))
 }
 
 fn blade_value(value: &BladeValue<'_>) -> oxblade::error::Result<Value> {
@@ -1435,16 +1376,13 @@ pub(crate) fn extensions(
                 .map_or_else(|| format!("{view_path}.{}", entry.name), str::to_owned),
         );
     }
-    let mut tags = DirectiveTable::new();
-    // Install each namespace in both the precompiler lexer and Blade's renderer.
     let default_namespace = TagNamespace::new(OXWIRE_PREFIX, OXWIRE_PREFIX)?;
     for registration in std::iter::once(default_namespace).chain(tag_namespaces.iter().cloned()) {
-        tags.register_tag_namespace(registration.clone());
         builder = builder.with_tag_namespace(registration);
     }
     let style_options = config.section::<OxwireConfig>().clone();
     let markers = style_options.inject_morph_markers;
-    builder = builder.precompiler(move |source| mark_template_attributes(source, &tags));
+    builder = builder.precompiler_with_context(mark_template_attributes);
     let pagination_theme = style_options.pagination_theme;
     let script_options = style_options.clone();
     let script_config_options = style_options.clone();
@@ -1555,8 +1493,6 @@ pub(crate) fn extensions(
                 Ok(BladeValue::string(cursor.to_owned()))
             }),
         )
-        .helper("oxwireMountAttributeProof", Arc::new(mount_attribute_proof))
-        .helper("oxwireForwardedAttributes", Arc::new(forwarded_attributes))
         .component_prefix_with_options(
             OXWIRE_PREFIX,
             PrefixComponentOptions::new()
@@ -1564,24 +1500,19 @@ pub(crate) fn extensions(
                 .preserve_closing_newline(markers),
             move |_, name, context, output| {
                 let opener = context.opener();
-                if opener.is_some_and(|tag| tag.is_dynamic() && tag.name() == "dynamic-component") {
+                if opener.is_some_and(|tag| tag.is_dynamic()) {
                     return Err(blade_error("Blade <x-dynamic-component> cannot mount Oxwire components. Use <oxwire:dynamic-component> instead."));
                 }
                 // Rust invocations have no template opener. Treat their props
                 // like the @oxwire directive, without HTML attributes or a body.
-                let template_attributes = opener.is_some_and(|tag| is_oxwire_tag(tag.name()));
+                let template_attributes = opener.is_some_and(|tag| {
+                    is_oxwire_tag(tag.name())
+                        && (tag.namespace().is_some()
+                            || tag.source_name().starts_with("x-")
+                            || tag.source_name().starts_with("x:"))
+                });
                 let paired = opener.is_some_and(|tag| !tag.self_closing());
-                let mut props: Props = context
-                    .attributes()
-                    .all()
-                    .iter()
-                    .map(|(name, value)| (name.clone(), attribute(value)))
-                    .collect();
-                let forwarded = if template_attributes {
-                    take_forwarded_attribute_names(&mut props)?
-                } else {
-                    BTreeSet::new()
-                };
+                let (props, forwarded) = mount_tag_attributes(context.attributes(), template_attributes)?;
                 if name == "layout-slot" {
                     let name = props
                         .get("name")
@@ -2882,7 +2813,7 @@ fn valid_mount_prop_name(name: &str) -> bool {
         && name
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
-        && !["key", "lazy", "defer", MOUNT_ATTRIBUTE_PROOF]
+        && !["key", "lazy", "defer", "oxwire-static-attributes"]
             .iter()
             .any(|reserved| name.eq_ignore_ascii_case(reserved))
         && !name.to_ascii_lowercase().starts_with(FORWARDED_ATTRIBUTE_PREFIX)

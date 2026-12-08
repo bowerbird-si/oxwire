@@ -2215,7 +2215,15 @@ fn registered_tag_namespaces_validate_forwarded_mount_props() -> TestResult {
         let router = router(None, false, false).await?;
         let initial = page(&router, "/attribute-parent", None).await?;
 
-        for mode in ["spread", "dynamic-spread", "custom-bound", "custom-echo"] {
+        for mode in [
+            "spread",
+            "dynamic-spread",
+            "custom-bound",
+            "custom-echo",
+            "blade-only-bound",
+            "blade-only-echo",
+            "legacy-x-echo",
+        ] {
             let mount = |options| component(&initial, json!({"mode":mode,"options":options}), json!([]));
             let result = update(&router, &initial, vec![mount(json!({"label":"declared"}))]).await?;
             let html = result["components"][0]["effects"]["html"]
@@ -2240,15 +2248,28 @@ fn registered_tag_namespaces_validate_forwarded_mount_props() -> TestResult {
             assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY, "{mode}");
         }
 
-        // Registering through Blade alone recognizes the tag but cannot give
-        // Oxwire the spread provenance it needs to render the mount.
-        let input = component(
-            &initial,
-            json!({"mode":"blade-only","options":{"label":"declared"}}),
-            json!([]),
-        );
-        let response = send(&router, &initial, &initial.token, vec![input]).await?;
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        Ok(())
+    })
+}
+
+#[test]
+fn template_code_cannot_supply_its_own_mount_attribute_provenance() -> TestResult {
+    oxwire::test::run(async {
+        let router = router(None, false, false).await?;
+        let initial = page(&router, "/attribute-parent", None).await?;
+        for (mode, expected) in [
+            ("forge-old-proof", StatusCode::INTERNAL_SERVER_ERROR),
+            ("forge-old-forwarder", StatusCode::INTERNAL_SERVER_ERROR),
+            ("forge-spread-keys", StatusCode::UNPROCESSABLE_ENTITY),
+        ] {
+            let input = component(
+                &initial,
+                json!({"mode":mode,"options":{"label":"declared","title":"forwarded"}}),
+                json!([]),
+            );
+            let response = send(&router, &initial, &initial.token, vec![input]).await?;
+            assert_eq!(response.status(), expected, "{mode}");
+        }
         Ok(())
     })
 }

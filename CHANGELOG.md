@@ -12,6 +12,12 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   also depends on Blade directly, update those dependencies to `"0.5"` so it uses
   the same Blade engine as Oxwire.
 
+### Fixed
+
+- Apply the same mount-prop checks to bound bags and echo spreads on aliases
+  registered directly with `BladeEngine::tag_namespace` as on `oxwire:` tags.
+  Templates can no longer supply their own mount attribute provenance (#85).
+
 ## [0.1.0] - 2026-12-08
 
 - **Breaking:** Build `OxwireConfig`, `UploadConfig`, `MakeCommand` and
