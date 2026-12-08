@@ -226,8 +226,18 @@ fn zoned_string(value: &ZonedDateTime) -> String {
     value.to_string()
 }
 
+/// PHP's `DATE_ATOM`. Its offset is whole minutes: seconds are dropped and the wall time is kept, so an offset of
+/// `-00:00:30` prints as `-00:00`. Livewire sends this string to the browser, so the snapshot must match it.
 fn atom(value: &ZonedDateTime) -> String {
-    value.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string()
+    let seconds = value.offset().seconds();
+    let minutes = seconds.unsigned_abs() / 60;
+    format!(
+        "{}{}{:02}:{:02}",
+        value.datetime().strftime("%Y-%m-%dT%H:%M:%S"),
+        if seconds < 0 { '-' } else { '+' },
+        minutes / 60,
+        minutes % 60,
+    )
 }
 
 fn absolute(value: &str) -> Option<ZonedDateTime> {
@@ -320,7 +330,9 @@ pub(crate) fn edit_date(value: &str) -> Result<String, PathError> {
 }
 
 pub(crate) fn is_atom(value: &str) -> bool {
-    absolute(value).is_some_and(|date| atom(&date) == value)
+    // PHP writes a negative offset under a minute as `-00:00`, which reads back as UTC.
+    let canonical = value.strip_suffix("-00:00").map(|head| format!("{head}+00:00"));
+    absolute(value).is_some_and(|date| atom(&date) == canonical.as_deref().unwrap_or(value))
 }
 
 /// A civil time field for time-only inputs. Unlike Date, this has no day or
@@ -391,26 +403,34 @@ impl Wire for WireTime {
 mod tests {
     use super::*;
 
-    // Found by the `date_input` fuzz target: Lord Howe's local mean time is +10:36:20, which `atom` prints with
-    // seconds. The result has to parse again, or a snapshot holding such a date could not be hydrated.
+    // Found by the `date_input` fuzz target. Livewire 4.4.11 accepts offsets with seconds but sends only minutes
+    // (PHP's `DATE_ATOM` drops the seconds and keeps the wall time), so the snapshot string has to match that,
+    // while serde and wire edits keep the exact offset.
     #[test]
-    fn offsets_with_seconds_round_trip() {
+    fn offsets_with_seconds_follow_php_on_the_wire_and_stay_exact_inside() {
         let zone = TimeZone::get("Australia/Lord_Howe").unwrap();
         let date = Date::parse("1011-02-05T01:45", &zone).unwrap();
-        let atom = date.atom();
-        assert_eq!(atom, "1011-02-05T01:45:00+10:36:20");
-        assert!(is_atom(&atom));
-        let again = Date::parse(&atom, &TimeZone::UTC).unwrap();
-        assert_eq!(again.atom(), atom);
-        assert_eq!(again.zoned().timestamp(), date.zoned().timestamp());
+        assert_eq!(date.atom(), "1011-02-05T01:45:00+10:36");
         let fixed = Date::parse("2026-07-12T10:20:30.5+02:03:59", &TimeZone::UTC).unwrap();
+        assert_eq!(fixed.atom(), "2026-07-12T10:20:30+02:03");
+        let negative = Date::parse("2026-07-12T10:20:30-00:00:30", &TimeZone::UTC).unwrap();
+        assert_eq!(negative.atom(), "2026-07-12T10:20:30-00:00");
+        assert!(is_atom("2026-07-12T10:20:30-00:00"));
+        assert!(is_atom("2026-07-12T10:20:30+02:03"));
+        assert!(!is_atom("2026-07-12T10:20:30+02:03:59"));
+        // The wire spelling hydrates as PHP does: to the minute, so the instant moves.
+        let wire = Date::parse(&fixed.atom(), &TimeZone::UTC).unwrap();
+        assert_eq!(wire.atom(), fixed.atom());
+        assert_eq!(wire.zoned().offset().seconds(), 2 * 3600 + 3 * 60);
+        // Serde and wire edits keep the exact offset.
         let json = serde_json::to_value(&fixed).unwrap();
         assert_eq!(json, "2026-07-12T10:20:30.5+02:03:59");
         let back: Date = serde_json::from_value(json).unwrap();
         assert_eq!(back.zoned().timestamp(), fixed.zoned().timestamp());
-        // The typed wire edit writes the same string, so the second survives that path too.
-        let edited = edit_date("2026-07-12T10:20:30+02:03:59").unwrap();
-        assert_eq!(edited, "2026-07-12T10:20:30+02:03:59");
+        assert_eq!(
+            edit_date("2026-07-12T10:20:30+02:03:59").unwrap(),
+            "2026-07-12T10:20:30+02:03:59"
+        );
         assert!(Date::parse("1011-02-05T01:45:00+10:36:60", &TimeZone::UTC).is_err());
         assert!(Date::parse("1011-02-05T01:45:00+10:36:2", &TimeZone::UTC).is_err());
     }

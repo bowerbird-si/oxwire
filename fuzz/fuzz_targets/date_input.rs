@@ -5,8 +5,9 @@
 //!
 //! Checks:
 //! - no input panics, in any zone;
-//! - an accepted date formats to an ATOM string that parses back to the same second and offset in every zone,
-//!   and survives serde;
+//! - an accepted date formats to PHP's ATOM string, which keeps the wall time and the offset to the minute, and
+//!   parses back to that same string in every zone;
+//! - serde keeps the exact instant, offsets with seconds included;
 //! - a wire edit with the same text and zone agrees with `Date::parse`, and refuses what it refuses;
 //! - an accepted time is `HH:MM[:SS]`, and formats to `HH:MM:SS` that parses back to the same time.
 
@@ -44,8 +45,14 @@ fuzz_target!(|data: &[u8]| {
         for other in [&zone, &TimeZone::UTC] {
             let again = Date::<IlluminateDate>::parse_with_kind(&atom, other)
                 .unwrap_or_else(|error| panic!("{text:?} formats to {atom:?}, which is refused: {error:?}"));
-            assert_eq!(again.atom(), atom, "{text:?} does not format stably");
-            assert_eq!(again.zoned().offset(), date.zoned().offset());
+            // `-00:00` (a negative offset under a minute) reads back as UTC.
+            let stable = atom
+                .strip_suffix("-00:00")
+                .map_or(atom.clone(), |head| format!("{head}+00:00"));
+            assert_eq!(again.atom(), stable, "{text:?} does not format stably");
+            // PHP's ATOM keeps the wall time and drops the offset's seconds, so the instant may move.
+            let offset = date.zoned().offset().seconds();
+            assert_eq!(again.zoned().offset().seconds(), offset / 60 * 60, "{text:?}");
         }
         let json = serde_json::to_value(date).unwrap();
         let back: Date<IlluminateDate> = serde_json::from_value(json).unwrap();
@@ -61,6 +68,7 @@ fuzz_target!(|data: &[u8]| {
             let mut state = current.clone();
             apply(&mut state);
             assert_eq!(state.atom(), date.atom(), "edit and parse disagree for {text:?}");
+            assert_eq!(state.zoned().timestamp(), date.zoned().timestamp());
         }
         (Err(_), Err(_)) => {}
         (parsed, edit) => panic!(

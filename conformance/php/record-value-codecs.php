@@ -124,7 +124,7 @@ foreach (['', null, '  +2e1 ', '2.5', 2.5, true, 'oops', '1e100', '9223372036854
 }
 
 $dates = [];
-foreach (['2026-03-29T02:30', '2026-10-25T02:30', '2026-07-12', '2026-07-12T20:01:02Z', '2026-02-31', 'not a date'] as $value) {
+foreach (['2026-03-29T02:30', '2026-10-25T02:30', '2026-07-12', '2026-07-12T20:01:02Z', '2026-02-31', '1011-02-05T01:45', '2026-07-12T10:20:30.5+02:03:59', '2026-07-12T10:20:30-00:00:30', 'not a date'] as $value) {
     $entry = ['value' => $value];
     try {
         $entry['result'] = $encode(CarbonSynth::hydrateFromType(DateTime::class, $value), 'native');
