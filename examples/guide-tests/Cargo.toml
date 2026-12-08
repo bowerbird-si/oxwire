@@ -10,11 +10,15 @@ publish = false
 path = "lib.rs"
 
 [dev-dependencies]
+axum = "0.8"
 laravel = { package = "laravel-rust", version = "0.2", default-features = false, features = ["database-sqlite"] }
+laravel-http = { package = "laravel-rust-http", version = "0.2", default-features = false }
 oxblade-laravel = "0.3.5"
 oxwire = { version = "0.1", path = "../../crates/oxwire", features = ["testing"] }
 serde.workspace = true
 serde_json.workspace = true
+tokio = { version = "1.49", features = ["rt"] }
+tower = { version = "0.5", features = ["util"] }
 
 [lints]
 workspace = true

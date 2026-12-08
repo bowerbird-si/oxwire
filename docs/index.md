@@ -17,6 +17,7 @@ Oxwire is not affiliated with Livewire. Community package, not affiliated with L
 - [Nesting, slots and lazy loading](nesting.md)
 - [Islands](islands.md)
 - [Pages and layouts](pages.md)
+- [Embedding oxwire in an existing app](embedding.md)
 - [Uploads](uploads.md)
 - [Pagination](pagination.md)
 - [Navigation](navigation.md)

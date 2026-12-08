@@ -5,6 +5,8 @@
 
 #[doc = include_str!("../../docs/configuration.md")]
 mod configuration {}
+#[doc = include_str!("../../docs/embedding.md")]
+mod embedding {}
 #[doc = include_str!("../../docs/getting-started.md")]
 mod getting_started {}
 #[doc = include_str!("../../docs/islands.md")]

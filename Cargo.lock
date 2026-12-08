@@ -3478,11 +3478,15 @@ dependencies = [
 name = "oxwire-guide-tests"
 version = "0.1.0"
 dependencies = [
+ "axum",
  "laravel-rust",
+ "laravel-rust-http",
  "oxblade-laravel",
  "oxwire",
  "serde",
  "serde_json",
+ "tokio",
+ "tower",
 ]
 
 [[package]]

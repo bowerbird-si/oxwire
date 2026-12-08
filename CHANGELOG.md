@@ -35,6 +35,9 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ### Added
 
+- Document embedding Oxwire in an existing app, including raw updates,
+  host-owned sessions and CSRF, mounted CSP assets, signing keys and runtime setup.
+
 - Opt in to cloning trusted request extensions from the actual update into
   original-route replay with `OxwireServiceProvider::replay_extension::<T>()`.
 

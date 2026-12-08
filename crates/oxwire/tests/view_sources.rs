@@ -423,3 +423,142 @@ fn module_bodies_and_mount_delivery_match_php_and_generation_reloads_sidecars() 
         Ok(())
     })
 }
+
+#[oxwire::component(name = "embedding-behavior", template = "<div>class template</div>")]
+#[derive(Serialize, Deserialize, Default)]
+struct EmbeddingBehavior {
+    status: String,
+}
+
+#[oxwire::actions]
+impl EmbeddingBehavior {
+    pub fn apply_filters(&mut self, status: String) {
+        self.status = status;
+    }
+}
+
+#[derive(Clone)]
+struct HostNonce(&'static str);
+
+struct ApplyHostNonce;
+
+impl laravel::http::Middleware for ApplyHostNonce {
+    async fn handle(
+        &self,
+        request: laravel::http::Request,
+        next: laravel::http::Next,
+    ) -> Result<laravel::http::Response> {
+        if let Some(nonce) = request.extension::<HostNonce>() {
+            laravel::view::use_csp_nonce(nonce.0);
+        }
+        Ok(next.run(request).await)
+    }
+}
+
+#[test]
+fn mounted_csp_routes_serve_a_raw_update_the_client_and_a_module() -> TestResult {
+    oxwire::test::run(async {
+        let tree = Tree::new()?;
+        tree.put("filters/filters.blade.html", "<main>Filter: {{ status }}</main>")?;
+        let module = "console.log('mounted module');\n";
+        tree.put("filters/filters.js", module)?;
+        let root = tree.0.clone();
+        let app = Application::configure()
+            .replace_env(Env::default())
+            .with_env("APP_URL", ORIGIN)
+            .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+            .with_providers(|providers| {
+                providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+                providers.add(OxwireServiceProvider::default());
+            })
+            .with_middleware(|global, _| {
+                global.prepend(ApplyHostNonce);
+            })
+            .with_views(|views, _| {
+                views.namespace("oxwire-test", laravel::embed!("tests/views"));
+            })
+            .with_config(move |config, _| {
+                let wire = config.section_mut::<OxwireConfig>();
+                wire.path = "/settings/wire".into();
+                wire.update_uri = Some("/settings/wire/actions".into());
+                wire.script_uri = Some("/settings/wire/client.js".into());
+                wire.csp = true;
+                wire.bind = oxwire::BindMode::Session;
+                wire.component_locations = vec![root];
+                wire.component_view_bindings
+                    .insert("filters".into(), "embedding-behavior".into());
+            })
+            .with_routing(|routes, _| {
+                routes.web(|routes| {
+                    routes.get(
+                        "/settings/filters",
+                        oxwire::page_named("filters")
+                            .layout("oxwire-test::wp4-view-layout")
+                            .handler(),
+                    );
+                });
+            })
+            .try_create()?;
+        let router = OxwireServiceProvider::router(app).await?;
+        let mut mount = Request::get(format!("{ORIGIN}/settings/filters")).body(Body::empty())?;
+        mount.extensions_mut().insert(HostNonce("outer-response-nonce"));
+        let response = router.clone().oneshot(mount).await?;
+        assert_eq!(response.status(), 200);
+        let cookies = response
+            .headers()
+            .get_all("set-cookie")
+            .iter()
+            .filter_map(|header| header.to_str().ok()?.split(';').next())
+            .collect::<Vec<_>>()
+            .join("; ");
+        let html = String::from_utf8(to_bytes(response.into_body(), 2_000_000).await?.to_vec())?;
+        assert_eq!(
+            attribute(&html, "data-update-uri")?,
+            format!("{ORIGIN}/settings/wire/actions")
+        );
+        assert_eq!(
+            attribute(&html, "data-module-url")?,
+            format!("{ORIGIN}/settings/wire")
+        );
+        assert!(html.contains("nonce=\"outer-response-nonce\""), "{html}");
+        let script = attribute(&html, "src")?;
+        let script = script.strip_prefix(ORIGIN).ok_or("wrong client origin")?;
+        assert!(script.starts_with("/settings/wire/client.js?id="), "{script}");
+        let (status, body) = get(&router, script).await?;
+        assert_eq!(status, 200);
+        assert_eq!(body, include_str!("../assets/livewire/livewire.csp.min.js"));
+        let (status, body) = get(&router, "/settings/wire/js/filters.js").await?;
+        assert_eq!(status, 200);
+        assert!(body.contains("export function run"), "{body}");
+        assert!(body.contains(module.trim()), "{body}");
+
+        let response = router
+            .oneshot(
+                Request::post(format!("{ORIGIN}/settings/wire/actions"))
+                    .header("Cookie", cookies)
+                    .header("Content-Type", "application/json")
+                    .header("X-Livewire", "1")
+                    .body(Body::from(
+                        json!({
+                            "_token": attribute(&html, "data-csrf")?,
+                            "components": [{
+                                "snapshot": attribute(&html, "wire:snapshot")?,
+                                "updates": {},
+                                "calls": [{"method": "apply_filters", "params": ["approved"], "metadata": {}}]
+                            }]
+                        })
+                        .to_string(),
+                    ))?,
+            )
+            .await?;
+        let status = response.status();
+        let body = to_bytes(response.into_body(), 2_000_000).await?;
+        assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+        let result: Value = serde_json::from_slice(&body)?;
+        let rendered = result["components"][0]["effects"]["html"]
+            .as_str()
+            .ok_or("no update HTML")?;
+        assert!(rendered.contains("Filter: approved"), "{rendered}");
+        Ok(())
+    })
+}
