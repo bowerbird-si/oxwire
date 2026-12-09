@@ -549,6 +549,39 @@ and `$`.
 handling: a flipped checksum byte, a locked path set, a hook called, a typed value refused, an oversized body and
 a corrupted lazy container. A case Livewire answers with 419 must also be 419.
 
+### Release run for 0.2.0, 9 December 2026
+
+All twelve targets ran again at `ebf52f1`, the 0.2.0 release candidate, for 15 minutes 42 seconds each: two 471-second
+runs (`-max_total_time=470`) on the persistent work corpus, one target at a time and in the foreground. The toolchain,
+`cargo-fuzz` version and flags are those of the 0.1.0 run (`nightly-2026-11-15`, `cargo-fuzz` 0.13.2,
+`cargo fuzz run -O`, AddressSanitizer, `-timeout=10`, `-rss_limit_mb=4096`). There were **no crashes, timeouts or
+out-of-memory stops**.
+
+Every target was re-run, including the ones the delta does not seem to reach. The delta since `v0.1.0` (`e81412d`)
+moves oxblade to 0.5 for every binary, bumps serde to 1.0.230, and changes wire shapes, the component spread
+provenance, validation and URL-factory gating in `oxwire-core` and `oxwire`. The fuzz binaries link all of it, so no
+target is left at its 0.1.0 row. The one `update_request` run that the 590-second limit cut short is not counted; it
+was repeated in full.
+
+| Target | Commit | Run time | Executions | Edges (`cov`) | Features (`ft`) | Work corpus | Result |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `snapshot` | `ebf52f1` | 15m 42s | 8.74M | 4,324 | 14,334 | 2,202 | clean |
+| `snapshot_roundtrip` | `ebf52f1` | 15m 42s | 0.26M | 10,748 | 24,446 | 1,581 | clean |
+| `update_path` | `ebf52f1` | 15m 42s | 0.57M | 5,025 | 16,584 | 1,978 | clean |
+| `update_request` | `ebf52f1` | 15m 42s | 0.07M | 46,560 | 97,048 | 1,571 | clean |
+| `date_input` | `ebf52f1` | 15m 42s | 27.82M | 2,744 | 4,430 | 348 | clean |
+| `root` | `ebf52f1` | 15m 42s | 9.01M | 1,113 | 5,880 | 1,714 | clean |
+| `arguments` | `ebf52f1` | 15m 42s | 1.94M | 2,308 | 8,543 | 1,049 | clean |
+| `upload` | `ebf52f1` | 15m 42s | 8.16M | 1,000 | 2,331 | 250 | clean |
+| `stream` | `ebf52f1` | 15m 42s | 0.58M | 1,827 | 9,761 | 925 | clean |
+| `lazy` | `ebf52f1` | 15m 42s | 0.51M | 2,289 | 12,331 | 957 | clean |
+| `module_name` | `ebf52f1` | 15m 42s | 21.74M | 302 | 1,221 | 140 | clean |
+| `island` | `ebf52f1` | 15m 42s | 1.96M | 1,485 | 3,532 | 297 | clean |
+
+Executions are the sum of the two runs and include each run's replay of the work corpus. The work corpus is the
+coverage-minimal set (`cargo fuzz cmin`) after the runs. The committed seed corpora are unchanged. The ASan memory
+growth described below showed again in `arguments`, `stream` and `lazy` (about 3.5 GB RSS), under the 4 GB limit.
+
 ## Reporting
 
 Report vulnerabilities privately, as [`SECURITY.md`](../SECURITY.md) says. An issue that also affects Livewire
