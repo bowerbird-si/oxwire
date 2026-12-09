@@ -64,26 +64,21 @@ allow bound bags (`:attributes="attributes"`) and echo spreads
 (`{{ attributes }}`). Spread keys must name declared mount props, even when
 the tag also names the same attribute explicitly.
 
-### Write nested mount tags directly
+### Mount from a custom Blade directive
 
-Oxwire currently rejects a custom Blade directive that expands to a nested
-component mount. It logs `missing Oxwire mount attribute provenance`, even if
-the generated tag has no spread. This does not affect the built-in
-`@oxwire` directive.
-
-For example, if you register `@mountAttributeChild` to expand to
-`<widgets:attribute-child label="declared" />`, this fails inside a
-component view:
+A custom Blade directive can expand to a nested Oxwire tag. The generated
+tag follows the same rules as a tag written in the template. For example,
+if you register the `blade-only` alias and expand `@generatedOxwireMount`
+to this tag:
 
 ```blade
-@mountAttributeChild
+<blade-only:attribute-child :attributes="attributes" />
 ```
 
-With the same namespace alias registered, write the tag directly instead:
-
-```blade
-<widgets:attribute-child label="declared" />
-```
+The mount renders when the bag contains only declared mount props, such as
+`label` on this child. An undeclared key such as `title` in the bag rejects
+the mount. A generated tag without a spread can supply named attributes in
+the usual way.
 
 ### Read a wire directive from the bag
 

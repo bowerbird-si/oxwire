@@ -250,18 +250,6 @@ impl<'a> oxblade::value::Object<'a> for NotAnAttributeBag {
     fn type_name(&self) -> &'static str {
         "attribute bag"
     }
-
-    fn method(
-        &self,
-        name: &str,
-        _: Vec<oxblade::library::Arg<'a, '_>>,
-    ) -> Option<oxblade::error::Result<oxblade::value::Value<'a>>> {
-        matches!(name, "when" | "oxwireCaptureSpread").then(|| {
-            Ok(oxblade::value::Value::object(
-                oxblade::attributes::AttributeBag::default(),
-            ))
-        })
-    }
 }
 
 fn application(provider: OxwireServiceProvider) -> ApplicationBuilder {
@@ -2297,19 +2285,32 @@ fn registered_tag_namespaces_validate_forwarded_mount_props() -> TestResult {
 }
 
 #[test]
-fn mount_requires_a_record_of_the_opener_and_native_spreads() -> TestResult {
+fn directive_generated_mounts_validate_recorded_spread_keys() -> TestResult {
     oxwire::test::run(async {
         let router = router(None, false, false).await?;
         let initial = page(&router, "/attribute-parent", None).await?;
         let mount =
             |mode: &str, options| component(&initial, json!({"mode":mode,"options":options}), json!([]));
 
-        // A directive-generated opener lacks provenance even without a spread.
         for (mode, options) in [
             ("generated", json!({"label":"declared"})),
-            ("generated", json!({"title":"forwarded"})),
             ("generated-no-spread", json!({})),
+            ("authored-no-spread", json!({})),
+            ("tag", json!({"label":"declared"})),
         ] {
+            let result = update(&router, &initial, vec![mount(mode, options)]).await?;
+            let html = result["components"][0]["effects"]["html"]
+                .as_str()
+                .ok_or("missing HTML")?;
+            assert!(html.contains(">declared</i>"), "{mode}: {html}");
+            if mode == "tag" {
+                assert!(html.contains(r#"data-template="owned""#), "{html}");
+            }
+            assert!(!html.contains("oxwire-forwarded-attributes"), "{mode}: {html}");
+        }
+
+        for mode in ["generated", "forge-spread-count"] {
+            let options = json!({"label":"declared","title":"forwarded"});
             let mut request = update_request(&initial, &initial.token, vec![mount(mode, options)])?;
             request
                 .headers_mut()
@@ -2319,16 +2320,10 @@ fn mount_requires_a_record_of_the_opener_and_native_spreads() -> TestResult {
             let body = to_bytes(response.into_body(), 2_000_000).await?;
             let diagnostic: Value = serde_json::from_slice(&body)?;
             assert_eq!(
-                diagnostic["message"], "missing Oxwire mount attribute provenance",
+                diagnostic["message"], "invalid Oxwire mount or default attribute name",
                 "{mode}"
             );
         }
-
-        let result = update(&router, &initial, vec![mount("authored-no-spread", json!({}))]).await?;
-        let html = result["components"][0]["effects"]["html"]
-            .as_str()
-            .ok_or("missing HTML")?;
-        assert!(html.contains(">declared</i>"), "{html}");
 
         let response = send(
             &router,
@@ -2338,16 +2333,6 @@ fn mount_requires_a_record_of_the_opener_and_native_spreads() -> TestResult {
         )
         .await?;
         assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
-
-        let result = update(&router, &initial, vec![mount("tag", json!({"label":"recorded"}))]).await?;
-        let html = result["components"][0]["effects"]["html"]
-            .as_str()
-            .ok_or("missing HTML")?;
-        assert!(
-            html.contains(">recorded</i>") && html.contains(r#"data-template="owned""#),
-            "{html}"
-        );
-        assert!(!html.contains("oxwire-forwarded-attributes"), "{html}");
         Ok(())
     })
 }
@@ -2360,6 +2345,7 @@ fn template_code_cannot_supply_its_own_mount_attribute_provenance() -> TestResul
         for (mode, expected) in [
             ("forge-old-proof", StatusCode::INTERNAL_SERVER_ERROR),
             ("forge-old-forwarder", StatusCode::INTERNAL_SERVER_ERROR),
+            ("forge-spread-count-helper", StatusCode::INTERNAL_SERVER_ERROR),
             ("forge-spread-keys", StatusCode::UNPROCESSABLE_ENTITY),
         ] {
             let input = component(

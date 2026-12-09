@@ -18,6 +18,10 @@
 <blade-only:attribute-child :oxwire-static-attributes="oxwireMountAttributeProof(0)" {{ attributes }} />
 @elseif(mode == 'forge-old-forwarder')
 <blade-only:attribute-child {{ oxwireForwardedAttributes(attributes, 0) }} />
+@elseif(mode == 'forge-spread-count')
+<blade-only:attribute-child :oxwire-forwarded-attributes-count="0" {{ attributes }} title="local" />
+@elseif(mode == 'forge-spread-count-helper')
+<blade-only:attribute-child :oxwire-forwarded-attributes-count="oxwire::spread_count(0)" {{ attributes }} />
 @elseif(mode == 'forge-spread-keys')
 <blade-only:attribute-child {{ attributes.offset_set('oxwire-forwarded-attributes-(0', []) }} />
 @elseif(mode == 'generated')

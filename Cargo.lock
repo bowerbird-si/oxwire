@@ -3362,9 +3362,9 @@ checksum = "1a80800c0488c3a21695ea981a54918fbb37abf04f4d0720c453632255e2ff0e"
 
 [[package]]
 name = "oxblade"
-version = "0.5.0"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6d0f7fc7f5534d75966d7ac7fc27123cefd2a675706d81f4880fd96ae5407676"
+checksum = "919672f5eb91fd020737ab9b389b648e70229212c270fe0693d4aa5fc1acd7d7"
 dependencies = [
  "blake3",
  "indexmap",
@@ -3381,9 +3381,9 @@ dependencies = [
 
 [[package]]
 name = "oxblade-laravel"
-version = "0.5.0"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "730912462cab6ae256aa466c0f946437c46777872fd90a66022cade12e80b463"
+checksum = "955df5f5f1366a8a7a29db8db81a5ef1b605709b5684f2c22c3ac169bc7b9d75"
 dependencies = [
  "axum",
  "blake3",
@@ -3398,9 +3398,9 @@ dependencies = [
 
 [[package]]
 name = "oxblade-macros"
-version = "0.5.0"
+version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f1ec389da1d77c538d26555d382d9fe4f81e7391e5ad991f0cfad828bffee5df"
+checksum = "2801a0a3deb9ab1827fc63189f03855efd9c55af2be333c188f570a3876df124"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",

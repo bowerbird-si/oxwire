@@ -27,15 +27,12 @@ use oxblade::{
 };
 use oxblade::{
     attributes::{AttributeBag, AttributeValue},
-    check::Signature,
     error::{Error as BladeError, ErrorKind},
     extend::{
-        AttributeBagMethod, DirectiveArgs, DirectiveContext, PrecompilerContext, PrefixComponentOptions,
-        PrefixComponentRender,
+        DirectiveArgs, DirectiveContext, PrecompilerContext, PrefixComponentOptions, PrefixComponentRender,
     },
     lexer::{DirectiveTable, TagNamespace},
-    shape::TypeDesc,
-    value::{Object as BladeObject, Value as BladeValue},
+    value::Value as BladeValue,
 };
 use oxblade_laravel::BladeExtensions;
 
@@ -1145,92 +1142,10 @@ fn render_tag(
     inline::tag(name, props, slots, template_attributes, forwarded, request)
 }
 
-// Oxblade merges named and forwarded attributes before calling us. Track
-// the forwarded names so they can be validated as mount props after the merge.
 pub(crate) const OXWIRE_PREFIX: &str = "oxwire";
-const FORWARDED_ATTRIBUTE_PREFIX: &str = "oxwire-forwarded-attributes-";
-// The component attribute grammar stops at `(`. Only a precompiled spread
-// can add one of these names to a mount. They never reach the child view.
-const SPREAD_NAMES_PREFIX: &str = "oxwire-forwarded-attributes-(";
-const SPREAD_COUNT_ATTR: &str = "oxwire-forwarded-attributes-count";
-const SPREAD_COUNT_DATA: &str = "oxwire_forwarded_attributes_count";
-const SPREAD_CAPTURE_METHOD: &str = "oxwireCaptureSpread";
 
-// A bound attribute survives in Blade's component data with its original
-// type. A forwarded bag only supplies AttributeValues, so it cannot produce
-// this record even if it supplies the same attribute name.
-#[derive(Debug)]
-struct SpreadCount(usize);
-
-#[derive(Debug)]
-struct CapturedSpread(AttributeBag);
-
-impl BladeObject<'_> for SpreadCount {
-    fn type_name(&self) -> &'static str {
-        "Oxwire spread count"
-    }
-
-    fn as_any(&self) -> Option<&dyn std::any::Any> {
-        Some(self)
-    }
-
-    fn display(&self) -> oxblade::error::Result<String> {
-        Ok(String::new())
-    }
-}
-
-impl BladeObject<'_> for CapturedSpread {
-    fn type_name(&self) -> &'static str {
-        "Oxwire captured spread"
-    }
-
-    fn as_any(&self) -> Option<&dyn std::any::Any> {
-        Some(self)
-    }
-}
-
-fn captured<'v, T: 'static>(value: &'v BladeValue<'_>) -> Option<&'v T> {
-    let BladeValue::Object(object) = value else {
-        return None;
-    };
-    object.as_any()?.downcast_ref()
-}
-
-fn capture_spread_method() -> AttributeBagMethod {
-    AttributeBagMethod::new(
-        SPREAD_CAPTURE_METHOD,
-        Signature::new(vec![TypeDesc::Int], TypeDesc::Any),
-        |bag, args, _| {
-            let [BladeValue::Int(index)] = args else {
-                return Err(inline::reject_attribute_name());
-            };
-            // Oxblade calls this registration only after extracting its
-            // native bag by type. Never dispatch a callback on a view object.
-            let mut names = oxblade::attributes::Attributes::new();
-            for (position, name) in bag.all().keys().enumerate() {
-                if !valid_mount_prop_name(name) {
-                    return Err(inline::reject_attribute_name());
-                }
-                names.insert(position.to_string(), AttributeValue::Text(name.clone()));
-            }
-            let mut bag = bag.clone();
-            bag.offset_set(
-                format!("{SPREAD_NAMES_PREFIX}{index}"),
-                AttributeValue::Array(names),
-            );
-            Ok(BladeValue::object(CapturedSpread(bag)))
-        },
-    )
-}
-
-fn is_oxwire_tag(name: &str) -> bool {
-    name.strip_prefix(OXWIRE_PREFIX)
-        .is_some_and(|suffix| suffix.starts_with('-'))
-}
-
-fn mark_template_attributes(source: &str, context: PrecompilerContext<'_>) -> String {
+fn rewrite_slot_tags(source: &str, context: PrecompilerContext<'_>) -> String {
     use oxblade::{
-        ast::{ComponentAttrKind, NodeKind},
         lexer::{Mode, TokenKind},
         span::FileId,
     };
@@ -1244,104 +1159,16 @@ fn mark_template_attributes(source: &str, context: PrecompilerContext<'_>) -> St
     }
     let lexed = oxblade::lexer::lex(file, source, &table, Mode::Template);
     let mut marked = source.to_owned();
-    for mut token in lexed.tokens.into_iter().rev() {
-        let TokenKind::Tag(tag) = &mut token.kind else {
+    for token in lexed.tokens.into_iter().rev() {
+        let TokenKind::Tag(tag) = &token.kind else {
             continue;
         };
         if tag.name == "oxwire-slot" {
             let at = token.span.start as usize + if tag.closing { 2 } else { 1 };
             marked.replace_range(at..tag.attributes.start as usize, "x-slot");
-            continue;
         }
-        if tag.closing || !is_oxwire_tag(&tag.name) {
-            continue;
-        }
-        // Parse just this opener with the same attribute grammar as Oxblade.
-        tag.self_closing = true;
-        let attributes_start = tag.attributes.start as usize;
-        let parsed = oxblade::parser::parse_tokens(file, source, &[token], Vec::new());
-        if !parsed.errors.is_empty() {
-            continue;
-        }
-        let [node] = &parsed.template.nodes[..] else {
-            continue;
-        };
-        let NodeKind::Component(component) = &node.kind else {
-            continue;
-        };
-        let spreads = component
-            .attributes
-            .iter()
-            .rev()
-            .filter_map(|attr| match &attr.kind {
-                ComponentAttrKind::Bound { name, value } if name == "attributes" => Some((attr, value)),
-                ComponentAttrKind::Spread(expr) => Some((attr, expr)),
-                _ => None,
-            })
-            .map(|(attr, expr)| Some((attr, expr.span.slice(source)?)))
-            .collect::<Option<Vec<_>>>();
-        let Some(spreads) = spreads else { continue };
-        for (index, (attr, expr)) in spreads.iter().enumerate() {
-            // An ordinary object can implement the same method name, but it
-            // cannot return our opaque capture with a substituted bag.
-            let wrapped =
-                format!("{{{{ oxwire::captured_spread(({expr}).{SPREAD_CAPTURE_METHOD}({index})) }}}}");
-            marked.replace_range(attr.span.start as usize..attr.span.end as usize, &wrapped);
-        }
-        let count = spreads.len();
-        // Insert even for zero spreads. Template directive expansions bypass
-        // this precompiler, so an absent record must not mean zero.
-        marked.insert_str(
-            attributes_start,
-            &format!(r#" :{SPREAD_COUNT_ATTR}="oxwire::spread_count({count})" "#),
-        );
     }
     marked
-}
-
-fn mount_tag_attributes(
-    attributes: &AttributeBag,
-    spread_count: Option<usize>,
-) -> oxblade::error::Result<(Props, BTreeSet<String>)> {
-    let mut props = Props::new();
-    let mut forwarded = BTreeSet::new();
-    let mut records = 0;
-    for (name, value) in attributes.all() {
-        let Some(count) = spread_count else {
-            props.insert(name.clone(), attribute(value));
-            continue;
-        };
-        if name == SPREAD_COUNT_ATTR {
-            continue;
-        }
-        let Some(index) = name.strip_prefix(SPREAD_NAMES_PREFIX) else {
-            props.insert(name.clone(), attribute(value));
-            continue;
-        };
-        if !index
-            .parse::<usize>()
-            .is_ok_and(|number| number < count && index == number.to_string())
-        {
-            return Err(inline::reject_attribute_name());
-        }
-        records += 1;
-        let AttributeValue::Array(names) = value else {
-            return Err(inline::reject_attribute_name());
-        };
-        for name in names.values() {
-            let AttributeValue::Text(name) = name else {
-                return Err(inline::reject_attribute_name());
-            };
-            if !valid_mount_prop_name(name) {
-                return Err(inline::reject_attribute_name());
-            }
-            forwarded.insert(name.clone());
-        }
-    }
-    if spread_count.is_some_and(|count| count != records) {
-        return Err(unproven_spreads());
-    }
-    Ok((props, forwarded))
 }
 
 fn unproven_spreads() -> BladeError {
@@ -1485,8 +1312,7 @@ pub(crate) fn extensions(
     });
     builder = builder
         .structural_instrumentation(morph_instrumentation())?
-        .attribute_bag_method(wire_attribute::registration())?
-        .attribute_bag_method(capture_spread_method())?;
+        .attribute_bag_method(wire_attribute::registration())?;
     builder = directives::register(builder)?;
     builder = crate::islands::register(builder)?.directive_fn("oxwireSelectedRegion", |_, _, cx| {
         inline::selected_region(cx.request())
@@ -1505,7 +1331,7 @@ pub(crate) fn extensions(
     }
     let style_options = config.section::<OxwireConfig>().clone();
     let markers = style_options.inject_morph_markers;
-    builder = builder.precompiler_with_context(mark_template_attributes);
+    builder = builder.precompiler_with_context(rewrite_slot_tags);
     let pagination_theme = style_options.pagination_theme;
     let script_options = style_options.clone();
     let script_config_options = style_options.clone();
@@ -1521,26 +1347,6 @@ pub(crate) fn extensions(
                 } else {
                     Err(blade_error("no active Oxwire component view"))
                 }
-            }),
-        )
-        .helper(
-            "oxwire::spread_count",
-            Arc::new(|args| {
-                let [BladeValue::Int(count)] = args else {
-                    return Err(unproven_spreads());
-                };
-                let count = usize::try_from(*count).map_err(|_| unproven_spreads())?;
-                Ok(BladeValue::object(SpreadCount(count)))
-            }),
-        )
-        .helper(
-            "oxwire::captured_spread",
-            Arc::new(|args| {
-                let [value] = args else {
-                    return Err(unproven_spreads());
-                };
-                let spread = captured::<CapturedSpread>(value).ok_or_else(unproven_spreads)?;
-                Ok(BladeValue::object(spread.0.clone()))
             }),
         )
         .helper(
@@ -1648,26 +1454,20 @@ pub(crate) fn extensions(
                 }
                 // Rust invocations have no template opener. Treat their props
                 // like the @oxwire directive, without HTML attributes or a body.
-                let template_attributes = opener.is_some_and(|tag| {
-                    is_oxwire_tag(tag.name())
-                        && (tag.namespace().is_some()
-                            || tag.source_name().starts_with("x-")
-                            || tag.source_name().starts_with("x:"))
-                });
+                let template_attributes = opener.is_some();
                 let paired = opener.is_some_and(|tag| !tag.self_closing());
-                let spread_count = if template_attributes {
-                    Some(
-                        context
-                            .data()
-                            .get(SPREAD_COUNT_DATA)
-                            .and_then(captured::<SpreadCount>)
-                            .ok_or_else(unproven_spreads)?
-                            .0,
-                    )
-                } else {
-                    None
+                let provenance = context.forwarded_keys();
+                let forwarded = match provenance.as_recorded() {
+                    Some(keys) => keys.clone(),
+                    None if opener.is_none() && provenance.is_unavailable() => BTreeSet::new(),
+                    None => return Err(unproven_spreads()),
                 };
-                let (props, forwarded) = mount_tag_attributes(context.attributes(), spread_count)?;
+                let props: Props = context
+                    .attributes()
+                    .all()
+                    .iter()
+                    .map(|(name, value)| (name.clone(), attribute(value)))
+                    .collect();
                 if name == "layout-slot" {
                     let name = props
                         .get("name")
@@ -2980,7 +2780,6 @@ fn valid_mount_prop_name(name: &str) -> bool {
         && !["key", "lazy", "defer", "oxwire-static-attributes"]
             .iter()
             .any(|reserved| name.eq_ignore_ascii_case(reserved))
-        && !name.to_ascii_lowercase().starts_with(FORWARDED_ATTRIBUTE_PREFIX)
 }
 
 fn attribute_default_values(value: &BladeValue<'_>) -> oxblade::error::Result<Props> {

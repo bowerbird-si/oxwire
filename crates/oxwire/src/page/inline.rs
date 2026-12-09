@@ -229,13 +229,16 @@ pub(super) fn blade_failure(error: laravel::Error) -> laravel::Error {
                 tracing::error!(kind = ?blade.limit_kind(), diagnostic = %blade, "Oxwire Blade template limit exceeded");
                 500
             }
-            // Oxblade validates names when building an attribute bag,
-            // before a spread reaches the Oxwire helper. Its Render
-            // diagnostic carries the message and optional source location.
+            // Oxblade validates bag names and spread types before calling
+            // the Oxwire prefix handler. Its Render diagnostic can include a source location.
             ErrorKind::Render => {
                 let message = blade.message.split(" at ").next().unwrap_or_default();
-                if message != INVALID_DIRECTIVE_PROPS
-                    && message != oxblade::attributes::AttributeError::InvalidName.to_string()
+                if !matches!(
+                    message,
+                    INVALID_DIRECTIVE_PROPS
+                        | "bound attributes require an attribute bag"
+                        | "component spread requires an attribute bag"
+                ) && message != oxblade::attributes::AttributeError::InvalidName.to_string()
                 {
                     continue;
                 }

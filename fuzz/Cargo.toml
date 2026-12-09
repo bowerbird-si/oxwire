@@ -20,7 +20,7 @@ hmac = "0.13"
 jiff = "1"
 laravel = { package = "laravel-rust", version = "0.2", default-features = false }
 libfuzzer-sys = "0.4"
-oxblade-laravel = "0.5"
+oxblade-laravel = "0.5.1"
 oxwire = { path = "../crates/oxwire" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
