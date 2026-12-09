@@ -276,6 +276,10 @@ fn application(provider: OxwireServiceProvider) -> ApplicationBuilder {
                             )
                             .unwrap_or_else(|error| panic!("invalid test directive: {error}"))
                     })
+                    .component_prefix("ordinary", |_, _, _, output| {
+                        output.raw("<span>ordinary Blade component</span>")?;
+                        Ok(oxblade::extend::PrefixComponentRender::Direct)
+                    })
                     .helper(
                         "testAttributeObject",
                         std::sync::Arc::new(|_| Ok(oxblade::value::Value::object(NotAnAttributeBag))),
@@ -2196,26 +2200,26 @@ fn mount_attribute_names_cannot_come_from_hydrated_props() -> TestResult {
         }
         // Persist the map in a normal update, then mount using that signed
         // parent state on the next request. The marker value is inert.
-        for key in [
-            "data-update-uri",
-            "DATA-MODULE-URL",
-            " data-csrf",
-            "data-csrf\t",
-            "OnClick",
-            "wire:click",
-            "x-data",
-            "@saved",
-            "ｏnclick",
-            "data‐csrf",
-            "class=extra",
-            "class\"extra",
-            "class'extra",
-            "class>extra",
-            "class/extra",
-            "data-arbitrary",
-            "oxwire-static-attributes",
-            "oxwire-forwarded-attributes-0",
-            "class",
+        for (key, valid_blade_name) in [
+            ("data-update-uri", true),
+            ("DATA-MODULE-URL", true),
+            (" data-csrf", false),
+            ("data-csrf\t", false),
+            ("OnClick", true),
+            ("wire:click", true),
+            ("x-data", true),
+            ("@saved", true),
+            ("ｏnclick", true),
+            ("data‐csrf", true),
+            ("class=extra", false),
+            ("class\"extra", false),
+            ("class'extra", false),
+            ("class>extra", false),
+            ("class/extra", false),
+            ("data-arbitrary", true),
+            ("oxwire-static-attributes", true),
+            ("oxwire-forwarded-attributes-0", true),
+            ("class", true),
         ] {
             let input = component(&initial, json!({"options":{(key):"marker"}}), json!([]));
             let result = update(&router, &initial, vec![input]).await?;
@@ -2230,11 +2234,14 @@ fn mount_attribute_names_cannot_come_from_hydrated_props() -> TestResult {
                 }
                 let input = component(&hydrated, json!({"mode":mode}), json!([]));
                 let response = send(&router, &hydrated, &hydrated.token, vec![input]).await?;
-                assert_eq!(
-                    response.status(),
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    "{mode}: {key}"
-                );
+                // Blade rejects malformed bag names before Oxwire sees the
+                // spread. Valid Blade names still hit Oxwire's mount policy.
+                let expected = if mode == "spread" && !valid_blade_name {
+                    StatusCode::INTERNAL_SERVER_ERROR
+                } else {
+                    StatusCode::UNPROCESSABLE_ENTITY
+                };
+                assert_eq!(response.status(), expected, "{mode}: {key}");
             }
         }
         Ok(())
@@ -2285,6 +2292,36 @@ fn registered_tag_namespaces_validate_forwarded_mount_props() -> TestResult {
 }
 
 #[test]
+fn invalid_ordinary_blade_bags_return_generic_server_errors() -> TestResult {
+    oxwire::test::run(async {
+        let router = router(None, false, false).await?;
+        let initial = page(&router, "/attribute-parent", None).await?;
+        let mount = |mode: &str| component(&initial, json!({"mode":mode,"options":{}}), json!([]));
+        let result = update(&router, &initial, vec![mount("ordinary")]).await?;
+        assert!(
+            result["components"][0]["effects"]["html"]
+                .as_str()
+                .is_some_and(|html| html.contains("ordinary Blade component"))
+        );
+
+        for mode in ["ordinary-invalid-bound", "ordinary-invalid-echo"] {
+            let mut request = update_request(&initial, &initial.token, vec![mount(mode)])?;
+            request
+                .headers_mut()
+                .insert(header::ACCEPT, "application/json".parse()?);
+            let response = router.clone().oneshot(request).await?;
+            assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR, "{mode}");
+            let body = to_bytes(response.into_body(), 2_000_000).await?;
+            assert_eq!(
+                serde_json::from_slice::<Value>(&body)?,
+                json!({"message":"Server Error"})
+            );
+        }
+        Ok(())
+    })
+}
+
+#[test]
 fn directive_generated_mounts_validate_recorded_spread_keys() -> TestResult {
     oxwire::test::run(async {
         let router = router(None, false, false).await?;
@@ -2309,7 +2346,7 @@ fn directive_generated_mounts_validate_recorded_spread_keys() -> TestResult {
             assert!(!html.contains("oxwire-forwarded-attributes"), "{mode}: {html}");
         }
 
-        for mode in ["generated", "forge-spread-count"] {
+        for mode in ["spread", "generated", "forge-spread-count"] {
             let options = json!({"label":"declared","title":"forwarded"});
             let mut request = update_request(&initial, &initial.token, vec![mount(mode, options)])?;
             request
@@ -2332,7 +2369,7 @@ fn directive_generated_mounts_validate_recorded_spread_keys() -> TestResult {
             vec![mount("non-native-bag", json!({}))],
         )
         .await?;
-        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
         Ok(())
     })
 }

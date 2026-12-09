@@ -134,6 +134,32 @@ impl FrameState {
 
 const INVALID_ATTRIBUTE_NAME: &str = "invalid Oxwire mount or default attribute name";
 
+// Only Oxwire's mount handlers create these errors. Blade may reject an
+// attribute expression before calling a handler; that remains a render error.
+pub(super) enum MountInputError {
+    AttributeName,
+    DirectiveProps,
+    MissingProvenance,
+}
+
+impl MountInputError {
+    fn message(self) -> &'static str {
+        match self {
+            Self::AttributeName => INVALID_ATTRIBUTE_NAME,
+            Self::DirectiveProps => "Oxwire directive props must be an object",
+            Self::MissingProvenance => "missing Oxwire mount attribute provenance",
+        }
+    }
+
+    fn into_http(self) -> laravel::Error {
+        laravel::abort_with(422, self.message())
+    }
+
+    pub(super) fn reject(self) -> BladeError {
+        reject_render_input(self.message())
+    }
+}
+
 pub(super) fn reject_attribute_name() -> BladeError {
     reject_render_input(INVALID_ATTRIBUTE_NAME)
 }
@@ -228,21 +254,6 @@ pub(super) fn blade_failure(error: laravel::Error) -> laravel::Error {
             ErrorKind::Limit => {
                 tracing::error!(kind = ?blade.limit_kind(), diagnostic = %blade, "Oxwire Blade template limit exceeded");
                 500
-            }
-            // Oxblade validates bag names and spread types before calling
-            // the Oxwire prefix handler. Its Render diagnostic can include a source location.
-            ErrorKind::Render => {
-                let message = blade.message.split(" at ").next().unwrap_or_default();
-                if !matches!(
-                    message,
-                    INVALID_DIRECTIVE_PROPS
-                        | "bound attributes require an attribute bag"
-                        | "component spread requires an attribute bag"
-                ) && message != oxblade::attributes::AttributeError::InvalidName.to_string()
-                {
-                    continue;
-                }
-                422
             }
             _ => continue,
         };
@@ -653,7 +664,7 @@ pub(super) fn validate_mount_props(
     if forwarded.iter().all(declared) && (template_attributes || props.keys().all(declared)) {
         Ok(())
     } else {
-        Err(laravel::abort_with(422, INVALID_ATTRIBUTE_NAME))
+        Err(MountInputError::AttributeName.into_http())
     }
 }
 

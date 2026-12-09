@@ -1203,7 +1203,8 @@ bundles, not sibling mounts inside one render.
 | Malformed envelope, or `params` neither a list nor a string-keyed object | 404 | |
 | Body over `payload.max_size`, too many components or calls, a path too deep, an update value over its caps | 413 | |
 | Blade request budget or engine work limit exhausted before commitment | 413 | A committed stream ends without a final update |
-| Invalid template or template authoring limit exceeded | 500 | Logged as an application render error |
+| Rejected Oxwire mount props, including undeclared spread keys on authored or directive-generated tags | 422 | After Blade evaluates the attributes |
+| Invalid template or template authoring limit exceeded | 500 | Logged as an application render error. Includes spread expressions rejected by Blade before mount validation |
 | Too many MAC failures from one IP | 429 | checked before any MAC work |
 | Bad CSRF token | 419 | the framework's `PreventRequestForgery` |
 | Bad MAC, release mismatch, binding mismatch, unknown component | 419 | "page expired" |

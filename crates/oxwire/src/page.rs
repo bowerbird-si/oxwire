@@ -381,7 +381,6 @@ struct FullPage {
 type LayoutSlots = BTreeMap<String, MarkedHtml>;
 type TagSlots = Vec<(String, MarkedHtml)>;
 
-const INVALID_DIRECTIVE_PROPS: &str = "Oxwire directive props must be an object";
 const NO_UPDATE_URL: &str = "Missing, invalid or shadowed Oxwire update URL";
 pub(crate) const SIGNED_UPDATE_PATH: &str = "oxwireUpdatePath";
 pub(crate) const SIGNED_UPDATE_PARAMS: &str = "oxwireUpdateParams";
@@ -1136,7 +1135,7 @@ fn render_tag(
         valid_mount_prop_name(prop) && (name != "dynamic-component" || !prop.eq_ignore_ascii_case("is"))
     };
     if !forwarded.iter().all(valid) || (!template_attributes && !props.keys().all(valid)) {
-        return Err(inline::reject_attribute_name());
+        return Err(inline::MountInputError::AttributeName.reject());
     }
     let name = tag_name(name, &mut props)?;
     inline::tag(name, props, slots, template_attributes, forwarded, request)
@@ -1174,7 +1173,7 @@ fn rewrite_slot_tags(source: &str, context: PrecompilerContext<'_>) -> String {
 fn unproven_spreads() -> BladeError {
     const MESSAGE: &str = "missing Oxwire mount attribute provenance";
     tracing::error!(MESSAGE);
-    inline::reject_render_input(MESSAGE)
+    inline::MountInputError::MissingProvenance.reject()
 }
 
 fn blade_value(value: &BladeValue<'_>) -> oxblade::error::Result<Value> {
@@ -1509,7 +1508,7 @@ pub(crate) fn extensions(
                 None => Props::new(),
                 Some(value) => match blade_value(value)? {
                     Value::Object(props) => props,
-                    _ => return Err(blade_error(INVALID_DIRECTIVE_PROPS)),
+                    _ => return Err(inline::MountInputError::DirectiveProps.reject()),
                 },
             };
             match render_tag(

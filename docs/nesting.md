@@ -62,7 +62,10 @@ If you configure Blade directly, you can instead use
 `BladeEngine::tag_namespace("widgets", "oxwire")`. Both registration paths
 allow bound bags (`:attributes="attributes"`) and echo spreads
 (`{{ attributes }}`). Spread keys must name declared mount props, even when
-the tag also names the same attribute explicitly.
+the tag also names the same attribute explicitly. Oxwire returns HTTP 422
+if a spread supplies an undeclared mount prop. If Blade cannot evaluate the
+spread to an attribute bag, it treats the template as invalid and returns
+HTTP 500, as it does for an ordinary Blade component.
 
 ### Mount from a custom Blade directive
 

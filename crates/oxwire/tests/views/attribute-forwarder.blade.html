@@ -30,6 +30,12 @@
 @mountAttributeChild
 @elseif(mode == 'authored-no-spread')
 <widgets:attribute-child label="declared" />
+@elseif(mode == 'ordinary')
+<x-ordinary-panel />
+@elseif(mode == 'ordinary-invalid-bound')
+<x-ordinary-panel :attributes="42" />
+@elseif(mode == 'ordinary-invalid-echo')
+<x-ordinary-panel {{ 42 }} />
 @elseif(mode == 'non-native-bag')
 <blade-only:attribute-child {{ testAttributeObject() }} />
 @elseif(mode == 'dynamic-only-spread')
