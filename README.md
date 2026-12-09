@@ -41,14 +41,14 @@ Mount it with `<x-oxwire-counter />` in a Blade view. This component needs a
 Laravel for Rust app with the Blade and Oxwire service providers. It is not
 a standalone program.
 
-The same code is in the [demo](examples/demo/counter.rs), built and checked
+The same code is in the [demo](https://github.com/bowerbird-si/oxwire/blob/main/examples/demo/counter.rs), built and checked
 in CI. Run `cargo run --locked --example demo` and open the printed URL.
 
 ## Installation and configuration
 
-See [getting started](docs/getting-started.md) for the application setup,
-[configuration](docs/configuration.md) for defaults, and
-[migrating from Livewire](docs/migrating-from-livewire.md) for what carries over.
+See [getting started](https://github.com/bowerbird-si/oxwire/blob/main/docs/getting-started.md) for the application setup,
+[configuration](https://github.com/bowerbird-si/oxwire/blob/main/docs/configuration.md) for defaults, and
+[migrating from Livewire](https://github.com/bowerbird-si/oxwire/blob/main/docs/migrating-from-livewire.md) for what carries over.
 
 Components mount inline as Blade reaches their tags. Return `oxwire::view(...)`
 for ordinary Blade pages with component tags. Axum requests must run on
@@ -56,7 +56,7 @@ Laravel's standard Tokio launcher or a runtime built through
 `oxwire::build_runtime`. Each admitted page or update bundle shares one Blade
 budget. Blade applies its own finite work ceiling by default. Set
 `oxwire.work_limit` to also cap work across the whole request.
-See [runtime and render capacity](docs/configuration.md#tokio-runtime-and-render-capacity).
+See [runtime and render capacity](https://github.com/bowerbird-si/oxwire/blob/main/docs/configuration.md#tokio-runtime-and-render-capacity).
 
 ## Compatibility
 
@@ -67,11 +67,11 @@ for native attribute-bag methods.
 The 0.5 Laravel adapter also enables Oxblade's default features.
 
 <!-- kit:compatibility -->
-| Crate | Framework | MSRV |
-| --- | --- | --- |
-| `oxwire` | `laravel-rust` 0.2 | 1.99 |
-| `oxwire-core` | none | 1.99 |
-| `oxwire-macros` | none | 1.99 |
+| Crate | Framework | Lowest supported | Latest tested | MSRV |
+| --- | --- | --- | --- | --- |
+| `oxwire` | `laravel-rust` 0.2 | 0.2.0 | 0.2.0 | 1.99 |
+| `oxwire-core` | none | — | — | 1.99 |
+| `oxwire-macros` | none | — | — | 1.99 |
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
@@ -103,10 +103,10 @@ Oxwire is not affiliated with Livewire.
 
 ## Status and licence
 
-Pre-release and actively maintained. The 0.1 release scope is alpha and does not
-claim full Livewire parity. See the [migration guide](docs/migrating-from-livewire.md#partial-support-in-01)
-for gaps and [islands](docs/islands.md) for
+Oxwire is in alpha and actively maintained. It does not claim full Livewire parity.
+See the [migration guide](https://github.com/bowerbird-si/oxwire/blob/main/docs/migrating-from-livewire.md#partial-support-in-01)
+for gaps and [islands](https://github.com/bowerbird-si/oxwire/blob/main/docs/islands.md) for
 lazy fragments, targeted rendering and how updates resume on another worker.
-[Layout stacks](docs/components.md#scripts-assets-and-layout-stacks) work across initial component renders.
+[Layout stacks](https://github.com/bowerbird-si/oxwire/blob/main/docs/components.md#scripts-assets-and-layout-stacks) work across initial component renders.
 
 Community package, not affiliated with Laravel. Licensed under the [MIT licence](LICENSE).

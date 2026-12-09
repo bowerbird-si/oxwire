@@ -4,15 +4,13 @@ Report vulnerabilities privately: on this repository's **Security** tab, choose 
 vulnerability**. Don't open a public issue.
 
 We acknowledge reports within 3 working days and share a plan within 10 working days. The full policy is
-the organisation's [SECURITY.md](https://github.com/bowerbird-si/package-kit/blob/7f36222967538223988e71de6553097976d93889/SECURITY.md).
+the organisation's [SECURITY.md](https://github.com/bowerbird-si/package-kit/blob/0c7ac58ff1b0d84bc959cb2aa0582be9f1a5c261/SECURITY.md).
 
 ## Supported versions
 
-The following policy applies starting with the 0.1.0 release.
-
 | Version | Supported until |
 | --- | --- |
-| 0.1.x | While it is the latest minor |
+| 0.2.x | Until the next minor release |
 
 The latest minor gets fixes. If a Laravel for Rust minor forces a breaking
 Oxwire release, the previous line gets security fixes for three months.

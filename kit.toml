@@ -2,8 +2,8 @@
 # `kit upgrade` updates [kit]; the rest is yours. Reference: the kit's README.
 
 [kit]
-version = "0.3.2"
-commit = "7f36222967538223988e71de6553097976d93889"
+version = "0.3.14"
+commit = "0c7ac58ff1b0d84bc959cb2aa0582be9f1a5c261"
 
 [package]
 name = "oxwire"
