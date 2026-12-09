@@ -15,6 +15,9 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 - Return HTTP 500 for Blade template errors raised while constructing a
   spread bag, including invalid attribute names. Oxwire still returns 422
   for undeclared mount props in a valid bag.
+- Reject component state that contains a serde_json reserved map key
+  (`$serde_json::private::…`) when the snapshot is built, with the same
+  dehydrate error that signing raised before. Found by fuzzing.
 
 ## [0.2.0] - 2026-12-09
 
