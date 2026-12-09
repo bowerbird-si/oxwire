@@ -2,14 +2,14 @@
 
 Install Oxwire and register its service provider to serve your first Laravel for Rust component with the Livewire client.
 
-Use Rust 1.99 or later, Laravel for Rust 0.2 and oxblade-laravel 0.4.
-For the 0.1 release, add Oxwire from crates.io:
+Use Rust 1.99 or later, Laravel for Rust 0.2 and oxblade-laravel 0.5.
+Add Oxwire from crates.io:
 
 ```toml
 [dependencies]
 laravel = { package = "laravel-rust", version = "0.2" }
-oxblade-laravel = "0.4"
-oxwire = "0.1"
+oxblade-laravel = "0.5"
+oxwire = "0.2"
 serde = { version = "1", features = ["derive"] }
 ```
 

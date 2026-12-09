@@ -12,9 +12,41 @@ Next release: **0.2.0**.
 
 - **Breaking:** Public APIs now use Oxblade 0.5 types, including `Html`, `MarkedHtml` and
   `oxblade::error::Error`. If your application uses Blade directly, change its
-  `oxblade` and `oxblade-laravel` dependency versions from `"0.4"` to `"0.5"`.
+  `oxblade` and `oxblade-laravel` dependency versions from `"0.4"` to `"0.5"`:
+
+  ```toml
+  # before
+  oxblade = "0.4"
+  oxblade-laravel = "0.4"
+  oxwire = "0.1"
+  # after
+  oxblade = "0.5"
+  oxblade-laravel = "0.5"
+  oxwire = "0.2"
+  ```
 - **Breaking:** Mounts on aliases registered only through `BladeEngine::tag_namespace`
   now validate and render instead of rejecting forwarded attributes outright.
+  Register aliases through `OxwireServiceProvider::tag_namespace` or directly on
+  Blade; both now behave like `oxwire:` tags:
+
+  ```rust
+  // Registering the alias directly on Blade, as before:
+  let engine = BladeEngine::new().tag_namespace("widgets", "oxwire");
+  // 0.1: <widgets:counter {{ attributes }} /> was rejected with a logged error.
+  // 0.2: it renders; spread keys must name declared mount props, as on oxwire: tags.
+  ```
+
+  Component tags produced by a custom Blade directive are rejected with a logged
+  error, because their spread provenance can't be proven (#97). Write the
+  component tag directly in the template instead. The built-in `@oxwire`
+  directive is not affected:
+
+  ```blade
+  {{-- before: a custom directive that expands to <widgets:counter /> --}}
+  @counterCard
+  {{-- after --}}
+  <widgets:counter />
+  ```
 
 ### Added
 

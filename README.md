@@ -12,7 +12,9 @@ unchanged JavaScript.
 
 ```toml
 [dependencies]
-oxwire = { git = "https://github.com/bowerbird-si/oxwire" }
+laravel = { package = "laravel-rust", version = "0.2" }
+oxblade-laravel = "0.5"
+oxwire = "0.2"
 serde = { version = "1", features = ["derive"] }
 ```
 
