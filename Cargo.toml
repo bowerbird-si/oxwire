@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/*", "examples/demo", "examples/guide-tests"]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
@@ -14,8 +14,8 @@ authors = ["Bowerbird SI"]
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
-oxwire-core = { version = "0.2.0", path = "crates/oxwire-core" }
-oxwire-macros = { version = "0.2.0", path = "crates/oxwire-macros" }
+oxwire-core = { version = "0.2.1", path = "crates/oxwire-core" }
+oxwire-macros = { version = "0.2.1", path = "crates/oxwire-macros" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
