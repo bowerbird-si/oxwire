@@ -582,6 +582,56 @@ Executions are the sum of the two runs and include each run's replay of the work
 coverage-minimal set (`cargo fuzz cmin`) after the runs. The committed seed corpora are unchanged. The ASan memory
 growth described below showed again in `arguments`, `stream` and `lazy` (about 3.5 GB RSS), under the 4 GB limit.
 
+### Release run for 0.2.1, 9 December 2026
+
+All twelve targets ran at `474e2e6`, the 0.2.1 release candidate, for 15 minutes 42 seconds each: two 471-second runs
+(`-max_total_time=470`) on the persistent work corpus, one target at a time and in the foreground. The toolchain,
+`cargo-fuzz` version and flags are those of the 0.2.0 run (`nightly-2026-11-15`, `cargo-fuzz` 0.13.2,
+`cargo fuzz run -O`, AddressSanitizer, `-timeout=10`, `-rss_limit_mb=4096`). There were **no timeouts or out-of-memory
+stops**, and **no crashes at `474e2e6`**. One crash was found on the way, at `95527da`, and fixed in this commit.
+
+The run was planned at `95527da` (`v0.2.0` plus #101: oxblade 0.5.1 and component spread provenance validated through
+`ComponentContext::forwarded_keys`). The candidate moved twice:
+- `980764b` (#105) maps one Blade error to a different HTTP status in `crates/oxwire/src/page/inline.rs` and
+  `page.rs`. That is HTTP error mapping only. It adds a `MountInputError` type and no input parser;
+- `474e2e6` (this branch) adds the fix below.
+
+The `474e2e6` commit contains both, so every target was re-run in full there, rather than only the ones that reach
+`page.rs`. That includes `update_request`, the one target that renders pages and maps their errors. The `95527da` runs
+of `snapshot` (two clean runs, 8.70M executions) and the first `snapshot_roundtrip` run (clean) are not counted. The one
+`snapshot` run that the 590-second limit cut short while the fuzz binary was built is also not counted.
+
+**Crash, `snapshot_roundtrip`, at `95527da`.** In the second run, after about 118,000 executions, `KEYS.sign(..)`
+returned `Err(Dehydrate)` and the target's `unwrap` panicked (`crash-39d2f0c0…`). The state held a map entry whose key
+was `$serde_json::private::RawValue` (the fuzzer took it from serde_json's own strings). `dehydrate` accepted the
+state, but the strict JSON reader that `sign` uses to check its own output refuses serde_json's reserved keys, so
+signing failed. The failure was already closed (an error, never a bad or unsigned snapshot), and `json.rs` is unchanged
+since 0.2.0. The bug was the late, surprising failure: `dehydrate`
+now refuses a reserved key anywhere in the data with `Error::Dehydrate`. Regression test:
+`dehydrate_rejects_serde_json_reserved_map_keys` in `crates/oxwire-core/tests/protocol.rs`. The target accepts that
+error only when the typed state holds such a key, and the input is kept as a seed in `fuzz/corpus/snapshot_roundtrip`.
+After the fix `snapshot_roundtrip` ran clean twice.
+
+| Target | Commit | Run time | Executions | Edges (`cov`) | Features (`ft`) | Work corpus | Result |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `snapshot` | `474e2e6` | 15m 42s | 7.90M | 4,373 | 14,951 | 2,386 | clean |
+| `snapshot_roundtrip` | `474e2e6` | 15m 42s | 0.24M | 10,972 | 25,698 | 1,754 | clean |
+| `update_path` | `474e2e6` | 15m 42s | 0.53M | 5,073 | 17,058 | 2,080 | clean |
+| `update_request` | `474e2e6` | 15m 42s | 0.07M | 46,296 | 98,201 | 1,666 | clean |
+| `date_input` | `474e2e6` | 15m 42s | 27.22M | 2,744 | 4,433 | 346 | clean |
+| `root` | `474e2e6` | 15m 42s | 9.15M | 1,114 | 5,904 | 1,726 | clean |
+| `arguments` | `474e2e6` | 15m 42s | 2.23M | 2,486 | 8,873 | 1,151 | clean |
+| `upload` | `474e2e6` | 15m 42s | 8.09M | 1,001 | 2,333 | 249 | clean |
+| `stream` | `474e2e6` | 15m 42s | 0.62M | 1,827 | 9,820 | 965 | clean |
+| `lazy` | `474e2e6` | 15m 42s | 0.51M | 2,291 | 12,383 | 1,008 | clean |
+| `module_name` | `474e2e6` | 15m 42s | 22.48M | 302 | 1,221 | 155 | clean |
+| `island` | `474e2e6` | 15m 42s | 2.41M | 1,485 | 3,531 | 300 | clean |
+
+Executions are the sum of the two runs and include each run's replay of the work corpus. The work corpus is the
+coverage-minimal set (`cargo fuzz cmin`) after the runs. The only committed seed change is the regression input above.
+The ASan memory growth described below showed again in `arguments`, `stream` and `lazy` (about 3.6 GB RSS), under the
+4 GB limit.
+
 ## Reporting
 
 Report vulnerabilities privately, as [`SECURITY.md`](../SECURITY.md) says. An issue that also affects Livewire
