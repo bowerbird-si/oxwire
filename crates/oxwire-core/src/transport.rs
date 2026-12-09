@@ -15,7 +15,9 @@ pub const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
 /// Serialize typed state to a snapshot data object, wrapping all nested containers.
 ///
 /// The top-level state must serialize as a JSON object. The field path on an
-/// [`Error::UnsafeInteger`] identifies where to opt in to a string representation.
+/// [`Error::UnsafeInteger`] identifies where to opt in to a string representation. A map key that is one of
+/// serde_json's reserved markers (`$serde_json::private::…`) fails with [`Error::Dehydrate`] here, because
+/// the strict reader that verifies every snapshot never accepts such a key.
 ///
 /// ```
 /// use std::collections::BTreeMap;
@@ -28,7 +30,24 @@ pub fn dehydrate<T: Wire>(state: &T) -> Result<Map<String, Value>, Error> {
     let Value::Object(object) = value else {
         return Err(Error::Dehydrate);
     };
-    transform_object(Shape::invoke(T::shape), object, "", Direction::Encode)
+    let data = transform_object(Shape::invoke(T::shape), object, "", Direction::Encode)?;
+    if data
+        .iter()
+        .any(|(key, value)| crate::json::reserved_key(key) || holds_reserved_key(value))
+    {
+        return Err(Error::Dehydrate);
+    }
+    Ok(data)
+}
+
+fn holds_reserved_key(value: &Value) -> bool {
+    match value {
+        Value::Object(object) => object
+            .iter()
+            .any(|(key, value)| crate::json::reserved_key(key) || holds_reserved_key(value)),
+        Value::Array(values) => values.iter().any(holds_reserved_key),
+        _ => false,
+    }
 }
 
 pub(crate) fn hydrate<T: Wire>(data: Map<String, Value>) -> Result<T, Error> {

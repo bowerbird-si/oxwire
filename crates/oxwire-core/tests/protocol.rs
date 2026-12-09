@@ -584,3 +584,16 @@ fn root_injection_matches_livewire_on_browser_tolerated_attributes() {
     assert!(matches!(error, Error::RootMarkup { ref tag, offset: 9 } if tag == "div"));
     assert_eq!(error.status(), 500);
 }
+
+#[test]
+fn dehydrate_rejects_serde_json_reserved_map_keys() {
+    // The strict snapshot reader never accepts these keys, so state that holds one fails at dehydrate
+    // instead of at signing.
+    for key in ["$serde_json::private::RawValue", "$serde_json::private::Number"] {
+        let nested = BTreeMap::from([("rows".to_string(), BTreeMap::from([(key.to_string(), 1_u8)]))]);
+        assert!(matches!(dehydrate(&nested), Err(Error::Dehydrate)), "{key}");
+        let top = BTreeMap::from([(key.to_string(), 1_u8)]);
+        assert!(matches!(dehydrate(&top), Err(Error::Dehydrate)), "{key}");
+    }
+    assert!(dehydrate(&BTreeMap::from([("$serde_json".to_string(), 1_u8)])).is_ok());
+}

@@ -44,6 +44,16 @@ fn signed_parts(snapshot: &VerifiedSnapshot) -> (Value, Value) {
     )
 }
 
+fn holds_reserved_key(value: &Value) -> bool {
+    match value {
+        Value::Object(object) => object
+            .iter()
+            .any(|(key, value)| key.starts_with("$serde_json::private::") || holds_reserved_key(value)),
+        Value::Array(values) => values.iter().any(holds_reserved_key),
+        _ => false,
+    }
+}
+
 fn assert_selects_signed_kids(snapshot: &VerifiedSnapshot) {
     for (key, kid) in snapshot.retained_children() {
         assert_eq!(&snapshot.memo().kids[key], kid);
@@ -55,6 +65,9 @@ fuzz_target!(|input: Input| {
     let data = match dehydrate(&input.state) {
         Ok(data) => data,
         Err(Error::UnsafeInteger(_)) => return,
+        // A map key such as `$serde_json::private::RawValue` is refused at dehydrate: the strict reader never
+        // accepts it in a snapshot.
+        Err(Error::Dehydrate) if holds_reserved_key(&serde_json::to_value(&input.state).unwrap()) => return,
         Err(error) => panic!("dehydrate failed: {error:?}"),
     };
     let mut memo = Memo {
