@@ -370,111 +370,8 @@ fn tag_end(tail: &str) -> Option<usize> {
     None
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum JsMode {
-    Code,
-    SingleQuote,
-    DoubleQuote,
-    Template,
-    BlockComment,
-}
-
-fn scan_js_line_state(line: &str, mode: &mut JsMode, brace_depth: &mut usize) {
-    let bytes = line.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        match *mode {
-            JsMode::Code => match bytes[i] {
-                b'/' if bytes.get(i + 1) == Some(&b'/') => break,
-                b'/' if bytes.get(i + 1) == Some(&b'*') => {
-                    *mode = JsMode::BlockComment;
-                    i += 2;
-                    continue;
-                }
-                b'\'' => *mode = JsMode::SingleQuote,
-                b'"' => *mode = JsMode::DoubleQuote,
-                b'`' => *mode = JsMode::Template,
-                b'{' => *brace_depth += 1,
-                b'}' => *brace_depth = brace_depth.saturating_sub(1),
-                _ => {}
-            },
-            JsMode::SingleQuote => {
-                if bytes[i] == b'\\' {
-                    i += 2;
-                    continue;
-                }
-                if bytes[i] == b'\'' {
-                    *mode = JsMode::Code;
-                }
-            }
-            JsMode::DoubleQuote => {
-                if bytes[i] == b'\\' {
-                    i += 2;
-                    continue;
-                }
-                if bytes[i] == b'"' {
-                    *mode = JsMode::Code;
-                }
-            }
-            JsMode::Template => {
-                if bytes[i] == b'\\' {
-                    i += 2;
-                    continue;
-                }
-                if bytes[i] == b'`' {
-                    *mode = JsMode::Code;
-                }
-            }
-            JsMode::BlockComment => {
-                if bytes[i] == b'*' && bytes.get(i + 1) == Some(&b'/') {
-                    *mode = JsMode::Code;
-                    i += 2;
-                    continue;
-                }
-            }
-        }
-        i += 1;
-    }
-}
-
 fn javascript(text: &str) -> Result<String, String> {
-    let mut imports = Vec::new();
-    let mut body = Vec::new();
-    let mut mode = JsMode::Code;
-    let mut brace_depth = 0usize;
-    for line in text.trim().split('\n') {
-        if mode == JsMode::Code && brace_depth == 0 {
-            let trimmed = line.trim_start();
-            if let Some(rest) = trimmed.strip_prefix("export")
-                && rest.starts_with(|c: char| c.is_ascii_whitespace() || matches!(c, '{' | '*'))
-            {
-                return Err(
-                    "component scripts run inside `export function run($wire, $js)`; remove top-level `export` or import helpers from a separate module"
-                        .into(),
-                );
-            }
-            let single_import = trimmed.strip_prefix("import ").is_some_and(|rest| {
-                let rest = rest.trim_start();
-                !rest.starts_with(['(', '.']) && rest.contains(['\'', '"'])
-            });
-            if single_import {
-                imports.push(line.trim());
-                scan_js_line_state(line, &mut mode, &mut brace_depth);
-                continue;
-            }
-        }
-        body.push(line);
-        scan_js_line_state(line, &mut mode, &mut brace_depth);
-    }
-    let imports = if imports.is_empty() {
-        String::new()
-    } else {
-        format!("{}\n", imports.join("\n"))
-    };
-    Ok(format!(
-        "{imports}\nexport function run($wire, $js) {{\n    {}\n}}",
-        body.join("\n").trim()
-    ))
+    crate::script_module::wrap_component_script(text)
 }
 
 #[cfg(test)]
@@ -545,32 +442,56 @@ console.log(x);</script>
             "<?php echo 'not a native component'; ?><main></main>",
             "<main></main>\n<script>export function boot() {}</script>",
             "<main></main>\n<script>export { boot };</script>",
+            "<main></main>\n<script>/* license */ export const x = 1;</script>",
+            "<main></main>\n<script>setup(); export {};</script>",
+            "<main></main>\n<script>export\n{};</script>",
+            "<main></main>\n<script>export\r\n{};</script>",
         ] {
             assert!(split(malformed, ViewKind::Single, false).is_err(), "{malformed}");
         }
     }
 
     #[test]
-    fn component_script_ignores_dynamic_imports_and_export_text_in_literals() -> Result<(), String> {
-        let source = r#"<main></main>
-<script>
-import helper from './helper.js';
-/*
-export default fake;
-import fake from 'fake';
-*/
-const note = `
-export const inTemplate = 1;
-import x from 'not-an-import';
-`;
-const exportData = () => import('./lazy.js');
-exportData();
-</script>"#;
+    fn component_script_handles_hoisting_regex_templates_and_comments() -> Result<(), String> {
+        let source = "<main></main>\n<script>\r\n\
+            /* license */ import x from './x.js'; $wire.on('ready', x);\r\n\
+            import\ty from './y.js';\r\n\
+            import from from './from.js';\r\n\
+            import cfg from './cfg.json' with { type: 'json' };\r\n\
+            const openingBrace = /\\{/;\r\n\
+            import afterRegex from './after-regex.js';\r\n\
+            const nested = `outer ${`inner\r\nexport default fake;\r\n`} tail`;\r\n\
+            const prop = obj.export + obj?.export;\r\n\
+            const exportData = () => import('./lazy.js');\r\n\
+            const meta = import.meta.url;\r\n\
+            exportData(y, from, cfg, afterRegex, openingBrace, nested, prop, meta);\r\n\
+            </script>";
         let pieces = split(source, ViewKind::Single, false)?;
         let module = pieces.modules[0].as_deref().ok_or("missing module")?;
-        assert!(module.starts_with("import helper from './helper.js';\n\nexport function run($wire, $js) {"));
-        assert!(module.contains("const exportData = () => import('./lazy.js');"));
-        assert!(!module.starts_with("import x from"));
+        let (head, body) = module
+            .split_once("\n\nexport function run($wire, $js) {")
+            .ok_or("missing run wrapper")?;
+        assert!(head.contains("import x from './x.js';"), "{head}");
+        assert!(head.contains("import\ty from './y.js';"), "{head}");
+        assert!(head.contains("import from from './from.js';"), "{head}");
+        assert!(
+            head.contains("import cfg from './cfg.json' with { type: 'json' };"),
+            "{head}"
+        );
+        assert!(
+            head.contains("import afterRegex from './after-regex.js';"),
+            "{head}"
+        );
+        assert!(
+            !head.contains("$wire.on"),
+            "statement after import must stay in run(): {head}"
+        );
+        assert!(body.contains("$wire.on('ready', x);"), "{body}");
+        assert!(
+            body.contains("const exportData = () => import('./lazy.js');"),
+            "{body}"
+        );
+        assert!(body.contains("const meta = import.meta.url;"), "{body}");
         Ok(())
     }
 }

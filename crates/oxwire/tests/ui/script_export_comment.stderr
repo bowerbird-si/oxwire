@@ -1,0 +1,5 @@
+error: Oxwire component scripts run inside `export function run($wire, $js)`; remove top-level `export` or import helpers from a separate module
+ --> tests/ui/script_export_comment.rs:1:32
+  |
+1 | #[oxwire::component(template = "<div></div><script>/* license */ export const x = 1;</script>")]
+  |                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

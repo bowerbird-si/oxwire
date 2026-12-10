@@ -562,3 +562,34 @@ fn mounted_csp_routes_serve_a_raw_update_the_client_and_a_module() -> TestResult
         Ok(())
     })
 }
+
+#[oxwire::component(
+    name = "script-edge-cases",
+    template = "<div>edge</div><script>\r\n/* license */ import x from './x.js'; $wire.on('ready', x);\r\nimport\ty from './y.js';\r\nconst openingBrace = /\\{/;\r\nimport afterRegex from './after.js';\r\nconst nested = `a ${`b\r\nexport default fake;\r\n`} c`;\r\nconsole.log(y, afterRegex, openingBrace, nested);\r\n</script>"
+)]
+#[derive(Serialize, Deserialize, Default)]
+struct ScriptEdgeCases {
+    count: i32,
+}
+
+#[test]
+fn macro_component_script_matches_file_backed_hoisting_and_scanner_rules() -> TestResult {
+    oxwire::test::run(async {
+        let tree = Tree::new()?;
+        tree.put("bound.blade.html", "<div>bound</div>")?;
+        tree.put("explicit.blade.html", "<div>explicit</div>")?;
+        let router = router(&tree, false).await?;
+        let (status, body) = get(&router, "/oxwire/js/script-edge-cases.js").await?;
+        assert_eq!(status, 200);
+        let (head, run_body) = body
+            .split_once("\n\nexport function run($wire, $js) {")
+            .ok_or("missing run wrapper")?;
+        assert!(head.contains("import x from './x.js';"), "{head}");
+        assert!(head.contains("import\ty from './y.js';"), "{head}");
+        assert!(head.contains("import afterRegex from './after.js';"), "{head}");
+        assert!(!head.contains("$wire.on"), "{head}");
+        assert!(run_body.contains("$wire.on('ready', x);"), "{run_body}");
+        assert!(run_body.contains("const openingBrace = /\\{/;"), "{run_body}");
+        Ok(())
+    })
+}

@@ -12,6 +12,7 @@ use syn::{
 mod backed_enum;
 mod model;
 mod modules;
+mod script_module;
 
 /// Restore framework models by their database key. The default field is
 /// `id`; use `#[wire_model(key = field)]` for another primary key.

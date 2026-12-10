@@ -13,13 +13,12 @@ impl Assets {
         if source.is_empty() {
             return Ok(());
         }
-        if kind == 0 && has_top_level_export(source) {
-            return Err(syn::Error::new(
-                span,
-                "Oxwire component scripts run inside `export function run($wire, $js)`; remove top-level `export` or import helpers from a separate module",
-            ));
-        }
-        if self.0[kind].replace(source.to_owned()).is_some() {
+        let stored = if kind == 0 {
+            crate::script_module::wrap_component_script(source).map_err(|msg| syn::Error::new(span, msg))?
+        } else {
+            source.to_owned()
+        };
+        if self.0[kind].replace(stored).is_some() {
             return Err(syn::Error::new(span, "duplicate Oxwire component asset"));
         }
         Ok(())
@@ -27,122 +26,14 @@ impl Assets {
 
     pub(super) fn tokens(&self) -> TokenStream {
         // Livewire 4.4.11, SingleFileParser::generateScriptContents (MIT).
-        // Static one-line imports are module-level. The client calls run()
-        // with this bound to its $wire proxy.
-        let mut sources = self.0.clone();
-        if let Some(source) = &mut sources[0] {
-            *source = wrap_component_script(source);
-        }
-        let values = sources.each_ref().map(|value| match value {
+        // Top-level static imports are hoisted above `export function run($wire, $js)`.
+        // The client invokes `run` with `this` bound to its `$wire` proxy.
+        let values = self.0.each_ref().map(|value| match value {
             Some(value) => quote!(::core::option::Option::Some(#value)),
             None => quote!(::core::option::Option::None),
         });
         quote!([#(#values),*])
     }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum JsMode {
-    Code,
-    SingleQuote,
-    DoubleQuote,
-    Template,
-    BlockComment,
-}
-
-fn scan_js_line_state(line: &str, mode: &mut JsMode, brace_depth: &mut usize) {
-    let bytes = line.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        match *mode {
-            JsMode::Code => match bytes[i] {
-                b'/' if bytes.get(i + 1) == Some(&b'/') => break,
-                b'/' if bytes.get(i + 1) == Some(&b'*') => {
-                    *mode = JsMode::BlockComment;
-                    i += 2;
-                    continue;
-                }
-                b'\'' => *mode = JsMode::SingleQuote,
-                b'"' => *mode = JsMode::DoubleQuote,
-                b'`' => *mode = JsMode::Template,
-                b'{' => *brace_depth += 1,
-                b'}' => *brace_depth = brace_depth.saturating_sub(1),
-                _ => {}
-            },
-            JsMode::SingleQuote => {
-                if bytes[i] == b'\\' {
-                    i += 2;
-                    continue;
-                }
-                if bytes[i] == b'\'' {
-                    *mode = JsMode::Code;
-                }
-            }
-            JsMode::DoubleQuote => {
-                if bytes[i] == b'\\' {
-                    i += 2;
-                    continue;
-                }
-                if bytes[i] == b'"' {
-                    *mode = JsMode::Code;
-                }
-            }
-            JsMode::Template => {
-                if bytes[i] == b'\\' {
-                    i += 2;
-                    continue;
-                }
-                if bytes[i] == b'`' {
-                    *mode = JsMode::Code;
-                }
-            }
-            JsMode::BlockComment => {
-                if bytes[i] == b'*' && bytes.get(i + 1) == Some(&b'/') {
-                    *mode = JsMode::Code;
-                    i += 2;
-                    continue;
-                }
-            }
-        }
-        i += 1;
-    }
-}
-
-fn has_top_level_export(source: &str) -> bool {
-    let mut mode = JsMode::Code;
-    let mut brace_depth = 0usize;
-    for line in source.lines() {
-        if mode == JsMode::Code && brace_depth == 0 {
-            let trimmed = line.trim_start();
-            if let Some(rest) = trimmed.strip_prefix("export")
-                && rest.starts_with(|c: char| c.is_ascii_whitespace() || matches!(c, '{' | '*'))
-            {
-                return true;
-            }
-        }
-        scan_js_line_state(line, &mut mode, &mut brace_depth);
-    }
-    false
-}
-
-fn wrap_component_script(source: &str) -> String {
-    let mut imports = String::new();
-    let mut body = String::new();
-    let mut mode = JsMode::Code;
-    let mut brace_depth = 0usize;
-    for line in source.lines() {
-        let single_import = mode == JsMode::Code
-            && brace_depth == 0
-            && line.trim_start().strip_prefix("import ").is_some_and(|rest| {
-                let rest = rest.trim_start();
-                !rest.starts_with(['(', '.']) && rest.contains(['\'', '"'])
-            });
-        let place = if single_import { &mut imports } else { &mut body };
-        place.push_str(line);
-        place.push('\n');
-        scan_js_line_state(line, &mut mode, &mut brace_depth);
-    }
-    format!("{imports}export function run($wire, $js) {{\n{body}}}\n")
 }
 
 /// Read an explicitly declared companion file at compile time. Also emit an
