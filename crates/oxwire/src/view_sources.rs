@@ -64,16 +64,19 @@ impl PreparedSource {
                     .ok_or("invalid multi-file Blade view name")?;
                 for (index, extension) in ["js", "css", "global.css"].into_iter().enumerate() {
                     let path = path.with_file_name(format!("{stem}.{extension}"));
-                    pieces.modules[index] = read(&path, root, limit)?.and_then(|text| {
-                        let text = text.trim();
-                        (!text.is_empty()).then(|| {
-                            if index == 0 {
-                                javascript(text)
+                    pieces.modules[index] = match read(&path, root, limit)? {
+                        Some(text) => {
+                            let text = text.trim();
+                            if text.is_empty() {
+                                None
+                            } else if index == 0 {
+                                Some(javascript(text)?)
                             } else {
-                                text.to_owned()
+                                Some(text.to_owned())
                             }
-                        })
-                    });
+                        }
+                        None => None,
+                    };
                 }
             }
             Ok(Self {
@@ -246,7 +249,7 @@ fn split(source: &str, kind: ViewKind, converting: bool) -> Result<Pieces, Strin
             }) {
                 let text = source[element.body.clone()].trim();
                 *module = Some(if index == 0 && !converting {
-                    javascript(text)
+                    javascript(text)?
                 } else {
                     text.to_owned()
                 });
@@ -367,28 +370,111 @@ fn tag_end(tail: &str) -> Option<usize> {
     None
 }
 
-fn javascript(text: &str) -> String {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum JsMode {
+    Code,
+    SingleQuote,
+    DoubleQuote,
+    Template,
+    BlockComment,
+}
+
+fn scan_js_line_state(line: &str, mode: &mut JsMode, brace_depth: &mut usize) {
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        match *mode {
+            JsMode::Code => match bytes[i] {
+                b'/' if bytes.get(i + 1) == Some(&b'/') => break,
+                b'/' if bytes.get(i + 1) == Some(&b'*') => {
+                    *mode = JsMode::BlockComment;
+                    i += 2;
+                    continue;
+                }
+                b'\'' => *mode = JsMode::SingleQuote,
+                b'"' => *mode = JsMode::DoubleQuote,
+                b'`' => *mode = JsMode::Template,
+                b'{' => *brace_depth += 1,
+                b'}' => *brace_depth = brace_depth.saturating_sub(1),
+                _ => {}
+            },
+            JsMode::SingleQuote => {
+                if bytes[i] == b'\\' {
+                    i += 2;
+                    continue;
+                }
+                if bytes[i] == b'\'' {
+                    *mode = JsMode::Code;
+                }
+            }
+            JsMode::DoubleQuote => {
+                if bytes[i] == b'\\' {
+                    i += 2;
+                    continue;
+                }
+                if bytes[i] == b'"' {
+                    *mode = JsMode::Code;
+                }
+            }
+            JsMode::Template => {
+                if bytes[i] == b'\\' {
+                    i += 2;
+                    continue;
+                }
+                if bytes[i] == b'`' {
+                    *mode = JsMode::Code;
+                }
+            }
+            JsMode::BlockComment => {
+                if bytes[i] == b'*' && bytes.get(i + 1) == Some(&b'/') {
+                    *mode = JsMode::Code;
+                    i += 2;
+                    continue;
+                }
+            }
+        }
+        i += 1;
+    }
+}
+
+fn javascript(text: &str) -> Result<String, String> {
     let mut imports = Vec::new();
     let mut body = Vec::new();
+    let mut mode = JsMode::Code;
+    let mut brace_depth = 0usize;
     for line in text.trim().split('\n') {
-        if line
-            .strip_prefix("import")
-            .is_some_and(|rest| rest.starts_with(char::is_whitespace) && !rest.trim().is_empty())
-        {
-            imports.push(line.trim());
-        } else {
-            body.push(line);
+        if mode == JsMode::Code && brace_depth == 0 {
+            let trimmed = line.trim_start();
+            if let Some(rest) = trimmed.strip_prefix("export")
+                && rest.starts_with(|c: char| c.is_ascii_whitespace() || matches!(c, '{' | '*'))
+            {
+                return Err(
+                    "component scripts run inside `export function run($wire, $js)`; remove top-level `export` or import helpers from a separate module"
+                        .into(),
+                );
+            }
+            let single_import = trimmed.strip_prefix("import ").is_some_and(|rest| {
+                let rest = rest.trim_start();
+                !rest.starts_with(['(', '.']) && rest.contains(['\'', '"'])
+            });
+            if single_import {
+                imports.push(line.trim());
+                scan_js_line_state(line, &mut mode, &mut brace_depth);
+                continue;
+            }
         }
+        body.push(line);
+        scan_js_line_state(line, &mut mode, &mut brace_depth);
     }
     let imports = if imports.is_empty() {
         String::new()
     } else {
         format!("{}\n", imports.join("\n"))
     };
-    format!(
+    Ok(format!(
         "{imports}\nexport function run($wire, $js) {{\n    {}\n}}",
         body.join("\n").trim()
-    )
+    ))
 }
 
 #[cfg(test)]
@@ -457,8 +543,34 @@ console.log(x);</script>
             "<main></main>\n@placeholder x @endplaceholder @placeholder y @endplaceholder",
             "<main></main>\n@placeholder x",
             "<?php echo 'not a native component'; ?><main></main>",
+            "<main></main>\n<script>export function boot() {}</script>",
+            "<main></main>\n<script>export { boot };</script>",
         ] {
             assert!(split(malformed, ViewKind::Single, false).is_err(), "{malformed}");
         }
+    }
+
+    #[test]
+    fn component_script_ignores_dynamic_imports_and_export_text_in_literals() -> Result<(), String> {
+        let source = r#"<main></main>
+<script>
+import helper from './helper.js';
+/*
+export default fake;
+import fake from 'fake';
+*/
+const note = `
+export const inTemplate = 1;
+import x from 'not-an-import';
+`;
+const exportData = () => import('./lazy.js');
+exportData();
+</script>"#;
+        let pieces = split(source, ViewKind::Single, false)?;
+        let module = pieces.modules[0].as_deref().ok_or("missing module")?;
+        assert!(module.starts_with("import helper from './helper.js';\n\nexport function run($wire, $js) {"));
+        assert!(module.contains("const exportData = () => import('./lazy.js');"));
+        assert!(!module.starts_with("import x from"));
+        Ok(())
     }
 }

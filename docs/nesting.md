@@ -69,10 +69,10 @@ HTTP 500, as it does for an ordinary Blade component.
 
 ### Mount from a custom Blade directive
 
-A custom Blade directive can expand to a nested Oxwire tag. The generated
-tag follows the same rules as a tag written in the template. For example,
-if you register the `blade-only` alias and expand `@generatedOxwireMount`
-to this tag:
+A custom Blade directive can expand to a nested Oxwire tag. For mount
+attributes and prop spreads, the generated tag follows the same rules as a
+tag written in the template. For example, if you register the `blade-only`
+alias and expand `@generatedOxwireMount` to this tag:
 
 ```blade
 <blade-only:attribute-child :attributes="attributes" />
@@ -82,6 +82,12 @@ The mount renders when the bag contains only declared mount props, such as
 `label` on this child. An undeclared key such as `title` in the bag rejects
 the mount. A generated tag without a spread can supply named attributes in
 the usual way.
+
+Oxwire's named-slot shorthand (`<oxwire:slot>`, `<x-oxwire-slot>`, and
+aliased `<namespace:slot>`) is rewritten before custom Blade directives
+expand, so shorthand slots inside a directive's expansion are not rewritten.
+When a custom directive emits a mounted component with named slots, use
+native Blade `<x-slot:name>` or `<x-slot name="...">` syntax instead.
 
 ### Read a wire directive from the bag
 

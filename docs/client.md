@@ -46,6 +46,23 @@ double-quoted Alpine expression. For a Blade attribute bag, use
 Neither directive grants new access to server state. Use `@teleport('body')`
 and `@endteleport` to wrap content in Alpine's teleport template.
 
+## Component scripts
+
+Scripts attached to a component with `#[oxwire::component(script = "...")]`,
+single-file `<script>` blocks, or sidecar `*.js` files are served as ES
+modules under `{path}/js/{name}.js` with a version query parameter and
+automatically wrapped inside `export function run($wire, $js) { ... }`.
+
+- Write module body statements directly using `$wire` (for example `$wire.$el`
+  and `$wire.on(...)`) and `$js`; Livewire invokes `run` with `this` bound to
+  the component's `$wire` proxy.
+- Single-line static `import ... from '...'` statements at the top level are
+  hoisted above `export function run($wire, $js)`.
+- Do not write top-level `export` declarations inside component scripts:
+  Oxwire already exports `run($wire, $js)` and rejects top-level `export`
+  statements when compiling or loading the script. Put reusable ES module
+  exports in a separate static script and import them instead.
+
 The client being unchanged does not mean server parity is complete.
 See [migration differences](migrating-from-livewire.md#accepted-differences)
 before carrying over directives that depend on the PHP backend.
