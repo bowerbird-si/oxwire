@@ -446,6 +446,8 @@ console.log(x);</script>
             "<main></main>\n<script>setup(); export {};</script>",
             "<main></main>\n<script>export\n{};</script>",
             "<main></main>\n<script>export\r\n{};</script>",
+            "<main></main>\n<script>const n = {} / 2; export {};</script>",
+            "<main></main>\n<script>// comment\u{2028}export {};</script>",
         ] {
             assert!(split(malformed, ViewKind::Single, false).is_err(), "{malformed}");
         }
@@ -456,15 +458,19 @@ console.log(x);</script>
         let source = "<main></main>\n<script>\r\n\
             /* license */ import x from './x.js'; $wire.on('ready', x);\r\n\
             import\ty from './y.js';\r\n\
+            import\u{00A0}nbsp from './nbsp.js';\r\n\
+            import { a as \\u0061 } from './esc.js';\r\n\
             import from from './from.js';\r\n\
             import cfg from './cfg.json' with { type: 'json' };\r\n\
+            const n = {} / 2;\r\n\
+            if (n > 0) { run(); } /\\{/.test('x');\r\n\
             const openingBrace = /\\{/;\r\n\
             import afterRegex from './after-regex.js';\r\n\
             const nested = `outer ${`inner\r\nexport default fake;\r\n`} tail`;\r\n\
             const prop = obj.export + obj?.export;\r\n\
             const exportData = () => import('./lazy.js');\r\n\
             const meta = import.meta.url;\r\n\
-            exportData(y, from, cfg, afterRegex, openingBrace, nested, prop, meta);\r\n\
+            exportData(y, nbsp, a, from, cfg, afterRegex, openingBrace, nested, prop, meta);\r\n\
             </script>";
         let pieces = split(source, ViewKind::Single, false)?;
         let module = pieces.modules[0].as_deref().ok_or("missing module")?;
@@ -473,6 +479,11 @@ console.log(x);</script>
             .ok_or("missing run wrapper")?;
         assert!(head.contains("import x from './x.js';"), "{head}");
         assert!(head.contains("import\ty from './y.js';"), "{head}");
+        assert!(head.contains("import\u{00A0}nbsp from './nbsp.js';"), "{head}");
+        assert!(
+            head.contains("import { a as \\u0061 } from './esc.js';"),
+            "{head}"
+        );
         assert!(head.contains("import from from './from.js';"), "{head}");
         assert!(
             head.contains("import cfg from './cfg.json' with { type: 'json' };"),
@@ -492,6 +503,18 @@ console.log(x);</script>
             "{body}"
         );
         assert!(body.contains("const meta = import.meta.url;"), "{body}");
+
+        let asi = split(
+            "<main></main>\n<script>setup()\nimport './dep.js';\n(init)()</script>",
+            ViewKind::Single,
+            false,
+        )?;
+        let asi_mod = asi.modules[0].as_deref().ok_or("missing asi module")?;
+        let (asi_head, asi_body) = asi_mod
+            .split_once("\n\nexport function run($wire, $js) {")
+            .ok_or("missing asi wrapper")?;
+        assert_eq!(asi_head, "import './dep.js';");
+        assert!(asi_body.contains("setup()\n;\n(init)()"), "{asi_body}");
         Ok(())
     }
 }
