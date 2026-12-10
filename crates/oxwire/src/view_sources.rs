@@ -515,6 +515,20 @@ console.log(x);</script>
             .ok_or("missing asi wrapper")?;
         assert_eq!(asi_head, "import './dep.js';");
         assert!(asi_body.contains("setup()\n;\n(init)()"), "{asi_body}");
+
+        // Function expression division and labeled block before regex must both
+        // classify `/` accurately.
+        let fn_div = split(
+            "<main></main>\n<script>const n = function () {} / 2; import './dep.js';\nready: {} /export/.test('x');</script>",
+            ViewKind::Single,
+            false,
+        )?;
+        let fn_div_mod = fn_div.modules[0].as_deref().ok_or("missing fn_div module")?;
+        let (fn_head, fn_body) = fn_div_mod
+            .split_once("\n\nexport function run($wire, $js) {")
+            .ok_or("missing fn_div wrapper")?;
+        assert_eq!(fn_head, "import './dep.js';");
+        assert!(fn_body.contains("ready: {} /export/.test('x');"), "{fn_body}");
         Ok(())
     }
 }

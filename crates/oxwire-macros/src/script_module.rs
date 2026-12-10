@@ -17,6 +17,16 @@ enum PrevToken {
     ControlHead,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BraceKind {
+    /// Statement block (`{ ... }`, function/class declaration body, arrow block body).
+    Block,
+    /// Object literal (`{ k: v }`): `:` separates property key/value; `}` ends an expression.
+    ObjectLiteral,
+    /// Function or class expression body (`const f = function () {}`): statements inside, expression end on `}`.
+    ExprBody,
+}
+
 const ERR_TOP_LEVEL_EXPORT: &str = "Oxwire component scripts run inside `export function run($wire, $js)`; remove top-level `export` or import helpers from a separate module";
 const ERR_INVALID_IMPORT: &str =
     "Oxwire component script contains an incomplete top-level `import` declaration";
@@ -28,10 +38,12 @@ pub(crate) fn wrap_component_script(source: &str) -> Result<String, String> {
     let bytes = trimmed.as_bytes();
     let mut i = 0usize;
     let mut brace_depth = 0usize;
-    let mut brace_is_expr: Vec<bool> = Vec::new();
+    let mut brace_kinds: Vec<BraceKind> = Vec::new();
     let mut bracket_depth = 0usize;
     let mut paren_stack: Vec<bool> = Vec::new();
     let mut template_stack: Vec<usize> = Vec::new();
+    let mut pending_expr_body: Option<(usize, usize, usize)> = None;
+    let mut ternary_depth = 0usize;
     let mut prev = PrevToken::StmtStart;
     let mut has_body_code = false;
     let mut imports: Vec<String> = Vec::new();
@@ -103,13 +115,20 @@ pub(crate) fn wrap_component_script(source: &str) -> Result<String, String> {
         // Grouping & delimiters
         match ch {
             '{' => {
-                brace_is_expr.push(prev == PrevToken::ExprOp);
+                let kind = if pending_expr_body == Some((brace_depth, paren_stack.len(), bracket_depth)) {
+                    pending_expr_body = None;
+                    BraceKind::ExprBody
+                } else if prev == PrevToken::ExprOp {
+                    BraceKind::ObjectLiteral
+                } else {
+                    BraceKind::Block
+                };
+                brace_kinds.push(kind);
                 brace_depth += 1;
                 i += 1;
-                prev = if brace_is_expr.last().copied() == Some(true) {
-                    PrevToken::ExprOp
-                } else {
-                    PrevToken::StmtStart
+                prev = match kind {
+                    BraceKind::ObjectLiteral => PrevToken::ExprOp,
+                    BraceKind::Block | BraceKind::ExprBody => PrevToken::StmtStart,
                 };
                 has_body_code = true;
                 continue;
@@ -127,12 +146,11 @@ pub(crate) fn wrap_component_script(source: &str) -> Result<String, String> {
                         PrevToken::ExprEnded
                     };
                 } else {
-                    let was_expr = brace_is_expr.pop().unwrap_or(false);
+                    let kind = brace_kinds.pop().unwrap_or(BraceKind::Block);
                     i += 1;
-                    prev = if was_expr {
-                        PrevToken::ExprEnded
-                    } else {
-                        PrevToken::StmtStart
+                    prev = match kind {
+                        BraceKind::ObjectLiteral | BraceKind::ExprBody => PrevToken::ExprEnded,
+                        BraceKind::Block => PrevToken::StmtStart,
                     };
                 }
                 has_body_code = true;
@@ -189,7 +207,38 @@ pub(crate) fn wrap_component_script(source: &str) -> Result<String, String> {
             }
             ';' => {
                 i += 1;
+                if pending_expr_body == Some((brace_depth, paren_stack.len(), bracket_depth)) {
+                    pending_expr_body = None;
+                }
                 prev = PrevToken::StmtStart;
+                has_body_code = true;
+                continue;
+            }
+            ':' => {
+                i += 1;
+                if brace_kinds.last().copied() == Some(BraceKind::ObjectLiteral) {
+                    prev = PrevToken::ExprOp;
+                } else if ternary_depth > 0 {
+                    ternary_depth -= 1;
+                    prev = PrevToken::ExprOp;
+                } else {
+                    // Statement label (`ready: {}`) or `case`/`default:` begins a statement.
+                    prev = PrevToken::StmtStart;
+                }
+                has_body_code = true;
+                continue;
+            }
+            '?' => {
+                if bytes.get(i + 1) == Some(&b'?') {
+                    i += 2;
+                    if bytes.get(i) == Some(&b'=') {
+                        i += 1;
+                    }
+                } else {
+                    i += 1;
+                    ternary_depth += 1;
+                }
+                prev = PrevToken::ExprOp;
                 has_body_code = true;
                 continue;
             }
@@ -199,7 +248,7 @@ pub(crate) fn wrap_component_script(source: &str) -> Result<String, String> {
                 has_body_code = true;
                 continue;
             }
-            ',' | ':' | '?' | '=' | '!' | '&' | '|' | '^' | '~' | '*' | '%' | '<' | '>' => {
+            ',' | '=' | '!' | '&' | '|' | '^' | '~' | '*' | '%' | '<' | '>' => {
                 i += 1;
                 prev = PrevToken::ExprOp;
                 has_body_code = true;
@@ -266,10 +315,14 @@ pub(crate) fn wrap_component_script(source: &str) -> Result<String, String> {
                 }
             }
 
+            if prev == PrevToken::ExprOp && matches!(word, "function" | "class") {
+                pending_expr_body = Some((brace_depth, paren_stack.len(), bracket_depth));
+            }
             prev = if prev == PrevToken::MemberDot {
                 PrevToken::ExprEnded
             } else {
                 match word {
+                    "async" => prev,
                     "if" | "while" | "for" | "with" => PrevToken::ControlHead,
                     "else" | "do" | "try" | "finally" => PrevToken::StmtStart,
                     "return" | "throw" | "case" | "delete" | "void" | "typeof" | "yield" | "await" | "in"
