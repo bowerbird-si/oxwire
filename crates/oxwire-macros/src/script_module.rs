@@ -13,8 +13,17 @@ enum PrevToken {
     ExprEnded,
     /// Immediately after `.` or `?.`; next identifier is a property name.
     MemberDot,
-    /// Immediately after `if`, `while`, `for`, `with`; `(` opens a control header.
+    /// Immediately after `if`, `while`, `with`, `catch`, `switch`; `(` opens a control header.
     ControlHead,
+    /// Immediately after `for`; `(` opens a `for (...)` header where contextual `of` allows a regex.
+    ForHead,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ParenKind {
+    Normal,
+    Control,
+    ForHeader,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -40,10 +49,10 @@ pub(crate) fn wrap_component_script(source: &str) -> Result<String, String> {
     let mut brace_depth = 0usize;
     let mut brace_kinds: Vec<BraceKind> = Vec::new();
     let mut bracket_depth = 0usize;
-    let mut paren_stack: Vec<bool> = Vec::new();
+    let mut paren_stack: Vec<ParenKind> = Vec::new();
     let mut template_stack: Vec<usize> = Vec::new();
-    let mut pending_expr_body: Option<(usize, usize, usize)> = None;
-    let mut ternary_depth = 0usize;
+    let mut pending_expr_bodies: Vec<(usize, usize, usize)> = Vec::new();
+    let mut ternary_scopes: Vec<(usize, usize, usize)> = Vec::new();
     let mut prev = PrevToken::StmtStart;
     let mut has_body_code = false;
     let mut imports: Vec<String> = Vec::new();
@@ -97,7 +106,7 @@ pub(crate) fn wrap_component_script(source: &str) -> Result<String, String> {
         if ch == '/' {
             if matches!(
                 prev,
-                PrevToken::StmtStart | PrevToken::ExprOp | PrevToken::ControlHead
+                PrevToken::StmtStart | PrevToken::ExprOp | PrevToken::ControlHead | PrevToken::ForHead
             ) {
                 i = skip_regex(trimmed, i);
                 prev = PrevToken::ExprEnded;
@@ -115,8 +124,9 @@ pub(crate) fn wrap_component_script(source: &str) -> Result<String, String> {
         // Grouping & delimiters
         match ch {
             '{' => {
-                let kind = if pending_expr_body == Some((brace_depth, paren_stack.len(), bracket_depth)) {
-                    pending_expr_body = None;
+                let scope = (brace_depth, paren_stack.len(), bracket_depth);
+                let kind = if pending_expr_bodies.last().copied() == Some(scope) {
+                    pending_expr_bodies.pop();
                     BraceKind::ExprBody
                 } else if prev == PrevToken::ExprOp {
                     BraceKind::ObjectLiteral
@@ -157,19 +167,23 @@ pub(crate) fn wrap_component_script(source: &str) -> Result<String, String> {
                 continue;
             }
             '(' => {
-                paren_stack.push(prev == PrevToken::ControlHead);
+                let kind = match prev {
+                    PrevToken::ControlHead => ParenKind::Control,
+                    PrevToken::ForHead => ParenKind::ForHeader,
+                    _ => ParenKind::Normal,
+                };
+                paren_stack.push(kind);
                 i += 1;
                 prev = PrevToken::ExprOp;
                 has_body_code = true;
                 continue;
             }
             ')' => {
-                let was_control = paren_stack.pop().unwrap_or(false);
+                let kind = paren_stack.pop().unwrap_or(ParenKind::Normal);
                 i += 1;
-                prev = if was_control {
-                    PrevToken::StmtStart
-                } else {
-                    PrevToken::ExprEnded
+                prev = match kind {
+                    ParenKind::Control | ParenKind::ForHeader => PrevToken::StmtStart,
+                    ParenKind::Normal => PrevToken::ExprEnded,
                 };
                 has_body_code = true;
                 continue;
@@ -207,8 +221,9 @@ pub(crate) fn wrap_component_script(source: &str) -> Result<String, String> {
             }
             ';' => {
                 i += 1;
-                if pending_expr_body == Some((brace_depth, paren_stack.len(), bracket_depth)) {
-                    pending_expr_body = None;
+                let scope = (brace_depth, paren_stack.len(), bracket_depth);
+                while pending_expr_bodies.last().copied() == Some(scope) {
+                    pending_expr_bodies.pop();
                 }
                 prev = PrevToken::StmtStart;
                 has_body_code = true;
@@ -216,10 +231,11 @@ pub(crate) fn wrap_component_script(source: &str) -> Result<String, String> {
             }
             ':' => {
                 i += 1;
-                if brace_kinds.last().copied() == Some(BraceKind::ObjectLiteral) {
+                let scope = (brace_depth, paren_stack.len(), bracket_depth);
+                if ternary_scopes.last().copied() == Some(scope) {
+                    ternary_scopes.pop();
                     prev = PrevToken::ExprOp;
-                } else if ternary_depth > 0 {
-                    ternary_depth -= 1;
+                } else if brace_kinds.last().copied() == Some(BraceKind::ObjectLiteral) {
                     prev = PrevToken::ExprOp;
                 } else {
                     // Statement label (`ready: {}`) or `case`/`default:` begins a statement.
@@ -236,7 +252,7 @@ pub(crate) fn wrap_component_script(source: &str) -> Result<String, String> {
                     }
                 } else {
                     i += 1;
-                    ternary_depth += 1;
+                    ternary_scopes.push((brace_depth, paren_stack.len(), bracket_depth));
                 }
                 prev = PrevToken::ExprOp;
                 has_body_code = true;
@@ -316,17 +332,19 @@ pub(crate) fn wrap_component_script(source: &str) -> Result<String, String> {
             }
 
             if prev == PrevToken::ExprOp && matches!(word, "function" | "class") {
-                pending_expr_body = Some((brace_depth, paren_stack.len(), bracket_depth));
+                pending_expr_bodies.push((brace_depth, paren_stack.len(), bracket_depth));
             }
             prev = if prev == PrevToken::MemberDot {
                 PrevToken::ExprEnded
             } else {
                 match word {
-                    "async" => prev,
-                    "if" | "while" | "for" | "with" => PrevToken::ControlHead,
+                    "async" if followed_on_same_line_by_word(trimmed, i, "function") => prev,
+                    "for" => PrevToken::ForHead,
+                    "if" | "while" | "with" | "catch" | "switch" => PrevToken::ControlHead,
                     "else" | "do" | "try" | "finally" => PrevToken::StmtStart,
+                    "of" if paren_stack.last().copied() == Some(ParenKind::ForHeader) => PrevToken::ExprOp,
                     "return" | "throw" | "case" | "delete" | "void" | "typeof" | "yield" | "await" | "in"
-                    | "instanceof" | "of" | "new" => PrevToken::ExprOp,
+                    | "instanceof" | "new" => PrevToken::ExprOp,
                     _ => PrevToken::ExprEnded,
                 }
             };
@@ -570,6 +588,35 @@ fn skip_ws_and_comments(source: &str, mut i: usize) -> usize {
         }
     }
     i
+}
+
+/// Checks whether the next token on the same JS line (no line terminator between)
+/// is the exact identifier `expected` (used for ECMAScript `[no LineTerminator here]`
+/// after contextual `async` before `function`).
+fn followed_on_same_line_by_word(source: &str, mut i: usize, expected: &str) -> bool {
+    let bytes = source.as_bytes();
+    while i < bytes.len() {
+        let ch = next_char(source, i);
+        if is_js_line_terminator(ch) {
+            return false;
+        }
+        if is_js_whitespace(ch) {
+            i += ch.len_utf8();
+        } else if ch == '/' && bytes.get(i + 1) == Some(&b'*') {
+            let end = skip_block_comment(bytes, i);
+            if source[i..end].chars().any(is_js_line_terminator) {
+                return false;
+            }
+            i = end;
+        } else {
+            break;
+        }
+    }
+    if i >= bytes.len() || !is_ident_start_at(source, i) {
+        return false;
+    }
+    let end = scan_ident_end(source, i);
+    &source[i..end] == expected
 }
 
 /// Scans a static ES `import` declaration starting at the first token after `import`,
