@@ -17,6 +17,8 @@ enum PrevToken {
     ControlHead,
     /// Immediately after `for`; `(` opens a `for (...)` header where contextual `of` allows a regex.
     ForHead,
+    /// Immediately after `const`, `let`, or `var`; the next identifier is a binding name, not `of`.
+    VarDecl,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -388,6 +390,7 @@ pub(crate) fn wrap_component_script(source: &str) -> Result<String, String> {
             } else {
                 match word {
                     "async" if followed_on_same_line_by_word(trimmed, i, "function") => prev,
+                    "const" | "let" | "var" => PrevToken::VarDecl,
                     "for" => PrevToken::ForHead,
                     "if" | "while" | "with" | "catch" | "switch" => PrevToken::ControlHead,
                     "else" | "do" | "try" | "finally" => PrevToken::StmtStart,

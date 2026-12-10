@@ -525,6 +525,8 @@ console.log(x);</script>
             const of = 4; const b = of / 2; import './dep-of.js';\n\
             for (let n = of / 2; n; n--) {} import './dep-for-div.js';\n\
             for (const x of /export/.exec('export') || []) {}\n\
+            for (const of of /[)]export/.source) {}\n\
+            for (const { a: k } of [{ a: /[)]export/.source }]) { console.log(k); }\n\
             const n = function (f = function () {}) {} / 2; import './dep-fn.js';\n\
             const m = function (x = {class: 1}) {} / 2; import './dep-obj-key.js';\n\
             const o = {x: ok ? 1 : 2}; ready: {} /export/.test('x');\n\
