@@ -23,7 +23,11 @@ enum PrevToken {
 enum ParenKind {
     Normal,
     Control,
-    ForHeader,
+    ForHeader {
+        saw_semicolon: bool,
+        brace_depth: usize,
+        bracket_depth: usize,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -157,6 +161,13 @@ pub(crate) fn wrap_component_script(source: &str) -> Result<String, String> {
                     };
                 } else {
                     let kind = brace_kinds.pop().unwrap_or(BraceKind::Block);
+                    prune_scopes(
+                        &mut pending_expr_bodies,
+                        &mut ternary_scopes,
+                        brace_depth,
+                        paren_stack.len(),
+                        bracket_depth,
+                    );
                     i += 1;
                     prev = match kind {
                         BraceKind::ObjectLiteral | BraceKind::ExprBody => PrevToken::ExprEnded,
@@ -169,7 +180,11 @@ pub(crate) fn wrap_component_script(source: &str) -> Result<String, String> {
             '(' => {
                 let kind = match prev {
                     PrevToken::ControlHead => ParenKind::Control,
-                    PrevToken::ForHead => ParenKind::ForHeader,
+                    PrevToken::ForHead => ParenKind::ForHeader {
+                        saw_semicolon: false,
+                        brace_depth,
+                        bracket_depth,
+                    },
                     _ => ParenKind::Normal,
                 };
                 paren_stack.push(kind);
@@ -180,9 +195,16 @@ pub(crate) fn wrap_component_script(source: &str) -> Result<String, String> {
             }
             ')' => {
                 let kind = paren_stack.pop().unwrap_or(ParenKind::Normal);
+                prune_scopes(
+                    &mut pending_expr_bodies,
+                    &mut ternary_scopes,
+                    brace_depth,
+                    paren_stack.len(),
+                    bracket_depth,
+                );
                 i += 1;
                 prev = match kind {
-                    ParenKind::Control | ParenKind::ForHeader => PrevToken::StmtStart,
+                    ParenKind::Control | ParenKind::ForHeader { .. } => PrevToken::StmtStart,
                     ParenKind::Normal => PrevToken::ExprEnded,
                 };
                 has_body_code = true;
@@ -197,6 +219,13 @@ pub(crate) fn wrap_component_script(source: &str) -> Result<String, String> {
             }
             ']' => {
                 bracket_depth = bracket_depth.saturating_sub(1);
+                prune_scopes(
+                    &mut pending_expr_bodies,
+                    &mut ternary_scopes,
+                    brace_depth,
+                    paren_stack.len(),
+                    bracket_depth,
+                );
                 i += 1;
                 prev = PrevToken::ExprEnded;
                 has_body_code = true;
@@ -224,6 +253,16 @@ pub(crate) fn wrap_component_script(source: &str) -> Result<String, String> {
                 let scope = (brace_depth, paren_stack.len(), bracket_depth);
                 while pending_expr_bodies.last().copied() == Some(scope) {
                     pending_expr_bodies.pop();
+                }
+                if let Some(ParenKind::ForHeader {
+                    saw_semicolon,
+                    brace_depth: for_brace,
+                    bracket_depth: for_bracket,
+                }) = paren_stack.last_mut()
+                    && brace_depth == *for_brace
+                    && bracket_depth == *for_bracket
+                {
+                    *saw_semicolon = true;
                 }
                 prev = PrevToken::StmtStart;
                 has_body_code = true;
@@ -331,10 +370,20 @@ pub(crate) fn wrap_component_script(source: &str) -> Result<String, String> {
                 }
             }
 
-            if prev == PrevToken::ExprOp && matches!(word, "function" | "class") {
+            let is_object_key = brace_kinds.last().copied() == Some(BraceKind::ObjectLiteral)
+                && bytes.get(skip_ws_and_comments(trimmed, i)) == Some(&b':');
+            if !is_object_key && prev == PrevToken::ExprOp && matches!(word, "function" | "class") {
                 pending_expr_bodies.push((brace_depth, paren_stack.len(), bracket_depth));
             }
-            prev = if prev == PrevToken::MemberDot {
+            let in_for_of_clause = matches!(
+                paren_stack.last().copied(),
+                Some(ParenKind::ForHeader {
+                    saw_semicolon: false,
+                    brace_depth: for_brace,
+                    bracket_depth: for_bracket,
+                }) if brace_depth == for_brace && bracket_depth == for_bracket
+            ) && matches!(prev, PrevToken::ExprEnded | PrevToken::StmtStart);
+            prev = if prev == PrevToken::MemberDot || is_object_key {
                 PrevToken::ExprEnded
             } else {
                 match word {
@@ -342,7 +391,7 @@ pub(crate) fn wrap_component_script(source: &str) -> Result<String, String> {
                     "for" => PrevToken::ForHead,
                     "if" | "while" | "with" | "catch" | "switch" => PrevToken::ControlHead,
                     "else" | "do" | "try" | "finally" => PrevToken::StmtStart,
-                    "of" if paren_stack.last().copied() == Some(ParenKind::ForHeader) => PrevToken::ExprOp,
+                    "of" if in_for_of_clause => PrevToken::ExprOp,
                     "return" | "throw" | "case" | "delete" | "void" | "typeof" | "yield" | "await" | "in"
                     | "instanceof" | "new" => PrevToken::ExprOp,
                     _ => PrevToken::ExprEnded,
@@ -372,6 +421,19 @@ pub(crate) fn wrap_component_script(source: &str) -> Result<String, String> {
             "{imports_block}export function run($wire, $js) {{\n    {body_trimmed}\n}}"
         ))
     }
+}
+
+fn prune_scopes(
+    pending_expr_bodies: &mut Vec<(usize, usize, usize)>,
+    ternary_scopes: &mut Vec<(usize, usize, usize)>,
+    brace_depth: usize,
+    paren_depth: usize,
+    bracket_depth: usize,
+) {
+    let keep =
+        |&(b, p, k): &(usize, usize, usize)| b <= brace_depth && p <= paren_depth && k <= bracket_depth;
+    pending_expr_bodies.retain(keep);
+    ternary_scopes.retain(keep);
 }
 
 fn normalize_line_endings(source: &str) -> String {

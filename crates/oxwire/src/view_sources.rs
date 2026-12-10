@@ -517,12 +517,16 @@ console.log(x);</script>
         assert!(asi_body.contains("setup()\n;\n(init)()"), "{asi_body}");
 
         // Function expression division, nested function expressions, `async`/`of`
-        // as identifiers, object-scoped ternaries, and labeled blocks before regexes.
+        // as identifiers, object-scoped ternaries, property keys, `for`-header `of`,
+        // and labeled blocks before regexes.
         let fn_div = split(
             "<main></main>\n<script>\
             const async = 4; const a = async / 2; import './dep-async.js';\n\
             const of = 4; const b = of / 2; import './dep-of.js';\n\
+            for (let n = of / 2; n; n--) {} import './dep-for-div.js';\n\
+            for (const x of /export/.exec('export') || []) {}\n\
             const n = function (f = function () {}) {} / 2; import './dep-fn.js';\n\
+            const m = function (x = {class: 1}) {} / 2; import './dep-obj-key.js';\n\
             const o = {x: ok ? 1 : 2}; ready: {} /export/.test('x');\n\
             </script>",
             ViewKind::Single,
@@ -534,7 +538,9 @@ console.log(x);</script>
             .ok_or("missing fn_div wrapper")?;
         assert!(fn_head.contains("import './dep-async.js';"), "{fn_head}");
         assert!(fn_head.contains("import './dep-of.js';"), "{fn_head}");
+        assert!(fn_head.contains("import './dep-for-div.js';"), "{fn_head}");
         assert!(fn_head.contains("import './dep-fn.js';"), "{fn_head}");
+        assert!(fn_head.contains("import './dep-obj-key.js';"), "{fn_head}");
         assert!(fn_body.contains("ready: {} /export/.test('x');"), "{fn_body}");
         assert!(
             split(
