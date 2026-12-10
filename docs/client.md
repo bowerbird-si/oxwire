@@ -26,6 +26,20 @@ start the pinned bundle yourself, use `@oxwireScriptConfig` instead of
 The script includes the update URI, module URL and CSRF token.
 Use `OxwireConfig::csp` to select the CSP build.
 
+```blade
+<!doctype html>
+<html lang="en">
+<head>
+    <title>App</title>
+    @oxwireStyles
+</head>
+<body>
+    <x-oxwire-counter />
+    @oxwireScripts
+</body>
+</html>
+```
+
 Pass `nonce: "value"` to any of the three placement directives to
 override the framework nonce. `@oxwireScripts(url: "/assets/wire.js")`
 can point at a same-origin copy of the exact selected minified bundle.
@@ -63,6 +77,15 @@ automatically wrapped inside `export function run($wire, $js) { ... }`.
   Oxwire already exports `run($wire, $js)` and rejects top-level `export`
   declarations when compiling or loading the script. Put reusable ES module
   exports in a separate static script and import them instead.
+
+```js
+import { formatCount } from '/assets/format.js';
+
+// Runs inside Oxwire's generated `export function run($wire, $js)`:
+$wire.on('counted', ({ count }) => {
+    $wire.$el.dataset.label = formatCount(count);
+});
+```
 
 The client being unchanged does not mean server parity is complete.
 See [migration differences](migrating-from-livewire.md#accepted-differences)

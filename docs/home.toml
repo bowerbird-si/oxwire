@@ -1,21 +1,30 @@
 tagline = "Server-driven Blade components for Laravel for Rust."
 lead = "Write component state and actions in Rust and render views with Oxblade. The browser runs Livewire's unchanged JavaScript."
+install = "cargo add oxwire"
 
 [[feature]]
 title = "State and actions in Rust"
-text = "Store state in a Rust struct. Use `wire:click` in the Blade template to call an action."
+text = "Store state in a Rust struct. Use `wire:click` and `wire:model` in the Blade template to update fields and call typed actions."
 
 [[feature]]
 title = "Mount in a Blade view"
-text = "Add component tags to an existing Blade view and return it with `oxwire::view(...)`."
+text = "Add component tags to an existing Blade view and return it with `oxwire::view(...)`, or route full-page components directly."
 
 [[feature]]
 title = "Livewire in the browser"
-text = "Oxwire implements the server side of the Livewire 4.4.11 wire protocol."
+text = "Oxwire implements the server side of the Livewire 4.4.11 wire protocol with signed snapshots, events, islands, uploads and streaming."
 
 [[feature]]
 title = "Render work limits"
-text = "Set `oxwire.work_limit` to cap Blade work across a page or update request."
+text = "Set `oxwire.work_limit`, render deadlines and admission permits to bound Blade work across every page or update request."
+
+[[feature]]
+title = "Authorization and guards"
+text = "Protect actions with `#[authorize]`, lock fields with `#[locked]`, replay route middleware and opt into session or strict snapshot binding."
+
+[[feature]]
+title = "In-process component testing"
+text = "Mount components, dispatch browser edits and assert state, rendered HTML and JSON responses with `oxwire::test::<T>(&app)`."
 
 [[example]]
 title = "A counter"
@@ -36,6 +45,62 @@ pub struct Counter {
 impl Counter {
     pub fn increment(&mut self) {
         self.count += 1;
+    }
+}
+'''
+
+[[example]]
+title = "Validated form with locked list"
+text = "Validate a nested `Wire` struct with `oxwire::Rules` while locking server-owned state against browser writes."
+lang = "rust"
+code = '''
+use oxwire::prelude::*;
+
+#[derive(Default, Serialize, Deserialize, Wire, oxwire::Rules)]
+pub struct TodoForm {
+    #[rules(message(required, "Enter a task."), max_length(120))]
+    pub title: String,
+}
+
+#[oxwire::component(view = "demo::todos")]
+#[derive(Default, Serialize, Deserialize)]
+pub struct Todos {
+    pub form: TodoForm,
+    #[locked]
+    pub items: Vec<String>,
+}
+
+#[oxwire::actions]
+impl Todos {
+    pub async fn add(&mut self, #[cx] cx: &mut Cx) -> Result<()> {
+        cx.validate(&self.form).prefix("form").await?;
+        self.items.push(std::mem::take(&mut self.form.title));
+        Ok(())
+    }
+}
+'''
+
+[[example]]
+title = "Cross-component events"
+text = "Dispatch a named event to a target component and receive it in a private `#[on]` listener."
+lang = "rust"
+code = '''
+use oxwire::prelude::*;
+
+#[oxwire::actions]
+impl NoticeSender {
+    pub fn send(&mut self, #[cx] cx: &mut Cx) {
+        cx.dispatch("notice")
+            .with(json!({ "message": "Saved." }))
+            .to::<NoticeReceiver>();
+    }
+}
+
+#[oxwire::actions]
+impl NoticeReceiver {
+    #[on("notice")]
+    fn receive(&mut self, message: String) {
+        self.text = message;
     }
 }
 '''

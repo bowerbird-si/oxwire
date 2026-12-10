@@ -29,6 +29,39 @@ serializable value or a `Result`.
 | `#[async_action]` | Advertise Livewire's asynchronous action behavior. Rust `async fn` alone does not set this client flag. |
 | `#[js]`, `cx.js(...)` | Send a client action or queue a client expression. Use trusted code, not user input. |
 
+```rust
+use oxwire::prelude::*;
+
+async fn can_reset(_cx: &mut Cx) -> Result<bool> {
+    Ok(true)
+}
+
+#[oxwire::component(template = r#"<button wire:click="increment_by(2)">{{ count }}</button>"#)]
+#[derive(Default, Serialize, Deserialize)]
+pub struct Counter {
+    pub count: i32,
+}
+
+#[oxwire::actions]
+impl Counter {
+    pub fn increment_by(&mut self, step: i32) {
+        self.count += step;
+    }
+
+    #[renderless]
+    pub fn record_metric(&mut self, #[cx] cx: &mut Cx) {
+        cx.dispatch("counted").with(json!({ "count": self.count }));
+    }
+
+    #[json]
+    #[authorize(can_reset)]
+    pub fn reset_count(&mut self) -> i32 {
+        self.count = 0;
+        self.count
+    }
+}
+```
+
 The browser handles magic actions such as `$set`, `$toggle`, `$sync`,
 `$commit`, `$refresh`, `$parent` and `$dispatch*`. For example,
 `wire:click="$refresh"` requests a new render without a user action.

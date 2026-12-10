@@ -14,6 +14,30 @@ The component macro implements it for the top-level struct.
 | `#[wire(as_string)]` | Sends an integer or optional integer as decimal text to avoid JavaScript number coercion. |
 | `#[wire(key = "id")]` | Identifies list elements when replacing a list with protected fields. Apply it to the element type and use its serde field name. |
 
+```rust
+use oxwire::prelude::*;
+
+#[oxwire::component(template = "<div>{{ title }} ({{ this.char_count }})</div>")]
+#[derive(Default, Serialize, Deserialize)]
+pub struct Editor {
+    pub title: String,
+    #[locked]
+    pub owner_id: i64,
+    #[wire(as_string)]
+    pub external_id: Option<i64>,
+    #[wire(skip)]
+    pub request_cache: Vec<String>,
+}
+
+#[oxwire::actions]
+impl Editor {
+    #[computed]
+    pub fn char_count(&self) -> usize {
+        self.title.chars().count()
+    }
+}
+```
+
 A field marked `skip` is recreated on each request. Keep durable data in
 a server store. For authorized changes, assign a locked field in Rust.
 See [security](security.md) for whole-value updates.

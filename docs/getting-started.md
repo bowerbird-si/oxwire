@@ -20,8 +20,7 @@ register Blade, keep that registration and add Oxwire after it. In
 `with_providers`, call `providers.add(BladeServiceProvider::new(|_| BladeEngine::new()))`
 and then `providers.add(OxwireServiceProvider::default())`.
 
-See the [demo's application
-setup](https://github.com/bowerbird-si/oxwire/blob/main/examples/demo/main.rs)
+See the [demo's application setup](https://github.com/bowerbird-si/oxwire/blob/main/examples/demo/main.rs)
 for the provider registrations and a complete Axum entry point.
 
 Serve the router from `OxwireServiceProvider::router(app).await`
@@ -65,8 +64,7 @@ Place the tag in your page's `.blade.html` view. The default wire name for
 
 Open the page and click **Count: 0**. The client calls `increment`, then updates
 the button with the HTML returned by Oxwire. Complete HTML pages that mount
-a component receive the styles and bundle automatically. See [the
-client](client.md) for manual placement.
+a component receive the styles and bundle automatically. See [the client](client.md) for manual placement.
 
 ## Run the demo
 

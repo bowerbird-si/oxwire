@@ -10,6 +10,7 @@ Oxwire is not affiliated with Livewire. Community package, not affiliated with L
 
 - [Getting started](getting-started.md)
 - [Embedding oxwire in an existing app](embedding.md)
+- [Cookbook](cookbook.md)
 - [Migrating from Livewire](migrating-from-livewire.md)
 
 ## Components
@@ -35,6 +36,7 @@ Oxwire is not affiliated with Livewire. Community package, not affiliated with L
 
 - [Testing](testing.md)
 - [Security](security.md)
+- [Troubleshooting](troubleshooting.md)
 
 ## Reference
 

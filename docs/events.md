@@ -19,6 +19,38 @@ Remove `pub` from existing
 `#[on]` methods that should remain event-only. A private attributed method
 is an Oxwire extension and still checks the current event name.
 
+```rust
+use oxwire::prelude::*;
+
+#[oxwire::component(template = r#"<button wire:click="send">Send</button>"#)]
+#[derive(Default, Serialize, Deserialize)]
+pub struct NoticeSender {}
+
+#[oxwire::actions]
+impl NoticeSender {
+    pub fn send(&mut self, #[cx] cx: &mut Cx) {
+        cx.dispatch("notice")
+            .with(json!({ "message": "Ready" }))
+            .to::<NoticeReceiver>();
+    }
+}
+
+#[oxwire::component(template = "<div>{{ text }}</div>")]
+#[derive(Default, Serialize, Deserialize)]
+pub struct NoticeReceiver {
+    #[locked]
+    pub text: String,
+}
+
+#[oxwire::actions]
+impl NoticeReceiver {
+    #[on("notice")]
+    fn receive(&mut self, message: String) {
+        self.text = message;
+    }
+}
+```
+
 Use a pattern such as `#[on("notice.{topic}.{channel}")]` to listen for
 an instance-specific event name with one or more placeholders. A missing
 or null component property fails resolution. Echo names such as

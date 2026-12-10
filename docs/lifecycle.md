@@ -27,6 +27,40 @@ not ordinary assignments in an action. Oxwire applies all writes
 before running the `updated` hooks, then runs the actions. Use an `#[updated(search)]`
 hook to reset pagination after a filter change, as the demo does.
 
+```rust
+use oxwire::{Hooks, Paginators, prelude::*};
+
+#[oxwire::component(template = r#"<input wire:model.live="search">"#)]
+#[derive(Default, Serialize, Deserialize)]
+pub struct CatalogFilter {
+    pub search: String,
+    pub paginators: Paginators,
+}
+
+#[oxwire::actions]
+impl CatalogFilter {
+    pub fn mount(&mut self, initial: Option<String>) {
+        if let Some(term) = initial {
+            self.search = term;
+        }
+    }
+
+    #[updating(search)]
+    fn before_search_change(&mut self, #[value] _value: &Value, #[key] _key: Option<&str>) {}
+
+    #[updated(search)]
+    fn reset_page(&mut self) {
+        self.paginators.reset_page("page");
+    }
+}
+
+impl Hooks for CatalogFilter {
+    fn boot(&mut self, _cx: &mut Cx) -> Result<()> {
+        Ok(())
+    }
+}
+```
+
 
 Use `#[value] value: &serde_json::Value` and `#[key] key: Option<&str>`
 on attributed updating or updated methods to read the incoming value and key.
