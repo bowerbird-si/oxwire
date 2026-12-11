@@ -437,7 +437,9 @@ pub(crate) struct PageRender(pub Arc<Runtime>);
 impl Middleware for PageRender {
     async fn handle(&self, request: Request, next: Next) -> Result<Response> {
         if request.route_is(crate::endpoint::update) {
-            return Ok(next.run(request).await);
+            let request = request.into_http();
+            let parts = Arc::new(crate::guard::RequestHead::new(clone_parts(&request)));
+            return Ok(crate::upload::with_request(parts, next.run(Request::from_http(request))).await);
         }
         let facts = PageFacts::from_request(&request);
         let token = request
@@ -446,6 +448,7 @@ impl Middleware for PageRender {
         let runtime = &self.0;
         let request = request.into_http();
         let parts = Arc::new(crate::guard::RequestHead::new(clone_parts(&request)));
+        let upload_head = Arc::clone(&parts);
         let budget = Arc::new(Budget::new(&runtime.config));
         let mut frame = Frame::new(budget.clone(), facts.origin.clone(), token, true);
         frame.update = Some(Box::new(PageUpdate {
@@ -455,12 +458,14 @@ impl Middleware for PageRender {
         }));
         frame.capture_security = runtime.capture_security;
 
-        let (mut response, mut frame) = crate::runtime::REQUEST_POISON
-            .scope(
+        let (mut response, mut frame) = crate::upload::with_request(
+            Arc::clone(&upload_head),
+            crate::runtime::REQUEST_POISON.scope(
                 budget.poison.clone(),
                 scoped(frame, next.run(Request::from_http(request))),
-            )
-            .await;
+            ),
+        )
+        .await;
         budget.check_limits()?;
         frame.check_update_url()?;
         let document = response.extensions_mut().remove::<Document>();
@@ -588,8 +593,9 @@ impl Middleware for PageRender {
             }
             Ok(response)
         });
-        crate::runtime::REQUEST_POISON
-            .scope(budget.poison.clone(), async {
+        crate::upload::with_request(
+            upload_head,
+            crate::runtime::REQUEST_POISON.scope(budget.poison.clone(), async {
                 if deferred {
                     runtime
                         .admission
@@ -600,8 +606,9 @@ impl Middleware for PageRender {
                 } else {
                     process.await
                 }
-            })
-            .await
+            }),
+        )
+        .await
     }
 }
 

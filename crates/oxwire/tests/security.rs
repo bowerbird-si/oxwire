@@ -2080,6 +2080,24 @@ impl StrictUploadProbe {
         let bytes = file.bytes(max_bytes).await?;
         String::from_utf8(bytes).map_err(|_| laravel::abort(422))
     }
+
+    pub async fn switch_principal_and_access(&mut self, #[cx] cx: &mut Cx, op: String) -> Result<String> {
+        let retained = self.photo.clone().ok_or_else(|| laravel::abort(404))?;
+        let auth = cx.extract::<Auth<Member>>().await?;
+        auth.login(&member(2)).await?;
+        match op.as_str() {
+            "bytes" => {
+                let bytes = retained.bytes(1024).await?;
+                String::from_utf8(bytes).map_err(|_| laravel::abort(422))
+            }
+            "store" => retained.store("avatars").await,
+            "delete" => {
+                retained.delete().await?;
+                Ok("deleted".into())
+            }
+            _ => Err(laravel::abort(400)),
+        }
+    }
 }
 
 #[test]
@@ -2515,6 +2533,23 @@ fn strict_binding_scopes_uploads_to_the_user_and_handles_survive_key_rotation() 
             read_b["components"][0]["effects"]["returns"][1],
             std::str::from_utf8(svg_b)?
         );
+
+        // Switching the authenticated principal mid-request (while keeping `_token`
+        // and `_oxwire_bind` unchanged) revokes storage access on a retained
+        // `TemporaryUpload` clone across `bytes()`, `store()`, and `delete()`.
+        for op in ["bytes", "store", "delete"] {
+            let (status, _) = update(
+                &router_v2,
+                &snapshot_b,
+                json!([{"method": "switch_principal_and_access", "params": [op]}]),
+                Some(&auth_one),
+            )
+            .await?;
+            assert_eq!(
+                status, 403,
+                "retained strict access after principal switch ({op})"
+            );
+        }
         Ok(())
     })
 }

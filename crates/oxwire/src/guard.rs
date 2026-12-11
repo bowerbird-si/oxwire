@@ -255,7 +255,7 @@ impl RequestHead {
         }
     }
 
-    fn bodyless(&self) -> Result<Arc<Request>> {
+    pub(crate) fn bodyless(&self) -> Result<Arc<Request>> {
         crate::runtime::check_request_poison()?;
         // A failed clone poisons this request and must not publish the snapshot.
         let request = self

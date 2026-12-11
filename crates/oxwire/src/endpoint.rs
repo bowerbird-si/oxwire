@@ -140,13 +140,41 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
     let quota = Limit::per(10, Duration::from_secs(600));
     rate_limit::check(&quota_key, quota).await??;
     let input = parse_update(&raw, &runtime.config)?;
+    let replay = request.extension::<Arc<Replay>>().cloned().ok_or_else(|| {
+        laravel::abort_with(500, "serve the application with OxwireServiceProvider::router")
+    })?;
+    let update_params = if runtime.config.bind == BindMode::Strict {
+        let route = request
+            .current_route()
+            .filter(|route| route.is(update))
+            .ok_or_else(|| protocol(Error::Snapshot))?;
+        Some(serde_json::to_value(route.params()).map_err(|_| protocol(Error::Snapshot))?)
+    } else {
+        None
+    };
+    let session = request.extension::<laravel::session::Session>().cloned();
+    let (parts, _) = request.into_http().into_parts();
+    let head = Arc::new(RequestHead::new(parts));
     let admission = runtime.admission.get().ok_or_else(|| laravel::abort(500))?;
     // Keep the update future out of the admission, timeout and task-local
     // wrappers' inline state. The S3 upload path needs that stack space in
     // unoptimized builds. Polling still happens in the same middleware scope.
     admission
-        .run(Box::pin(process_update(
-            &runtime, request, origin, client, raw, input, &quota_key, quota,
+        .run(Box::pin(crate::upload::with_request(
+            Arc::clone(&head),
+            process_update(
+                &runtime,
+                replay,
+                update_params,
+                session,
+                head,
+                origin,
+                client,
+                raw,
+                input,
+                &quota_key,
+                quota,
+            ),
         )))
         .await
 }
@@ -409,7 +437,10 @@ fn replay_key(memo: &Memo) -> (&str, &str, &str, Option<&Value>) {
 #[allow(clippy::too_many_arguments)]
 async fn process_update(
     runtime: &Arc<Runtime>,
-    request: Request,
+    replay: Arc<Replay>,
+    update_params: Option<Value>,
+    session: Option<laravel::session::Session>,
+    head: Arc<RequestHead>,
     origin: String,
     client: std::net::IpAddr,
     raw: Bytes,
@@ -419,21 +450,6 @@ async fn process_update(
 ) -> Result<Response> {
     use std::ops::ControlFlow::{Break, Continue};
 
-    let replay = request.extension::<Arc<Replay>>().cloned().ok_or_else(|| {
-        laravel::abort_with(500, "serve the application with OxwireServiceProvider::router")
-    })?;
-    let update_params = if runtime.config.bind == BindMode::Strict {
-        let route = request
-            .current_route()
-            .filter(|route| route.is(update))
-            .ok_or_else(|| protocol(Error::Snapshot))?;
-        Some(serde_json::to_value(route.params()).map_err(|_| protocol(Error::Snapshot))?)
-    } else {
-        None
-    };
-    let session = request.extension::<laravel::session::Session>().cloned();
-    let (parts, _) = request.into_http().into_parts();
-    let head = Arc::new(RequestHead::new(parts));
     let parts = &head.parts;
     let render = Render {
         runtime,

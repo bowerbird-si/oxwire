@@ -15,11 +15,12 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 - Add `UploadSessionBinding` (`temporary_file_upload.session_binding`) with
   `SessionId` (the 0.2.x default, preserving two-way wire compatibility with
   0.2.1) and `SessionBinding` (scoping temporary upload tickets, handles,
-  previews and S3 upload rate limits to a SHA-256 digest of `_oxwire_bind` and
-  CSRF token, plus the authenticated principal in `BindMode::Strict`, for
-  cookie-free `SessionSeed` hosts and immediate revocation of Oxwire-verified
-  tickets, handles and previews on session invalidation, CSRF/binding rotation,
-  or `Strict` user switches).
+  previews, storage seals and S3 upload rate limits to a SHA-256 digest of
+  `_oxwire_bind` and CSRF token, plus the authenticated principal in
+  `BindMode::Strict`, for cookie-free `SessionSeed` hosts and revocation of
+  Oxwire-verified upload credentials on requests carrying an invalidated,
+  rotated or switched session; as with snapshot binding, server-side session
+  storage is required to revoke a copied cookie).
 
 ### Fixed
 

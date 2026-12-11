@@ -248,6 +248,30 @@ tokio::task_local! {
 tokio::task_local! {
     static RESOLVED_ARGUMENTS: ResolvedArguments;
 }
+tokio::task_local! {
+    static UPLOAD_REQUEST: std::sync::Arc<crate::guard::RequestHead>;
+}
+
+pub(crate) async fn with_request<T>(
+    head: std::sync::Arc<crate::guard::RequestHead>,
+    future: impl Future<Output = T>,
+) -> T {
+    UPLOAD_REQUEST.scope(head, future).await
+}
+
+async fn storage_scope(runtime: &Runtime, request: Option<&Request>) -> Result<String> {
+    if runtime.config.temporary_file_upload.session_binding == UploadSessionBinding::SessionId {
+        return laravel::session::csrf_token();
+    }
+    if let Some(request) = request {
+        return runtime.upload_session(request).await;
+    }
+    let head = UPLOAD_REQUEST
+        .try_with(std::sync::Arc::clone)
+        .map_err(|_| forbidden())?;
+    let request = head.bodyless()?;
+    runtime.upload_session(&request).await
+}
 
 pub(crate) fn decode_verified<T>(decode: impl FnOnce() -> T) -> T {
     VERIFIED_STATE.sync_scope((), decode)
@@ -413,12 +437,9 @@ impl TemporaryUpload {
         expired_status: laravel::http::StatusCode,
     ) -> Result<String> {
         let runtime = laravel::resolve::<std::sync::Arc<Runtime>>().await?;
-        self.reference.key_checked(
-            runtime.keys()?,
-            settings,
-            &laravel::session::csrf_token()?,
-            expired_status,
-        )
+        let scope = storage_scope(&runtime, None).await?;
+        self.reference
+            .key_checked(runtime.keys()?, settings, &scope, expired_status)
     }
 }
 
@@ -1144,7 +1165,12 @@ pub(crate) async fn call(
                     return Err(forbidden());
                 }
                 let (_, expires, _) = parse_handle(token)?;
-                let proof = scope.mac("storage", &laravel::session::csrf_token()?, id, expires)?;
+                let seal_scope = if settings.session_binding == UploadSessionBinding::SessionId {
+                    laravel::session::csrf_token()?
+                } else {
+                    session.clone()
+                };
+                let proof = scope.mac("storage", &seal_scope, id, expires)?;
                 let seal = runtime.keys()?.sign_upload(&proof).map_err(protocol)?;
                 uploads.push(crate::component::action_value(TemporaryUpload {
                     reference: UploadReference {
@@ -1285,8 +1311,12 @@ pub(crate) async fn resolve_arguments(cx: &Cx, params: &CallParams) -> Result<Re
                 }
                 Err(error) => return Err(error),
             };
-            let csrf = laravel::session::csrf_token()?;
             let settings = &runtime.config.temporary_file_upload;
+            let seal_scope = if settings.session_binding == UploadSessionBinding::SessionId {
+                laravel::session::csrf_token()?
+            } else {
+                session_id.clone()
+            };
             let keys = runtime.keys()?;
             for reference in found {
                 let scope = &reference.scope;
@@ -1302,7 +1332,7 @@ pub(crate) async fn resolve_arguments(cx: &Cx, params: &CallParams) -> Result<Re
                 if verify(keys, "file", scope, &session_id, &reference.handle).is_err() {
                     continue;
                 }
-                let Ok(key) = reference.key(keys, settings, &csrf) else {
+                let Ok(key) = reference.key(keys, settings, &seal_scope) else {
                     continue;
                 };
                 let disk = settings.disk()?;

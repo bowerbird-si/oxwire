@@ -245,23 +245,28 @@ prefix. Local ingress requires a signed URL and is rate limited. By default
 previews and S3 upload rate limits are scoped to Laravel's storage session ID.
 When `temporary_file_upload.session_binding` is set to
 `UploadSessionBinding::SessionBinding` (requiring `BindMode::Session` or
-`BindMode::Strict`), Oxwire instead scopes them to a SHA-256 digest of the
+`BindMode::Strict`), Oxwire instead scopes upload tickets, file handles,
+previews, storage seals and S3 upload rate limits to a SHA-256 digest of the
 session's `_oxwire_bind` secret and CSRF token (plus the resolved authenticated
 principal in `BindMode::Strict`). This supports cookie-free `SessionSeed`
 embedded hosts and ensures session invalidation, CSRF rotation, binding
-rotation or a `Strict` user switch immediately revokes Oxwire-verified tickets,
-handles and previews. Changing `session_binding` on a running cluster changes
-the signed handle input, so drain in-flight uploads or restart them across the
-switch. Because standalone `/upload` and `/preview/{filename}` routes do not
-run `update_middleware` or carry parameterized `update_uri` segments, they do
-not evaluate `binding_tenant`: a tenant switch immediately rejects every
-component upload action (`_startUpload`, `_finishUpload`, `_removeUpload`, and
-typed `TemporaryUpload` arguments) through strict snapshot verification, while
-already-issued standalone ingress tickets and preview URLs remain valid for the
-same user, binding secret and CSRF token until expiry unless the app rotates
-the CSRF token or session binding on tenant change. Already-issued direct S3
-PUT URLs and provider preview redirect URLs remain bearer capabilities until
-their own expiration.
+rotation or a `Strict` user switch revokes Oxwire-verified tickets, handles,
+previews and retained `TemporaryUpload` storage operations (`bytes`, `store`,
+`delete`) on requests carrying the updated session. As with snapshot binding, a
+copied, still-valid cookie-backed session cookie can replay the old session
+values until it expires; use a server-side session driver when server-side
+revocation of copied cookies is required. Changing `session_binding` on a
+running cluster changes the signed handle input, so drain in-flight uploads or
+restart them across the switch. Because standalone `/upload` and
+`/preview/{filename}` routes do not run `update_middleware` or carry
+parameterized `update_uri` segments, they do not evaluate `binding_tenant`: a
+tenant switch rejects every component upload action (`_startUpload`,
+`_finishUpload`, `_removeUpload`, and typed `TemporaryUpload` arguments)
+through strict snapshot verification, while already-issued standalone ingress
+tickets and preview URLs remain valid for the same user, binding secret and
+CSRF token until expiry unless the app rotates the CSRF token or session
+binding on tenant change. Already-issued direct S3 PUT URLs and provider
+preview redirect URLs remain bearer capabilities until their own expiration.
 Temporary upload action arguments, including files nested inside other
 arguments, are references. Oxwire checks the component, field and session
 and reads the accepted file's metadata from private storage. The browser

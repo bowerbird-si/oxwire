@@ -1378,6 +1378,244 @@ fn upload_session_binding_defaults_to_session_id_and_rejects_bind_mode_off() -> 
             .assert_ok();
         assert!(panel.instance().photo.is_none());
         assert!(!blob_path.exists() && !sidecar_path.exists());
+
+        // Negative control + retained-upload enforcement under SessionBinding:
+        // with the exact same storage session.id(), valid CSRF token, and present
+        // `_oxwire_bind`, legacy session.id()-signed credentials must be rejected,
+        // and rotating `_oxwire_bind` (keeping `_token` unchanged) must revoke
+        // retained TemporaryUpload::bytes/store/delete while keeping expired -> 404.
+        #[derive(Clone)]
+        struct RetainedProbe {
+            upload: crate::TemporaryUpload,
+            rotate_bind: Option<String>,
+            op: &'static str,
+        }
+
+        let dir_bound =
+            Directory(std::env::temp_dir().join(format!("oxwire-bound-{}", laravel::str::random(32))));
+        let setting_bound = dir_bound.0.clone();
+        let bound_app = Application::configure()
+            .replace_env(Env::default())
+            .with_env("APP_URL", "https://test.example")
+            .with_env("APP_ENV", "testing")
+            .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+            .with_env("SESSION_DRIVER", "memory")
+            .with_env("SESSION_COOKIE", "laravel_session")
+            .with_providers(|providers| {
+                providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+                providers.add(OxwireServiceProvider::default());
+            })
+            .with_config(move |config, _| {
+                config.filesystems.add_disk(
+                    "local",
+                    laravel::config::filesystems::LocalDisk::new(&setting_bound),
+                );
+                let wire = config.section_mut::<OxwireConfig>();
+                wire.bind = crate::BindMode::Session;
+                wire.temporary_file_upload.session_binding = crate::UploadSessionBinding::SessionBinding;
+            })
+            .with_routing(|routing, _| {
+                routing.web(|routes| {
+                    routes.get("/session-id", |session: laravel::session::Session| async move {
+                        session.id()
+                    });
+                    routes.get("/probe-retained", |req: LaravelRequest| async move {
+                        let probe = req
+                            .extension::<RetainedProbe>()
+                            .cloned()
+                            .ok_or_else(|| laravel::abort(500))?;
+                        if let Some(new_bind) = probe.rotate_bind {
+                            req.session()?.put("_oxwire_bind", new_bind);
+                        }
+                        match probe.op {
+                            "bytes" => {
+                                let bytes = probe.upload.bytes(1024).await?;
+                                String::from_utf8(bytes).map_err(|_| laravel::abort(500))
+                            }
+                            "store" => probe.upload.store("avatars").await,
+                            "delete" => {
+                                probe.upload.delete().await?;
+                                Ok("deleted".into())
+                            }
+                            _ => Err(laravel::abort(400)),
+                        }
+                    });
+                });
+            })
+            .create();
+        let mut bound_panel = test::<UploadPanel>(&bound_app).mount(()).await;
+        bound_panel.assert_ok();
+        let bound_runtime = bound_app.resolve::<Arc<crate::provider::Runtime>>().await;
+        let bound_keys = bound_runtime.keys()?;
+        let bound_sid = bound_panel
+            .browser
+            .send(Request::get("https://test.example/session-id").body(Body::empty())?)
+            .await
+            .body()
+            .to_owned();
+        let bound_scope = crate::upload::Field {
+            component: "upload-panel".into(),
+            instance: bound_panel.id().to_owned(),
+            field: "photo".into(),
+        };
+
+        // Upload one real file under SessionBinding so we have a valid blob + retained TemporaryUpload.
+        let bound_svg = b"<svg xmlns='http://www.w3.org/2000/svg'><g/></svg>".to_vec();
+        bound_panel
+            .upload("photo", [Upload::new("bound.svg", bound_svg.clone())])
+            .await?
+            .assert_ok();
+        let retained = bound_panel
+            .instance()
+            .photo
+            .clone()
+            .ok_or_else(|| laravel::abort(500))?;
+        let retained_json = serde_json::to_value(&retained)?;
+        let retained_handle = retained_json["handle"]
+            .as_str()
+            .ok_or_else(|| laravel::abort(500))?;
+        let (retained_blob_id, retained_exp, _) = crate::upload::parse_handle(retained_handle)?;
+
+        // Present valid session.id()-signed legacy ticket, file handle, and preview URL
+        // on the EXACT same active cookie session (same session.id(), valid _token, present _oxwire_bind).
+        let legacy_ticket_mac = bound_keys
+            .sign_upload(&bound_scope.mac("ingress", &bound_sid, ticket_id, expires)?)
+            .map_err(crate::component::protocol)?;
+        let legacy_ticket = format!("{ticket_id}.{expires}.{legacy_ticket_mac}");
+        let mut legacy_params = bound_scope.params().to_vec();
+        legacy_params.push(("ticket", &legacy_ticket));
+        let legacy_upload_url = bound_app
+            .scope(async || {
+                laravel::url::temporary_signed_route(
+                    crate::upload::upload,
+                    laravel::time::Timestamp::from_second(expires as i64)
+                        .map_err(|e| laravel::Error::new(500, e))?,
+                    legacy_params,
+                )
+            })
+            .await?;
+        let legacy_ingress_resp = bound_panel
+            .browser
+            .send(multipart_request(
+                &legacy_upload_url,
+                &bound_panel.csrf,
+                &[Upload::new("legacy.svg", bound_svg.clone())],
+            )?)
+            .await;
+        assert_eq!(legacy_ingress_resp.status(), StatusCode::FORBIDDEN);
+
+        let legacy_file_mac = bound_keys
+            .sign_upload(&bound_scope.mac("file", &bound_sid, retained_blob_id, retained_exp)?)
+            .map_err(crate::component::protocol)?;
+        let legacy_file_handle = format!("{retained_blob_id}.{retained_exp}.{legacy_file_mac}");
+        bound_panel
+            .call(
+                "_finishUpload",
+                json!(["photo", [&legacy_file_handle], false, false]),
+            )
+            .await
+            .assert_status(StatusCode::FORBIDDEN);
+
+        let mut legacy_preview_params = bound_scope.params().to_vec();
+        legacy_preview_params.push(("filename", &legacy_file_handle));
+        let legacy_preview_url = bound_app
+            .scope(async || {
+                laravel::url::temporary_signed_route(
+                    crate::upload::preview,
+                    laravel::time::Timestamp::from_second(expires as i64)
+                        .map_err(|e| laravel::Error::new(500, e))?,
+                    legacy_preview_params,
+                )
+            })
+            .await?;
+        let legacy_preview_resp = bound_panel
+            .browser
+            .send(Request::get(legacy_preview_url.as_str()).body(Body::empty())?)
+            .await;
+        assert_eq!(legacy_preview_resp.status(), StatusCode::FORBIDDEN);
+
+        // Retained TemporaryUpload succeeds while `_oxwire_bind` matches, then fails
+        // for bytes/store/delete once `_oxwire_bind` changes (with `_token` unchanged).
+        async fn probe_retained(browser: &mut Browser, probe: RetainedProbe) -> Result<Response> {
+            let mut req = Request::get("https://test.example/probe-retained").body(Body::empty())?;
+            req.extensions_mut().insert(probe);
+            Ok(browser.send(req).await)
+        }
+        let ok_resp = probe_retained(
+            &mut bound_panel.browser,
+            RetainedProbe {
+                upload: retained.clone(),
+                rotate_bind: None,
+                op: "bytes",
+            },
+        )
+        .await?;
+        assert_eq!(ok_resp.status(), StatusCode::OK);
+        assert_eq!(ok_resp.body().as_bytes(), bound_svg.as_slice());
+
+        // Authentic expired upload under SessionBinding still returns 404 on bytes()
+        // and 403 on store()/delete().
+        let expired_at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs())
+            .saturating_sub(60);
+        let mut expired_seed_map = serde_json::Map::new();
+        expired_seed_map.insert("_token".into(), json!("exp-bound-csrf"));
+        expired_seed_map.insert("_oxwire_bind".into(), json!("exp-bound-secret"));
+        let mut digest = sha2::Sha256::new();
+        use sha2::Digest as _;
+        digest.update(b"oxwire:upload-session:v1\0");
+        digest.update(serde_json::to_vec(&("exp-bound-secret", "exp-bound-csrf"))?);
+        let bound_digest = hex::encode(digest.finalize());
+        let exp_handle = format!(
+            "{retained_blob_id}.{expired_at}.{}",
+            bound_keys
+                .sign_upload(&bound_scope.mac("file", &bound_digest, retained_blob_id, expired_at)?)
+                .map_err(crate::component::protocol)?
+        );
+        let exp_seal = bound_keys
+            .sign_upload(&bound_scope.mac("storage", &bound_digest, retained_blob_id, expired_at)?)
+            .map_err(crate::component::protocol)?;
+        let expired_bound: crate::TemporaryUpload = crate::upload::decode_verified(|| {
+            serde_json::from_value(json!({
+                "handle": exp_handle,
+                "scope": bound_scope,
+                "seal": exp_seal,
+                "meta": retained_json["meta"],
+            }))
+        })?;
+        for (op, expect) in [
+            ("bytes", StatusCode::NOT_FOUND),
+            ("store", StatusCode::FORBIDDEN),
+            ("delete", StatusCode::FORBIDDEN),
+        ] {
+            let mut req = Request::get("https://test.example/probe-retained").body(Body::empty())?;
+            req.extensions_mut()
+                .insert(laravel_http::session::SessionSeed(expired_seed_map.clone()));
+            req.extensions_mut().insert(RetainedProbe {
+                upload: expired_bound.clone(),
+                rotate_bind: None,
+                op,
+            });
+            let resp = tower::ServiceExt::oneshot(bound_panel.browser.router.clone(), req)
+                .await
+                .unwrap_or_else(|e| match e {});
+            assert_eq!(resp.status(), expect, "expired SessionBinding {op}");
+        }
+
+        // Now rotate `_oxwire_bind` on the active session while keeping `_token` and `session.id()` fixed.
+        for op in ["bytes", "store", "delete"] {
+            let denied = probe_retained(
+                &mut bound_panel.browser,
+                RetainedProbe {
+                    upload: retained.clone(),
+                    rotate_bind: Some("rotated-bind-secret".into()),
+                    op,
+                },
+            )
+            .await?;
+            assert_eq!(denied.status(), StatusCode::FORBIDDEN, "rotated bind {op}");
+        }
         Ok(())
     })
 }
