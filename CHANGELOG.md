@@ -6,12 +6,14 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-11
+
 ### Added
 
 - Add `TemporaryUpload::bytes(max_bytes)` to read verified temporary upload
   bytes in memory under an explicit byte ceiling, returning HTTP 403 for an
   invalid seal, HTTP 404 once deleted or expired, and HTTP 422 on size limit
-  or metadata mismatch.
+  or metadata mismatch (#111).
 - Add `UploadSessionBinding` (`temporary_file_upload.session_binding`) with
   `SessionId` (the 0.2.x default, preserving two-way wire compatibility with
   0.2.1) and `SessionBinding` (scoping temporary upload tickets, handles,
@@ -20,12 +22,14 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   `BindMode::Strict`, for cookie-free `SessionSeed` hosts and revocation of
   Oxwire-verified upload credentials on requests carrying an invalidated,
   rotated or switched session; as with snapshot binding, server-side session
-  storage is required to revoke a copied cookie).
+  storage is required to revoke a copied cookie) (#111).
 
 ### Fixed
 
 - Reject top-level `export` declarations in component `<script>` blocks using
-  a token-aware ES module scanner.
+  a token-aware ES module scanner (#109).
+- Propagate non-403 operational errors during temporary upload action-argument
+  resolution instead of treating them as invalid arguments (#111).
 
 ## [0.2.1] - 2026-12-09
 
