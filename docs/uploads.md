@@ -77,7 +77,7 @@ lifetime within the supplied expiry and use a private backend that serves
 a safe MIME type and disposition. SVG and other active content are always
 served by Oxwire as attachments instead.
 
-Laravel for Rust 0.2 has no GCS storage disk. The callback can sign URLs
+Laravel for Rust 0.3 has no GCS storage disk. The callback can sign URLs
 on a custom gateway that can read the validated object, but does not add
 a GCS upload or storage driver. The framework's built-in temporary URL
 signer does not support a per-URL Content-Disposition override.

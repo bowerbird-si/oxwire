@@ -12,9 +12,9 @@ unchanged JavaScript.
 
 ```toml
 [dependencies]
-laravel = { package = "laravel-rust", version = "0.2" }
-oxblade-laravel = "0.5"
-oxwire = "0.2"
+laravel = { package = "laravel-rust", version = "0.3" }
+oxblade-laravel = "0.6"
+oxwire = "0.3"
 serde = { version = "1", features = ["derive"] }
 ```
 
@@ -60,16 +60,16 @@ See [runtime and render capacity](https://github.com/bowerbird-si/oxwire/blob/ma
 
 ## Compatibility
 
-Oxwire uses crates.io releases of `oxblade` and `oxblade-laravel` 0.5.
+Oxwire uses crates.io releases of `oxblade` and `oxblade-laravel` 0.6.
 Keep any direct Blade dependencies in your application on the same minor version.
 Oxwire requests Oxblade's `structural` feature for morph markers and `check`
 for native attribute-bag methods.
-The 0.5 Laravel adapter also enables Oxblade's default features.
+The 0.6 Laravel adapter also enables Oxblade's default features.
 
 <!-- kit:compatibility -->
 | Crate | Framework | Lowest supported | Latest tested | MSRV |
 | --- | --- | --- | --- | --- |
-| `oxwire` | `laravel-rust` 0.2 | 0.2.0 | 0.2.0 | 1.99 |
+| `oxwire` | `laravel-rust` 0.3 | 0.3.0 | 0.3.0 | 1.99 |
 | `oxwire-core` | none | — | — | 1.99 |
 | `oxwire-macros` | none | — | — | 1.99 |
 <!-- /kit:compatibility -->

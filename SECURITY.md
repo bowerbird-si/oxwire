@@ -10,7 +10,8 @@ the organisation's [SECURITY.md](https://github.com/bowerbird-si/package-kit/blo
 
 | Version | Supported until |
 | --- | --- |
-| 0.2.x | Until the next minor release |
+| 0.3.x | Until the next minor release |
+| 0.2.x | Security fixes until 2027-03-11 |
 
 The latest minor gets fixes. If a Laravel for Rust minor forces a breaking
 Oxwire release, the previous line gets security fixes for three months.

@@ -165,7 +165,7 @@ component effects. The HTTP helpers also inspect saved session data, the
 web guard's authenticated user, handled errors and reports. A failed
 response body can be checked with `assert_body_failed`.
 
-Oxwire prepares a separate router for replay. Laravel for Rust 0.2 only
+Oxwire prepares a separate router for replay. Laravel for Rust 0.3 only
 constructs `TestResponse` through its own client, so helpers tied to its
 client, such as Inertia assertions, aren't forwarded.
 

@@ -87,7 +87,8 @@ impl UploadRule {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum UploadSessionBinding {
-    /// Scope uploads to Laravel's storage `session.id()` (the default in 0.2.x).
+    /// Scope uploads to Laravel's storage `session.id()` (the default; preserves
+    /// two-way wire compatibility with 0.2.x).
     #[default]
     SessionId,
     /// Scope uploads to a SHA-256 digest of Oxwire's session binding

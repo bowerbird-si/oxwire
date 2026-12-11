@@ -6,6 +6,39 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-11
+
+`oxwire` requires `laravel-rust` 0.3 and `oxblade` / `oxblade-laravel` 0.6.
+
+### Changed
+
+- **Breaking:** Update framework and template dependencies to `laravel-rust` 0.3 (was 0.2) and `oxblade` / `oxblade-laravel` 0.6 (was 0.5). Public APIs now re-export and accept `laravel-rust` 0.3 and `oxblade` 0.6 types.
+- **Breaking:** `laravel-rust` 0.3's `PreventRequestForgery` middleware rejects invalid CSRF tokens with HTTP `403` and header `X-CSRF-Error: token-mismatch` instead of HTTP `419`. On the Livewire update endpoint (`/oxwire/update` or a custom `update_uri`), Oxwire maps pre-handler `TokenMismatch` responses back to HTTP `419` while keeping `X-CSRF-Error: token-mismatch` so the unchanged Livewire browser client continues to prompt to reload on session expiry and ordinary `403` authorization denials stay `403`. `Testable::assert_csrf_rejected()` now requires both HTTP `419` and `X-CSRF-Error: token-mismatch`. The multipart upload route (`/oxwire/upload`) keeps `laravel-rust` 0.3's native `403` + `X-CSRF-Error: token-mismatch` response on invalid CSRF tokens.
+
+### Migration from 0.2
+
+Upgrade `laravel-rust`, `oxblade`, `oxblade-laravel`, and `oxwire` together:
+
+Before:
+
+```toml
+[dependencies]
+laravel = { package = "laravel-rust", version = "0.2" }
+oxblade-laravel = "0.5"
+oxwire = "0.2"
+```
+
+After:
+
+```toml
+[dependencies]
+laravel = { package = "laravel-rust", version = "0.3" }
+oxblade-laravel = "0.6"
+oxwire = "0.3"
+```
+
+If tests assert the status code of a rejected CSRF token directly on `/oxwire/upload`, update the expected status from `419` to `403` (with header `X-CSRF-Error: token-mismatch`). Tests using `Testable::assert_csrf_rejected()` or hitting the update endpoint continue to observe `419`.
+
 ## [0.2.2] - 2026-12-11
 
 ### Added

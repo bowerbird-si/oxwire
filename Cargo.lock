@@ -3467,7 +3467,7 @@ dependencies = [
 
 [[package]]
 name = "oxwire"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "aws-config",
  "aws-sdk-s3",
@@ -3509,7 +3509,7 @@ dependencies = [
 
 [[package]]
 name = "oxwire-core"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "hkdf",
  "hmac",
@@ -3522,7 +3522,7 @@ dependencies = [
 
 [[package]]
 name = "oxwire-demo"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "axum",
  "laravel-rust",
@@ -3536,7 +3536,7 @@ dependencies = [
 
 [[package]]
 name = "oxwire-guide-tests"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "axum",
  "laravel-rust",
@@ -3551,7 +3551,7 @@ dependencies = [
 
 [[package]]
 name = "oxwire-macros"
-version = "0.2.2"
+version = "0.3.0"
 dependencies = [
  "heck",
  "proc-macro-crate",

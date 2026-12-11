@@ -1,6 +1,6 @@
 tagline = "Server-driven Blade components for Laravel for Rust."
 lead = "Write component state and actions in Rust and render views with Oxblade. The browser runs Livewire's unchanged JavaScript."
-install = "cargo add oxwire"
+install = "cargo add oxwire@0.3"
 
 [[feature]]
 title = "State and actions in Rust"
