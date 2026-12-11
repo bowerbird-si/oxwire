@@ -4,7 +4,10 @@
 
 use std::{
     rc::Rc,
-    sync::atomic::{AtomicUsize, Ordering},
+    sync::{
+        LazyLock, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 
 use laravel::{
@@ -17,7 +20,14 @@ use oxblade_laravel::{BladeEngine, BladeServiceProvider};
 use oxwire::{Model, OxwireConfig, OxwireServiceProvider, WireModel, prelude::*};
 
 static LOADS: AtomicUsize = AtomicUsize::new(0);
-static REPLAY_CALLS: AtomicUsize = AtomicUsize::new(0);
+static REPLAY_TAGS: LazyLock<Mutex<Vec<String>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+
+fn replay_tag_count(tag: &str) -> usize {
+    REPLAY_TAGS
+        .lock()
+        .map(|tags| tags.iter().filter(|seen| seen.as_str() == tag).count())
+        .unwrap_or(0)
+}
 
 struct Record(String);
 
@@ -148,8 +158,11 @@ impl Picker {
         scoped_tenant()
     }
 
-    pub fn record_replay(&mut self) -> usize {
-        REPLAY_CALLS.fetch_add(1, Ordering::SeqCst) + 1
+    pub fn record_replay(&mut self, tag: String) -> String {
+        if let Ok(mut tags) = REPLAY_TAGS.lock() {
+            tags.push(tag.clone());
+        }
+        tag
     }
 
     pub async fn streaming(&mut self, #[cx] cx: &mut Cx) -> Result<String> {
@@ -697,9 +710,7 @@ fn replay_rejects_snapshot_when_ambiguous_trailing_get_takes_the_page_route()
         let (reports_cookie, reports_csrf, reports_snapshot) = mount("/reports/q1").await?;
         let (finance_cookie, finance_csrf, finance_snapshot) = mount("/finance/q1").await?;
 
-        REPLAY_CALLS.store(0, Ordering::SeqCst);
-
-        let send_update = |cookie: String, csrf: String, snapshot: String| {
+        let send_update = |cookie: String, csrf: String, snapshot: String, tag: &'static str| {
             let router = router_two.clone();
             async move {
                 let payload = json!({
@@ -707,7 +718,7 @@ fn replay_rejects_snapshot_when_ambiguous_trailing_get_takes_the_page_route()
                     "components": [{
                         "snapshot": snapshot,
                         "updates": {},
-                        "calls": [{"method": "record_replay", "params": [], "metadata": {}}]
+                        "calls": [{"method": "record_replay", "params": [tag], "metadata": {}}]
                     }]
                 })
                 .to_string();
@@ -720,17 +731,29 @@ fn replay_rejects_snapshot_when_ambiguous_trailing_get_takes_the_page_route()
             }
         };
 
-        let hijacked = send_update(reports_cookie, reports_csrf, reports_snapshot).await?;
+        let hijacked = send_update(
+            reports_cookie,
+            reports_csrf,
+            reports_snapshot,
+            "ambiguous-reports",
+        )
+        .await?;
         assert_eq!(hijacked.status().as_u16(), 404);
         assert_eq!(
-            REPLAY_CALLS.load(Ordering::SeqCst),
+            replay_tag_count("ambiguous-reports"),
             0,
             "action must not run when an ambiguous trailing GET overtakes the signed page route"
         );
 
-        let unaffected = send_update(finance_cookie, finance_csrf, finance_snapshot).await?;
+        let unaffected = send_update(
+            finance_cookie,
+            finance_csrf,
+            finance_snapshot,
+            "ambiguous-finance",
+        )
+        .await?;
         assert_eq!(unaffected.status().as_u16(), 200);
-        assert_eq!(REPLAY_CALLS.load(Ordering::SeqCst), 1);
+        assert_eq!(replay_tag_count("ambiguous-finance"), 1);
         Ok(())
     })
 }
@@ -809,6 +832,283 @@ fn mount_refuses_ambiguous_trailing_get_shadowing_update_beyond_boot_limit()
             assert_eq!(html.contains("wire:snapshot"), expected == 200, "tenant {tenant}");
             assert!(!html.contains("data-update-uri"));
         }
+        Ok(())
+    })
+}
+
+#[test]
+fn replay_allows_generic_page_when_named_domain_literal_masks_trailing_get()
+-> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    use axum::{
+        body::{Body, to_bytes},
+        http::Request as HttpRequest,
+    };
+    use serde_json::json;
+    use tower::ServiceExt as _;
+
+    oxwire::test::run(async {
+        const HOST: &str = "blue.example.test";
+        let build = |with_named_domain: bool| -> std::result::Result<Application, Box<dyn std::error::Error + Send + Sync>> {
+            Ok(Application::configure()
+                .replace_env(Env::default())
+                .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+                .with_env("APP_URL", format!("http://{HOST}"))
+                .with_env("SESSION_DRIVER", "cookie")
+                .with_middleware(|global, _| {
+                    global.prepend(GlobalTenant);
+                })
+                .with_providers(|providers| {
+                    providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+                    providers.add(OxwireServiceProvider::default());
+                })
+                .with_config(|config, _| {
+                    config.section_mut::<OxwireConfig>().release = "masked-domain-release".into();
+                })
+                .with_views(|views, _| {
+                    views.namespace("request-followups", laravel::embed!("tests/views"));
+                })
+                .with_routing(move |routing, _| {
+                    routing.web(|routes| {
+                        routes.get(
+                            "/reports/q1",
+                            oxwire::page::<Picker>()
+                                .layout("request-followups::guard-layout")
+                                .handler(),
+                        );
+                        routes.get(
+                            "/reports/q2",
+                            oxwire::page::<Picker>()
+                                .layout("request-followups::guard-layout")
+                                .handler(),
+                        );
+                    });
+                    if with_named_domain {
+                        routing.routes(|routes| {
+                            routes.domain(HOST).group(|routes| {
+                                routes.post("/reports/q1", || async { "named domain post" });
+                                routes.get("/reports/{fallback}", || async {
+                                    Response::default().with_header("x-named-get", "yes")
+                                });
+                            });
+                            routes.fallback(|| async { "fallback" });
+                        });
+                    }
+                })
+                .try_create()?)
+        };
+
+        let router_before = OxwireServiceProvider::router(build(false)?).await?;
+        let router_after = OxwireServiceProvider::router(build(true)?).await?;
+
+        // Confirm Laravel serves the generic page at /reports/q1 (POST /reports/q1 masks the GET)
+        // and serves the named-domain GET at neighboring /reports/q2.
+        let q1_page = router_after
+            .clone()
+            .oneshot(HttpRequest::get(format!("http://{HOST}/reports/q1")).body(Body::empty())?)
+            .await?;
+        assert_eq!(q1_page.status().as_u16(), 200);
+        let q1_cookie = cookie_header(q1_page.headers());
+        let q1_html = String::from_utf8(to_bytes(q1_page.into_body(), 1_000_000).await?.to_vec())?;
+        let q1_csrf = html_attr(&q1_html, "data-csrf")?;
+        let q1_snapshot = html_attr(&q1_html, "wire:snapshot")?;
+
+        let q2_routed = router_after
+            .clone()
+            .oneshot(HttpRequest::get(format!("http://{HOST}/reports/q2")).body(Body::empty())?)
+            .await?;
+        assert_eq!(q2_routed.status().as_u16(), 200);
+        assert_eq!(
+            q2_routed
+                .headers()
+                .get("x-named-get")
+                .and_then(|value| value.to_str().ok()),
+            Some("yes")
+        );
+
+        let q2_before = router_before
+            .oneshot(HttpRequest::get(format!("http://{HOST}/reports/q2")).body(Body::empty())?)
+            .await?;
+        assert_eq!(q2_before.status().as_u16(), 200);
+        let q2_cookie = cookie_header(q2_before.headers());
+        let q2_html = String::from_utf8(to_bytes(q2_before.into_body(), 1_000_000).await?.to_vec())?;
+        let q2_csrf = html_attr(&q2_html, "data-csrf")?;
+        let q2_snapshot = html_attr(&q2_html, "wire:snapshot")?;
+
+        let send_update = |cookie: String, csrf: String, snapshot: String, tag: &'static str| {
+            let router = router_after.clone();
+            async move {
+                let payload = json!({
+                    "_token": csrf,
+                    "components": [{
+                        "snapshot": snapshot,
+                        "updates": {},
+                        "calls": [{"method": "record_replay", "params": [tag], "metadata": {}}]
+                    }]
+                })
+                .to_string();
+                let request = HttpRequest::post(format!("http://{HOST}/oxwire/update"))
+                    .header("cookie", cookie)
+                    .header("content-type", "application/json")
+                    .header("x-livewire", "1")
+                    .body(Body::from(payload))?;
+                Ok::<_, Box<dyn std::error::Error + Send + Sync>>(router.oneshot(request).await?)
+            }
+        };
+
+        let q1_update = send_update(q1_cookie, q1_csrf, q1_snapshot, "masked-q1").await?;
+        assert_eq!(q1_update.status().as_u16(), 200);
+        assert_eq!(replay_tag_count("masked-q1"), 1);
+
+        let q2_update = send_update(q2_cookie, q2_csrf, q2_snapshot, "masked-q2").await?;
+        assert_eq!(q2_update.status().as_u16(), 404);
+        assert_eq!(replay_tag_count("masked-q2"), 0);
+        Ok(())
+    })
+}
+
+#[test]
+fn replay_ignores_application_fallbacks_after_verified_api_fallback()
+-> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    use axum::{
+        body::{Body, to_bytes},
+        http::Request as HttpRequest,
+    };
+    use serde_json::json;
+    use tower::ServiceExt as _;
+
+    oxwire::test::run(async {
+        const HOST: &str = "blue.example.test";
+        let app = Application::configure()
+            .replace_env(Env::default())
+            .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+            .with_env("APP_URL", format!("http://{HOST}"))
+            .with_env("SESSION_DRIVER", "cookie")
+            .with_middleware(|global, _| {
+                global.prepend(GlobalTenant);
+            })
+            .with_providers(|providers| {
+                providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+                providers.add(OxwireServiceProvider::default());
+            })
+            .with_views(|views, _| {
+                views.namespace("request-followups", laravel::embed!("tests/views"));
+            })
+            .with_routing(|routing, _| {
+                routing.api(|api| {
+                    api.get("/status", || async { "ok" });
+                });
+                routing.web(|routes| {
+                    routes.get(
+                        "/{section}/{item}",
+                        oxwire::page::<Picker>()
+                            .layout("request-followups::guard-layout")
+                            .handler(),
+                    );
+                    routes.prefix("/reports").group(|routes| {
+                        routes.fallback(|| async { "reports fallback" });
+                    });
+                });
+            })
+            .try_create()?;
+
+        let api_fb = app
+            .routes()
+            .iter()
+            .position(|route| {
+                route.uri == "/api/{fallback}" && route.handler == "laravel::routing::table::not_found"
+            })
+            .ok_or("missing verified /api/{fallback}")?;
+        let reports_fb = app
+            .routes()
+            .iter()
+            .position(|route| route.uri == "/reports/{fallback}")
+            .ok_or("missing /reports/{fallback}")?;
+        assert!(api_fb < reports_fb);
+
+        let router = OxwireServiceProvider::router(app).await?;
+        let page = router
+            .clone()
+            .oneshot(HttpRequest::get(format!("http://{HOST}/reports/q1")).body(Body::empty())?)
+            .await?;
+        assert_eq!(page.status().as_u16(), 200);
+        let cookie = cookie_header(page.headers());
+        let html = String::from_utf8(to_bytes(page.into_body(), 1_000_000).await?.to_vec())?;
+        let csrf = html_attr(&html, "data-csrf")?;
+        let snapshot = html_attr(&html, "wire:snapshot")?;
+
+        let payload = json!({
+            "_token": csrf,
+            "components": [{
+                "snapshot": snapshot,
+                "updates": {},
+                "calls": [{"method": "record_replay", "params": ["after-api-fallback"], "metadata": {}}]
+            }]
+        })
+        .to_string();
+        let update = router
+            .oneshot(
+                HttpRequest::post(format!("http://{HOST}/oxwire/update"))
+                    .header("cookie", cookie)
+                    .header("content-type", "application/json")
+                    .header("x-livewire", "1")
+                    .body(Body::from(payload))?,
+            )
+            .await?;
+        assert_eq!(update.status().as_u16(), 200);
+        assert_eq!(replay_tag_count("after-api-fallback"), 1);
+        Ok(())
+    })
+}
+
+#[test]
+fn equal_shape_prefixed_fallback_does_not_block_update_preflight_or_dispatch() -> Result<()> {
+    oxwire::test::run(async {
+        let app = Application::configure()
+            .replace_env(Env::default())
+            .with_env("APP_URL", "https://example.test")
+            .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+            .with_env("SESSION_DRIVER", "memory")
+            .with_middleware(|global, _| {
+                global.prepend(GlobalTenant);
+            })
+            .with_providers(|providers| {
+                providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+                providers.add(
+                    OxwireServiceProvider::default()
+                        .update_route_parameter(|request, name| request.route(name).map(str::to_owned))
+                        .update_middleware(ExpectUpdateTenant("acme")),
+                );
+            })
+            .with_config(|config, _| {
+                config.section_mut::<OxwireConfig>().update_uri = Some("/actions/{tenant}".into());
+            })
+            .with_routing(|routing, _| {
+                routing.web(|routes| {
+                    routes.prefix("/actions").group(|routes| {
+                        routes.fallback(|| async { "actions fallback" });
+                    });
+                });
+            })
+            .create();
+
+        assert!(
+            app.routes()
+                .iter()
+                .any(|route| route.uri == "/actions/{fallback}")
+        );
+        let _ = OxwireServiceProvider::router(app.clone()).await?;
+
+        let mut picker = oxwire::test::<Picker>(&app)
+            .with_route_params([("tenant", "acme")])
+            .with_headers([("x-active-tenant", "routed")])
+            .mount(())
+            .await;
+        picker.assert_ok();
+        picker
+            .call("ordinary", ())
+            .await
+            .assert_ok()
+            .assert_returned("routed");
         Ok(())
     })
 }

@@ -239,6 +239,7 @@ struct Matcher {
     hosts: HashMap<Option<String>, Host>,
     entries: Vec<Entry>,
     ambiguous: Vec<RouteInfo>,
+    guaranteed_fallback_start: usize,
 }
 
 // Replace this matcher and the handler-free replay router when the framework
@@ -249,14 +250,22 @@ impl Matcher {
     fn new(table: &RouteTable) -> Result<Self> {
         let mut entries = Vec::new();
         let mut groups = HashMap::<_, HashMap<String, Vec<usize>>>::new();
-        // Laravel lists fallbacks after ordinary routes, but RouteInfo does
-        // not expose the boundary. Do not replay ambiguous trailing records
-        // as ordinary page routes. Update URL checks handle that suffix separately.
+        // Laravel records every ordinary route before every fallback. Once the
+        // private framework API fallback appears, it and every subsequent record
+        // are provably fallbacks rather than ordinary routes.
+        let guaranteed_fallback_start = table
+            .iter()
+            .position(is_framework_api_fallback_route)
+            .unwrap_or_else(|| table.len());
+        // Before that marker, RouteInfo does not expose the ordinary/fallback
+        // boundary. Do not replay ambiguous trailing records as ordinary page
+        // routes. Update URL and replay checks handle that suffix separately.
         let fallback_like = |route: &RouteInfo| {
             route.uri.ends_with("/{fallback}") && route.methods.as_slice() == ["GET", "HEAD"]
         };
         let first_fallback = table
             .iter()
+            .take(guaranteed_fallback_start)
             .enumerate()
             .filter(|(_, route)| !fallback_like(route))
             .map(|(index, _)| index + 1)
@@ -304,7 +313,13 @@ impl Matcher {
         Ok(Self {
             hosts,
             entries,
-            ambiguous: table.iter().skip(first_fallback).cloned().collect(),
+            ambiguous: table
+                .iter()
+                .take(guaranteed_fallback_start)
+                .skip(first_fallback)
+                .cloned()
+                .collect(),
+            guaranteed_fallback_start,
         })
     }
 
@@ -339,11 +354,13 @@ impl Matcher {
                     })
             } else if route.domain.is_some() && winner.info.domain.is_none() {
                 // Named-domain ordinary route takes priority over a generic-host
-                // route whenever it accepts the requested method and matches path.
+                // route only if it wins path lookup within its own domain and
+                // accepts the requested method.
                 route_accepts_method(route, method)
-                    && patterns(&route.uri)
-                        .into_iter()
-                        .any(|candidate| route_pattern_matches(&candidate, path))
+                    && patterns(&route.uri).into_iter().any(|candidate| {
+                        route_pattern_matches(&candidate, path)
+                            && self.candidate_wins_in_domain(&route.domain, &candidate, path)
+                    })
             } else {
                 // Winner is either on a named domain against a generic candidate
                 // (named domain beats generic), or on an earlier-registered named
@@ -351,6 +368,27 @@ impl Matcher {
                 false
             }
         })
+    }
+
+    fn candidate_wins_in_domain(&self, domain: &Option<String>, candidate: &str, path: &str) -> bool {
+        let Some(host) = self.hosts.get(domain) else {
+            return true;
+        };
+        let Ok(found) = host.paths.at(path) else {
+            return true;
+        };
+        let Some(&index) = found.value.first() else {
+            return true;
+        };
+        let domain_winner = &self.entries[index];
+        let winner_patterns: Vec<String> = patterns(&domain_winner.info.uri)
+            .into_iter()
+            .filter(|pattern| route_pattern_matches(pattern, path))
+            .collect();
+        !winner_patterns.is_empty()
+            && winner_patterns.iter().all(|winner_pattern| {
+                winner_pattern == candidate || strictly_more_specific(winner_pattern, candidate, path)
+            })
     }
 
     fn resolve(&self, host: &str, path: &str, method: &Method) -> Option<(usize, Params)> {
@@ -448,8 +486,12 @@ fn check_update_shadows(table: &RouteTable, update: &RouteInfo, matcher: &Matche
             "Oxwire update route must not be restricted to a domain",
         ));
     }
-    for (index, route) in table.iter().enumerate().take(BOOT_ROUTE_LIMIT) {
-        if std::ptr::eq(route, update) || is_framework_api_fallback(index, route, matcher) {
+    for (index, route) in table
+        .iter()
+        .enumerate()
+        .take(BOOT_ROUTE_LIMIT.min(matcher.guaranteed_fallback_start))
+    {
+        if std::ptr::eq(route, update) {
             continue;
         }
         let post = route_accepts_post(route);
@@ -485,6 +527,12 @@ fn check_update_shadows(table: &RouteTable, update: &RouteInfo, matcher: &Matche
                 // even if it is GET-only.
                 if pattern == &update.uri {
                     post
+                } else if index >= matcher.entries.len() && !post {
+                    // An equal-shape trailing GET/HEAD record (such as an
+                    // application fallback `/actions/{fallback}` beside
+                    // `POST /actions/{tenant}`) cannot compile as an ordinary
+                    // route in the same host, so it cannot hide the update POST.
+                    strictly_more_specific(&update.uri, pattern, &path)
                 } else {
                     competing_path(&update.uri, pattern, &path)
                 }
@@ -549,10 +597,6 @@ fn is_framework_api_fallback_route(route: &RouteInfo) -> bool {
         && route.uri.ends_with("/{fallback}")
         && route.methods.as_slice() == ["GET", "HEAD"]
         && route.handler == "laravel::routing::table::not_found"
-}
-
-fn is_framework_api_fallback(index: usize, route: &RouteInfo, matcher: &Matcher) -> bool {
-    index >= matcher.entries.len() && is_framework_api_fallback_route(route)
 }
 
 fn strictly_more_specific(winner: &str, other: &str, path: &str) -> bool {
