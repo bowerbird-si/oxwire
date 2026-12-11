@@ -439,7 +439,13 @@ impl Middleware for PageRender {
         if request.route_is(crate::endpoint::update) {
             let request = request.into_http();
             let parts = Arc::new(crate::guard::RequestHead::new(clone_parts(&request)));
-            return Ok(crate::upload::with_request(parts, next.run(Request::from_http(request))).await);
+            let captured = Arc::new(std::sync::Mutex::new(None));
+            return Ok(crate::upload::with_page_request(
+                parts,
+                captured,
+                next.run(Request::from_http(request)),
+            )
+            .await);
         }
         let facts = PageFacts::from_request(&request);
         let token = request
@@ -449,6 +455,7 @@ impl Middleware for PageRender {
         let request = request.into_http();
         let parts = Arc::new(crate::guard::RequestHead::new(clone_parts(&request)));
         let upload_head = Arc::clone(&parts);
+        let captured_upload = Arc::new(std::sync::Mutex::new(None));
         let budget = Arc::new(Budget::new(&runtime.config));
         let mut frame = Frame::new(budget.clone(), facts.origin.clone(), token, true);
         frame.update = Some(Box::new(PageUpdate {
@@ -458,8 +465,9 @@ impl Middleware for PageRender {
         }));
         frame.capture_security = runtime.capture_security;
 
-        let (mut response, mut frame) = crate::upload::with_request(
+        let (mut response, mut frame) = crate::upload::with_page_request(
             Arc::clone(&upload_head),
+            Arc::clone(&captured_upload),
             crate::runtime::REQUEST_POISON.scope(
                 budget.poison.clone(),
                 scoped(frame, next.run(Request::from_http(request))),
@@ -593,8 +601,9 @@ impl Middleware for PageRender {
             }
             Ok(response)
         });
-        crate::upload::with_request(
+        crate::upload::with_page_request(
             upload_head,
+            captured_upload,
             crate::runtime::REQUEST_POISON.scope(budget.poison.clone(), async {
                 if deferred {
                     runtime
@@ -693,6 +702,7 @@ fn captures_security() -> bool {
 }
 
 fn store_security(request: Arc<Request>) {
+    crate::upload::record_captured_request(&request);
     let _ = FRAME.try_with(|frame| frame.borrow_mut().security_request = Some(request));
 }
 

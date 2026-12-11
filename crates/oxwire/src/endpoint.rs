@@ -160,7 +160,7 @@ pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> R
     // wrappers' inline state. The S3 upload path needs that stack space in
     // unoptimized builds. Polling still happens in the same middleware scope.
     admission
-        .run(Box::pin(crate::upload::with_request(
+        .run(Box::pin(crate::upload::with_update_request(
             Arc::clone(&head),
             process_update(
                 &runtime,

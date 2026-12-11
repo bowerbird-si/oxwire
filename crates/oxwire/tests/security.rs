@@ -2083,8 +2083,21 @@ impl StrictUploadProbe {
 
     pub async fn switch_principal_and_access(&mut self, #[cx] cx: &mut Cx, op: String) -> Result<String> {
         let retained = self.photo.clone().ok_or_else(|| laravel::abort(404))?;
+        let session = cx.session().ok_or_else(|| laravel::abort(500))?;
+        let original_token = session.token();
+        let original_bind = session
+            .get::<String>("_oxwire_bind")
+            .ok_or_else(|| laravel::abort(500))?;
         let auth = cx.extract::<Auth<Member>>().await?;
         auth.login(&member(2)).await?;
+        // Restore `_token` so this test isolates the principal change from CSRF rotation.
+        session.put("_token", &original_token);
+        assert_eq!(auth.user().await?.map(|u| u.id), Some(2));
+        assert_eq!(session.token(), original_token);
+        assert_eq!(
+            session.get::<String>("_oxwire_bind").as_deref(),
+            Some(original_bind.as_str())
+        );
         match op.as_str() {
             "bytes" => {
                 let bytes = retained.bytes(1024).await?;
@@ -2098,7 +2111,17 @@ impl StrictUploadProbe {
             _ => Err(laravel::abort(400)),
         }
     }
+
+    pub async fn retain_into_slot(&mut self, #[cx] cx: &mut Cx) -> Result<()> {
+        let photo = self.photo.clone().ok_or_else(|| laravel::abort(404))?;
+        let axum::Extension(slot) = cx.extract::<axum::Extension<RetainedSlot>>().await?;
+        *slot.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(photo);
+        Ok(())
+    }
 }
+
+#[derive(Clone, Default)]
+struct RetainedSlot(Arc<std::sync::Mutex<Option<oxwire::TemporaryUpload>>>);
 
 #[test]
 fn strict_binding_scopes_uploads_to_the_user_and_handles_survive_key_rotation() -> TestResult {
@@ -2549,6 +2572,314 @@ fn strict_binding_scopes_uploads_to_the_user_and_handles_survive_key_rotation() 
                 status, 403,
                 "retained strict access after principal switch ({op})"
             );
+        }
+        Ok(())
+    })
+}
+
+#[derive(Clone, Copy)]
+struct HeaderMemberGuard;
+
+impl laravel::auth::RequestGuard for HeaderMemberGuard {
+    type User = Member;
+
+    async fn user(&self, request: &Request) -> Result<Option<Member>> {
+        let Some(id) = request
+            .header("x-guard-user")
+            .and_then(|value| value.parse::<u64>().ok())
+        else {
+            return Ok(None);
+        };
+        Ok(Some(member(id)))
+    }
+}
+
+#[derive(Clone)]
+struct PageStorageProbe {
+    upload: oxwire::TemporaryUpload,
+    op: &'static str,
+}
+
+async fn run_page_storage_probe(req: Request) -> Result<String> {
+    let probe = req
+        .extension::<PageStorageProbe>()
+        .cloned()
+        .ok_or_else(|| laravel::abort(500))?;
+    match probe.op {
+        "bytes" => {
+            let bytes = probe.upload.bytes(1024).await?;
+            String::from_utf8(bytes).map_err(|_| laravel::abort(422))
+        }
+        "store" => probe.upload.store("avatars").await,
+        "delete" => {
+            probe.upload.delete().await?;
+            Ok("deleted".into())
+        }
+        _ => Err(laravel::abort(400)),
+    }
+}
+
+#[test]
+fn strict_page_storage_uses_post_auth_request_guard_and_fails_closed_without_capture() -> TestResult {
+    oxwire::test::run(async {
+        use laravel::auth::Authenticate;
+        use laravel_http::session::SessionSeed;
+
+        let dir_path = std::env::temp_dir().join(format!("oxwire-strict-guard-{}", laravel::str::random(24)));
+        struct Cleanup(std::path::PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let dir = Cleanup(dir_path);
+        std::fs::create_dir_all(&dir.0)?;
+        let setting = dir.0.clone();
+
+        let app = Application::configure()
+            .replace_env(Env::default())
+            .with_env("APP_URL", ORIGIN)
+            .with_env("APP_ENV", "production")
+            .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+            .with_env("SESSION_DRIVER", "cookie")
+            .with_env("SESSION_COOKIE", "oxwire_security")
+            .with_providers(|providers| {
+                providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+                providers.add(
+                    OxwireServiceProvider::default()
+                        .binding_user::<Member>()
+                        .persistent_middleware([PersistentMiddleware::guard::<HeaderMemberGuard>()]),
+                );
+            })
+            .with_config(move |config, _| {
+                config
+                    .filesystems
+                    .add_disk("local", laravel::config::filesystems::LocalDisk::new(&setting));
+                let wire = config.section_mut::<OxwireConfig>();
+                wire.bind = BindMode::Strict;
+                wire.temporary_file_upload.session_binding = oxwire::UploadSessionBinding::SessionBinding;
+            })
+            .with_views(|views, _| {
+                views.namespace("security", laravel::embed!("tests/views"));
+            })
+            .with_services(|services| {
+                services.instance(Members);
+                services.instance(HeaderMemberGuard);
+            })
+            .with_auth(|auth, _| {
+                auth.discover(env!("CARGO_CRATE_NAME")).session::<Members>();
+            })
+            .with_routing(|routing, _| {
+                routing.web(|routes| {
+                    routes.get("/as-one", login_one);
+                    routes.get("/as-two", login_two);
+                    routes.get(
+                        "/strict-upload",
+                        oxwire::page::<StrictUploadProbe>()
+                            .layout("security::guard-layout")
+                            .handler(),
+                    );
+                    routes
+                        .get("/guarded-page", run_page_storage_probe)
+                        .middleware(Authenticate::via::<HeaderMemberGuard>())
+                        .middleware(CaptureGuardContext);
+                    routes
+                        .get("/unguarded-page", run_page_storage_probe)
+                        .middleware(Authenticate::via::<HeaderMemberGuard>());
+                });
+            })
+            .try_create()?;
+        let router = boot_router(app).await?;
+
+        let token = "strict-guard-csrf-1";
+        let bind = "strict-guard-bind-1";
+
+        let capture_auth = |path: &str| {
+            let router = router.clone();
+            let path = path.to_owned();
+            async move {
+                let response = router
+                    .oneshot(HttpRequest::get(format!("{ORIGIN}{path}")).body(Body::empty())?)
+                    .await?;
+                assert_eq!(response.status().as_u16(), 200);
+                let session = response
+                    .extensions()
+                    .get::<Session>()
+                    .cloned()
+                    .ok_or("missing session extension")?;
+                let mut entries = serde_json::Map::new();
+                for (key, value) in session.all() {
+                    if key != "_token" && key != "_oxwire_bind" {
+                        entries.insert(key, value);
+                    }
+                }
+                Ok::<_, Box<dyn std::error::Error + Send + Sync>>(entries)
+            }
+        };
+        let auth_one = capture_auth("/as-one").await?;
+        let auth_two = capture_auth("/as-two").await?;
+
+        let make_seed = |auth_entries: &serde_json::Map<String, Value>| {
+            let mut map = auth_entries.clone();
+            map.insert("_token".into(), json!(token));
+            map.insert("_oxwire_bind".into(), json!(bind));
+            SessionSeed(map)
+        };
+
+        let multipart = |url: &str, bytes: &[u8]| -> TestResult<HttpRequest<Body>> {
+            let boundary = "oxwire-guard-boundary";
+            let mut body = Vec::new();
+            body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+            body.extend_from_slice(
+                b"Content-Disposition: form-data; name=\"files[]\"; filename=\"guard.svg\"\r\n",
+            );
+            body.extend_from_slice(b"Content-Type: image/svg+xml\r\n\r\n");
+            body.extend_from_slice(bytes);
+            body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+            Ok(HttpRequest::post(url)
+                .header(
+                    header::CONTENT_TYPE,
+                    format!("multipart/form-data; boundary={boundary}"),
+                )
+                .header("x-csrf-token", token)
+                .body(Body::from(body))?)
+        };
+
+        let mint_retained = |auth_entries: serde_json::Map<String, Value>, svg: &'static [u8]| {
+            let router = router.clone();
+            async move {
+                let mut req = HttpRequest::get(format!("{ORIGIN}/strict-upload")).body(Body::empty())?;
+                req.extensions_mut().insert(make_seed(&auth_entries));
+                let resp = router.clone().oneshot(req).await?;
+                assert_eq!(resp.status().as_u16(), 200);
+                let html = String::from_utf8(to_bytes(resp.into_body(), 2_000_000).await?.to_vec())?;
+                let mut snapshot = attribute(&html, "wire:snapshot")?;
+
+                let call_update = |snapshot: &str, calls: Value, slot: Option<RetainedSlot>| {
+                    let router = router.clone();
+                    let seed = make_seed(&auth_entries);
+                    let payload = json!({
+                        "_token": token,
+                        "components": [{ "snapshot": snapshot, "updates": {}, "calls": calls }],
+                    });
+                    async move {
+                        let mut req = HttpRequest::post(format!("{ORIGIN}/oxwire/update"))
+                            .header(header::CONTENT_TYPE, "application/json")
+                            .header("x-csrf-token", token)
+                            .header("x-livewire", "1")
+                            .body(Body::from(payload.to_string()))?;
+                        req.extensions_mut().insert(seed);
+                        if let Some(slot) = slot {
+                            req.extensions_mut().insert(slot);
+                        }
+                        let resp = router.oneshot(req).await?;
+                        let status = resp.status().as_u16();
+                        let bytes = to_bytes(resp.into_body(), 2_000_000).await?;
+                        Ok::<_, Box<dyn std::error::Error + Send + Sync>>((
+                            status,
+                            serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null),
+                        ))
+                    }
+                };
+
+                let info = json!([{"name": "guard.svg", "type": "image/svg+xml", "size": svg.len()}]);
+                let (status, started) = call_update(
+                    &snapshot,
+                    json!([{"method": "_startUpload", "params": ["photo", info, false]}]),
+                    None,
+                )
+                .await?;
+                assert_eq!(status, 200, "{started}");
+                snapshot = started["components"][0]["snapshot"]
+                    .as_str()
+                    .ok_or("missing snapshot")?
+                    .to_owned();
+                let upload_url = started["components"][0]["effects"]["dispatches"][0]["params"]["url"]
+                    .as_str()
+                    .ok_or("missing upload url")?
+                    .to_owned();
+
+                let mut up_req = multipart(&upload_url, svg)?;
+                up_req.extensions_mut().insert(make_seed(&auth_entries));
+                let up_resp = router.clone().oneshot(up_req).await?;
+                assert_eq!(up_resp.status().as_u16(), 200);
+                let up_body = to_bytes(up_resp.into_body(), 2_000_000).await?;
+                let paths = serde_json::from_slice::<Value>(&up_body)?["paths"].clone();
+
+                let slot = RetainedSlot::default();
+                let (status, finished) = call_update(
+                    &snapshot,
+                    json!([
+                        {"method": "_finishUpload", "params": ["photo", paths, false, false]},
+                        {"method": "retain_into_slot", "params": []}
+                    ]),
+                    Some(slot.clone()),
+                )
+                .await?;
+                assert_eq!(status, 200, "{finished}");
+                let retained = slot
+                    .0
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone()
+                    .ok_or("missing retained upload")?;
+                Ok::<_, Box<dyn std::error::Error + Send + Sync>>(retained)
+            }
+        };
+
+        let svg_one = b"<svg xmlns='http://www.w3.org/2000/svg'><title>one</title></svg>";
+        let svg_two = b"<svg xmlns='http://www.w3.org/2000/svg'><title>two</title></svg>";
+        let upload_one = mint_retained(auth_one.clone(), svg_one).await?;
+        let upload_two = mint_retained(auth_two.clone(), svg_two).await?;
+
+        let probe_page = |path: &str, upload: &oxwire::TemporaryUpload, op: &'static str| {
+            let router = router.clone();
+            let seed = make_seed(&auth_one);
+            let probe = PageStorageProbe {
+                upload: upload.clone(),
+                op,
+            };
+            let url = format!("{ORIGIN}{path}");
+            async move {
+                // Underlying session holds Member 1, while Authenticate::via::<HeaderMemberGuard>
+                // authenticates Member 2 on the route.
+                let mut req = HttpRequest::get(&url)
+                    .header("x-guard-user", "2")
+                    .body(Body::empty())?;
+                req.extensions_mut().insert(seed);
+                req.extensions_mut().insert(probe);
+                let resp = router.oneshot(req).await?;
+                let status = resp.status().as_u16();
+                let body = to_bytes(resp.into_body(), 2_000_000).await?;
+                Ok::<_, Box<dyn std::error::Error + Send + Sync>>((status, String::from_utf8(body.to_vec())?))
+            }
+        };
+
+        // On `/guarded-page` (with CaptureGuardContext after Authenticate::via),
+        // the post-auth guard principal (Member 2) succeeds and the underlying
+        // session principal (Member 1) is rejected across bytes/store/delete.
+        let (status, body) = probe_page("/guarded-page", &upload_two, "bytes").await?;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body.as_bytes(), svg_two);
+        for op in ["bytes", "store", "delete"] {
+            let (status, _) = probe_page("/guarded-page", &upload_one, op).await?;
+            assert_eq!(
+                status, 403,
+                "underlying session principal must be rejected on guarded page ({op})"
+            );
+        }
+
+        // On `/unguarded-page` (missing CaptureGuardContext), Strict storage
+        // operations fail closed for BOTH principals instead of falling back to
+        // PageRender's pre-middleware request clone.
+        for (label, upload) in [("guard-user", &upload_two), ("session-user", &upload_one)] {
+            for op in ["bytes", "store", "delete"] {
+                let (status, _) = probe_page("/unguarded-page", upload, op).await?;
+                assert_eq!(
+                    status, 403,
+                    "unguarded page without CaptureGuardContext must fail closed ({label}/{op})"
+                );
+            }
         }
         Ok(())
     })

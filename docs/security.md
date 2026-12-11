@@ -252,7 +252,11 @@ principal in `BindMode::Strict`). This supports cookie-free `SessionSeed`
 embedded hosts and ensures session invalidation, CSRF rotation, binding
 rotation or a `Strict` user switch revokes Oxwire-verified tickets, handles,
 previews and retained `TemporaryUpload` storage operations (`bytes`, `store`,
-`delete`) on requests carrying the updated session. As with snapshot binding, a
+`delete`) on requests carrying the updated session. Under `BindMode::Strict`,
+custom non-update page routes that call `TemporaryUpload` storage operations
+must attach `CaptureGuardContext` after authentication middleware (such as
+`Authenticate::via`) so the storage check sees the post-authentication request;
+routes without it fail closed with 403. As with snapshot binding, a
 copied, still-valid cookie-backed session cookie can replay the old session
 values until it expires; use a server-side session driver when server-side
 revocation of copied cookies is required. Changing `session_binding` on a

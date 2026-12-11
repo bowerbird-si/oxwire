@@ -242,6 +242,15 @@ pub(crate) struct ResolvedArguments(std::sync::Arc<std::collections::HashMap<Upl
 
 // The borrowed action map never stays active across an await. Separate
 // scopes distinguish unsigned parameters from verified snapshot restoration.
+#[derive(Clone)]
+pub(crate) enum UploadRequest {
+    Update(std::sync::Arc<crate::guard::RequestHead>),
+    Page {
+        head: std::sync::Arc<crate::guard::RequestHead>,
+        captured: std::sync::Arc<std::sync::Mutex<Option<std::sync::Arc<Request>>>>,
+    },
+}
+
 tokio::task_local! {
     static VERIFIED_STATE: ();
 }
@@ -249,14 +258,33 @@ tokio::task_local! {
     static RESOLVED_ARGUMENTS: ResolvedArguments;
 }
 tokio::task_local! {
-    static UPLOAD_REQUEST: std::sync::Arc<crate::guard::RequestHead>;
+    static UPLOAD_REQUEST: UploadRequest;
 }
 
-pub(crate) async fn with_request<T>(
+pub(crate) async fn with_update_request<T>(
     head: std::sync::Arc<crate::guard::RequestHead>,
     future: impl Future<Output = T>,
 ) -> T {
-    UPLOAD_REQUEST.scope(head, future).await
+    UPLOAD_REQUEST.scope(UploadRequest::Update(head), future).await
+}
+
+pub(crate) async fn with_page_request<T>(
+    head: std::sync::Arc<crate::guard::RequestHead>,
+    captured: std::sync::Arc<std::sync::Mutex<Option<std::sync::Arc<Request>>>>,
+    future: impl Future<Output = T>,
+) -> T {
+    UPLOAD_REQUEST
+        .scope(UploadRequest::Page { head, captured }, future)
+        .await
+}
+
+pub(crate) fn record_captured_request(request: &std::sync::Arc<Request>) {
+    let _ = UPLOAD_REQUEST.try_with(|slot| {
+        if let UploadRequest::Page { captured, .. } = slot {
+            *captured.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
+                Some(std::sync::Arc::clone(request));
+        }
+    });
 }
 
 async fn storage_scope(runtime: &Runtime, request: Option<&Request>) -> Result<String> {
@@ -266,10 +294,21 @@ async fn storage_scope(runtime: &Runtime, request: Option<&Request>) -> Result<S
     if let Some(request) = request {
         return runtime.upload_session(request).await;
     }
-    let head = UPLOAD_REQUEST
-        .try_with(std::sync::Arc::clone)
-        .map_err(|_| forbidden())?;
-    let request = head.bodyless()?;
+    let slot = UPLOAD_REQUEST.try_with(Clone::clone).map_err(|_| forbidden())?;
+    let request = match slot {
+        UploadRequest::Update(head) => head.bodyless()?,
+        UploadRequest::Page { head, captured } => {
+            let captured = captured
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+            match captured {
+                Some(request) => request,
+                None if runtime.config.bind == crate::BindMode::Strict => return Err(forbidden()),
+                None => head.bodyless()?,
+            }
+        }
+    };
     runtime.upload_session(&request).await
 }
 
