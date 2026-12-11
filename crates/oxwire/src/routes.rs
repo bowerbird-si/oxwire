@@ -253,7 +253,7 @@ impl Matcher {
         // not expose the boundary. Do not replay ambiguous trailing records
         // as ordinary page routes. Update URL checks handle that suffix separately.
         let fallback_like = |route: &RouteInfo| {
-            route.uri.ends_with("/{fallback}") && route.methods.iter().any(|m| m == "ANY")
+            route.uri.ends_with("/{fallback}") && route.methods.as_slice() == ["GET", "HEAD"]
         };
         let first_fallback = table
             .iter()
@@ -449,8 +449,8 @@ fn check_update_shadows(table: &RouteTable, update: &RouteInfo, matcher: &Matche
                     competing_path(&update.uri, pattern, &path)
                 }
             } else if index >= matcher.entries.len() {
-                // This could be an ordinary ANY route in the ambiguous
-                // suffix. It cannot prove the path safe.
+                // This could be an ordinary route in the ambiguous suffix.
+                // It cannot prove the path safe.
                 true
             } else {
                 // The path winner in this same domain can mask the candidate
@@ -1144,7 +1144,7 @@ mod tests {
         let mut routing = laravel::routing::Routing::default();
         routing.routes(|routes| {
             routes.post("/{tenant}/actions", report);
-            routes.any("/reports/{fallback}", report);
+            routes.get("/reports/{fallback}", report);
             routes.fallback(fallback);
         });
         let (_, table) = table::compile(
@@ -1165,7 +1165,9 @@ mod tests {
             ["/{tenant}/actions", "/reports/{fallback}", "/{fallback}"]
         );
         let update = table.iter().next().ok_or_else(|| laravel::abort(500))?;
-        let Err(error) = check_update_shadows(&table, update, &Matcher::new(&table)?) else {
+        let matcher = Matcher::new(&table)?;
+        assert_eq!(matcher.ambiguous.len(), 2);
+        let Err(error) = check_update_shadows(&table, update, &matcher) else {
             panic!("an ordinary ambiguous route must block startup");
         };
         assert!(error.to_string().contains("/reports/actions"));

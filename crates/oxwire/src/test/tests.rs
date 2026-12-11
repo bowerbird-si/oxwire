@@ -515,8 +515,13 @@ fn response_assertions_and_private_mount_route() {
             .cross_site_commit()
             .await
             .assert_status(419)
+            .assert_csrf_rejected()
             .assert_client_error();
         fails!(panel.assert_successful());
+        panel.call("fail", [403]).await.assert_status(403);
+        fails!(panel.assert_csrf_rejected());
+        panel.call("fail", [419]).await.assert_status(419);
+        fails!(panel.assert_csrf_rejected());
         macro_rules! statuses {
         ($($code:literal => $assertion:ident),* $(,)?) => {$(
             panel.refresh().await.assert_ok();
@@ -675,7 +680,14 @@ fn temporary_files_are_scoped_and_served_as_attachments() -> Result<()> {
             .browser
             .send(multipart_request(&url, "invalid", &[svg()])?)
             .await;
-        assert_eq!(response.status.as_u16(), 419);
+        assert_eq!(response.status, StatusCode::FORBIDDEN);
+        assert_eq!(
+            response
+                .headers
+                .get("x-csrf-error")
+                .and_then(|value| value.to_str().ok()),
+            Some("token-mismatch")
+        );
 
         panel
             .upload("checked", [svg()])

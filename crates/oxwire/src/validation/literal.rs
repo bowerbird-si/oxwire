@@ -513,7 +513,7 @@ impl ValidationRule for SharedRegex {
             Err(RuleError::Invalid(_)) if self.replace_message => {
                 // Both renders are reserved by validate_ready. The outer rule
                 // already set the effective message override on this field.
-                Err(field.reject(Message::rule("regex")))
+                Err(field.reject(Message::new("The :attribute field format is invalid.")))
             }
             result => result,
         }
@@ -663,7 +663,7 @@ impl ValidationRule for NotRegex {
         if valid {
             Ok(())
         } else {
-            Err(field.reject(Message::rule("not_regex")))
+            Err(field.reject(Message::new("The :attribute field format is invalid.")))
         }
     }
 }

@@ -614,6 +614,13 @@ fn raw_updates_stock_csrf_and_action_shims() -> TestResult {
         let invalid = component(&page, json!({}), json!([]));
         let denied = send(&router, &page, "not-the-session-token", vec![invalid]).await?;
         assert_eq!(denied.status(), 419);
+        assert_eq!(
+            denied
+                .headers()
+                .get("x-csrf-error")
+                .and_then(|value| value.to_str().ok()),
+            Some("token-mismatch")
+        );
 
         let result = update(
             &router,

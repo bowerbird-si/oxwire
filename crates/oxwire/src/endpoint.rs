@@ -1,6 +1,9 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -75,6 +78,9 @@ pub(crate) struct Ingress(pub Arc<Runtime>);
 #[derive(Clone)]
 struct RawUpdate(Bytes);
 
+#[derive(Clone)]
+struct UpdateEntered(Arc<AtomicBool>);
+
 impl Middleware for Ingress {
     async fn handle(&self, request: Request, next: Next) -> Result<Response> {
         if !request.route_is(update) {
@@ -103,7 +109,9 @@ impl Middleware for Ingress {
                     let bytes = to_bytes(body, self.0.config.payload.max_body_bytes.unwrap_or(usize::MAX))
                         .await
                         .map_err(|_| protocol(Error::Limit))?;
+                    let entered = Arc::new(AtomicBool::new(false));
                     parts.extensions.insert(RawUpdate(bytes.clone()));
+                    parts.extensions.insert(UpdateEntered(entered.clone()));
                     let mut response = next
                         .run(Request::from_http(axum::http::Request::from_parts(
                             parts,
@@ -111,13 +119,27 @@ impl Middleware for Ingress {
                         )))
                         .await;
                     crate::runtime::check_request_poison()?;
+                    // Laravel for Rust 0.3 returns 403 + X-CSRF-Error: token-mismatch from
+                    // PreventRequestForgery. Livewire's unchanged JS client prompts to reload
+                    // only on 419, so map stock pre-handler TokenMismatch responses to 419
+                    // while keeping X-CSRF-Error and leaving authorization 403s untouched.
+                    if !entered.load(Ordering::Relaxed)
+                        && response.status() == laravel::http::StatusCode::FORBIDDEN
+                        && response
+                            .headers()
+                            .get("x-csrf-error")
+                            .is_some_and(|value| value == "token-mismatch")
+                        && let Ok(expired) = laravel::http::StatusCode::from_u16(419)
+                    {
+                        *response.status_mut() = expired;
+                    }
                     // The framework's stock CSRF middleware can reject invalid JSON with
                     // 400 before the handler sees it. Only translate invalid JSON here.
                     // Leave application or middleware errors at their own status.
                     if response.status() == 400
                         && serde_json::from_slice::<serde::de::IgnoredAny>(&bytes).is_err()
                     {
-                        // This branch is finalized after CSRF so 419 never becomes 404.
+                        // This branch runs after CSRF translation so 419 never becomes 404.
                         *response.status_mut() = laravel::http::StatusCode::NOT_FOUND;
                     }
                     Ok(response)
@@ -129,6 +151,9 @@ impl Middleware for Ingress {
 
 #[laravel::routing::debug_handler]
 pub(crate) async fn update(runtime: Inject<Arc<Runtime>>, request: Request) -> Result<Response> {
+    if let Some(entered) = request.extension::<UpdateEntered>() {
+        entered.0.store(true, Ordering::Relaxed);
+    }
     let origin = request.origin();
     let raw = request
         .extension::<RawUpdate>()

@@ -961,7 +961,8 @@ impl<T: Component> Testable<T> {
         self
     }
 
-    /// Check the stock CSRF rejection from `.cross_site_commit().await` (HTTP 419).
+    /// Check the stock CSRF rejection from `.cross_site_commit().await` (HTTP 419 with
+    /// `X-CSRF-Error: token-mismatch`).
     ///
     /// ```
     /// # async fn example<T: oxwire::Component>(component: &mut oxwire::test::Testable<T>) {
@@ -970,7 +971,16 @@ impl<T: Component> Testable<T> {
     /// ```
     #[track_caller]
     pub fn assert_csrf_rejected(&mut self) -> &mut Self {
-        self.assert_status(419)
+        self.assert_status(419);
+        assert_eq!(
+            self.response()
+                .headers()
+                .get("x-csrf-error")
+                .and_then(|value| value.to_str().ok()),
+            Some("token-mismatch"),
+            "expected X-CSRF-Error: token-mismatch header on CSRF rejection"
+        );
+        self
     }
 
     status!(assert_ok, 200, "Assert HTTP 200, e.g. `.assert_ok()`.");

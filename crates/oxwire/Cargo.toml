@@ -28,10 +28,10 @@ oxwire-macros.workspace = true
 
 serde.workspace = true
 serde_json.workspace = true
-laravel = { package = "laravel-rust", version = "0.2", default-features = false }
-laravel-http = { package = "laravel-rust-http", version = "0.2", default-features = false }
-oxblade = { version = "0.5.1", default-features = false, features = ["check", "structural"] }
-oxblade-laravel = "0.5.1"
+laravel = { package = "laravel-rust", version = "0.3", default-features = false }
+laravel-http = { package = "laravel-rust-http", version = "0.3", default-features = false }
+oxblade = { version = "0.6", default-features = false, features = ["check", "structural"] }
+oxblade-laravel = "0.6"
 inventory = "0.3"
 jiff = "1"
 axum = "0.8"
@@ -64,7 +64,7 @@ aws-smithy-http-client = { version = "1.5", default-features = false, features =
 rustix = { version = "1", features = ["fs", "process"] }
 
 [dev-dependencies]
-laravel = { package = "laravel-rust", version = "0.2", default-features = false, features = ["database-sqlite"] }
+laravel = { package = "laravel-rust", version = "0.3", default-features = false, features = ["database-sqlite"] }
 trybuild = "1"
 tracking-allocator = { version = "0.4", default-features = false }
 

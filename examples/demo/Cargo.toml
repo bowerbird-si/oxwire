@@ -13,8 +13,8 @@ path = "main.rs"
 
 [dependencies]
 axum = "0.8"
-laravel = { package = "laravel-rust", version = "0.2", default-features = false, features = ["database-sqlite"] }
-oxblade-laravel = "0.5.1"
+laravel = { package = "laravel-rust", version = "0.3", default-features = false, features = ["database-sqlite"] }
+oxblade-laravel = "0.6"
 oxwire = { version = "0.2.2", path = "../../crates/oxwire", features = ["database-sqlite"] }
 serde.workspace = true
 tempfile = "3"
