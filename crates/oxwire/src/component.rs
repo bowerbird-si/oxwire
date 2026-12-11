@@ -892,6 +892,10 @@ impl Cx {
         self.request.extension::<Session>().cloned()
     }
 
+    pub(crate) fn request(&self) -> &Request {
+        &self.request
+    }
+
     pub(crate) fn bind_mount_route(&mut self, route: laravel::routing::CurrentRoute) {
         let request = std::mem::replace(
             &mut self.request,

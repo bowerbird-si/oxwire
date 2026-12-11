@@ -82,4 +82,41 @@ impl Runtime {
         // Rotate the binding along with the snapshot checksum.
         Ok(Some(keys.sign_binding(&scope).map_err(protocol)?))
     }
+
+    /// Stable, key-independent scope binding temporary upload tickets, handles,
+    /// and previews to the active Oxwire session.
+    ///
+    /// When session binding is active (`BindMode::Session` or `BindMode::Strict`),
+    /// this hashes the persisted `_oxwire_bind` secret and current CSRF token
+    /// (plus the authenticated principal in `Strict` mode) rather than using the
+    /// ephemeral storage session ID, so embedded hosts using request-local
+    /// session projections work without sharing cookies while logout, CSRF
+    /// rotation, and user switches still revoke every upload capability and no
+    /// raw secret enters rate-limit keys.
+    pub(crate) async fn upload_session(&self, request: &Request) -> Result<String> {
+        use sha2::Digest as _;
+
+        let session = request.session().map_err(|_| laravel::abort(403))?;
+        if self.config.bind == BindMode::Off {
+            return Ok(session.id());
+        }
+        let user = if self.config.bind == BindMode::Strict {
+            let resolve = self.binding_user.ok_or_else(|| laravel::abort(500))?;
+            Some(crate::runtime::user_callback_async(async { resolve(request).await }).await??)
+        } else {
+            None
+        };
+        let secret = session
+            .get::<String>(SECRET)
+            .ok_or_else(|| laravel::abort(403))?;
+        let token = session.token();
+        let encoded = match user {
+            None => serde_json::to_vec(&(secret, token))?,
+            Some(user) => serde_json::to_vec(&(secret, token, user))?,
+        };
+        let mut digest = sha2::Sha256::new();
+        digest.update(b"oxwire:upload-session:v1\0");
+        digest.update(&encoded);
+        Ok(hex::encode(digest.finalize()))
+    }
 }

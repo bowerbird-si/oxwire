@@ -588,6 +588,19 @@ impl UploadPanel {
         file.store("uploads").await
     }
 
+    pub async fn read_bytes(&mut self, max_bytes: u64) -> Result<String> {
+        let photo = self.photo.as_ref().ok_or_else(|| laravel::abort(404))?;
+        let bytes = photo.bytes(max_bytes).await?;
+        String::from_utf8(bytes).map_err(|_| laravel::abort(422))
+    }
+
+    pub async fn delete_photo(&mut self) -> Result<()> {
+        if let Some(photo) = &self.photo {
+            photo.delete().await?;
+        }
+        Ok(())
+    }
+
     pub async fn save(&mut self, #[cx] cx: &mut Cx) -> Result<Option<String>> {
         cx.validate(self).await?;
         if let Some(photo) = &self.photo {
@@ -741,10 +754,41 @@ fn temporary_files_are_scoped_and_served_as_attachments() -> Result<()> {
 
         panel.call("save", ()).await.assert_ok();
         assert!(dir.0.join("avatars/avatar.svg").is_file());
+        let expected_svg = "<svg xmlns='http://www.w3.org/2000/svg'></svg>";
+        panel
+            .call("read_bytes", json!([expected_svg.len() as u64]))
+            .await
+            .assert_ok()
+            .assert_returned(expected_svg);
+        panel
+            .call("read_bytes", json!([expected_svg.len() as u64 - 1]))
+            .await
+            .assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        let temp_file = std::fs::read_dir(dir.0.join("oxwire-tmp"))?
+            .filter_map(std::result::Result::ok)
+            .map(|entry| entry.path())
+            .find(|path| path.is_file() && path.extension().is_none())
+            .ok_or_else(|| laravel::abort(500))?;
+        std::fs::write(&temp_file, format!("{expected_svg}extra"))?;
+        panel
+            .call("read_bytes", json!([1024]))
+            .await
+            .assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        std::fs::write(&temp_file, "<svg>")?;
+        panel
+            .call("read_bytes", json!([1024]))
+            .await
+            .assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+        std::fs::write(&temp_file, expected_svg)?;
         panel
             .call("_removeUpload", json!(["checked", handle]))
             .await
             .assert_ok();
+        panel.call("delete_photo", ()).await.assert_ok();
+        panel
+            .call("read_bytes", json!([1024]))
+            .await
+            .assert_status(StatusCode::NOT_FOUND);
         panel
             .call("_removeUpload", json!(["photo", handle]))
             .await
@@ -755,6 +799,261 @@ fn temporary_files_are_scoped_and_served_as_attachments() -> Result<()> {
             .send(Request::get(preview.as_str()).body(Body::empty())?)
             .await;
         assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+        Ok(())
+    })
+}
+
+#[test]
+fn seeded_sessions_without_cookies_support_uploads_and_revoke_on_rotation() -> Result<()> {
+    crate::test::run(async {
+        use laravel_http::session::SessionSeed;
+        use std::collections::HashSet;
+        use tower::ServiceExt as _;
+
+        #[derive(Clone)]
+        struct Seed {
+            token: String,
+            bind: String,
+        }
+
+        let path = std::env::temp_dir().join(format!("oxwire-seed-{}", laravel::str::random(32)));
+        struct Directory(std::path::PathBuf);
+        impl Drop for Directory {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let dir = Directory(path);
+        let views_dir = dir.0.join("views");
+        std::fs::create_dir_all(&views_dir)?;
+        std::fs::write(
+            views_dir.join("embed.blade.html"),
+            "<!doctype html><html><body>@oxwire('upload-panel')</body></html>",
+        )?;
+        let setting = dir.0.clone();
+        let app = Application::configure()
+            .replace_env(Env::default())
+            .with_env("APP_URL", "https://test.example/docs")
+            .with_env("APP_ENV", "testing")
+            .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+            .with_env("SESSION_DRIVER", "cookie")
+            .with_providers(|providers| {
+                providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+                providers.add(OxwireServiceProvider::default());
+            })
+            .with_config(move |config, _| {
+                config
+                    .filesystems
+                    .add_disk("local", laravel::config::filesystems::LocalDisk::new(&setting));
+                let wire = config.section_mut::<OxwireConfig>();
+                wire.path = "/docs/wire".into();
+                wire.update_uri = Some("/docs/wire/update".into());
+                wire.bind = crate::BindMode::Session;
+            })
+            .with_views(move |views, _| {
+                views.namespace("embed", views_dir.clone());
+            })
+            .with_routing(|routing, _| {
+                routing.web(|routes| {
+                    routes.get("/docs/embed", || async { crate::view("embed::embed", json!({})) });
+                });
+            })
+            .create();
+        let router = OxwireServiceProvider::router(app).await?;
+
+        let seed = Seed {
+            token: "embedded-csrf-token-1".into(),
+            bind: "embedded-bind-secret-1".into(),
+        };
+        // Every request below omits cookies and strips Set-Cookie, so Laravel
+        // allocates a brand-new ephemeral session.id() on every single call.
+        let send = |mut req: Request<Body>, seed: Seed| {
+            let router = router.clone();
+            async move {
+                let mut map = serde_json::Map::new();
+                map.insert("_token".into(), json!(seed.token));
+                map.insert("_oxwire_bind".into(), json!(seed.bind));
+                req.extensions_mut().insert(SessionSeed(map));
+                let mut response = router.oneshot(req).await.unwrap_or_else(|e| match e {});
+                let session_id = response
+                    .extensions()
+                    .get::<laravel::session::Session>()
+                    .map(laravel::session::Session::id);
+                response.headers_mut().remove(header::SET_COOKIE);
+                let status = response.status();
+                let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024)
+                    .await
+                    .map_err(|_| laravel::abort(500))?;
+                Ok::<_, laravel::Error>((
+                    status,
+                    String::from_utf8_lossy(&bytes).into_owned(),
+                    session_id,
+                ))
+            }
+        };
+
+        let mut seen_session_ids = HashSet::new();
+        let (status, html, sid) = send(
+            Request::get("https://test.example/docs/embed").body(Body::empty())?,
+            seed.clone(),
+        )
+        .await?;
+        assert_eq!(status, StatusCode::OK, "{html}");
+        assert!(seen_session_ids.insert(sid.expect("session extension")));
+        let mut snapshot = {
+            let document = scraper::Html::parse_document(&html);
+            let selector = scraper::Selector::parse("[wire\\:snapshot]")
+                .map_err(|error| laravel::Error::msg(error.to_string()))?;
+            document
+                .select(&selector)
+                .next()
+                .and_then(|el| el.value().attr("wire:snapshot"))
+                .ok_or_else(|| laravel::abort(500))?
+                .to_owned()
+        };
+
+        let update = |snapshot: String, calls: Value, seed: Seed| {
+            let body = json!({
+                "_token": seed.token,
+                "components": [{ "snapshot": snapshot, "updates": {}, "calls": calls }],
+            });
+            let req = Request::post("https://test.example/docs/wire/update")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("x-csrf-token", &seed.token)
+                .header("x-livewire", "1")
+                .body(Body::from(body.to_string()));
+            async move {
+                let (status, text, sid) = send(req?, seed).await?;
+                Ok::<_, laravel::Error>((
+                    status,
+                    serde_json::from_str::<Value>(&text).unwrap_or(Value::Null),
+                    sid,
+                ))
+            }
+        };
+
+        let svg = b"<svg xmlns='http://www.w3.org/2000/svg'><rect/></svg>".to_vec();
+        let info = json!([{"name": "diagram.svg", "type": "image/svg+xml", "size": svg.len()}]);
+        let (status, started, sid) = update(
+            snapshot,
+            json!([{"method": "_startUpload", "params": ["photo", info, false]}]),
+            seed.clone(),
+        )
+        .await?;
+        assert_eq!(status, StatusCode::OK, "{started}");
+        assert!(seen_session_ids.insert(sid.expect("session extension")));
+        snapshot = started["components"][0]["snapshot"]
+            .as_str()
+            .ok_or_else(|| laravel::abort(500))?
+            .to_owned();
+        let upload_url = started["components"][0]["effects"]["dispatches"][0]["params"]["url"]
+            .as_str()
+            .ok_or_else(|| laravel::abort(500))?
+            .to_owned();
+        assert!(
+            upload_url.starts_with("https://test.example/docs/wire/upload?"),
+            "unexpected upload URL under subpath: {upload_url}"
+        );
+
+        // A rotated bind secret or CSRF token must reject the signed upload ticket.
+        let wrong_bind = Seed {
+            bind: "embedded-bind-secret-rotated".into(),
+            ..seed.clone()
+        };
+        let (status, _, _) = send(
+            multipart_request(&upload_url, &wrong_bind.token, &[Upload::new("diagram.svg", svg.clone())])?,
+            wrong_bind.clone(),
+        )
+        .await?;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let wrong_csrf = Seed {
+            token: "embedded-csrf-token-rotated".into(),
+            ..seed.clone()
+        };
+        let (status, _, _) = send(
+            multipart_request(&upload_url, &wrong_csrf.token, &[Upload::new("diagram.svg", svg.clone())])?,
+            wrong_csrf.clone(),
+        )
+        .await?;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+
+        // With the matching seeded binding + CSRF token (and a fresh session.id()), upload succeeds.
+        let (status, uploaded_body, sid) = send(
+            multipart_request(&upload_url, &seed.token, &[Upload::new("diagram.svg", svg.clone())])?,
+            seed.clone(),
+        )
+        .await?;
+        assert_eq!(status, StatusCode::OK, "{uploaded_body}");
+        assert!(seen_session_ids.insert(sid.expect("session extension")));
+        let paths = serde_json::from_str::<Value>(&uploaded_body)?["paths"].clone();
+
+        let (status, finished, sid) = update(
+            snapshot,
+            json!([{"method": "_finishUpload", "params": ["photo", paths, false, false]}]),
+            seed.clone(),
+        )
+        .await?;
+        assert_eq!(status, StatusCode::OK, "{finished}");
+        assert!(seen_session_ids.insert(sid.expect("session extension")));
+        snapshot = finished["components"][0]["snapshot"]
+            .as_str()
+            .ok_or_else(|| laravel::abort(500))?
+            .to_owned();
+        let rendered = finished["components"][0]["effects"]["html"]
+            .as_str()
+            .ok_or_else(|| laravel::abort(500))?;
+        let preview = {
+            let doc = scraper::Html::parse_fragment(rendered);
+            let a = scraper::Selector::parse("a")
+                .map_err(|error| laravel::Error::msg(error.to_string()))?;
+            doc.select(&a)
+                .next()
+                .and_then(|el| el.value().attr("href"))
+                .ok_or_else(|| laravel::abort(500))?
+                .to_owned()
+        };
+        assert!(
+            preview.starts_with("https://test.example/docs/wire/preview/"),
+            "unexpected preview URL under subpath: {preview}"
+        );
+
+        // Preview works under a fresh session.id() with the same seed, and fails after rotation.
+        let (status, body, sid) = send(
+            Request::get(preview.as_str()).body(Body::empty())?,
+            seed.clone(),
+        )
+        .await?;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body.as_bytes(), svg.as_slice());
+        assert!(seen_session_ids.insert(sid.expect("session extension")));
+
+        let (status, _, _) = send(
+            Request::get(preview.as_str()).body(Body::empty())?,
+            wrong_bind,
+        )
+        .await?;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, _, _) = send(
+            Request::get(preview.as_str()).body(Body::empty())?,
+            wrong_csrf,
+        )
+        .await?;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+
+        // Action calling TemporaryUpload::bytes reads exact bytes across yet another fresh session.id().
+        let (status, read_out, sid) = update(
+            snapshot,
+            json!([{"method": "read_bytes", "params": [svg.len() as u64]}]),
+            seed.clone(),
+        )
+        .await?;
+        assert_eq!(status, StatusCode::OK, "{read_out}");
+        assert!(seen_session_ids.insert(sid.expect("session extension")));
+        assert_eq!(
+            read_out["components"][0]["effects"]["returns"][0],
+            String::from_utf8(svg).unwrap()
+        );
+        assert_eq!(seen_session_ids.len(), 6);
         Ok(())
     })
 }

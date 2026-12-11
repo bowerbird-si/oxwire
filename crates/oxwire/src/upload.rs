@@ -310,6 +310,47 @@ impl TemporaryUpload {
         }
     }
 
+    /// Read the verified temporary file's bytes up to `max_bytes`.
+    ///
+    /// Returns HTTP 422 when the stored file exceeds `max_bytes` or disagrees
+    /// with its validated size metadata, and HTTP 404 when the temporary file
+    /// has already been deleted or expired.
+    ///
+    /// ```
+    /// # async fn read(file: &oxwire::TemporaryUpload) -> oxwire::Result<Vec<u8>> {
+    /// file.bytes(4 * 1024 * 1024).await
+    /// # }
+    /// ```
+    pub async fn bytes(&self, max_bytes: u64) -> Result<Vec<u8>> {
+        let config = laravel::config();
+        let settings = &config.section::<crate::OxwireConfig>().temporary_file_upload;
+        let key = self.key(settings).await?;
+        let disk = settings.disk()?;
+        let meta: Metadata = disk.json(&sidecar(&key)).await.map_err(|error| {
+            if error.downcast_ref::<storage::NotFound>().is_some() {
+                laravel::abort(404)
+            } else {
+                error
+            }
+        })?;
+        if meta.size > max_bytes || meta.size != self.meta.size {
+            return Err(laravel::abort(422));
+        }
+        let bytes = disk.get_with_limit(&key, meta.size).await.map_err(|error| {
+            if error.downcast_ref::<storage::NotFound>().is_some() {
+                laravel::abort(404)
+            } else if error.downcast_ref::<storage::TooLarge>().is_some() {
+                laravel::abort(422)
+            } else {
+                error
+            }
+        })?;
+        if bytes.len() as u64 != meta.size {
+            return Err(laravel::abort(422));
+        }
+        Ok(bytes.to_vec())
+    }
+
     /// Delete the temporary file and its validation metadata.
     ///
     /// ```
@@ -726,7 +767,7 @@ impl laravel::http::Middleware for Guard {
             .get("ticket")
             .and_then(Value::as_str)
             .ok_or_else(forbidden)?;
-        let session = request.session()?.id();
+        let session = runtime.upload_session(&request).await?;
         verify(runtime.keys()?, "ingress", &scope, &session, token)?;
 
         let rules = settings.rules.iter().chain(field.rules).copied().collect();
@@ -850,7 +891,8 @@ pub(crate) async fn preview(runtime: Inject<std::sync::Arc<Runtime>>, request: R
     }
     let scope = Field::from_query(&request)?;
     let token = request.route("filename").ok_or_else(forbidden)?;
-    let id = verify(runtime.keys()?, "file", &scope, &request.session()?.id(), token)?;
+    let session = runtime.upload_session(&request).await?;
+    let id = verify(runtime.keys()?, "file", &scope, &session, token)?;
     let settings = &runtime.config.temporary_file_upload;
     let key = settings.key(id);
     let disk = settings.disk()?;
@@ -952,7 +994,7 @@ pub(crate) async fn call(
     let field = upload_field(entry, name)?;
     let field_path = Path::parse(name).map_err(|_| forbidden())?;
     let scope = Field::from_memo(memo, name);
-    let session = cx.session().ok_or_else(forbidden)?.id();
+    let session = runtime.upload_session(cx.request()).await?;
     let settings = &runtime.config.temporary_file_upload;
     match (call.method.as_str(), args.as_slice()) {
         ("_startUpload", [_, Value::Array(files), Value::Bool(multiple)]) => {
@@ -1172,12 +1214,12 @@ pub(crate) async fn resolve_arguments(cx: &Cx, params: &CallParams) -> Result<Re
         }
     }
     let mut resolved = std::collections::HashMap::new();
-    if !found.is_empty()
-        && let Some(session) = cx.session()
-    {
+    if !found.is_empty() && cx.session().is_some() {
         let runtime = laravel::resolve::<std::sync::Arc<Runtime>>().await?;
         if let Some(entry) = runtime.component(&cx.computed_state.component) {
-            let session_id = session.id();
+            let Ok(session_id) = runtime.upload_session(cx.request()).await else {
+                return Ok(ResolvedArguments(std::sync::Arc::new(resolved)));
+            };
             let csrf = laravel::session::csrf_token()?;
             let settings = &runtime.config.temporary_file_upload;
             let keys = runtime.keys()?;

@@ -2058,3 +2058,305 @@ fn reactive_child_runs_parent_prop_hooks_before_browser_edits_or_skips_unchanged
         Ok(())
     })
 }
+
+#[oxwire::component(
+    template = r#"<div>@if(!empty(photo))<a href="{{ oxwire::temporary_url(photo) }}">Preview</a>@endif</div>"#
+)]
+#[derive(Default, Serialize, Deserialize)]
+struct StrictUploadProbe {
+    #[upload(max_kilobytes(64))]
+    photo: Option<oxwire::TemporaryUpload>,
+}
+
+#[oxwire::actions]
+impl StrictUploadProbe {
+    pub async fn read_bytes(&mut self, max_bytes: u64) -> Result<String> {
+        let photo = self.photo.as_ref().ok_or_else(|| laravel::abort(404))?;
+        let bytes = photo.bytes(max_bytes).await?;
+        String::from_utf8(bytes).map_err(|_| laravel::abort(422))
+    }
+}
+
+#[test]
+fn strict_binding_scopes_uploads_to_the_user_and_handles_survive_key_rotation() -> TestResult {
+    oxwire::test::run(async {
+        use laravel_http::session::SessionSeed;
+
+        let dir_path = std::env::temp_dir().join(format!(
+            "oxwire-strict-upload-{}",
+            laravel::str::random(24)
+        ));
+        struct Cleanup(std::path::PathBuf);
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let dir = Cleanup(dir_path);
+        std::fs::create_dir_all(&dir.0)?;
+
+        let old_key = "0123456789abcdef0123456789abcdef";
+        let new_key = "fedcba9876543210fedcba9876543210";
+
+        let build_router = |key: &str, previous: Option<&str>| {
+            let setting = dir.0.clone();
+            let mut builder = Application::configure()
+                .replace_env(Env::default())
+                .with_env("APP_URL", ORIGIN)
+                .with_env("APP_ENV", "production")
+                .with_env("APP_KEY", key)
+                .with_env("SESSION_DRIVER", "cookie")
+                .with_env("SESSION_COOKIE", "oxwire_security");
+            if let Some(prev) = previous {
+                builder = builder.with_env("APP_PREVIOUS_KEYS", prev);
+            }
+            let app = builder
+                .with_providers(|providers| {
+                    providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+                    providers.add(
+                        OxwireServiceProvider::default()
+                            .binding_user::<Member>()
+                            .binding_tenant(|request| {
+                                Ok(request.extension::<Tenant>().map(|t| t.0.clone()))
+                            })
+                            .update_middleware(ResolveTenant)
+                            .persistent_middleware([PersistentMiddleware::native(ResolveTenant)]),
+                    );
+                })
+                .with_config(move |config, _| {
+                    config.filesystems.add_disk(
+                        "local",
+                        laravel::config::filesystems::LocalDisk::new(&setting),
+                    );
+                    config.section_mut::<OxwireConfig>().bind = BindMode::Strict;
+                })
+                .with_views(|views, _| {
+                    views.namespace("security", laravel::embed!("tests/views"));
+                })
+                .with_services(|services| {
+                    services.instance(Members);
+                })
+                .with_auth(|auth, _| {
+                    auth.discover(env!("CARGO_CRATE_NAME")).session::<Members>();
+                })
+                .with_routing(|routing, _| {
+                    routing.web(|routes| {
+                        routes.get("/as-one", login_one);
+                        routes.get("/as-two", login_two);
+                        routes
+                            .get(
+                                "/strict-upload",
+                                oxwire::page::<StrictUploadProbe>()
+                                    .layout("security::guard-layout")
+                                    .handler(),
+                            )
+                            .middleware(ResolveTenant);
+                    });
+                })
+                .try_create();
+            async move { boot_router(app?).await }
+        };
+
+        let router_v1 = build_router(old_key, None).await?;
+        let token = "strict-upload-csrf-1";
+        let bind = "strict-upload-bind-1";
+
+        let capture_auth = |path: &str| {
+            let router = router_v1.clone();
+            let path = path.to_owned();
+            async move {
+                let response = router
+                    .oneshot(HttpRequest::get(format!("{ORIGIN}{path}")).body(Body::empty())?)
+                    .await?;
+                assert_eq!(response.status().as_u16(), 200);
+                let session = response
+                    .extensions()
+                    .get::<Session>()
+                    .cloned()
+                    .ok_or("missing session extension")?;
+                let mut entries = serde_json::Map::new();
+                for (key, value) in session.all() {
+                    if key != "_token" && key != "_oxwire_bind" {
+                        entries.insert(key, value);
+                    }
+                }
+                assert!(!entries.is_empty(), "expected auth entries in session");
+                Ok::<_, Box<dyn std::error::Error + Send + Sync>>(entries)
+            }
+        };
+        let auth_one = capture_auth("/as-one").await?;
+        let auth_two = capture_auth("/as-two").await?;
+
+        let seed_for = |auth_entries: Option<&serde_json::Map<String, Value>>| {
+            let mut map = serde_json::Map::new();
+            if let Some(entries) = auth_entries {
+                map.extend(entries.clone());
+            }
+            map.insert("_token".into(), json!(token));
+            map.insert("_oxwire_bind".into(), json!(bind));
+            SessionSeed(map)
+        };
+
+        let send = |router: &axum::Router,
+                    mut req: HttpRequest<Body>,
+                    auth_entries: Option<&serde_json::Map<String, Value>>| {
+            let router = router.clone();
+            let seed = seed_for(auth_entries);
+            async move {
+                req.extensions_mut().insert(seed);
+                let response = router.oneshot(req).await?;
+                let status = response.status().as_u16();
+                let body = to_bytes(response.into_body(), 2_000_000).await?;
+                Ok::<_, Box<dyn std::error::Error + Send + Sync>>((
+                    status,
+                    String::from_utf8(body.to_vec())?,
+                ))
+            }
+        };
+
+        let multipart = |url: &str, bytes: &[u8]| -> TestResult<HttpRequest<Body>> {
+            let boundary = "oxwire-strict-boundary";
+            let mut body = Vec::new();
+            body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+            body.extend_from_slice(
+                b"Content-Disposition: form-data; name=\"files[]\"; filename=\"diagram.svg\"\r\n",
+            );
+            body.extend_from_slice(b"Content-Type: image/svg+xml\r\n\r\n");
+            body.extend_from_slice(bytes);
+            body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+            Ok(HttpRequest::post(url)
+                .header(
+                    header::CONTENT_TYPE,
+                    format!("multipart/form-data; boundary={boundary}"),
+                )
+                .header("x-csrf-token", token)
+                .body(Body::from(body))?)
+        };
+
+        // User 1 mounts the upload component under BindMode::Strict (with ResolveTenant).
+        let (status, html) = send(
+            &router_v1,
+            HttpRequest::get(format!("{ORIGIN}/strict-upload")).body(Body::empty())?,
+            Some(&auth_one),
+        )
+        .await?;
+        assert_eq!(status, 200, "{html}");
+        let mut snapshot = attribute(&html, "wire:snapshot")?;
+
+        let update = |router: &axum::Router,
+                      snapshot: &str,
+                      calls: Value,
+                      auth_entries: Option<&serde_json::Map<String, Value>>| {
+            let router = router.clone();
+            let auth_entries = auth_entries.cloned();
+            let payload = json!({
+                "_token": token,
+                "components": [{ "snapshot": snapshot, "updates": {}, "calls": calls }],
+            });
+            let req = HttpRequest::post(format!("{ORIGIN}/oxwire/update"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .header("x-csrf-token", token)
+                .header("x-livewire", "1")
+                .body(Body::from(payload.to_string()));
+            async move {
+                let (status, text) = send(&router, req?, auth_entries.as_ref()).await?;
+                Ok::<_, Box<dyn std::error::Error + Send + Sync>>((
+                    status,
+                    serde_json::from_str::<Value>(&text).unwrap_or(Value::Null),
+                ))
+            }
+        };
+
+        let svg = b"<svg xmlns='http://www.w3.org/2000/svg'><circle r='4'/></svg>";
+        let info = json!([{"name": "diagram.svg", "type": "image/svg+xml", "size": svg.len()}]);
+        let (status, started) = update(
+            &router_v1,
+            &snapshot,
+            json!([{"method": "_startUpload", "params": ["photo", info, false]}]),
+            Some(&auth_one),
+        )
+        .await?;
+        assert_eq!(status, 200, "{started}");
+        snapshot = started["components"][0]["snapshot"]
+            .as_str()
+            .ok_or("missing snapshot")?
+            .to_owned();
+        let upload_url = started["components"][0]["effects"]["dispatches"][0]["params"]["url"]
+            .as_str()
+            .ok_or("missing upload URL")?
+            .to_owned();
+
+        // Even with the exact same `_oxwire_bind` and `_token`, another user or a
+        // guest cannot redeem User 1's upload ingress ticket.
+        let (status, _) = send(&router_v1, multipart(&upload_url, svg)?, Some(&auth_two)).await?;
+        assert_eq!(status, 403);
+        let (status, _) = send(&router_v1, multipart(&upload_url, svg)?, None).await?;
+        assert_eq!(status, 403);
+
+        // User 1 uploads successfully.
+        let (status, uploaded) = send(&router_v1, multipart(&upload_url, svg)?, Some(&auth_one)).await?;
+        assert_eq!(status, 200, "{uploaded}");
+        let paths = serde_json::from_str::<Value>(&uploaded)?["paths"].clone();
+
+        // Rotate APP_KEY while retaining old_key in APP_PREVIOUS_KEYS.
+        // Because `upload_session` is key-independent, User 1's in-flight file
+        // handle, snapshot, and seal all verify under the rotated router.
+        let router_v2 = build_router(new_key, Some(old_key)).await?;
+        let (status, finished) = update(
+            &router_v2,
+            &snapshot,
+            json!([{"method": "_finishUpload", "params": ["photo", paths, false, false]}]),
+            Some(&auth_one),
+        )
+        .await?;
+        assert_eq!(status, 200, "{finished}");
+        snapshot = finished["components"][0]["snapshot"]
+            .as_str()
+            .ok_or("missing snapshot")?
+            .to_owned();
+        let rendered = finished["components"][0]["effects"]["html"]
+            .as_str()
+            .ok_or("missing html")?;
+        let preview = attribute(rendered, "href")?;
+
+        // User 1 previews the file; User 2 and guest are rejected with 403 despite
+        // sharing the same `_oxwire_bind` and `_token`.
+        let (status, body) = send(
+            &router_v2,
+            HttpRequest::get(&preview).body(Body::empty())?,
+            Some(&auth_one),
+        )
+        .await?;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body.as_bytes(), svg);
+        let (status, _) = send(
+            &router_v2,
+            HttpRequest::get(&preview).body(Body::empty())?,
+            Some(&auth_two),
+        )
+        .await?;
+        assert_eq!(status, 403);
+        let (status, _) = send(
+            &router_v2,
+            HttpRequest::get(&preview).body(Body::empty())?,
+            None,
+        )
+        .await?;
+        assert_eq!(status, 403);
+
+        // User 1 reads exact bytes via `TemporaryUpload::bytes`.
+        let (status, read_out) = update(
+            &router_v2,
+            &snapshot,
+            json!([{"method": "read_bytes", "params": [svg.len() as u64]}]),
+            Some(&auth_one),
+        )
+        .await?;
+        assert_eq!(status, 200, "{read_out}");
+        assert_eq!(
+            read_out["components"][0]["effects"]["returns"][0],
+            std::str::from_utf8(svg)?
+        );
+        Ok(())
+    })
+}

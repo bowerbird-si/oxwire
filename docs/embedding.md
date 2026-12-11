@@ -145,9 +145,17 @@ assert_eq!(config.bind, BindMode::Session);
 Call `configure_wire(config.section_mut::<OxwireConfig>())` from the
 application's `with_config` callback. Forward the update POST and the script
 GET, including its version query. Also forward module GETs at
-`/settings/wire/js/{filename}` and `/settings/wire/css/{filename}`. The
-script tag advertises the update URI and the module base independently.
-Changing just `script_uri` does not move your update or module routes.
+`/settings/wire/js/{filename}` and `/settings/wire/css/{filename}`. If your
+components use `#[upload]`, also forward `POST /settings/wire/upload` and
+`GET /settings/wire/preview/{filename}` with their full query strings (which
+carry the route signature and upload ticket) and configure a private temporary
+upload disk. Under `BindMode::Session` or `BindMode::Strict`, Oxwire scopes
+upload tickets, handles and previews to the seeded `_oxwire_bind` secret and
+CSRF token (plus the authenticated user in `Strict` mode) rather than the
+inner request's ephemeral session ID, so seeded hosts do not need to share
+Laravel session cookies for uploads. The script tag advertises the update URI
+and the module base independently. Changing just `script_uri` does not move
+your update, upload or module routes.
 
 For CSP, have the host generate one fresh nonce per HTML response. Use that
 same value in the outer CSP header and pass it to the inner request as a

@@ -6,6 +6,23 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+### Added
+
+- Add `TemporaryUpload::bytes(max_bytes)` to read verified temporary upload
+  bytes in memory under an explicit byte ceiling, returning HTTP 422 on size
+  limit or metadata mismatch and HTTP 404 once deleted or expired.
+
+### Fixed
+
+- Scope temporary upload tickets, handles, previews and S3 upload rate limits
+  to a SHA-256 digest of the active session binding (`_oxwire_bind` and CSRF
+  token, plus the authenticated principal in `BindMode::Strict`) instead of
+  the ephemeral storage session ID when session binding is enabled, so
+  embedded hosts using `SessionSeed` without shared cookies support temporary
+  uploads while logout, CSRF rotation and user switches revoke them.
+- Reject top-level `export` declarations in component `<script>` blocks using
+  a token-aware ES module scanner.
+
 ## [0.2.1] - 2026-12-09
 
 ### Fixed

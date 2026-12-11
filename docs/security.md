@@ -240,7 +240,13 @@ and [streaming](streaming.md).
 ## Uploads
 
 Use private temporary storage, limited upload rules and a dedicated
-prefix. Local ingress requires a signed URL and is rate limited.
+prefix. Local ingress requires a signed URL and is rate limited. Under
+`BindMode::Session`, temporary upload tickets, file handles and previews are
+bound to a hash of the session's `_oxwire_bind` secret and CSRF token, so
+session invalidation or CSRF rotation revokes them without depending on an
+ephemeral session ID in embedded hosts. `BindMode::Strict` additionally binds
+them to the resolved authenticated principal; tenant resolution on update
+middleware still guards every component upload action.
 Temporary upload action arguments, including files nested inside other
 arguments, are references. Oxwire checks the component, field and session
 and reads the accepted file's metadata from private storage. The browser
