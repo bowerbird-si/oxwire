@@ -1112,3 +1112,106 @@ fn equal_shape_prefixed_fallback_does_not_block_update_preflight_or_dispatch() -
         Ok(())
     })
 }
+
+#[test]
+fn web_only_prefixed_fallback_allows_updates_while_ordinary_trailing_get_still_shadows()
+-> std::result::Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    use axum::{
+        body::{Body, to_bytes},
+        http::Request as HttpRequest,
+    };
+    use serde_json::json;
+    use tower::ServiceExt as _;
+
+    oxwire::test::run(async {
+        const HOST: &str = "blue.example.test";
+        let web_only = Application::configure()
+            .replace_env(Env::default())
+            .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+            .with_env("APP_URL", format!("http://{HOST}"))
+            .with_env("SESSION_DRIVER", "cookie")
+            .with_middleware(|global, _| {
+                global.prepend(GlobalTenant);
+            })
+            .with_providers(|providers| {
+                providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+                providers.add(OxwireServiceProvider::default());
+            })
+            .with_views(|views, _| {
+                views.namespace("request-followups", laravel::embed!("tests/views"));
+            })
+            .with_routing(|routing, _| {
+                routing.web(|routes| {
+                    routes.get(
+                        "/{section}/{item}",
+                        oxwire::page::<Picker>()
+                            .layout("request-followups::guard-layout")
+                            .handler(),
+                    );
+                    routes.prefix("/reports").group(|routes| {
+                        routes.fallback(|| async { "web-only reports fallback" });
+                    });
+                });
+            })
+            .try_create()?;
+
+        assert!(
+            web_only
+                .routes()
+                .iter()
+                .all(|route| route.uri != "/api/{fallback}"),
+            "web-only app has no API fallback marker"
+        );
+        let router = OxwireServiceProvider::router(web_only).await?;
+        let page = router
+            .clone()
+            .oneshot(HttpRequest::get(format!("http://{HOST}/reports/q1")).body(Body::empty())?)
+            .await?;
+        assert_eq!(page.status().as_u16(), 200);
+        let cookie = cookie_header(page.headers());
+        let html = String::from_utf8(to_bytes(page.into_body(), 1_000_000).await?.to_vec())?;
+        let csrf = html_attr(&html, "data-csrf")?;
+        let snapshot = html_attr(&html, "wire:snapshot")?;
+
+        let payload = json!({
+            "_token": csrf,
+            "components": [{
+                "snapshot": snapshot,
+                "updates": {},
+                "calls": [{"method": "record_replay", "params": ["web-only-fallback"], "metadata": {}}]
+            }]
+        })
+        .to_string();
+        let update = router
+            .oneshot(
+                HttpRequest::post(format!("http://{HOST}/oxwire/update"))
+                    .header("cookie", cookie)
+                    .header("content-type", "application/json")
+                    .header("x-livewire", "1")
+                    .body(Body::from(payload))?,
+            )
+            .await?;
+        assert_eq!(update.status().as_u16(), 200);
+        assert_eq!(replay_tag_count("web-only-fallback"), 1);
+
+        // With `/{tenant}/actions`, a web-only prefixed fallback must allow startup,
+        // whereas an ordinary `/reports/{fallback}` GET route must still block startup.
+        let allowed_update = app(|routes| {
+            routes.prefix("/reports").group(|routes| {
+                routes.fallback(|| async { "web-only reports fallback" });
+            });
+        });
+        let _ = OxwireServiceProvider::router(allowed_update).await?;
+
+        let shadowed_update = app(|routes| {
+            routes.get("/reports/{fallback}", || async { "ordinary trailing get" });
+            routes.fallback(|| async { "real fallback" });
+        });
+        let Err(error) = OxwireServiceProvider::router(shadowed_update).await else {
+            panic!("ordinary GET /reports/{{fallback}} must still block conflicting update URL");
+        };
+        assert_eq!(error.status().as_u16(), 500);
+        assert!(error.to_string().contains("/reports/actions"));
+        Ok(())
+    })
+}

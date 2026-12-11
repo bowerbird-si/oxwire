@@ -250,12 +250,22 @@ impl Matcher {
     fn new(table: &RouteTable) -> Result<Self> {
         let mut entries = Vec::new();
         let mut groups = HashMap::<_, HashMap<String, Vec<usize>>>::new();
-        // Laravel records every ordinary route before every fallback. Once the
-        // private framework API fallback appears, it and every subsequent record
-        // are provably fallbacks rather than ordinary routes.
-        let guaranteed_fallback_start = table
+        // Laravel records every ordinary route before every fallback. Real
+        // Applications append the private `/_workflow/resume` sentinel as the
+        // last ordinary route, and API route files add the private
+        // `<api_prefix>/{fallback}` record first among fallbacks. Every record
+        // at or after either verified boundary is provably a fallback.
+        let workflow_end = table
             .iter()
-            .position(is_framework_api_fallback_route)
+            .enumerate()
+            .filter(|(_, route)| is_framework_workflow_sentinel(route))
+            .map(|(index, _)| index + 1)
+            .last();
+        let api_fallback_start = table.iter().position(is_framework_api_fallback_route);
+        let guaranteed_fallback_start = workflow_end
+            .into_iter()
+            .chain(api_fallback_start)
+            .min()
             .unwrap_or_else(|| table.len());
         // Before that marker, RouteInfo does not expose the ordinary/fallback
         // boundary. Do not replay ambiguous trailing records as ordinary page
@@ -586,6 +596,12 @@ fn route_accepts_method(route: &RouteInfo, method: &Method) -> bool {
     route.methods.iter().any(|candidate| {
         candidate == "ANY" || candidate == method.as_str() || (*method == Method::HEAD && candidate == "GET")
     })
+}
+
+fn is_framework_workflow_sentinel(route: &RouteInfo) -> bool {
+    route.domain.is_none()
+        && route.uri == "/_workflow/resume"
+        && route.handler == "laravel::workflow::url::accept"
 }
 
 // Laravel for Rust 0.3 registers a private fallback (`table::not_found`) at
@@ -1272,6 +1288,67 @@ mod tests {
             panic!("an ordinary ambiguous route must block startup");
         };
         assert!(error.to_string().contains("/reports/actions"));
+        Ok(())
+    }
+
+    #[test]
+    fn ambiguous_named_domain_get_respects_within_domain_masking() -> Result<()> {
+        use laravel_http::routing::{assets::Assets, table};
+        use tower::layer::util::Identity;
+
+        // Direct table::compile fixture (without Application's workflow route)
+        // keeps the trailing named-domain GET in `matcher.ambiguous`.
+        let mut routing = laravel::routing::Routing::default();
+        routing.routes(|routes| {
+            routes.get("/reports/q1", report);
+            routes.get("/reports/q2", report);
+            routes.domain("blue.example.test").group(|routes| {
+                routes.post("/reports/q1", report);
+                routes.get("/reports/{fallback}", report);
+            });
+            routes.fallback(fallback);
+        });
+        let (_, table) = table::compile(
+            routing.collect(),
+            None,
+            &laravel::http::MiddlewareConfig::default(),
+            &table::Serving {
+                boundary: Identity::new(),
+                leaf_boundary: Identity::new(),
+                unmatched: |request| Box::pin(async move { Err(request) }),
+            },
+            std::path::Path::new("public"),
+            &Arc::new(Assets::new(Vec::new(), false)),
+        )
+        .map_err(|errors| laravel::abort_with(500, errors.join("\n")))?;
+
+        let matcher = Matcher::new(&table)?;
+        assert!(
+            matcher
+                .ambiguous
+                .iter()
+                .any(|route| route.domain.as_deref() == Some("blue.example.test")
+                    && route.uri == "/reports/{fallback}"),
+            "named-domain trailing GET must be in matcher.ambiguous"
+        );
+
+        let (q1_index, _) = matcher
+            .resolve("blue.example.test", "/reports/q1", &Method::GET)
+            .ok_or_else(|| laravel::abort(500))?;
+        assert_eq!(matcher.entries[q1_index].info.uri, "/reports/q1");
+        assert!(
+            !matcher.ambiguous_shadows_entry(q1_index, "blue.example.test", "/reports/q1", &Method::GET),
+            "named-domain POST /reports/q1 masks the trailing GET on /reports/q1"
+        );
+
+        let (q2_index, _) = matcher
+            .resolve("blue.example.test", "/reports/q2", &Method::GET)
+            .ok_or_else(|| laravel::abort(500))?;
+        assert_eq!(matcher.entries[q2_index].info.uri, "/reports/q2");
+        assert!(
+            matcher.ambiguous_shadows_entry(q2_index, "blue.example.test", "/reports/q2", &Method::GET),
+            "unmasked named-domain trailing GET must shadow generic /reports/q2"
+        );
         Ok(())
     }
 
