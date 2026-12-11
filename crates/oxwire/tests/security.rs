@@ -2881,6 +2881,17 @@ fn strict_page_storage_uses_post_auth_request_guard_and_fails_closed_without_cap
                 );
             }
         }
+
+        // Positive controls for `store()` and `delete()` by the post-auth guard
+        // principal (Member 2) on `/guarded-page`.
+        let (status, stored_path) = probe_page("/guarded-page", &upload_two, "store").await?;
+        assert_eq!(status, 200, "{stored_path}");
+        assert!(stored_path.starts_with("avatars/"), "{stored_path}");
+        assert_eq!(std::fs::read(dir.0.join(&stored_path))?, svg_two);
+        let (status, deleted) = probe_page("/guarded-page", &upload_two, "delete").await?;
+        assert_eq!(status, 200, "{deleted}");
+        let (status, _) = probe_page("/guarded-page", &upload_two, "bytes").await?;
+        assert_eq!(status, 404);
         Ok(())
     })
 }
