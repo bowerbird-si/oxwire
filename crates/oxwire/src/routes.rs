@@ -409,7 +409,7 @@ fn check_update_shadows(table: &RouteTable, update: &RouteInfo, matcher: &Matche
         ));
     }
     for (index, route) in table.iter().enumerate().take(BOOT_ROUTE_LIMIT) {
-        if std::ptr::eq(route, update) {
+        if std::ptr::eq(route, update) || is_framework_api_fallback(index, route, matcher) {
             continue;
         }
         let post = route_accepts_post(route);
@@ -495,6 +495,18 @@ fn route_accepts_post(route: &RouteInfo) -> bool {
         .methods
         .iter()
         .any(|method| matches!(method.as_str(), "ANY" | "POST"))
+}
+
+// Laravel for Rust 0.3 registers a private fallback (`table::not_found`) at
+// `<api_prefix>/{fallback}` whenever an application loads API routes. Because
+// Laravel dispatches ordinary POST routes before consulting fallbacks, this
+// guaranteed framework fallback cannot shadow Oxwire's update POST.
+fn is_framework_api_fallback(index: usize, route: &RouteInfo, matcher: &Matcher) -> bool {
+    index >= matcher.entries.len()
+        && route.domain.is_none()
+        && route.uri.ends_with("/{fallback}")
+        && route.methods.as_slice() == ["GET", "HEAD"]
+        && route.handler == "laravel::routing::table::not_found"
 }
 
 fn competing_path(update: &str, other: &str, path: &str) -> bool {

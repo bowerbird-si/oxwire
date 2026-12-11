@@ -327,6 +327,82 @@ fn parameterized_update_is_not_advertised_when_shadowed_or_unresolved() {
 }
 
 #[test]
+fn api_fallback_does_not_shadow_parameterized_update_route() -> Result<()> {
+    oxwire::test::run(async {
+        let app = Application::configure()
+            .replace_env(Env::default())
+            .with_env("APP_URL", "https://example.test")
+            .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+            .with_env("SESSION_DRIVER", "memory")
+            .with_middleware(|global, _| {
+                global.prepend(GlobalTenant);
+            })
+            .with_providers(|providers| {
+                providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+                providers.add(
+                    OxwireServiceProvider::default()
+                        .update_route_parameter(|request, name| request.route(name).map(str::to_owned))
+                        .update_middleware(ExpectUpdateTenant("api")),
+                );
+            })
+            .with_config(|config, _| {
+                config.section_mut::<OxwireConfig>().update_uri = Some("/{tenant}/actions".into());
+            })
+            .with_routing(|routing, _| {
+                routing.api(|api| {
+                    api.get("/status", || async { "ok" });
+                });
+            })
+            .create();
+
+        assert!(
+            app.routes().iter().any(|route| route.uri == "/api/{fallback}"
+                && route.handler == "laravel::routing::table::not_found"),
+            "Laravel 0.3 API route files must register the built-in /api/{{fallback}}"
+        );
+
+        let _ = OxwireServiceProvider::router(app.clone()).await?;
+
+        let mut picker = oxwire::test::<Picker>(&app)
+            .with_route_params([("tenant", "api")])
+            .with_headers([("x-active-tenant", "routed")])
+            .mount(())
+            .await;
+        picker.assert_ok();
+        picker
+            .call("ordinary", ())
+            .await
+            .assert_ok()
+            .assert_returned("routed");
+
+        let conflicting = Application::configure()
+            .replace_env(Env::default())
+            .with_env("APP_URL", "https://example.test")
+            .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+            .with_env("SESSION_DRIVER", "memory")
+            .with_providers(|providers| {
+                providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+                providers.add(OxwireServiceProvider::default());
+            })
+            .with_config(|config, _| {
+                config.section_mut::<OxwireConfig>().update_uri = Some("/{tenant}/actions".into());
+            })
+            .with_routing(|routing, _| {
+                routing.api(|api| {
+                    api.get("/actions", || async { "shadowing api route" });
+                });
+            })
+            .create();
+        let Err(error) = OxwireServiceProvider::router(conflicting).await else {
+            panic!("an ordinary GET /api/actions route must still fail preflight");
+        };
+        assert_eq!(error.status().as_u16(), 500);
+        assert!(error.to_string().contains("/api/actions"));
+        Ok(())
+    })
+}
+
+#[test]
 fn update_preflight_checks_only_paths_oxwire_can_advertise() -> Result<()> {
     oxwire::test::run(async {
         // These literals match their raw path, not the canonical URL that

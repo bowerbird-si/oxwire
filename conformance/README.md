@@ -1,7 +1,7 @@
 # Livewire conformance
 
 The reference backend is Laravel 13 with Livewire 4.4.11, pinned by
-[Composer](php/composer.lock). The Rust counter runs on Laravel for Rust 0.2 with the Oxwire adapter.
+[Composer](php/composer.lock). The Rust counter runs on Laravel for Rust 0.3 with the Oxwire adapter.
 Chromium runs the same user interactions for each backend and bundle. It
 gets all snapshots, checksums and session tokens from the backend under test.
 A PHP recording is never replayed against Oxwire.

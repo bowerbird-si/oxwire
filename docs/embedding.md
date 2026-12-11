@@ -40,7 +40,7 @@ POST these bytes to the advertised update URI with `Content-Type: application/js
 optional `metadata`. Do not send `path`. The current client does not send it,
 and unrecognized framing fields produce a generic 404 so the endpoint does
 not disclose parser details. The header does not authenticate a caller.
-A missing or invalid CSRF token produces 419 on the update endpoint before framing is checked (Oxwire maps Laravel for Rust 0.3's 403 `X-CSRF-Error: token-mismatch` response to 419 while preserving that header so the unchanged Livewire client prompts to reload).
+A stock CSRF `TokenMismatch` rejection on the update endpoint produces 419 with `X-CSRF-Error: token-mismatch` before framing is checked (Oxwire maps Laravel for Rust 0.3's 403 `TokenMismatch` response to 419 while preserving that header so the unchanged Livewire client prompts to reload).
 
 ## Keep the host in charge of the session
 

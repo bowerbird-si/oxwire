@@ -205,7 +205,15 @@ impl laravel::http::Middleware for EmptyResponse {
         if request.header("x-test-empty").is_some() {
             Ok(laravel::http::Response::new(laravel::http::NoContent))
         } else {
-            Ok(next.run(request).await)
+            let tag_post_csrf = request.header("x-test-post-csrf-403").is_some();
+            let mut response = next.run(request).await;
+            if tag_post_csrf && response.status() == 403 {
+                response.headers_mut().insert(
+                    axum::http::header::HeaderName::from_static("x-csrf-error"),
+                    axum::http::HeaderValue::from_static("token-mismatch"),
+                );
+            }
+            Ok(response)
         }
     }
 }
@@ -520,6 +528,16 @@ fn response_assertions_and_private_mount_route() {
         fails!(panel.assert_successful());
         panel.call("fail", [403]).await.assert_status(403);
         fails!(panel.assert_csrf_rejected());
+        let mut tagged = test::<Panel>(&app)
+            .with_headers([("x-test-post-csrf-403", "1")])
+            .mount(())
+            .await;
+        tagged
+            .call("fail", [403])
+            .await
+            .assert_status(403)
+            .assert_header("x-csrf-error", "token-mismatch");
+        fails!(tagged.assert_csrf_rejected());
         panel.call("fail", [419]).await.assert_status(419);
         fails!(panel.assert_csrf_rejected());
         macro_rules! statuses {
