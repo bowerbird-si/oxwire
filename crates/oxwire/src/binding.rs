@@ -27,6 +27,16 @@ pub(crate) fn user<U: Authenticatable>(request: &Request) -> BoxFuture<'_, Resul
     })
 }
 
+/// Primary and legacy verification scopes for temporary upload handles.
+#[derive(Clone, Debug)]
+pub(crate) struct UploadSessions {
+    /// Scope used to sign new upload tickets/handles and verify current ones.
+    pub(crate) current: String,
+    /// Pre-0.2.2 storage session ID accepted only while verifying in-flight
+    /// tickets/handles created before a rolling upgrade in bound modes.
+    pub(crate) legacy: Option<String>,
+}
+
 impl Runtime {
     async fn binding_scope(&self, request: &Request, mount: bool) -> Result<Vec<u8>> {
         let session = request.session()?;
@@ -87,18 +97,30 @@ impl Runtime {
     /// and previews to the active Oxwire session.
     ///
     /// When session binding is active (`BindMode::Session` or `BindMode::Strict`),
-    /// this hashes the persisted `_oxwire_bind` secret and current CSRF token
-    /// (plus the authenticated principal in `Strict` mode) rather than using the
-    /// ephemeral storage session ID, so embedded hosts using request-local
-    /// session projections work without sharing cookies while logout, CSRF
-    /// rotation, and user switches still revoke every upload capability and no
-    /// raw secret enters rate-limit keys.
-    pub(crate) async fn upload_session(&self, request: &Request) -> Result<String> {
+    /// new tickets and handles bind to a SHA-256 digest of the persisted
+    /// `_oxwire_bind` secret and current CSRF token (plus the authenticated
+    /// principal in `Strict` mode) rather than the ephemeral storage session ID,
+    /// so embedded hosts using request-local session projections work without
+    /// sharing cookies and no raw secret enters rate-limit keys.
+    ///
+    /// The storage `session.id()` is also returned in `legacy` solely for
+    /// verification during a rolling upgrade from 0.2.1; new capabilities are
+    /// always signed with `current`, and `_oxwire_bind` is still required.
+    ///
+    /// Note that standalone `/upload` and `/preview/{filename}` routes do not
+    /// run `update_middleware` or carry parameterized `update_uri` segments, so
+    /// `binding_tenant` is not included here; tenant switches still block all
+    /// component upload actions via strict snapshot verification, and already
+    /// issued S3 PUT or provider preview URLs remain bearer URLs until expiry.
+    pub(crate) async fn upload_sessions(&self, request: &Request) -> Result<UploadSessions> {
         use sha2::Digest as _;
 
         let session = request.session().map_err(|_| laravel::abort(403))?;
         if self.config.bind == BindMode::Off {
-            return Ok(session.id());
+            return Ok(UploadSessions {
+                current: session.id(),
+                legacy: None,
+            });
         }
         let user = if self.config.bind == BindMode::Strict {
             let resolve = self.binding_user.ok_or_else(|| laravel::abort(500))?;
@@ -117,6 +139,9 @@ impl Runtime {
         let mut digest = sha2::Sha256::new();
         digest.update(b"oxwire:upload-session:v1\0");
         digest.update(&encoded);
-        Ok(hex::encode(digest.finalize()))
+        Ok(UploadSessions {
+            current: hex::encode(digest.finalize()),
+            legacy: Some(session.id()),
+        })
     }
 }

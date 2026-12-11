@@ -75,7 +75,7 @@ The 0.5 Laravel adapter also enables Oxblade's default features.
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-386 tests · 12 fuzz targets (counted by `kit readme`)
+389 tests · 12 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->

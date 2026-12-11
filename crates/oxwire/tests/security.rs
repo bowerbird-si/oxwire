@@ -2075,6 +2075,15 @@ impl StrictUploadProbe {
         let bytes = photo.bytes(max_bytes).await?;
         String::from_utf8(bytes).map_err(|_| laravel::abort(422))
     }
+
+    pub async fn read_arg_bytes(
+        &mut self,
+        file: oxwire::TemporaryUpload,
+        max_bytes: u64,
+    ) -> Result<String> {
+        let bytes = file.bytes(max_bytes).await?;
+        String::from_utf8(bytes).map_err(|_| laravel::abort(422))
+    }
 }
 
 #[test]
@@ -2187,21 +2196,25 @@ fn strict_binding_scopes_uploads_to_the_user_and_handles_survive_key_rotation() 
         let auth_one = capture_auth("/as-one").await?;
         let auth_two = capture_auth("/as-two").await?;
 
-        let seed_for = |auth_entries: Option<&serde_json::Map<String, Value>>| {
+        let seed_for = |auth_entries: Option<&serde_json::Map<String, Value>>, tenant: Option<&str>| {
             let mut map = serde_json::Map::new();
             if let Some(entries) = auth_entries {
                 map.extend(entries.clone());
+            }
+            if let Some(tenant) = tenant {
+                map.insert("tenant".into(), json!(tenant));
             }
             map.insert("_token".into(), json!(token));
             map.insert("_oxwire_bind".into(), json!(bind));
             SessionSeed(map)
         };
 
-        let send = |router: &axum::Router,
-                    mut req: HttpRequest<Body>,
-                    auth_entries: Option<&serde_json::Map<String, Value>>| {
+        let send_with_tenant = |router: &axum::Router,
+                                mut req: HttpRequest<Body>,
+                                auth_entries: Option<&serde_json::Map<String, Value>>,
+                                tenant: Option<&str>| {
             let router = router.clone();
-            let seed = seed_for(auth_entries);
+            let seed = seed_for(auth_entries, tenant);
             async move {
                 req.extensions_mut().insert(seed);
                 let response = router.oneshot(req).await?;
@@ -2212,6 +2225,12 @@ fn strict_binding_scopes_uploads_to_the_user_and_handles_survive_key_rotation() 
                     String::from_utf8(body.to_vec())?,
                 ))
             }
+        };
+
+        let send = |router: &axum::Router,
+                    req: HttpRequest<Body>,
+                    auth_entries: Option<&serde_json::Map<String, Value>>| {
+            send_with_tenant(router, req, auth_entries, None)
         };
 
         let multipart = |url: &str, bytes: &[u8]| -> TestResult<HttpRequest<Body>> {
@@ -2243,12 +2262,14 @@ fn strict_binding_scopes_uploads_to_the_user_and_handles_survive_key_rotation() 
         assert_eq!(status, 200, "{html}");
         let mut snapshot = attribute(&html, "wire:snapshot")?;
 
-        let update = |router: &axum::Router,
-                      snapshot: &str,
-                      calls: Value,
-                      auth_entries: Option<&serde_json::Map<String, Value>>| {
+        let update_with_tenant = |router: &axum::Router,
+                                  snapshot: &str,
+                                  calls: Value,
+                                  auth_entries: Option<&serde_json::Map<String, Value>>,
+                                  tenant: Option<&str>| {
             let router = router.clone();
             let auth_entries = auth_entries.cloned();
+            let tenant = tenant.map(str::to_owned);
             let payload = json!({
                 "_token": token,
                 "components": [{ "snapshot": snapshot, "updates": {}, "calls": calls }],
@@ -2259,7 +2280,8 @@ fn strict_binding_scopes_uploads_to_the_user_and_handles_survive_key_rotation() 
                 .header("x-livewire", "1")
                 .body(Body::from(payload.to_string()));
             async move {
-                let (status, text) = send(&router, req?, auth_entries.as_ref()).await?;
+                let (status, text) =
+                    send_with_tenant(&router, req?, auth_entries.as_ref(), tenant.as_deref()).await?;
                 Ok::<_, Box<dyn std::error::Error + Send + Sync>>((
                     status,
                     serde_json::from_str::<Value>(&text).unwrap_or(Value::Null),
@@ -2267,95 +2289,226 @@ fn strict_binding_scopes_uploads_to_the_user_and_handles_survive_key_rotation() 
             }
         };
 
-        let svg = b"<svg xmlns='http://www.w3.org/2000/svg'><circle r='4'/></svg>";
-        let info = json!([{"name": "diagram.svg", "type": "image/svg+xml", "size": svg.len()}]);
-        let (status, started) = update(
+        let update = |router: &axum::Router,
+                      snapshot: &str,
+                      calls: Value,
+                      auth_entries: Option<&serde_json::Map<String, Value>>| {
+            update_with_tenant(router, snapshot, calls, auth_entries, None)
+        };
+
+        // File A: upload AND finish before key rotation so its seal, handle, and
+        // preview URL are all minted under `old_key`.
+        let svg_a = b"<svg xmlns='http://www.w3.org/2000/svg'><circle r='4'/></svg>";
+        let info_a = json!([{"name": "diagram-a.svg", "type": "image/svg+xml", "size": svg_a.len()}]);
+        let (status, started_a) = update(
             &router_v1,
             &snapshot,
-            json!([{"method": "_startUpload", "params": ["photo", info, false]}]),
+            json!([{"method": "_startUpload", "params": ["photo", info_a, false]}]),
             Some(&auth_one),
         )
         .await?;
-        assert_eq!(status, 200, "{started}");
-        snapshot = started["components"][0]["snapshot"]
+        assert_eq!(status, 200, "{started_a}");
+        snapshot = started_a["components"][0]["snapshot"]
             .as_str()
             .ok_or("missing snapshot")?
             .to_owned();
-        let upload_url = started["components"][0]["effects"]["dispatches"][0]["params"]["url"]
+        let upload_url_a = started_a["components"][0]["effects"]["dispatches"][0]["params"]["url"]
             .as_str()
             .ok_or("missing upload URL")?
             .to_owned();
 
         // Even with the exact same `_oxwire_bind` and `_token`, another user or a
         // guest cannot redeem User 1's upload ingress ticket.
-        let (status, _) = send(&router_v1, multipart(&upload_url, svg)?, Some(&auth_two)).await?;
+        let (status, _) = send(&router_v1, multipart(&upload_url_a, svg_a)?, Some(&auth_two)).await?;
         assert_eq!(status, 403);
-        let (status, _) = send(&router_v1, multipart(&upload_url, svg)?, None).await?;
+        let (status, _) = send(&router_v1, multipart(&upload_url_a, svg_a)?, None).await?;
         assert_eq!(status, 403);
 
-        // User 1 uploads successfully.
-        let (status, uploaded) = send(&router_v1, multipart(&upload_url, svg)?, Some(&auth_one)).await?;
-        assert_eq!(status, 200, "{uploaded}");
-        let paths = serde_json::from_str::<Value>(&uploaded)?["paths"].clone();
-
-        // Rotate APP_KEY while retaining old_key in APP_PREVIOUS_KEYS.
-        // Because `upload_session` is key-independent, User 1's in-flight file
-        // handle, snapshot, and seal all verify under the rotated router.
-        let router_v2 = build_router(new_key, Some(old_key)).await?;
-        let (status, finished) = update(
-            &router_v2,
+        // User 1 uploads and finishes File A before key rotation.
+        let (status, uploaded_a) =
+            send(&router_v1, multipart(&upload_url_a, svg_a)?, Some(&auth_one)).await?;
+        assert_eq!(status, 200, "{uploaded_a}");
+        let paths_a = serde_json::from_str::<Value>(&uploaded_a)?["paths"].clone();
+        let (status, finished_a) = update(
+            &router_v1,
             &snapshot,
-            json!([{"method": "_finishUpload", "params": ["photo", paths, false, false]}]),
+            json!([{"method": "_finishUpload", "params": ["photo", paths_a, false, false]}]),
             Some(&auth_one),
         )
         .await?;
-        assert_eq!(status, 200, "{finished}");
-        snapshot = finished["components"][0]["snapshot"]
+        assert_eq!(status, 200, "{finished_a}");
+        let snapshot_a = finished_a["components"][0]["snapshot"]
             .as_str()
             .ok_or("missing snapshot")?
             .to_owned();
-        let rendered = finished["components"][0]["effects"]["html"]
-            .as_str()
-            .ok_or("missing html")?;
-        let preview = attribute(rendered, "href")?;
+        let upload_ref = |snapshot: &str| -> TestResult<Value> {
+            let tuple = serde_json::from_str::<Value>(snapshot)?["data"]["photo"].clone();
+            Ok(json!({
+                "handle": tuple[0],
+                "scope": tuple[1]["scope"],
+                "seal": tuple[1]["seal"],
+            }))
+        };
+        let ref_a = upload_ref(&snapshot_a)?;
+        let preview_a = attribute(
+            finished_a["components"][0]["effects"]["html"]
+                .as_str()
+                .ok_or("missing html")?,
+            "href",
+        )?;
 
-        // User 1 previews the file; User 2 and guest are rejected with 403 despite
-        // sharing the same `_oxwire_bind` and `_token`.
-        let (status, body) = send(
-            &router_v2,
-            HttpRequest::get(&preview).body(Body::empty())?,
+        // File B: upload before key rotation, but finish only AFTER rotation.
+        let svg_b = b"<svg xmlns='http://www.w3.org/2000/svg'><rect width='8' height='8'/></svg>";
+        let info_b = json!([{"name": "diagram-b.svg", "type": "image/svg+xml", "size": svg_b.len()}]);
+        let (status, started_b) = update(
+            &router_v1,
+            &snapshot_a,
+            json!([{"method": "_startUpload", "params": ["photo", info_b, false]}]),
             Some(&auth_one),
         )
         .await?;
-        assert_eq!(status, 200, "{body}");
-        assert_eq!(body.as_bytes(), svg);
+        assert_eq!(status, 200, "{started_b}");
+        let snapshot_before_b = started_b["components"][0]["snapshot"]
+            .as_str()
+            .ok_or("missing snapshot")?
+            .to_owned();
+        let upload_url_b = started_b["components"][0]["effects"]["dispatches"][0]["params"]["url"]
+            .as_str()
+            .ok_or("missing upload URL")?
+            .to_owned();
+        let (status, uploaded_b) =
+            send(&router_v1, multipart(&upload_url_b, svg_b)?, Some(&auth_one)).await?;
+        assert_eq!(status, 200, "{uploaded_b}");
+        let paths_b = serde_json::from_str::<Value>(&uploaded_b)?["paths"].clone();
+
+        // Rotate APP_KEY while retaining old_key in APP_PREVIOUS_KEYS.
+        let router_v2 = build_router(new_key, Some(old_key)).await?;
+
+        // Existing File A's old-key storage seal, old-key file handle (via typed
+        // TemporaryUpload action argument resolution), and component property read
+        // all verify after rotation.
+        let (status, read_a) = update(
+            &router_v2,
+            &snapshot_a,
+            json!([
+                {"method": "read_bytes", "params": [svg_a.len() as u64]},
+                {"method": "read_arg_bytes", "params": [ref_a, svg_a.len() as u64]}
+            ]),
+            Some(&auth_one),
+        )
+        .await?;
+        assert_eq!(status, 200, "{read_a}");
+        assert_eq!(
+            read_a["components"][0]["effects"]["returns"][0],
+            std::str::from_utf8(svg_a)?
+        );
+        assert_eq!(
+            read_a["components"][0]["effects"]["returns"][1],
+            std::str::from_utf8(svg_a)?
+        );
+
+        // Old-key signed preview URL survives APP_PREVIOUS_KEYS for User 1
+        // and still rejects User 2 and guests.
+        let (status_a_u1, body_a_u1) = send(
+            &router_v2,
+            HttpRequest::get(&preview_a).body(Body::empty())?,
+            Some(&auth_one),
+        )
+        .await?;
+        assert_eq!(status_a_u1, 200, "{body_a_u1}");
+        assert_eq!(body_a_u1.as_bytes(), svg_a);
         let (status, _) = send(
             &router_v2,
-            HttpRequest::get(&preview).body(Body::empty())?,
+            HttpRequest::get(&preview_a).body(Body::empty())?,
             Some(&auth_two),
         )
         .await?;
         assert_eq!(status, 403);
         let (status, _) = send(
             &router_v2,
-            HttpRequest::get(&preview).body(Body::empty())?,
+            HttpRequest::get(&preview_a).body(Body::empty())?,
             None,
         )
         .await?;
         assert_eq!(status, 403);
 
-        // User 1 reads exact bytes via `TemporaryUpload::bytes`.
-        let (status, read_out) = update(
+        // In-flight File B's old-key handle finishes cleanly after key rotation.
+        let (status, finished_b) = update(
             &router_v2,
-            &snapshot,
-            json!([{"method": "read_bytes", "params": [svg.len() as u64]}]),
+            &snapshot_before_b,
+            json!([{"method": "_finishUpload", "params": ["photo", paths_b, false, false]}]),
             Some(&auth_one),
         )
         .await?;
-        assert_eq!(status, 200, "{read_out}");
+        assert_eq!(status, 200, "{finished_b}");
+        let snapshot_b = finished_b["components"][0]["snapshot"]
+            .as_str()
+            .ok_or("missing snapshot")?
+            .to_owned();
+        let preview_b = attribute(
+            finished_b["components"][0]["effects"]["html"]
+                .as_str()
+                .ok_or("missing html")?,
+            "href",
+        )?;
+
+        // User 1 previews File B; User 2 and guest are rejected with 403 despite
+        // sharing the same `_oxwire_bind` and `_token`.
+        let (status, body) = send(
+            &router_v2,
+            HttpRequest::get(&preview_b).body(Body::empty())?,
+            Some(&auth_one),
+        )
+        .await?;
+        assert_eq!(status, 200, "{body}");
+        assert_eq!(body.as_bytes(), svg_b);
+        let (status, _) = send(
+            &router_v2,
+            HttpRequest::get(&preview_b).body(Body::empty())?,
+            Some(&auth_two),
+        )
+        .await?;
+        assert_eq!(status, 403);
+        let (status, _) = send(
+            &router_v2,
+            HttpRequest::get(&preview_b).body(Body::empty())?,
+            None,
+        )
+        .await?;
+        assert_eq!(status, 403);
+
+        // Switching tenants under the same user, `_oxwire_bind`, and `_token`
+        // immediately rejects component upload actions with 419 via strict binding.
+        let (status, _) = update_with_tenant(
+            &router_v2,
+            &snapshot_b,
+            json!([{"method": "read_bytes", "params": [svg_b.len() as u64]}]),
+            Some(&auth_one),
+            Some("two"),
+        )
+        .await?;
+        assert_eq!(status, 419);
+
+        // Under the original tenant, User 1 reads File B via both property and typed argument.
+        let ref_b = upload_ref(&snapshot_b)?;
+        let (status, read_b) = update(
+            &router_v2,
+            &snapshot_b,
+            json!([
+                {"method": "read_bytes", "params": [svg_b.len() as u64]},
+                {"method": "read_arg_bytes", "params": [ref_b, svg_b.len() as u64]}
+            ]),
+            Some(&auth_one),
+        )
+        .await?;
+        assert_eq!(status, 200, "{read_b}");
         assert_eq!(
-            read_out["components"][0]["effects"]["returns"][0],
-            std::str::from_utf8(svg)?
+            read_b["components"][0]["effects"]["returns"][0],
+            std::str::from_utf8(svg_b)?
+        );
+        assert_eq!(
+            read_b["components"][0]["effects"]["returns"][1],
+            std::str::from_utf8(svg_b)?
         );
         Ok(())
     })

@@ -17,9 +17,10 @@ store operation to select a different configured disk. If you use
 `store_as`, choose the path and name on the server. When an action needs
 the file bytes in memory (for example to pass them to an existing storage
 service), call `photo.bytes(max_bytes).await` with an explicit byte
-ceiling; it checks the upload seal and sidecar metadata, returns 422 if
-the stored file exceeds `max_bytes` or disagrees with its validated size,
-and returns 404 after deletion or expiry. Use `temporary_url`
+ceiling; it checks the upload seal and sidecar metadata, returns 403 if
+the upload seal is invalid for the active session, returns 404 after
+deletion or expiry, and returns 422 if the stored file exceeds `max_bytes`
+or disagrees with its validated size. Use `temporary_url`
 for a signed preview URL after the upload finishes. Render that URL in
 `src`; do not render the original filename as HTML. See the demo avatar.
 
