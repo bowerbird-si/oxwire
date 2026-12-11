@@ -313,6 +313,46 @@ impl Matcher {
             .is_some_and(|(index, _)| index == update)
     }
 
+    fn ambiguous_shadows_entry(&self, winner_index: usize, host: &str, path: &str, method: &Method) -> bool {
+        let winner = &self.entries[winner_index];
+        let winner_patterns: Vec<String> = patterns(&winner.info.uri)
+            .into_iter()
+            .filter(|pattern| route_pattern_matches(pattern, path))
+            .collect();
+        self.ambiguous.iter().any(|route| {
+            if is_framework_api_fallback_route(route)
+                || domain_captures(route.domain.as_deref(), host).is_none()
+            {
+                return false;
+            }
+            if route.domain == winner.info.domain {
+                // Same host group: a strictly more specific ordinary route in
+                // the ambiguous suffix wins path lookup in Axum/matchit even
+                // when it only accepts GET/HEAD. An identical-shape route with
+                // the same method could not compile alongside `winner`, so it
+                // can only be a fallback or a different method on the same path.
+                !winner_patterns.is_empty()
+                    && patterns(&route.uri).into_iter().any(|candidate| {
+                        winner_patterns
+                            .iter()
+                            .all(|winner_pattern| strictly_more_specific(winner_pattern, &candidate, path))
+                    })
+            } else if route.domain.is_some() && winner.info.domain.is_none() {
+                // Named-domain ordinary route takes priority over a generic-host
+                // route whenever it accepts the requested method and matches path.
+                route_accepts_method(route, method)
+                    && patterns(&route.uri)
+                        .into_iter()
+                        .any(|candidate| route_pattern_matches(&candidate, path))
+            } else {
+                // Winner is either on a named domain against a generic candidate
+                // (named domain beats generic), or on an earlier-registered named
+                // domain (earlier order beats suffix).
+                false
+            }
+        })
+    }
+
     fn resolve(&self, host: &str, path: &str, method: &Method) -> Option<(usize, Params)> {
         let mut best = None;
         for (domain, routes) in &self.hosts {
@@ -491,22 +531,35 @@ fn is_generated_update_path(update: &str, path: &str) -> bool {
 }
 
 fn route_accepts_post(route: &RouteInfo) -> bool {
-    route
-        .methods
-        .iter()
-        .any(|method| matches!(method.as_str(), "ANY" | "POST"))
+    route_accepts_method(route, &Method::POST)
+}
+
+fn route_accepts_method(route: &RouteInfo, method: &Method) -> bool {
+    route.methods.iter().any(|candidate| {
+        candidate == "ANY" || candidate == method.as_str() || (*method == Method::HEAD && candidate == "GET")
+    })
 }
 
 // Laravel for Rust 0.3 registers a private fallback (`table::not_found`) at
 // `<api_prefix>/{fallback}` whenever an application loads API routes. Because
-// Laravel dispatches ordinary POST routes before consulting fallbacks, this
-// guaranteed framework fallback cannot shadow Oxwire's update POST.
-fn is_framework_api_fallback(index: usize, route: &RouteInfo, matcher: &Matcher) -> bool {
-    index >= matcher.entries.len()
-        && route.domain.is_none()
+// Laravel dispatches ordinary routes before consulting fallbacks, this
+// guaranteed framework fallback cannot shadow an ordinary route.
+fn is_framework_api_fallback_route(route: &RouteInfo) -> bool {
+    route.domain.is_none()
         && route.uri.ends_with("/{fallback}")
         && route.methods.as_slice() == ["GET", "HEAD"]
         && route.handler == "laravel::routing::table::not_found"
+}
+
+fn is_framework_api_fallback(index: usize, route: &RouteInfo, matcher: &Matcher) -> bool {
+    index >= matcher.entries.len() && is_framework_api_fallback_route(route)
+}
+
+fn strictly_more_specific(winner: &str, other: &str, path: &str) -> bool {
+    let mut pair = matchit::Router::new();
+    pair.insert(winner, false).is_ok()
+        && pair.insert(other, true).is_ok()
+        && pair.at(path).is_ok_and(|matched| *matched.value)
 }
 
 fn competing_path(update: &str, other: &str, path: &str) -> bool {
@@ -768,18 +821,9 @@ impl Replay {
 
     pub(crate) fn matches_update(&self, host: &str, path: &str) -> bool {
         self.matcher.matches_update(self.update, host, path)
-            && !self.matcher.ambiguous.iter().any(|route| {
-                if !route_accepts_post(route) || domain_captures(route.domain.as_deref(), host).is_none() {
-                    return false;
-                }
-                patterns(&route.uri).into_iter().any(|pattern| {
-                    if route.domain.is_none() {
-                        competing_path(&self.matcher.entries[self.update].info.uri, &pattern, path)
-                    } else {
-                        route_pattern_matches(&pattern, path)
-                    }
-                })
-            })
+            && !self
+                .matcher
+                .ambiguous_shadows_entry(self.update, host, path, &Method::POST)
     }
 
     pub(crate) fn router(self, output_limit: usize) -> axum::Router {
@@ -833,14 +877,15 @@ impl Replay {
             .parse()
             .map_err(|_| laravel::abort(404))?;
         let method: Method = memo.method.parse().map_err(|_| laravel::abort(404))?;
+        let host = original.host().ok_or_else(|| laravel::abort(404))?;
+        let path = original.path();
         let (id, params) = self
             .matcher
-            .resolve(
-                original.host().ok_or_else(|| laravel::abort(404))?,
-                original.path(),
-                &method,
-            )
-            .filter(|(index, _)| self.matcher.entries[*index].identity == identity)
+            .resolve(host, path, &method)
+            .filter(|(index, _)| {
+                self.matcher.entries[*index].identity == identity
+                    && !self.matcher.ambiguous_shadows_entry(*index, host, path, &method)
+            })
             .ok_or_else(|| laravel::abort(404))?;
         if !capture_route && !capture_security && !self.matcher.entries[id].has_policy {
             return Ok(ReplayOutcome::Skipped);
