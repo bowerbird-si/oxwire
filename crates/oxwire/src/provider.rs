@@ -691,6 +691,14 @@ impl ServiceProvider for OxwireServiceProvider {
                 "Oxwire strict binding requires binding_user::<User>()",
             ));
         }
+        if runtime.config.temporary_file_upload.session_binding == crate::UploadSessionBinding::SessionBinding
+            && runtime.config.bind == BindMode::Off
+        {
+            return Err(laravel::abort_with(
+                500,
+                "Oxwire UploadSessionBinding::SessionBinding requires BindMode::Session or BindMode::Strict",
+            ));
+        }
         jiff::tz::TimeZone::get(&runtime.config.timezone).map_err(|error| laravel::Error::new(500, error))?;
         validate_storage_keys(catalogue.registrations())?;
         runtime.guard_models.get_or_init(|| {

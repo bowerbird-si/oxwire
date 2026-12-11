@@ -594,11 +594,7 @@ impl UploadPanel {
         String::from_utf8(bytes).map_err(|_| laravel::abort(422))
     }
 
-    pub async fn read_arg_bytes(
-        &mut self,
-        file: crate::TemporaryUpload,
-        max_bytes: u64,
-    ) -> Result<String> {
+    pub async fn read_arg_bytes(&mut self, file: crate::TemporaryUpload, max_bytes: u64) -> Result<String> {
         let bytes = file.bytes(max_bytes).await?;
         String::from_utf8(bytes).map_err(|_| laravel::abort(422))
     }
@@ -858,6 +854,7 @@ fn seeded_sessions_without_cookies_support_uploads_and_revoke_on_rotation() -> R
                 wire.path = "/docs/wire".into();
                 wire.update_uri = Some("/docs/wire/update".into());
                 wire.bind = crate::BindMode::Session;
+                wire.temporary_file_upload.session_binding = crate::UploadSessionBinding::SessionBinding;
             })
             .with_views(move |views, _| {
                 views.namespace("embed", views_dir.clone());
@@ -893,11 +890,7 @@ fn seeded_sessions_without_cookies_support_uploads_and_revoke_on_rotation() -> R
                 let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024)
                     .await
                     .map_err(|_| laravel::abort(500))?;
-                Ok::<_, laravel::Error>((
-                    status,
-                    String::from_utf8_lossy(&bytes).into_owned(),
-                    session_id,
-                ))
+                Ok::<_, laravel::Error>((status, String::from_utf8_lossy(&bytes).into_owned(), session_id))
             }
         };
 
@@ -970,7 +963,11 @@ fn seeded_sessions_without_cookies_support_uploads_and_revoke_on_rotation() -> R
             ..seed.clone()
         };
         let (status, _, _) = send(
-            multipart_request(&upload_url, &wrong_bind.token, &[Upload::new("diagram.svg", svg.clone())])?,
+            multipart_request(
+                &upload_url,
+                &wrong_bind.token,
+                &[Upload::new("diagram.svg", svg.clone())],
+            )?,
             wrong_bind.clone(),
         )
         .await?;
@@ -980,7 +977,11 @@ fn seeded_sessions_without_cookies_support_uploads_and_revoke_on_rotation() -> R
             ..seed.clone()
         };
         let (status, _, _) = send(
-            multipart_request(&upload_url, &wrong_csrf.token, &[Upload::new("diagram.svg", svg.clone())])?,
+            multipart_request(
+                &upload_url,
+                &wrong_csrf.token,
+                &[Upload::new("diagram.svg", svg.clone())],
+            )?,
             wrong_csrf.clone(),
         )
         .await?;
@@ -988,7 +989,11 @@ fn seeded_sessions_without_cookies_support_uploads_and_revoke_on_rotation() -> R
 
         // With the matching seeded binding + CSRF token (and a fresh session.id()), upload succeeds.
         let (status, uploaded_body, sid) = send(
-            multipart_request(&upload_url, &seed.token, &[Upload::new("diagram.svg", svg.clone())])?,
+            multipart_request(
+                &upload_url,
+                &seed.token,
+                &[Upload::new("diagram.svg", svg.clone())],
+            )?,
             seed.clone(),
         )
         .await?;
@@ -1013,8 +1018,7 @@ fn seeded_sessions_without_cookies_support_uploads_and_revoke_on_rotation() -> R
             .ok_or_else(|| laravel::abort(500))?;
         let preview = {
             let doc = scraper::Html::parse_fragment(rendered);
-            let a = scraper::Selector::parse("a")
-                .map_err(|error| laravel::Error::msg(error.to_string()))?;
+            let a = scraper::Selector::parse("a").map_err(|error| laravel::Error::msg(error.to_string()))?;
             doc.select(&a)
                 .next()
                 .and_then(|el| el.value().attr("href"))
@@ -1027,33 +1031,38 @@ fn seeded_sessions_without_cookies_support_uploads_and_revoke_on_rotation() -> R
         );
 
         // Preview works under a fresh session.id() with the same seed, and fails after rotation.
-        let (status, body, sid) = send(
-            Request::get(preview.as_str()).body(Body::empty())?,
-            seed.clone(),
-        )
-        .await?;
+        let (status, body, sid) =
+            send(Request::get(preview.as_str()).body(Body::empty())?, seed.clone()).await?;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body.as_bytes(), svg.as_slice());
         assert!(seen_session_ids.insert(sid.expect("session extension")));
 
-        let (status, _, _) = send(
-            Request::get(preview.as_str()).body(Body::empty())?,
-            wrong_bind,
-        )
-        .await?;
+        let (status, _, _) = send(Request::get(preview.as_str()).body(Body::empty())?, wrong_bind).await?;
         assert_eq!(status, StatusCode::FORBIDDEN);
-        let (status, _, _) = send(
-            Request::get(preview.as_str()).body(Body::empty())?,
-            wrong_csrf,
-        )
-        .await?;
+        let (status, _, _) = send(Request::get(preview.as_str()).body(Body::empty())?, wrong_csrf).await?;
         assert_eq!(status, StatusCode::FORBIDDEN);
+
+        // Missing `_oxwire_bind` (even with the matching CSRF token) is also rejected.
+        let mut no_bind_req = Request::get(preview.as_str()).body(Body::empty())?;
+        let mut no_bind_map = serde_json::Map::new();
+        no_bind_map.insert("_token".into(), json!(seed.token));
+        no_bind_req.extensions_mut().insert(SessionSeed(no_bind_map));
+        let no_bind_resp = router
+            .clone()
+            .oneshot(no_bind_req)
+            .await
+            .unwrap_or_else(|e| match e {});
+        assert_eq!(no_bind_resp.status(), StatusCode::FORBIDDEN);
 
         // Action calling TemporaryUpload::bytes reads exact bytes across yet another fresh session.id(),
         // both via component property and via typed TemporaryUpload action argument resolution.
         let photo_tuple = serde_json::from_str::<Value>(&snapshot)?["data"]["photo"].clone();
+        let handle = photo_tuple[0]
+            .as_str()
+            .ok_or_else(|| laravel::abort(500))?
+            .to_owned();
         let arg_ref = json!({
-            "handle": photo_tuple[0],
+            "handle": handle,
             "scope": photo_tuple[1]["scope"],
             "seal": photo_tuple[1]["seal"],
         });
@@ -1072,6 +1081,26 @@ fn seeded_sessions_without_cookies_support_uploads_and_revoke_on_rotation() -> R
         assert_eq!(read_out["components"][0]["effects"]["returns"][0], expected_svg);
         assert_eq!(read_out["components"][0]["effects"]["returns"][1], expected_svg);
         assert_eq!(seen_session_ids.len(), 6);
+
+        // Removing the upload clears component state and deletes the stored file and sidecar.
+        let (blob_id, _, _) = crate::upload::parse_handle(&handle)?;
+        let blob_path = dir.0.join("oxwire-tmp").join(blob_id);
+        let sidecar_path = dir.0.join("oxwire-tmp").join(format!("{blob_id}.json"));
+        assert!(blob_path.is_file() && sidecar_path.is_file());
+        let (status, removed, _) = update(
+            snapshot,
+            json!([{"method": "_removeUpload", "params": ["photo", handle]}]),
+            seed,
+        )
+        .await?;
+        assert_eq!(status, StatusCode::OK, "{removed}");
+        let removed_snapshot: Value = serde_json::from_str(
+            removed["components"][0]["snapshot"]
+                .as_str()
+                .ok_or_else(|| laravel::abort(500))?,
+        )?;
+        assert!(removed_snapshot["data"]["photo"].is_null());
+        assert!(!blob_path.exists() && !sidecar_path.exists());
         Ok(())
     })
 }
@@ -1209,11 +1238,9 @@ fn temporary_upload_bytes_returns_404_when_expired_and_403_when_seal_is_invalid(
 }
 
 #[test]
-fn bound_uploads_accept_legacy_session_id_handles_during_rolling_upgrade() -> Result<()> {
+fn upload_session_binding_defaults_to_session_id_and_rejects_bind_mode_off() -> Result<()> {
     crate::test::run(async {
-        use tower::ServiceExt as _;
-
-        let path = std::env::temp_dir().join(format!("oxwire-roll-{}", laravel::str::random(32)));
+        let path = std::env::temp_dir().join(format!("oxwire-default-{}", laravel::str::random(32)));
         struct Directory(std::path::PathBuf);
         impl Drop for Directory {
             fn drop(&mut self) {
@@ -1222,6 +1249,31 @@ fn bound_uploads_accept_legacy_session_id_handles_during_rolling_upgrade() -> Re
         }
         let dir = Directory(path);
         let setting = dir.0.clone();
+
+        // Opting into SessionBinding under BindMode::Off must fail closed at boot.
+        let misconfigured = Application::configure()
+            .replace_env(Env::default())
+            .with_env("APP_URL", "https://test.example")
+            .with_env("APP_ENV", "testing")
+            .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+            .with_providers(|providers| {
+                providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+                providers.add(OxwireServiceProvider::default());
+            })
+            .with_config(|config, _| {
+                let wire = config.section_mut::<OxwireConfig>();
+                wire.bind = crate::BindMode::Off;
+                wire.temporary_file_upload.session_binding = crate::UploadSessionBinding::SessionBinding;
+            })
+            .create();
+        let boot_err = OxwireServiceProvider::router(misconfigured)
+            .await
+            .err()
+            .ok_or_else(|| laravel::abort(500))?;
+        assert_eq!(boot_err.status(), StatusCode::INTERNAL_SERVER_ERROR);
+
+        // Default SessionId mode stays two-way compatible with 0.2.1 session.id() handles
+        // even when snapshot session binding is enabled.
         let app = Application::configure()
             .replace_env(Env::default())
             .with_env("APP_URL", "https://test.example")
@@ -1237,7 +1289,12 @@ fn bound_uploads_accept_legacy_session_id_handles_during_rolling_upgrade() -> Re
                 config
                     .filesystems
                     .add_disk("local", laravel::config::filesystems::LocalDisk::new(&setting));
-                config.section_mut::<OxwireConfig>().bind = crate::BindMode::Session;
+                let wire = config.section_mut::<OxwireConfig>();
+                wire.bind = crate::BindMode::Session;
+                assert_eq!(
+                    wire.temporary_file_upload.session_binding,
+                    crate::UploadSessionBinding::SessionId
+                );
             })
             .with_routing(|routing, _| {
                 routing.web(|routes| {
@@ -1268,15 +1325,16 @@ fn bound_uploads_accept_legacy_session_id_handles_during_rolling_upgrade() -> Re
             .map_or(0, |d| d.as_secs())
             .saturating_add(300);
 
-        // Mint a 0.2.1-format ingress ticket signed with the raw storage session.id().
+        // A 0.2.1-format ingress ticket signed with session.id() uploads cleanly,
+        // and the newly minted file handle verifies against session.id() as well (two-way).
         let ticket_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
         let ticket_mac = keys
             .sign_upload(&scope.mac("ingress", &session_id, ticket_id, expires)?)
             .map_err(crate::component::protocol)?;
-        let legacy_ticket = format!("{ticket_id}.{expires}.{ticket_mac}");
+        let ticket = format!("{ticket_id}.{expires}.{ticket_mac}");
         let mut params = scope.params().to_vec();
-        params.push(("ticket", &legacy_ticket));
-        let legacy_upload_url = app
+        params.push(("ticket", &ticket));
+        let upload_url = app
             .scope(async || {
                 laravel::url::temporary_signed_route(
                     crate::upload::upload,
@@ -1291,70 +1349,35 @@ fn bound_uploads_accept_legacy_session_id_handles_during_rolling_upgrade() -> Re
         let response = panel
             .browser
             .send(multipart_request(
-                &legacy_upload_url,
+                &upload_url,
                 &panel.csrf,
                 &[Upload::new("rolling.svg", svg.clone())],
             )?)
             .await;
         assert_eq!(response.status(), StatusCode::OK, "{}", response.body());
-        let uploaded_handle = decode(response.body())["paths"][0]
+        let handle = decode(response.body())["paths"][0]
             .as_str()
             .ok_or_else(|| laravel::abort(500))?
             .to_owned();
+        let (blob_id, _, _) = crate::upload::parse_handle(&handle)?;
+        assert_eq!(
+            crate::upload::verify_at(keys, "file", &scope, &session_id, &handle, expires - 1)?,
+            blob_id
+        );
 
-        // Also synthesize a 0.2.1-format file handle for the same uploaded blob, signed with session.id().
-        let (blob_id, blob_exp, _) = crate::upload::parse_handle(&uploaded_handle)?;
-        let legacy_file_mac = keys
-            .sign_upload(&scope.mac("file", &session_id, blob_id, blob_exp)?)
-            .map_err(crate::component::protocol)?;
-        let legacy_file_handle = format!("{blob_id}.{blob_exp}.{legacy_file_mac}");
-
-        // Finishing, previewing, reading as typed argument, and removing the 0.2.1 file handle all succeed.
         panel
-            .call("_finishUpload", json!(["photo", [legacy_file_handle], false, false]))
+            .call("_finishUpload", json!(["photo", [&handle], false, false]))
             .await
             .assert_ok();
-        let preview = panel
-            .html()
-            .split("href=\"")
-            .nth(1)
-            .and_then(|tail| tail.split('"').next())
-            .ok_or_else(|| laravel::abort(500))?
-            .replace("&amp;", "&");
-        let preview_resp = panel
-            .browser
-            .send(Request::get(preview.as_str()).body(Body::empty())?)
-            .await;
-        assert_eq!(preview_resp.status(), StatusCode::OK);
-        assert_eq!(preview_resp.body().as_bytes(), svg.as_slice());
-
-        // A different session without the matching session.id() / _oxwire_bind is still rejected.
-        let router = panel.browser.router.clone();
-        let rogue = router
-            .oneshot(Request::get(preview.as_str()).body(Body::empty())?)
-            .await
-            .unwrap_or_else(|e| match e {});
-        assert_eq!(rogue.status(), StatusCode::FORBIDDEN);
-
-        let mut arg_ref = serde_json::to_value(
-            panel
-                .instance()
-                .photo
-                .as_ref()
-                .ok_or_else(|| laravel::abort(500))?,
-        )?;
-        if let Value::Object(object) = &mut arg_ref {
-            object.shift_remove("meta");
-        }
+        let blob_path = dir.0.join("oxwire-tmp").join(blob_id);
+        let sidecar_path = dir.0.join("oxwire-tmp").join(format!("{blob_id}.json"));
+        assert!(blob_path.is_file() && sidecar_path.is_file());
         panel
-            .call("read_arg_bytes", json!([arg_ref, svg.len() as u64]))
-            .await
-            .assert_ok()
-            .assert_returned(String::from_utf8(svg).unwrap());
-        panel
-            .call("_removeUpload", json!(["photo", legacy_file_handle]))
+            .call("_removeUpload", json!(["photo", handle]))
             .await
             .assert_ok();
+        assert!(panel.instance().photo.is_none());
+        assert!(!blob_path.exists() && !sidecar_path.exists());
         Ok(())
     })
 }
@@ -1390,7 +1413,11 @@ fn resolve_arguments_propagates_strict_binding_operational_errors() -> Result<()
         #[derive(Clone)]
         struct FailAuth;
         impl laravel::http::Middleware for FailAuth {
-            async fn handle(&self, req: LaravelRequest, next: laravel::http::Next) -> Result<laravel::http::Response> {
+            async fn handle(
+                &self,
+                req: LaravelRequest,
+                next: laravel::http::Next,
+            ) -> Result<laravel::http::Response> {
                 if req.header("x-probe-resolve-args").is_some() {
                     let mut cx = Cx::new(req, "https://test.example/".into(), true);
                     cx.computed_state.component = "upload-panel".into();
@@ -1434,7 +1461,9 @@ fn resolve_arguments_propagates_strict_binding_operational_errors() -> Result<()
                 config
                     .filesystems
                     .add_disk("local", laravel::config::filesystems::LocalDisk::new(&setting));
-                config.section_mut::<OxwireConfig>().bind = crate::BindMode::Strict;
+                let wire = config.section_mut::<OxwireConfig>();
+                wire.bind = crate::BindMode::Strict;
+                wire.temporary_file_upload.session_binding = crate::UploadSessionBinding::SessionBinding;
             })
             .with_services(move |services| {
                 services.instance(FlakyMembers(provider_calls));

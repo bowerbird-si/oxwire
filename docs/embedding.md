@@ -148,12 +148,15 @@ GET, including its version query. Also forward module GETs at
 `/settings/wire/js/{filename}` and `/settings/wire/css/{filename}`. If your
 components use `#[upload]`, also forward `POST /settings/wire/upload` and
 `GET /settings/wire/preview/{filename}` with their full query strings (which
-carry the route signature and upload ticket) and configure a private temporary
-upload disk. Under `BindMode::Session` or `BindMode::Strict`, Oxwire scopes
-upload tickets, handles and previews to the seeded `_oxwire_bind` secret and
-CSRF token (plus the authenticated user in `Strict` mode) rather than the
-inner request's ephemeral session ID, so seeded hosts do not need to share
-Laravel session cookies for uploads. The script tag advertises the update URI
+carry the route signature and upload ticket), configure a private temporary
+upload disk, and set
+`config.temporary_file_upload.session_binding = UploadSessionBinding::SessionBinding`.
+With `UploadSessionBinding::SessionBinding` (under `BindMode::Session` or
+`BindMode::Strict`), Oxwire scopes upload tickets, handles and previews to a
+SHA-256 digest of the seeded `_oxwire_bind` secret and CSRF token (plus the
+authenticated user in `Strict` mode) rather than the inner request's ephemeral
+session ID, so seeded hosts do not need to share Laravel session cookies for
+uploads. The script tag advertises the update URI
 and the module base independently. Changing just `script_uri` does not move
 your update, upload or module routes.
 

@@ -233,7 +233,13 @@ them. Oxwire does not remove any header your application has set.
 
 These keys are fields on `OxwireConfig::temporary_file_upload`. Oxwire
 also sets `max_direct_bytes` to 12 MiB by default, an independent cap on
-the size signed for a direct PUT and the bytes read at finalization.
+the size signed for a direct PUT and the bytes read at finalization, and
+`session_binding` to `UploadSessionBinding::SessionId` by default (scoping
+temporary upload tickets, handles, previews and S3 issuance limits to Laravel's
+storage session ID for two-way rolling compatibility with 0.2.1). Set
+`session_binding = UploadSessionBinding::SessionBinding` (with
+`BindMode::Session` or `BindMode::Strict`) to scope them to a SHA-256 digest of
+the session binding instead, which supports cookie-free `SessionSeed` hosts.
 S3 issuance uses `requests_per_minute` per session, independent of custom
 local upload middleware.
 

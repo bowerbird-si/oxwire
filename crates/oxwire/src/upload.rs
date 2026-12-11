@@ -19,7 +19,6 @@ use tokio::io::AsyncReadExt as _;
 
 use crate::{
     Call, CallParams, Cx, Lifecycle, Memo, Path, Result, SnapshotKeys,
-    binding::UploadSessions,
     component::{Instance, Registration, protocol},
     provider::Runtime,
 };
@@ -70,6 +69,34 @@ impl UploadRule {
     }
 }
 
+/// How temporary upload tickets, handles, previews, and S3 upload rate limits
+/// are scoped to the active session.
+///
+/// ```
+/// use oxwire::{BindMode, OxwireConfig, UploadSessionBinding};
+///
+/// let config = OxwireConfig::default().with(|wire| {
+///     wire.bind = BindMode::Session;
+///     wire.temporary_file_upload.session_binding = UploadSessionBinding::SessionBinding;
+/// });
+/// assert_eq!(
+///     config.temporary_file_upload.session_binding,
+///     UploadSessionBinding::SessionBinding
+/// );
+/// ```
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum UploadSessionBinding {
+    /// Scope uploads to Laravel's storage `session.id()` (the default in 0.2.x).
+    #[default]
+    SessionId,
+    /// Scope uploads to a SHA-256 digest of Oxwire's session binding
+    /// (`_oxwire_bind` and CSRF token, plus the authenticated principal in
+    /// [`crate::BindMode::Strict`]). Requires [`crate::BindMode::Session`] or
+    /// [`crate::BindMode::Strict`].
+    SessionBinding,
+}
+
 /// Settings for the temporary upload disk, rules, and previews.
 /// ```
 /// let config = oxwire::OxwireConfig::default().with(|wire| {
@@ -82,6 +109,7 @@ impl UploadRule {
 ///     uploads.max_upload_time = 3;
 ///     uploads.max_direct_bytes = 2 * 1024 * 1024;
 ///     uploads.cleanup = true;
+///     uploads.session_binding = oxwire::UploadSessionBinding::SessionId;
 /// });
 /// assert_eq!(config.temporary_file_upload.max_upload_time, 3);
 /// ```
@@ -104,6 +132,8 @@ pub struct UploadConfig {
     pub max_direct_bytes: u64,
     /// Sweep expired local uploads after finalization and when the cleanup command runs.
     pub cleanup: bool,
+    /// Session scope used for temporary upload tickets, handles, previews, and S3 issuance limits.
+    pub session_binding: UploadSessionBinding,
 }
 
 impl Default for UploadConfig {
@@ -122,6 +152,7 @@ impl Default for UploadConfig {
             max_upload_time: 5,
             cleanup: true,
             max_direct_bytes: 12 * 1024 * 1024,
+            session_binding: UploadSessionBinding::SessionId,
         }
     }
 }
@@ -372,7 +403,8 @@ impl TemporaryUpload {
     }
 
     async fn key(&self, settings: &UploadConfig) -> Result<String> {
-        self.key_checked(settings, laravel::http::StatusCode::FORBIDDEN).await
+        self.key_checked(settings, laravel::http::StatusCode::FORBIDDEN)
+            .await
     }
 
     async fn key_checked(
@@ -638,7 +670,6 @@ pub(crate) fn parse_handle(handle: &str) -> Result<(&str, u64, &str)> {
     Ok((id, timestamp, tag))
 }
 
-#[cfg(test)]
 fn verify<'a>(
     keys: &SnapshotKeys,
     purpose: &str,
@@ -647,22 +678,6 @@ fn verify<'a>(
     token: &'a str,
 ) -> Result<&'a str> {
     verify_at(keys, purpose, scope, session, token, now())
-}
-
-fn verify_sessions<'a>(
-    keys: &SnapshotKeys,
-    purpose: &str,
-    scope: &Field,
-    sessions: &UploadSessions,
-    token: &'a str,
-) -> Result<&'a str> {
-    if let Ok(id) = verify_at(keys, purpose, scope, &sessions.current, token, now()) {
-        return Ok(id);
-    }
-    if let Some(legacy) = &sessions.legacy {
-        return verify_at(keys, purpose, scope, legacy, token, now());
-    }
-    Err(forbidden())
 }
 
 pub(crate) fn verify_at<'a>(
@@ -813,14 +828,14 @@ impl laravel::http::Middleware for Guard {
             .get("ticket")
             .and_then(Value::as_str)
             .ok_or_else(forbidden)?;
-        let sessions = runtime.upload_sessions(&request).await?;
-        verify_sessions(runtime.keys()?, "ingress", &scope, &sessions, token)?;
+        let session = runtime.upload_session(&request).await?;
+        verify(runtime.keys()?, "ingress", &scope, &session, token)?;
 
         let rules = settings.rules.iter().chain(field.rules).copied().collect();
         request.extensions_mut().insert(IngressRules(rules));
         request.extensions_mut().insert(AuthorizedUpload {
             scope,
-            session: sessions.current,
+            session,
             list: field.list,
         });
         Ok(next.run(request).await)
@@ -937,8 +952,8 @@ pub(crate) async fn preview(runtime: Inject<std::sync::Arc<Runtime>>, request: R
     }
     let scope = Field::from_query(&request)?;
     let token = request.route("filename").ok_or_else(forbidden)?;
-    let sessions = runtime.upload_sessions(&request).await?;
-    let id = verify_sessions(runtime.keys()?, "file", &scope, &sessions, token)?;
+    let session = runtime.upload_session(&request).await?;
+    let id = verify(runtime.keys()?, "file", &scope, &session, token)?;
     let settings = &runtime.config.temporary_file_upload;
     let key = settings.key(id);
     let disk = settings.disk()?;
@@ -1040,7 +1055,7 @@ pub(crate) async fn call(
     let field = upload_field(entry, name)?;
     let field_path = Path::parse(name).map_err(|_| forbidden())?;
     let scope = Field::from_memo(memo, name);
-    let sessions = runtime.upload_sessions(cx.request()).await?;
+    let session = runtime.upload_session(cx.request()).await?;
     let settings = &runtime.config.temporary_file_upload;
     match (call.method.as_str(), args.as_slice()) {
         ("_startUpload", [_, Value::Array(files), Value::Bool(multiple)]) => {
@@ -1061,8 +1076,7 @@ pub(crate) async fn call(
                         "S3 direct upload accepts one file per request",
                     ));
                 }
-                let payload =
-                    s3::start(runtime, field, &scope, &sessions.current, &files[0], expires).await?;
+                let payload = s3::start(runtime, field, &scope, &session, &files[0], expires).await?;
                 cx.dispatch("upload:generatedSignedUrlForS3")
                     .with(json!({"name": name, "payload": payload}))
                     .to_self();
@@ -1073,7 +1087,7 @@ pub(crate) async fn call(
                 runtime.keys()?,
                 "ingress",
                 &scope,
-                &sessions.current,
+                &session,
                 &random_name(),
                 expires,
             )?;
@@ -1110,12 +1124,12 @@ pub(crate) async fn call(
                 let finalized;
                 #[cfg(feature = "s3")]
                 let token = if settings.direct() {
-                    finalized = s3::finalize(runtime, field, &scope, &sessions, token).await?;
+                    finalized = s3::finalize(runtime, field, &scope, &session, token).await?;
                     finalized.as_str()
                 } else {
                     token
                 };
-                let id = verify_sessions(runtime.keys()?, "file", &scope, &sessions, token)?;
+                let id = verify(runtime.keys()?, "file", &scope, &session, token)?;
                 let key = settings.key(id);
                 let meta: Metadata = disk.json(&sidecar(&key)).await.map_err(|error| {
                     if error.downcast_ref::<storage::NotFound>().is_some() {
@@ -1166,7 +1180,7 @@ pub(crate) async fn call(
             else {
                 return Ok(Value::Null);
             };
-            verify_sessions(runtime.keys()?, "file", &scope, &sessions, token)?;
+            verify(runtime.keys()?, "file", &scope, &session, token)?;
             let upload: TemporaryUpload = decode_verified(|| serde_json::from_value(values.remove(index)))?;
             // A repeated finish may have appended this same file twice.
             // Match Livewire's filter and discard every copy, in order.
@@ -1264,8 +1278,8 @@ pub(crate) async fn resolve_arguments(cx: &Cx, params: &CallParams) -> Result<Re
     if !found.is_empty() && cx.session().is_some() {
         let runtime = laravel::resolve::<std::sync::Arc<Runtime>>().await?;
         if let Some(entry) = runtime.component(&cx.computed_state.component) {
-            let sessions = match runtime.upload_sessions(cx.request()).await {
-                Ok(sessions) => sessions,
+            let session_id = match runtime.upload_session(cx.request()).await {
+                Ok(session_id) => session_id,
                 Err(error) if error.status() == laravel::http::StatusCode::FORBIDDEN => {
                     return Ok(ResolvedArguments(std::sync::Arc::new(resolved)));
                 }
@@ -1285,7 +1299,7 @@ pub(crate) async fn resolve_arguments(cx: &Cx, params: &CallParams) -> Result<Re
                 let Ok(field) = upload_field(entry, &scope.field) else {
                     continue;
                 };
-                if verify_sessions(keys, "file", scope, &sessions, &reference.handle).is_err() {
+                if verify(keys, "file", scope, &session_id, &reference.handle).is_err() {
                     continue;
                 }
                 let Ok(key) = reference.key(keys, settings, &csrf) else {

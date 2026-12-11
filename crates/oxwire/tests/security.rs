@@ -2076,11 +2076,7 @@ impl StrictUploadProbe {
         String::from_utf8(bytes).map_err(|_| laravel::abort(422))
     }
 
-    pub async fn read_arg_bytes(
-        &mut self,
-        file: oxwire::TemporaryUpload,
-        max_bytes: u64,
-    ) -> Result<String> {
+    pub async fn read_arg_bytes(&mut self, file: oxwire::TemporaryUpload, max_bytes: u64) -> Result<String> {
         let bytes = file.bytes(max_bytes).await?;
         String::from_utf8(bytes).map_err(|_| laravel::abort(422))
     }
@@ -2091,10 +2087,8 @@ fn strict_binding_scopes_uploads_to_the_user_and_handles_survive_key_rotation() 
     oxwire::test::run(async {
         use laravel_http::session::SessionSeed;
 
-        let dir_path = std::env::temp_dir().join(format!(
-            "oxwire-strict-upload-{}",
-            laravel::str::random(24)
-        ));
+        let dir_path =
+            std::env::temp_dir().join(format!("oxwire-strict-upload-{}", laravel::str::random(24)));
         struct Cleanup(std::path::PathBuf);
         impl Drop for Cleanup {
             fn drop(&mut self) {
@@ -2125,19 +2119,18 @@ fn strict_binding_scopes_uploads_to_the_user_and_handles_survive_key_rotation() 
                     providers.add(
                         OxwireServiceProvider::default()
                             .binding_user::<Member>()
-                            .binding_tenant(|request| {
-                                Ok(request.extension::<Tenant>().map(|t| t.0.clone()))
-                            })
+                            .binding_tenant(|request| Ok(request.extension::<Tenant>().map(|t| t.0.clone())))
                             .update_middleware(ResolveTenant)
                             .persistent_middleware([PersistentMiddleware::native(ResolveTenant)]),
                     );
                 })
                 .with_config(move |config, _| {
-                    config.filesystems.add_disk(
-                        "local",
-                        laravel::config::filesystems::LocalDisk::new(&setting),
-                    );
-                    config.section_mut::<OxwireConfig>().bind = BindMode::Strict;
+                    config
+                        .filesystems
+                        .add_disk("local", laravel::config::filesystems::LocalDisk::new(&setting));
+                    let wire = config.section_mut::<OxwireConfig>();
+                    wire.bind = BindMode::Strict;
+                    wire.temporary_file_upload.session_binding = oxwire::UploadSessionBinding::SessionBinding;
                 })
                 .with_views(|views, _| {
                     views.namespace("security", laravel::embed!("tests/views"));
@@ -2220,10 +2213,7 @@ fn strict_binding_scopes_uploads_to_the_user_and_handles_survive_key_rotation() 
                 let response = router.oneshot(req).await?;
                 let status = response.status().as_u16();
                 let body = to_bytes(response.into_body(), 2_000_000).await?;
-                Ok::<_, Box<dyn std::error::Error + Send + Sync>>((
-                    status,
-                    String::from_utf8(body.to_vec())?,
-                ))
+                Ok::<_, Box<dyn std::error::Error + Send + Sync>>((status, String::from_utf8(body.to_vec())?))
             }
         };
 
@@ -2488,6 +2478,21 @@ fn strict_binding_scopes_uploads_to_the_user_and_handles_survive_key_rotation() 
         )
         .await?;
         assert_eq!(status, 419);
+
+        // Rotating CSRF token or `_oxwire_bind` immediately revokes standalone previews
+        // for the same user under SessionBinding mode.
+        for (mutated_token, mutated_bind) in [
+            ("strict-upload-csrf-rotated", bind),
+            (token, "strict-upload-bind-rotated"),
+        ] {
+            let mut map = auth_one.clone();
+            map.insert("_token".into(), json!(mutated_token));
+            map.insert("_oxwire_bind".into(), json!(mutated_bind));
+            let mut req = HttpRequest::get(&preview_b).body(Body::empty())?;
+            req.extensions_mut().insert(SessionSeed(map));
+            let resp = router_v2.clone().oneshot(req).await?;
+            assert_eq!(resp.status().as_u16(), 403);
+        }
 
         // Under the original tenant, User 1 reads File B via both property and typed argument.
         let ref_b = upload_ref(&snapshot_b)?;

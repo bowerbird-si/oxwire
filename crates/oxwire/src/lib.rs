@@ -75,7 +75,9 @@ mod upload;
 mod url;
 pub use url::{QueryBinding, QueryString, Url};
 
-pub use upload::{PreviewFile, TemporaryUpload, UploadConfig, UploadRule, UploadStore, temporary_url};
+pub use upload::{
+    PreviewFile, TemporaryUpload, UploadConfig, UploadRule, UploadSessionBinding, UploadStore, temporary_url,
+};
 mod validation;
 
 pub use component::{Component, ComponentViewData, Cx, RenderView, Result};

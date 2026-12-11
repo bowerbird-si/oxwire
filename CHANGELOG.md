@@ -12,18 +12,17 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
   bytes in memory under an explicit byte ceiling, returning HTTP 403 for an
   invalid seal, HTTP 404 once deleted or expired, and HTTP 422 on size limit
   or metadata mismatch.
+- Add `UploadSessionBinding` (`temporary_file_upload.session_binding`) with
+  `SessionId` (the 0.2.x default, preserving two-way wire compatibility with
+  0.2.1) and `SessionBinding` (scoping temporary upload tickets, handles,
+  previews and S3 upload rate limits to a SHA-256 digest of `_oxwire_bind` and
+  CSRF token, plus the authenticated principal in `BindMode::Strict`, for
+  cookie-free `SessionSeed` hosts and immediate revocation of Oxwire-verified
+  tickets, handles and previews on session invalidation, CSRF/binding rotation,
+  or `Strict` user switches).
 
 ### Fixed
 
-- Scope new temporary upload tickets, handles, previews and S3 upload rate
-  limits to a SHA-256 digest of the active session binding (`_oxwire_bind` and
-  CSRF token, plus the authenticated principal in `BindMode::Strict`) instead
-  of the ephemeral storage session ID when session binding is enabled, while
-  continuing to verify in-flight 0.2.1 session-ID handles during rolling
-  upgrades when `_oxwire_bind` is present. Embedded hosts using `SessionSeed`
-  without shared cookies now support temporary uploads, while session
-  invalidation, CSRF rotation and user switches revoke Oxwire-verified
-  tickets, handles and previews.
 - Reject top-level `export` declarations in component `<script>` blocks using
   a token-aware ES module scanner.
 

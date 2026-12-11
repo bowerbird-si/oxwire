@@ -128,11 +128,11 @@ pub(super) async fn finalize(
     runtime: &Runtime,
     field: &UploadField,
     scope: &Field,
-    sessions: &UploadSessions,
+    session: &str,
     token: &str,
 ) -> Result<String> {
     let settings = &runtime.config.temporary_file_upload;
-    let id = verify_sessions(runtime.keys()?, "staging", scope, sessions, token)?;
+    let id = verify(runtime.keys()?, "staging", scope, session, token)?;
     let incoming = staging(settings, id);
     let disk = settings.disk()?;
     let file: Reported = disk.json(&sidecar(&incoming)).await.map_err(upload_missing)?;
@@ -170,7 +170,7 @@ pub(super) async fn finalize(
         runtime.keys()?,
         "file",
         scope,
-        &sessions.current,
+        session,
         &id,
         now().saturating_add(DAY),
     )

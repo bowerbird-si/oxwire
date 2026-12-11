@@ -27,16 +27,6 @@ pub(crate) fn user<U: Authenticatable>(request: &Request) -> BoxFuture<'_, Resul
     })
 }
 
-/// Primary and legacy verification scopes for temporary upload handles.
-#[derive(Clone, Debug)]
-pub(crate) struct UploadSessions {
-    /// Scope used to sign new upload tickets/handles and verify current ones.
-    pub(crate) current: String,
-    /// Pre-0.2.2 storage session ID accepted only while verifying in-flight
-    /// tickets/handles created before a rolling upgrade in bound modes.
-    pub(crate) legacy: Option<String>,
-}
-
 impl Runtime {
     async fn binding_scope(&self, request: &Request, mount: bool) -> Result<Vec<u8>> {
         let session = request.session()?;
@@ -94,33 +84,36 @@ impl Runtime {
     }
 
     /// Stable, key-independent scope binding temporary upload tickets, handles,
-    /// and previews to the active Oxwire session.
+    /// previews, and S3 rate limits to the active session.
     ///
-    /// When session binding is active (`BindMode::Session` or `BindMode::Strict`),
-    /// new tickets and handles bind to a SHA-256 digest of the persisted
-    /// `_oxwire_bind` secret and current CSRF token (plus the authenticated
-    /// principal in `Strict` mode) rather than the ephemeral storage session ID,
-    /// so embedded hosts using request-local session projections work without
-    /// sharing cookies and no raw secret enters rate-limit keys.
+    /// Under [`crate::UploadSessionBinding::SessionId`] (the default in 0.2.x),
+    /// this returns Laravel's storage `session.id()`, preserving wire
+    /// compatibility with 0.2.1 across rolling deployments.
     ///
-    /// The storage `session.id()` is also returned in `legacy` solely for
-    /// verification during a rolling upgrade from 0.2.1; new capabilities are
-    /// always signed with `current`, and `_oxwire_bind` is still required.
+    /// Under [`crate::UploadSessionBinding::SessionBinding`], this hashes the
+    /// persisted `_oxwire_bind` secret and current CSRF token (plus the
+    /// authenticated principal in `BindMode::Strict`), supporting cookie-free
+    /// `SessionSeed` hosts while keeping raw secrets out of rate-limit keys and
+    /// revoking Oxwire-verified tickets, handles, and previews on session
+    /// invalidation, CSRF rotation, binding rotation, or user switches.
     ///
-    /// Note that standalone `/upload` and `/preview/{filename}` routes do not
-    /// run `update_middleware` or carry parameterized `update_uri` segments, so
+    /// Standalone `/upload` and `/preview/{filename}` routes do not run
+    /// `update_middleware` or carry parameterized `update_uri` segments, so
     /// `binding_tenant` is not included here; tenant switches still block all
     /// component upload actions via strict snapshot verification, and already
     /// issued S3 PUT or provider preview URLs remain bearer URLs until expiry.
-    pub(crate) async fn upload_sessions(&self, request: &Request) -> Result<UploadSessions> {
+    pub(crate) async fn upload_session(&self, request: &Request) -> Result<String> {
         use sha2::Digest as _;
 
         let session = request.session().map_err(|_| laravel::abort(403))?;
+        if self.config.temporary_file_upload.session_binding == crate::UploadSessionBinding::SessionId {
+            return Ok(session.id());
+        }
         if self.config.bind == BindMode::Off {
-            return Ok(UploadSessions {
-                current: session.id(),
-                legacy: None,
-            });
+            return Err(laravel::abort_with(
+                500,
+                "Oxwire UploadSessionBinding::SessionBinding requires BindMode::Session or BindMode::Strict",
+            ));
         }
         let user = if self.config.bind == BindMode::Strict {
             let resolve = self.binding_user.ok_or_else(|| laravel::abort(500))?;
@@ -128,9 +121,7 @@ impl Runtime {
         } else {
             None
         };
-        let secret = session
-            .get::<String>(SECRET)
-            .ok_or_else(|| laravel::abort(403))?;
+        let secret = session.get::<String>(SECRET).ok_or_else(|| laravel::abort(403))?;
         let token = session.token();
         let encoded = match user {
             None => serde_json::to_vec(&(secret, token))?,
@@ -139,9 +130,6 @@ impl Runtime {
         let mut digest = sha2::Sha256::new();
         digest.update(b"oxwire:upload-session:v1\0");
         digest.update(&encoded);
-        Ok(UploadSessions {
-            current: hex::encode(digest.finalize()),
-            legacy: Some(session.id()),
-        })
+        Ok(hex::encode(digest.finalize()))
     }
 }
