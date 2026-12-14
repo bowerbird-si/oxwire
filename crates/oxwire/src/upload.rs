@@ -608,7 +608,7 @@ impl UploadSlot for Vec<TemporaryUpload> {
 
 /// The component macro's static upload field descriptor.
 pub struct UploadField {
-    name: &'static str,
+    pub(crate) name: &'static str,
     rules: &'static [UploadRule],
     list: bool,
 }

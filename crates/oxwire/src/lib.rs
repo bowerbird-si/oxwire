@@ -148,6 +148,7 @@ mod provider;
 mod routes;
 mod runtime;
 mod script_module;
+mod template_check;
 mod view_sources;
 
 /// Detect a Livewire request signal, regardless of route, MIME type or header value.

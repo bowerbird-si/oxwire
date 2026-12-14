@@ -505,6 +505,12 @@ pub(super) fn component(args: Tokens, mut input: DeriveInput) -> Result<Tokens> 
                 self.__oxwire_dynamic_listeners()
             }
 
+            fn __client_js_names() -> &'static [&'static ::core::primitive::str] {
+                #[allow(unused_imports)]
+                use #core::__adapter::Defaults as _;
+                Self::__OXWIRE_JS_NAMES
+            }
+
             fn __client_js(&mut self) -> #core::Result<#core::__adapter::Props> {
                 #[allow(unused_imports)]
                 use #core::__adapter::Defaults as _;
@@ -842,6 +848,7 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
     let mut listeners = Vec::new();
     let mut dynamic_listeners = None;
     let mut js_callbacks = Vec::new();
+    let mut js_names = Vec::new();
     let mut computed = Vec::new();
     let mut mount = None;
     let mut placeholder = None;
@@ -931,6 +938,7 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
                 ));
             }
             let ident = &method.sig.ident;
+            js_names.push(quote! { #(#cfg)* #name });
             js_callbacks.push(quote! {
                 #(#cfg)*
                 (#name, |state| state.#ident().into()),
@@ -1046,6 +1054,8 @@ pub(super) fn actions(args: Tokens, mut input: ItemImpl) -> Result<Tokens> {
 
             const __OXWIRE_METHODS: &'static [#core::__adapter::MethodSpec] = &[#(#methods)*];
             const __OXWIRE_LISTENERS: &'static [(&'static ::core::primitive::str, #core::__adapter::Action<Self>)] = &[#(#listeners)*];
+
+            const __OXWIRE_JS_NAMES: &'static [&'static ::core::primitive::str] = &[#(#js_names),*];
 
             const __OXWIRE_JS: &'static [
                 (&'static ::core::primitive::str, #core::__adapter::ClientJs<Self>)

@@ -1090,6 +1090,11 @@ pub trait Component: Wire + Default + Send + 'static {
     }
 
     #[doc(hidden)]
+    fn __client_js_names() -> &'static [&'static str] {
+        &[]
+    }
+
+    #[doc(hidden)]
     fn __client_js(&mut self) -> Result<Props> {
         Ok(Props::new())
     }
@@ -1200,6 +1205,9 @@ pub trait Defaults: Sized + 'static {
     /// No computed properties without an actions block.
     const __OXWIRE_COMPUTED: &'static [(crate::__adapter::ComputedSpec, crate::__adapter::Compute<Self>)] =
         &[];
+
+    /// No client actions without an actions block.
+    const __OXWIRE_JS_NAMES: &'static [&'static str] = &[];
 
     /// No actions or event listeners without an actions block.
     const __OXWIRE_METHODS: &'static [MethodSpec] = &[];
@@ -1979,6 +1987,7 @@ pub struct Registration {
     pub(crate) uploads: &'static [crate::upload::UploadField],
     pub(crate) modules: [Option<&'static str>; 3],
     pub(crate) methods: fn() -> &'static [MethodSpec],
+    pub(crate) client_js: fn() -> &'static [&'static str],
     pub(crate) computed: fn() -> Vec<crate::__adapter::ComputedSpec>,
     pub(crate) sessions: fn() -> &'static [(&'static str, Option<&'static str>)],
 
@@ -1987,6 +1996,11 @@ pub struct Registration {
 }
 
 impl Registration {
+    pub(crate) fn view_name(&self, view_path: &str) -> String {
+        self.view
+            .map_or_else(|| format!("{view_path}.{}", self.name), str::to_owned)
+    }
+
     /// Build an inventory entry for a concrete component type.
     pub const fn new<T: Component>(files: &'static [(&'static str, &'static [u8])]) -> Self {
         Self {
@@ -2009,6 +2023,7 @@ impl Registration {
             uploads: &[],
             modules: [None; 3],
             methods: T::__methods,
+            client_js: T::__client_js_names,
             computed: || T::__computed().iter().map(|(spec, _)| *spec).collect(),
             sessions: T::__session_declarations,
             new: || Box::new(T::default()),

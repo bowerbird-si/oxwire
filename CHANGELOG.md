@@ -6,6 +6,11 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+### Added
+
+- Check literal actions and writable model paths in named Oxwire component views with
+  `blade:check` (#83). This requires oxblade and oxblade-laravel 0.6.4 or later in the 0.6 series.
+
 ## [0.3.0] - 2026-12-11
 
 `oxwire` requires `laravel-rust` 0.3 and `oxblade` / `oxblade-laravel` 0.6.

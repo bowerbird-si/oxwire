@@ -1333,13 +1333,10 @@ pub(crate) fn extensions(
     builder = crate::islands::register(builder)?.directive_fn("oxwireSelectedRegion", |_, _, cx| {
         inline::selected_region(cx.request())
     })?;
-    let view_path = &config.section::<OxwireConfig>().view_path;
+    let oxwire_config = config.section::<OxwireConfig>();
+    builder = builder.add_template_check(crate::template_check::for_components(oxwire_config));
     for entry in inventory::iter::<Registration> {
-        builder = builder.region_view(
-            entry
-                .view
-                .map_or_else(|| format!("{view_path}.{}", entry.name), str::to_owned),
-        );
+        builder = builder.region_view(entry.view_name(&oxwire_config.view_path));
     }
     let default_namespace = TagNamespace::new(OXWIRE_PREFIX, OXWIRE_PREFIX)?;
     for registration in std::iter::once(default_namespace).chain(tag_namespaces.iter().cloned()) {
@@ -2204,10 +2201,7 @@ impl Render<'_> {
             let name = if inline.is_some() {
                 "oxwire-inline::component".to_owned()
             } else {
-                registration.view.map_or_else(
-                    || format!("{}.{}", self.runtime.config.view_path, registration.name),
-                    str::to_owned,
-                )
+                registration.view_name(&self.runtime.config.view_path)
             };
             (name, inline)
         };
