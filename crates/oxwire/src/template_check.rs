@@ -685,20 +685,21 @@ fn text_only_ranges(source: &str) -> Vec<Range<usize>> {
 
 fn skip_blade_or_comment(source: &str, pos: usize) -> Option<usize> {
     let rest = source.get(pos..)?;
+    let bytes = source.as_bytes();
     if let Some(after) = rest.strip_prefix("{{--") {
         return Some(after.find("--}}").map_or(source.len(), |n| pos + 4 + n + 4));
     }
-    if let Some(after) = rest.strip_prefix("{{{") {
-        return Some(after.find("}}}").map_or(source.len(), |n| pos + 3 + n + 3));
+    if rest.starts_with("{{{") {
+        return Some(find_echo_close(bytes, pos + 3, b"}}}"));
     }
-    if let Some(after) = rest.strip_prefix("{{") {
-        return Some(after.find("}}").map_or(source.len(), |n| pos + 2 + n + 2));
+    if rest.starts_with("{{") {
+        return Some(find_echo_close(bytes, pos + 2, b"}}"));
     }
-    if let Some(after) = rest.strip_prefix("{!!") {
-        return Some(after.find("!!}").map_or(source.len(), |n| pos + 3 + n + 3));
+    if rest.starts_with("{!!") {
+        return Some(find_echo_close(bytes, pos + 3, b"!!}"));
     }
-    if let Some(after) = rest.strip_prefix("<?=") {
-        return Some(after.find("?>").map_or(source.len(), |n| pos + 3 + n + 2));
+    if rest.starts_with("<?=") {
+        return Some(find_echo_close(bytes, pos + 3, b"?>"));
     }
     if rest.len() >= 5
         && rest
@@ -709,16 +710,37 @@ fn skip_blade_or_comment(source: &str, pos: usize) -> Option<usize> {
             .get(5)
             .is_none_or(|b| b.is_ascii_whitespace() || *b == b'?')
     {
-        return Some(
-            rest.get(5..)
-                .and_then(|after| after.find("?>"))
-                .map_or(source.len(), |n| pos + 5 + n + 2),
-        );
+        return Some(find_echo_close(bytes, pos + 5, b"?>"));
     }
     if let Some(after) = rest.strip_prefix("<!--") {
         return Some(after.find("-->").map_or(source.len(), |n| pos + 4 + n + 3));
     }
     None
+}
+
+fn find_echo_close(bytes: &[u8], mut i: usize, closer: &[u8]) -> usize {
+    let mut quote: Option<u8> = None;
+    let mut escaped = false;
+    while let Some(&b) = bytes.get(i) {
+        if let Some(q) = quote {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == q {
+                quote = None;
+            }
+            i += 1;
+        } else if bytes.get(i..i + closer.len()) == Some(closer) {
+            return i + closer.len();
+        } else {
+            if matches!(b, b'\'' | b'"') {
+                quote = Some(b);
+            }
+            i += 1;
+        }
+    }
+    bytes.len()
 }
 
 fn skip_raw_directive(bytes: &[u8], pos: usize) -> Option<usize> {
@@ -894,12 +916,12 @@ fn find_raw_end_tag(source: &str, mut i: usize, tag: &[u8]) -> (usize, usize) {
                 i = after.find("--}}").map_or(bytes.len(), |n| i + 4 + n + 4);
                 continue;
             }
-            if let Some(after) = rest.strip_prefix("{{{") {
-                i = after.find("}}}").map_or(bytes.len(), |n| i + 3 + n + 3);
+            if rest.starts_with("{{{") {
+                i = find_echo_close(bytes, i + 3, b"}}}");
                 continue;
             }
-            if let Some(after) = rest.strip_prefix("{{") {
-                i = after.find("}}").map_or(bytes.len(), |n| i + 2 + n + 2);
+            if rest.starts_with("{{") {
+                i = find_echo_close(bytes, i + 2, b"}}");
                 continue;
             }
         }

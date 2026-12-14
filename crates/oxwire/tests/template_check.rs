@@ -372,6 +372,7 @@ async fn skips_text_only_html_element_contents_while_checking_opening_tags() {
     for template in [
         r#"<textarea data-example=x/><button wire:click="example">Example</button></textarea><button wire:click="missing">After</button>"#,
         r#"<textarea>{{ "</textarea>" }}<button wire:click="example">Example</button></textarea><button wire:click="missing">After</button>"#,
+        r#"<textarea>{{ "}} </textarea>" }}<button wire:click="example">Example</button></textarea><button wire:click="missing">After</button>"#,
     ] {
         let report = check(template).await;
         let [binding] = report.report.diagnostics.as_slice() else {
