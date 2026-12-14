@@ -6,11 +6,20 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-14
+
+Requires `laravel-rust` 0.3 and `oxblade` / `oxblade-laravel` 0.6.4 or later in the 0.6 series.
+
 ### Changed
 
-- **Breaking:** `blade:check` now fails for unknown literal actions and invalid or non-writable
-  literal model paths in named Oxwire component views (#83). This requires oxblade and
-  oxblade-laravel 0.6.4 or later in the 0.6 series.
+- **Breaking:** `blade:check` now fails for unknown literal actions, invalid or non-writable
+  literal model paths, and incompatible file-input upload bindings in named Oxwire component
+  views (#83). This requires `oxblade` and `oxblade-laravel` 0.6.4 or later in the 0.6 series.
+
+### Fixed
+
+- Ignore space-only top-level HTTP query keys after trimming leading spaces, matching PHP
+  `parse_str`.
 
 ### Migration from 0.3
 
@@ -34,10 +43,11 @@ After
 ```
 
 If the binding points to a locked or computed property, bind to an editable
-property. Use a file input for an upload property. Dynamic values, including
-input types determined at render time, are reported as unchecked. Unchecked
-findings alone leave `blade:check` successful, so keep valid client and parent
-expressions in their runtime syntax.
+property. Bind `<input type="file">` to a `#[upload]` field, and use
+`Vec<TemporaryUpload>` (or drop `multiple`) when the input sets `multiple`.
+Dynamic values, including Blade or Alpine input types determined at runtime,
+are reported as unchecked. Unchecked findings alone leave `blade:check`
+successful, so keep valid client and parent expressions in their runtime syntax.
 
 ## [0.3.0] - 2026-12-11
 

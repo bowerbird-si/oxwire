@@ -635,6 +635,35 @@ coverage-minimal set (`cargo fuzz cmin`) after the runs. The only committed seed
 The ASan memory growth described below showed again in `arguments`, `stream` and `lazy` (about 3.6 GB RSS), under the
 4 GB limit.
 
+### Release run for 0.4.0, 14 December 2026
+
+All thirteen targets (the original twelve plus the new `query` target covering `url::component_query`,
+`url::literal_query`, and `url::decode`) ran at `3e8f773`, the 0.4.0 release candidate, for 15 minutes 42 seconds each:
+two 471-second runs (`-max_total_time=470`) on the persistent work corpus, one target at a time and in the foreground.
+The toolchain, `cargo-fuzz` version and flags are those of earlier releases (`nightly-2026-11-15`, `cargo-fuzz` 0.13.2,
+`cargo fuzz run -O`, AddressSanitizer, `-timeout=10`, `-rss_limit_mb=4096`). There were **no crashes, timeouts or
+out-of-memory stops** across 75.1M total executions.
+
+| Target | Commit | Run time | Executions | Edges (`cov`) | Features (`ft`) | Work corpus | Result |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| `query` | `3e8f773` | 15m 42s | 2.16M | 2,403 | 11,708 | 2,128 | clean |
+| `snapshot` | `3e8f773` | 15m 42s | 7.05M | 4,127 | 13,422 | 1,893 | clean |
+| `snapshot_roundtrip` | `3e8f773` | 15m 42s | 0.20M | 10,973 | 25,114 | 1,376 | clean |
+| `update_path` | `3e8f773` | 15m 42s | 0.48M | 4,700 | 13,117 | 1,320 | clean |
+| `update_request` | `3e8f773` | 15m 42s | 0.06M | 45,689 | 93,733 | 1,115 | clean |
+| `date_input` | `3e8f773` | 15m 42s | 26.45M | 2,760 | 4,441 | 301 | clean |
+| `root` | `3e8f773` | 15m 42s | 6.62M | 1,076 | 5,594 | 1,483 | clean |
+| `arguments` | `3e8f773` | 15m 42s | 1.33M | 2,078 | 8,081 | 771 | clean |
+| `upload` | `3e8f773` | 15m 42s | 7.63M | 991 | 2,091 | 216 | clean |
+| `stream` | `3e8f773` | 15m 42s | 0.61M | 1,827 | 9,550 | 807 | clean |
+| `lazy` | `3e8f773` | 15m 42s | 0.47M | 2,294 | 12,065 | 814 | clean |
+| `module_name` | `3e8f773` | 15m 42s | 20.10M | 302 | 1,221 | 106 | clean |
+| `island` | `3e8f773` | 15m 42s | 2.00M | 1,489 | 3,535 | 301 | clean |
+
+Executions are the sum of the two runs and include each run's replay of the work corpus. The work corpus is the
+coverage-minimal set (`cargo fuzz cmin`) after the runs. `fuzz/corpus/query` includes 64 minimised inputs spread across
+the size range alongside the 8 hand-written seeds; the other twelve committed seed corpora are unchanged.
+
 ## Reporting
 
 Report vulnerabilities privately, as [`SECURITY.md`](../SECURITY.md) says. An issue that also affects Livewire

@@ -14,7 +14,7 @@ unchanged JavaScript.
 [dependencies]
 laravel = { package = "laravel-rust", version = "0.3" }
 oxblade-laravel = "0.6"
-oxwire = "0.3"
+oxwire = "0.4"
 serde = { version = "1", features = ["derive"] }
 ```
 
