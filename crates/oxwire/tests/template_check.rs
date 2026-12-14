@@ -368,4 +368,25 @@ async fn skips_text_only_html_element_contents_while_checking_opening_tags() {
     };
     assert_eq!(binding.code, "oxwire-unknown-model");
     assert_eq!(binding.kind, DiagnosticKind::Error);
+
+    for template in [
+        r#"<textarea data-example=x/><button wire:click="example">Example</button></textarea><button wire:click="missing">After</button>"#,
+        r#"<textarea>{{ "</textarea>" }}<button wire:click="example">Example</button></textarea><button wire:click="missing">After</button>"#,
+    ] {
+        let report = check(template).await;
+        let [binding] = report.report.diagnostics.as_slice() else {
+            panic!("{template}: {report}");
+        };
+        assert_eq!(binding.code, "oxwire-unknown-action");
+        assert_eq!(binding.kind, DiagnosticKind::Error);
+        assert!(binding.message.contains("missing"), "{template}: {report}");
+    }
+
+    let report = check(r#"<input :type="inputType" wire:model="form.title">"#).await;
+    assert!(report.is_clean(), "{report}");
+    let [binding] = report.report.diagnostics.as_slice() else {
+        panic!("{report}");
+    };
+    assert_eq!(binding.code, "oxwire-dynamic-binding");
+    assert_eq!(binding.kind, DiagnosticKind::Unchecked);
 }

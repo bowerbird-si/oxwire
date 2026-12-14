@@ -15,12 +15,12 @@ use oxwire::Limits;
 use oxwire::fuzzing::{component_query, decode_query_value, literal_query};
 use serde_json::Value;
 
-fn build_uri(data: &[u8]) -> Uri {
+fn build_uri(data: &[u8]) -> Option<Uri> {
     if let Ok(text) = std::str::from_utf8(data)
         && !text.contains('#')
         && let Ok(uri) = format!("/page?{text}").parse::<Uri>()
     {
-        return uri;
+        return Some(uri);
     }
     let mut encoded = String::with_capacity(6 + data.len());
     encoded.push_str("/page?");
@@ -32,7 +32,7 @@ fn build_uri(data: &[u8]) -> Uri {
             let _ = write!(encoded, "%{b:02X}");
         }
     }
-    encoded.parse::<Uri>().expect("encoded query is a valid URI")
+    encoded.parse::<Uri>().ok()
 }
 
 fn check_value(value: &Value, depth: usize, max_entries: usize, normal_request: bool, limits: &Limits) {
@@ -96,7 +96,9 @@ fn exercise(uri: &Uri, limits: &Limits) {
 }
 
 fuzz_target!(|data: &[u8]| {
-    let uri = build_uri(data);
+    let Some(uri) = build_uri(data) else {
+        return;
+    };
     exercise(&uri, &Limits::default());
 
     let tight = Limits::default().with(|limits| {

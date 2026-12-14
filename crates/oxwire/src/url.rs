@@ -729,6 +729,20 @@ mod tests {
     }
 
     #[test]
+    fn component_query_ignores_duplicates_past_the_first_thousand_pairs() {
+        let padding = "pad=x&".repeat(998);
+        let uri: axum::http::Uri = format!("/?q=first&{padding}q=at-limit&q=after-limit&late=ignored")
+            .parse()
+            .unwrap();
+        let limits = crate::Limits::default();
+        for normal_request in [false, true] {
+            let query = component_query(&uri, normal_request, &limits);
+            assert_eq!(query["q"], serde_json::json!("at-limit"));
+            assert!(!query.contains_key("late"));
+        }
+    }
+
+    #[test]
     fn literal_query_uses_the_last_duplicate_within_the_first_thousand_pairs() {
         let padding = "pad=x&".repeat(998);
         let uri = format!("/?q=first&{padding}q=at-limit&q=after-limit&late=ignored")

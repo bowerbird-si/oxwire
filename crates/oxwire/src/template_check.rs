@@ -430,18 +430,26 @@ fn check_model(
         }
         return;
     }
-    if let Some(input) = input
-        && input.kind == InputType::File
-    {
-        cx.error(
-            "oxwire-invalid-model",
-            span,
-            format!(
-                "Cannot bind file input to non-upload Oxwire model path `{value}` on `{}`",
-                owner.name
-            ),
-        )
-        .note("Bind file inputs to a #[upload] Option<TemporaryUpload> or Vec<TemporaryUpload> field");
+    if let Some(input) = input {
+        match input.kind {
+            InputType::File => {
+                cx.error(
+                    "oxwire-invalid-model",
+                    span,
+                    format!(
+                        "Cannot bind file input to non-upload Oxwire model path `{value}` on `{}`",
+                        owner.name
+                    ),
+                )
+                .note(
+                    "Bind file inputs to a #[upload] Option<TemporaryUpload> or Vec<TemporaryUpload> field",
+                );
+            }
+            InputType::Indeterminate(note) => {
+                unchecked(cx, span, note);
+            }
+            InputType::Other => {}
+        }
     }
 }
 
@@ -653,9 +661,9 @@ fn text_only_ranges(source: &str) -> Vec<Range<usize>> {
             let Some(element) = source.get(elem_start..elem_end) else {
                 break;
             };
-            let (after_tag, self_closing) = scan_open_tag_end(source, elem_end);
+            let after_tag = scan_open_tag_end(source, elem_end);
             i = after_tag;
-            if !self_closing && is_text_only_element(element) {
+            if is_text_only_element(element) {
                 let body_start = i;
                 if element.eq_ignore_ascii_case("plaintext") {
                     ranges.push(body_start..bytes.len());
@@ -804,7 +812,7 @@ fn skip_balanced_parens(bytes: &[u8], start: usize) -> usize {
     bytes.len()
 }
 
-fn scan_open_tag_end(source: &str, mut i: usize) -> (usize, bool) {
+fn scan_open_tag_end(source: &str, mut i: usize) -> usize {
     let bytes = source.as_bytes();
     while i < bytes.len() {
         if let Some(next) = skip_blade_or_comment(source, i) {
@@ -812,8 +820,7 @@ fn scan_open_tag_end(source: &str, mut i: usize) -> (usize, bool) {
             continue;
         }
         match bytes.get(i) {
-            Some(b'>') => return (i + 1, false),
-            Some(b'/') if bytes.get(i + 1) == Some(&b'>') => return (i + 2, true),
+            Some(b'>') => return i + 1,
             Some(&quote @ (b'"' | b'\'')) => {
                 i += 1;
                 while i < bytes.len() {
@@ -840,7 +847,7 @@ fn scan_open_tag_end(source: &str, mut i: usize) -> (usize, bool) {
             None => break,
         }
     }
-    (bytes.len(), false)
+    bytes.len()
 }
 
 fn skip_tag_directive_parens(bytes: &[u8], pos: usize) -> Option<usize> {
@@ -882,9 +889,19 @@ fn skip_tag_directive_parens(bytes: &[u8], pos: usize) -> Option<usize> {
 fn find_raw_end_tag(source: &str, mut i: usize, tag: &[u8]) -> (usize, usize) {
     let bytes = source.as_bytes();
     while i < bytes.len() {
-        if let Some(rest) = source.get(i..).and_then(|s| s.strip_prefix("{{--")) {
-            i = rest.find("--}}").map_or(bytes.len(), |n| i + 4 + n + 4);
-            continue;
+        if let Some(rest) = source.get(i..) {
+            if let Some(after) = rest.strip_prefix("{{--") {
+                i = after.find("--}}").map_or(bytes.len(), |n| i + 4 + n + 4);
+                continue;
+            }
+            if let Some(after) = rest.strip_prefix("{{{") {
+                i = after.find("}}}").map_or(bytes.len(), |n| i + 3 + n + 3);
+                continue;
+            }
+            if let Some(after) = rest.strip_prefix("{{") {
+                i = after.find("}}").map_or(bytes.len(), |n| i + 2 + n + 2);
+                continue;
+            }
         }
         if bytes.get(i) == Some(&b'<')
             && bytes.get(i + 1) == Some(&b'/')
