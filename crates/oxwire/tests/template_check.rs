@@ -251,7 +251,7 @@ async fn computed_model_roots_are_read_only_without_rename_fixes() {
 async fn accepts_upload_bindings_when_the_effective_type_is_file_or_indeterminate() {
     let report = check_with_views(
         r#"<div>
-        <input type="FILE" wire:model="attachment">
+        <input type="FILE" {{-- a comment --}} wire:model="attachment">
         <input type="file" multiple wire:model="attachments">
         <input type="f&#105;le" wire:model="attachment">
         <input type="{{ input_type }}" wire:model="attachment">
@@ -279,4 +279,27 @@ async fn accepts_upload_bindings_when_the_effective_type_is_file_or_indeterminat
     };
     assert_eq!(binding.code, "oxwire-protected-model");
     assert_eq!(binding.kind, DiagnosticKind::Error);
+}
+
+#[tokio::test]
+async fn leaves_indeterminate_upload_types_unchecked() {
+    for template in [
+        r#"<input @if(false) type="text" @else type="file" @endif wire:model="attachment">"#,
+        r#"<input @if(true) type="file" @else type="text" @endif wire:model="attachment">"#,
+        r#"<input @if(true) type="file" @endif wire:model="attachment">"#,
+        r#"<input type="file" TYPE="text" wire:model="attachment">"#,
+        r#"<input {{ attributes }} wire:model="attachment">"#,
+        r#"<input wire:model="attachment" {!! attributes !!}>"#,
+    ] {
+        let report = check(template).await;
+        assert!(report.is_clean(), "{template}: {report}");
+        let bindings: Vec<_> = report
+            .report
+            .diagnostics
+            .iter()
+            .filter(|diagnostic| diagnostic.code == "oxwire-dynamic-binding")
+            .collect();
+        assert_eq!(bindings.len(), 1, "{template}: {report}");
+        assert_eq!(bindings[0].kind, DiagnosticKind::Unchecked);
+    }
 }

@@ -343,26 +343,13 @@ fn check_model(
                 return;
             }
             if attr.element.eq_ignore_ascii_case("input") {
-                match cx
-                    .html_attributes()
-                    .iter()
-                    .find(|other| {
-                        other.element_span == attr.element_span && other.name.eq_ignore_ascii_case("type")
-                    })
-                    .and_then(|other| other.value)
-                {
-                    Some(HtmlAttributeValue::Literal { raw, .. }) if raw.eq_ignore_ascii_case("file") => {
+                match is_file_input(cx, attr) {
+                    Ok(true) => return,
+                    Ok(false) => {}
+                    Err(note) => {
+                        unchecked(cx, span, note);
                         return;
                     }
-                    Some(HtmlAttributeValue::Literal { raw, .. }) if raw.contains('&') => {
-                        unchecked(cx, span, "HTML decoding determines the effective input type");
-                        return;
-                    }
-                    Some(HtmlAttributeValue::Dynamic { .. }) => {
-                        unchecked(cx, span, "Blade determines the effective input type");
-                        return;
-                    }
-                    _ => {}
                 }
             }
         }
@@ -391,6 +378,57 @@ fn check_model(
         .note(note);
     if error == PathError::Unknown {
         suggest(diagnostic, span, model_fix(shape, owner, value, max_depth));
+    }
+}
+
+fn is_file_input(
+    cx: &TemplateCheckContext<'_, '_>,
+    binding: &HtmlAttribute<'_>,
+) -> Result<bool, &'static str> {
+    let source = cx.source();
+    let mut end = binding.element_span.end as usize;
+    let mut input_type = None;
+    for attr in cx
+        .html_attributes()
+        .iter()
+        .filter(|attr| attr.element_span == binding.element_span)
+    {
+        // Oxblade lists statically named attributes and skips tag directives and spreads.
+        // Look between the reported spans for syntax that can change the rendered attributes.
+        if !skip_attribute_spacing(&source[end..attr.span.start as usize]).is_empty() {
+            return Err("Blade can change the rendered input attributes");
+        }
+        end = attr.span.end as usize;
+        if attr.name.eq_ignore_ascii_case("type") && input_type.replace(attr).is_some() {
+            return Err("The input has more than one type attribute");
+        }
+    }
+
+    let tail = skip_attribute_spacing(&source[end..]);
+    if !tail.starts_with('>') && !tail.starts_with("/>") {
+        return Err("Blade can change the rendered input attributes");
+    }
+
+    match input_type.and_then(|attr| attr.value) {
+        Some(HtmlAttributeValue::Literal { raw, .. }) if raw.contains('&') => {
+            Err("HTML decoding determines the effective input type")
+        }
+        Some(HtmlAttributeValue::Literal { raw, .. }) => Ok(raw.eq_ignore_ascii_case("file")),
+        Some(HtmlAttributeValue::Dynamic { .. }) => Err("Blade determines the effective input type"),
+        _ => Ok(false),
+    }
+}
+
+fn skip_attribute_spacing(mut source: &str) -> &str {
+    loop {
+        source = source.trim_start_matches(|ch: char| ch.is_ascii_whitespace());
+        let Some((_, rest)) = source
+            .strip_prefix("{{--")
+            .and_then(|comment| comment.split_once("--}}"))
+        else {
+            return source;
+        };
+        source = rest;
     }
 }
 

@@ -6,10 +6,38 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
-### Added
+### Changed
 
-- Check literal actions and writable model paths in named Oxwire component views with
-  `blade:check` (#83). This requires oxblade and oxblade-laravel 0.6.4 or later in the 0.6 series.
+- **Breaking:** `blade:check` now fails for unknown literal actions and invalid or non-writable
+  literal model paths in named Oxwire component views (#83). This requires oxblade and
+  oxblade-laravel 0.6.4 or later in the 0.6 series.
+
+### Migration from 0.3
+
+Correct the action name to match a public method declared in the component's
+`#[oxwire::actions]` impl. Bind `wire:model` to a writable public property or a
+writable field of a nested form. For example, if the component declares `save`
+and a writable `form.title`, use those names in the view.
+
+Before
+
+```blade
+<button wire:click="saev">Save</button>
+<input wire:model="form.titel">
+```
+
+After
+
+```blade
+<button wire:click="save">Save</button>
+<input wire:model="form.title">
+```
+
+If the binding points to a locked or computed property, bind to an editable
+property. Use a file input for an upload property. Dynamic values, including
+input types determined at render time, are reported as unchecked. Unchecked
+findings alone leave `blade:check` successful, so keep valid client and parent
+expressions in their runtime syntax.
 
 ## [0.3.0] - 2026-12-11
 
