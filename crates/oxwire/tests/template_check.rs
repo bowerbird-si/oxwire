@@ -28,13 +28,22 @@ struct Editor {
     secret: String,
     #[reactive]
     count: u64,
+    totals: u64,
     #[upload]
     attachment: Option<TemporaryUpload>,
+    #[upload]
+    attachments: Vec<TemporaryUpload>,
 }
 
 #[oxwire::actions]
 impl Editor {
     pub fn save(&mut self, _message: String) {}
+    #[on("saved")]
+    fn saved(&mut self) {}
+    #[computed]
+    fn total(&self) -> u64 {
+        self.totals
+    }
     #[allow(dead_code)]
     fn private_action(&mut self) {}
     #[js]
@@ -52,12 +61,21 @@ impl Drop for TestDir {
 }
 
 async fn check(template: &str) -> oxblade_laravel::CheckResult {
+    check_with_views(template, &[]).await
+}
+
+async fn check_with_views(template: &str, extra_views: &[(&str, &str)]) -> oxblade_laravel::CheckResult {
     let root = std::env::temp_dir().join(format!("oxwire-blade-check-{:016x}", rand::random::<u64>()));
     fs::create_dir(&root).unwrap();
     let dir = TestDir(root);
     let views = dir.0.join("resources/views");
     fs::create_dir_all(views.join("oxwire")).unwrap();
     fs::write(views.join("oxwire/template-editor.blade.html"), template).unwrap();
+    for (name, source) in extra_views {
+        let path = views.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, source).unwrap();
+    }
     fs::write(
         views.join("page.blade.html"),
         r#"<button wire:click="notOwned">Page</button>"#,
@@ -162,4 +180,103 @@ async fn leaves_dynamic_and_client_expressions_unchecked() {
         .collect();
     assert_eq!(bindings.len(), 7, "{report}");
     assert!(bindings.iter().all(|d| d.kind == DiagnosticKind::Unchecked));
+}
+
+#[tokio::test]
+async fn island_targets_preserve_action_lookup_and_custom_directives_are_unchecked() {
+    let report = check(
+        r#"<div>
+        <button wire:click="save" wire:island.append="summary">Save</button>
+        <button wire:click="save" wire:island="summary">Replace</button>
+        <button wire:click="saev" wire:island.prepend="summary">Typo</button>
+        <div wire:application-directive="arbitrary-label"></div>
+        </div>"#,
+    )
+    .await;
+    let [typo, custom] = report.report.diagnostics.as_slice() else {
+        panic!("{report}");
+    };
+    assert_eq!(typo.code, "oxwire-unknown-action");
+    assert_eq!(typo.kind, DiagnosticKind::Error);
+    assert_eq!(typo.fix.as_ref().unwrap().replacement, "save");
+    assert_eq!(custom.kind, DiagnosticKind::Unchecked);
+}
+
+#[tokio::test]
+async fn accepts_protocol_calls_and_client_aliases() {
+    let report = check(
+        r#"<div>
+        <button wire:click="__dispatch('saved', {})">Dispatch</button>
+        <button wire:click="id">Component ID</button>
+        <button wire:click="$commit">Commit</button>
+        <button wire:click="$dispatch('saved')">Event</button>
+        <button wire:click="$dispatchSelf('saved')">Self event</button>
+        <button wire:click="$dispatchTo('template-editor', 'saved')">Targeted event</button>
+        <div wire:init="__lazyLoad('snapshot')"></div>
+        <div wire:intersect.once="__lazyLoadIsland"></div>
+        </div>"#,
+    )
+    .await;
+    assert!(report.is_clean(), "{report}");
+    assert_eq!(report.report.diagnostics.len(), 4, "{report}");
+    assert!(
+        report
+            .report
+            .diagnostics
+            .iter()
+            .all(|d| d.kind == DiagnosticKind::Unchecked)
+    );
+}
+
+#[tokio::test]
+async fn computed_model_roots_are_read_only_without_rename_fixes() {
+    let report = check(
+        r#"<div>
+        <input wire:model="total">
+        <input wire:model="total.amount">
+        <input wire:model="totals">
+        </div>"#,
+    )
+    .await;
+    assert_eq!(report.report.diagnostics.len(), 2, "{report}");
+    for diagnostic in &report.report.diagnostics {
+        assert_eq!(diagnostic.code, "oxwire-protected-model");
+        assert_eq!(diagnostic.kind, DiagnosticKind::Error);
+        assert!(diagnostic.message.contains("computed properties are read-only"));
+        assert!(diagnostic.fix.is_none());
+    }
+}
+
+#[tokio::test]
+async fn accepts_upload_bindings_when_the_effective_type_is_file_or_indeterminate() {
+    let report = check_with_views(
+        r#"<div>
+        <input type="FILE" wire:model="attachment">
+        <input type="file" multiple wire:model="attachments">
+        <input type="f&#105;le" wire:model="attachment">
+        <input type="{{ input_type }}" wire:model="attachment">
+        <x-file-input wire:model="attachment" />
+        </div>"#,
+        &[(
+            "components/file-input.blade.html",
+            r#"<input type="file" {{ attributes }}>"#,
+        )],
+    )
+    .await;
+    assert!(report.is_clean(), "{report}");
+    let bindings: Vec<_> = report
+        .report
+        .diagnostics
+        .iter()
+        .filter(|d| d.code == "oxwire-dynamic-binding")
+        .collect();
+    assert_eq!(bindings.len(), 3, "{report}");
+    assert!(bindings.iter().all(|d| d.kind == DiagnosticKind::Unchecked));
+
+    let report = check(r#"<input type="text" wire:model="attachment">"#).await;
+    let [binding] = report.report.diagnostics.as_slice() else {
+        panic!("{report}");
+    };
+    assert_eq!(binding.code, "oxwire-protected-model");
+    assert_eq!(binding.kind, DiagnosticKind::Error);
 }

@@ -39,7 +39,7 @@ fn check_view(cx: &mut TemplateCheckContext<'_, '_>, owner: &Registration, max_d
         };
         let directive = directive.split('.').next().unwrap_or_default();
         let model = directive == "model";
-        if !model && !action_directive(directive) {
+        if non_action_directive(directive) {
             continue;
         }
         let (raw, span) = match attr.value {
@@ -55,7 +55,9 @@ fn check_view(cx: &mut TemplateCheckContext<'_, '_>, owner: &Registration, max_d
         if model {
             check_model(cx, owner, attr, value, span, max_depth);
         } else if !value.is_empty() {
-            if attr.element.contains(':') || attr.element.starts_with("x-") {
+            if !action_directive(directive) {
+                unchecked(cx, span, "This directive can be registered by the application");
+            } else if component_tag(attr.element) {
                 unchecked(cx, span, "The component tag can change the action's receiver");
             } else {
                 check_action(cx, owner, value, span);
@@ -64,13 +66,12 @@ fn check_view(cx: &mut TemplateCheckContext<'_, '_>, owner: &Registration, max_d
     }
 }
 
-// Livewire v4.4.11's directive handlers reserve these names. Its wildcard
-// handler treats other names (including custom DOM events) as actions.
-fn action_directive(name: &str) -> bool {
-    !name.is_empty()
-        && !name.contains(':')
-        && !matches!(
-            name,
+// Island targeting in Livewire v4.4.11 adds metadata to an action on the
+// current component. The island name is never the action name.
+fn non_action_directive(name: &str) -> bool {
+    name.is_empty()
+        || matches!(
+            name.split(':').next().unwrap_or_default(),
             "bind"
                 | "cloak"
                 | "confirm"
@@ -80,6 +81,7 @@ fn action_directive(name: &str) -> bool {
                 | "effects"
                 | "id"
                 | "ignore"
+                | "island"
                 | "key"
                 | "loading"
                 | "navigate"
@@ -93,6 +95,65 @@ fn action_directive(name: &str) -> bool {
                 | "text"
                 | "transition"
         )
+        || matches!(name, "sort:item" | "sort:group" | "sort:group-id")
+}
+
+// Livewire's wildcard handler also handles custom DOM events, but only
+// when no application directive claims the name.
+fn action_directive(name: &str) -> bool {
+    matches!(
+        name,
+        "init"
+            | "poll"
+            | "intersect"
+            | "sort"
+            | "click"
+            | "dblclick"
+            | "submit"
+            | "change"
+            | "input"
+            | "blur"
+            | "focus"
+            | "focusin"
+            | "focusout"
+            | "keydown"
+            | "keypress"
+            | "keyup"
+            | "mousedown"
+            | "mouseenter"
+            | "mouseleave"
+            | "mousemove"
+            | "mouseout"
+            | "mouseover"
+            | "mouseup"
+            | "pointerdown"
+            | "pointerenter"
+            | "pointerleave"
+            | "pointermove"
+            | "pointerout"
+            | "pointerover"
+            | "pointerup"
+            | "pointercancel"
+            | "touchstart"
+            | "touchmove"
+            | "touchend"
+            | "touchcancel"
+            | "contextmenu"
+            | "drag"
+            | "dragend"
+            | "dragenter"
+            | "dragleave"
+            | "dragover"
+            | "dragstart"
+            | "drop"
+            | "reset"
+            | "scroll"
+            | "wheel"
+    )
+}
+
+fn component_tag(element: &str) -> bool {
+    element.contains(':') || element.starts_with("x-")
 }
 
 fn check_action(cx: &mut TemplateCheckContext<'_, '_>, owner: &Registration, value: &str, span: Span) {
@@ -104,6 +165,7 @@ fn check_action(cx: &mut TemplateCheckContext<'_, '_>, owner: &Registration, val
         );
         return;
     };
+    // Livewire v4.4.11's $wire helpers and their registered aliases.
     if matches!(
         action,
         "$refresh"
@@ -134,6 +196,7 @@ fn check_action(cx: &mut TemplateCheckContext<'_, '_>, owner: &Registration, val
         || matches!(
             action,
             "on" | "el"
+                | "id"
                 | "js"
                 | "get"
                 | "refs"
@@ -153,6 +216,16 @@ fn check_action(cx: &mut TemplateCheckContext<'_, '_>, owner: &Registration, val
                 | "removeUpload"
                 | "cancelUpload"
                 | "uploadMultiple"
+                | "__instance"
+                | "toJSON"
+                | "then"
+        )
+        // These protocol calls are handled before ordinary public action
+        // lookup. Listener, lazy and upload metadata are evaluated at runtime.
+        || matches!(
+            action,
+            "__dispatch" | "__lazyLoad" | "__lazyLoadIsland"
+                | "_startUpload" | "_finishUpload" | "_uploadErrored" | "_removeUpload"
         )
         || (owner.client_js)().contains(&action)
         || matches!(
@@ -250,35 +323,51 @@ fn check_model(
         return;
     }
     let shape = Shape::invoke(owner.shape);
-    let result = Path::parse_with_limit(value, max_depth).and_then(|path| {
-        if path.segments().len() == 1
-            && owner.uploads.iter().any(|field| field.name == value)
-            && attr.element.eq_ignore_ascii_case("input")
+    let path = Path::parse_with_limit(value, max_depth);
+    if let Ok(path) = &path {
+        if path
+            .segments()
+            .first()
+            .is_some_and(|root| (owner.computed)().iter().any(|spec| spec.name == *root))
         {
-            match cx
-                .html_attributes()
-                .iter()
-                .find(|other| {
-                    other.element_span == attr.element_span && other.name.eq_ignore_ascii_case("type")
-                })
-                .and_then(|other| other.value)
-            {
-                Some(HtmlAttributeValue::Literal { raw, .. }) if raw.eq_ignore_ascii_case("file") => {
-                    return Ok(());
+            cx.error(
+                "oxwire-protected-model",
+                span,
+                format!("Cannot bind Oxwire model path `{value}` on `{}` because computed properties are read-only", owner.name),
+            );
+            return;
+        }
+        if path.segments().len() == 1 && owner.uploads.iter().any(|field| field.name == value) {
+            if component_tag(attr.element) {
+                unchecked(cx, span, "The component tag determines the rendered input type");
+                return;
+            }
+            if attr.element.eq_ignore_ascii_case("input") {
+                match cx
+                    .html_attributes()
+                    .iter()
+                    .find(|other| {
+                        other.element_span == attr.element_span && other.name.eq_ignore_ascii_case("type")
+                    })
+                    .and_then(|other| other.value)
+                {
+                    Some(HtmlAttributeValue::Literal { raw, .. }) if raw.eq_ignore_ascii_case("file") => {
+                        return;
+                    }
+                    Some(HtmlAttributeValue::Literal { raw, .. }) if raw.contains('&') => {
+                        unchecked(cx, span, "HTML decoding determines the effective input type");
+                        return;
+                    }
+                    Some(HtmlAttributeValue::Dynamic { .. }) => {
+                        unchecked(cx, span, "Blade determines the effective input type");
+                        return;
+                    }
+                    _ => {}
                 }
-                Some(HtmlAttributeValue::Dynamic { .. }) => {
-                    unchecked(
-                        cx,
-                        span,
-                        "The input type determines whether this is an upload binding",
-                    );
-                    return Ok(());
-                }
-                _ => {}
             }
         }
-        writable(shape, owner, path.segments())
-    });
+    }
+    let result = path.and_then(|path| writable(shape, owner, path.segments()));
     let Err(error) = result else { return };
     let (code, message, note) = match error {
         PathError::Protected => (
