@@ -213,6 +213,11 @@ fn get_query<'a>(query: &'a Map<String, Value>, key: &str) -> Option<&'a Value> 
     Some(current)
 }
 
+#[cfg(fuzzing)]
+pub(crate) fn decode_value(raw: Value, limits: &crate::Limits) -> Result<Value> {
+    decode(raw, limits)
+}
+
 fn decode(raw: Value, limits: &crate::Limits) -> Result<Value> {
     // Match JSON_BIGINT_AS_STRING and preserve a literal when PHP JSON
     // returns null or a nonfinite float.
@@ -313,10 +318,10 @@ pub(crate) fn component_query(
     for (name, value) in form_urlencoded::parse(raw.as_bytes()).take(1_000) {
         let mut segments = name.split('[');
         let first = segments.next().unwrap_or_default();
+        let first = first.trim_start_matches(' ').replace([' ', '.'], "_");
         if first.is_empty() {
             continue;
         }
-        let first = first.trim_start_matches(' ').replace([' ', '.'], "_");
         let nested = segments
             .take(11)
             .map(|part| part.split_once(']').map(|(key, _)| key))
@@ -712,6 +717,15 @@ mod tests {
             .mount(&mut cx, "value", &mut state)
             .unwrap();
         assert_eq!(state.value, Some(2.0));
+    }
+
+    #[test]
+    fn space_only_top_level_query_key_is_ignored() {
+        let uri = "/?+=3&+a=1&a.b+c=2".parse().unwrap();
+        let parsed = component_query(&uri, false, &crate::Limits::default());
+        assert!(!parsed.contains_key(""));
+        assert_eq!(parsed["a"], serde_json::json!("1"));
+        assert_eq!(parsed["a_b_c"], serde_json::json!("2"));
     }
 
     #[test]

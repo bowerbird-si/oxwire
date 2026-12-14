@@ -16,7 +16,9 @@ release candidate.
 - **The browser is untrusted.** Every byte of an update request, an upload, a preview or module request and a
   navigation request may be chosen by an attacker, including one who has read a valid page and its snapshots.
 - **The application's code and templates are trusted.** Components, actions, hooks, views and the routes the
-  app registers are code the app's authors wrote.
+  app registers are code the app's authors wrote. The static template checker (`blade:check`, registered via
+  `OxwireServiceProvider`) inspects trusted component views for developer diagnostics only; it never runs on
+  ordinary HTTP requests and grants no runtime authority.
 - **`APP_KEY` and its previous keys are secret.** The threat model also covers the case where one leaks.
 - **The framework is trusted** for CSRF, sessions, authentication, the encrypter, the rate limiter and the
   storage drivers.
@@ -473,6 +475,7 @@ entry points are exposed only to `cargo fuzz` builds, through `oxwire::fuzzing` 
 | `island` | malformed grants, names and tokens, altered envelope, recipient instance | wrong-purpose, altered and cross-instance grants fail |
 | `date_input` | a zone selector byte and date or time input text | no panic in any zone; an accepted date formats to PHP's ATOM string (wall time kept, offset to the minute) that parses back to the same string; serde keeps the exact instant; the typed wire edit agrees with `Date::parse`; an accepted time round-trips |
 | `module_name` | module route names | decoded names are valid component names that re-encode exactly; every valid name decodes |
+| `query` | HTTP query strings (nested-bracket, literal, and JSON-bearing values) under default and tight limits | no panic; byte, pair-count, nesting-depth and container-entry limits hold; normalized top-level keys and trimmed normal-request leaves |
 | `update_request` | whole update requests against an in-process app (sessions, CSRF, rate limits, replay) | nothing panics; a forged snapshot reaches no application callback; returned snapshots keep locked values and never carry skipped fields |
 
 Run one with `cargo +nightly fuzz run <target>`. CI builds every target and runs each for a few seconds on its

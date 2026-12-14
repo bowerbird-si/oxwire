@@ -610,7 +610,7 @@ impl UploadSlot for Vec<TemporaryUpload> {
 pub struct UploadField {
     pub(crate) name: &'static str,
     rules: &'static [UploadRule],
-    list: bool,
+    pub(crate) list: bool,
 }
 
 impl UploadField {

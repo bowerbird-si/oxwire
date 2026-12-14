@@ -117,3 +117,10 @@ path = "fuzz_targets/date_input.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "query"
+path = "fuzz_targets/query.rs"
+test = false
+doc = false
+bench = false

@@ -14,15 +14,20 @@ cargo run -- blade:check
 
 With `OxwireServiceProvider` registered, the command checks named Blade views
 with a single registered Oxwire component owner. It checks literal action names
-in directives such as `wire:click="save"` and `wire:submit="save()"`. It also
-checks writable paths such as `wire:model.live="form.title"` and reports unknown
-paths separately from locked or protected state. Findings point to the template
-source and suggest a replacement when a single close match exists.
+in directives such as `wire:click="save"` and `wire:submit="save()"`. Standard
+DOM event directives such as `wire:click` are assumed to dispatch actions;
+custom directives are reported as unchecked. It also checks writable paths such
+as `wire:model.live="form.title"`, reports unknown paths separately from locked
+or protected state, and validates file-input bindings against declared
+`#[upload]` single and list fields. Findings point to the template source and
+suggest a replacement when a single close match exists.
 
 Livewire actions such as `$refresh`, `$set`, and `$toggle` are accepted. Blade
-interpolations, client expressions such as `$wire.save()`, and calls whose
-receiver depends on the rendered component tree appear as unchecked findings.
-The command skips embedded templates and views with no unique registered owner.
+interpolations, Alpine bindings on `<input>` `type` or `multiple`, client
+expressions such as `$wire.save()`, and calls whose receiver depends on the
+rendered component tree appear as unchecked findings. The command skips
+text-only HTML element bodies such as `<textarea>`, embedded templates, and
+views with no unique registered owner.
 
 ## Generate a component
 

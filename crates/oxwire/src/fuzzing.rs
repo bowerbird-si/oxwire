@@ -2,9 +2,11 @@
 //!
 //! Compiled only with `--cfg fuzzing`, which `cargo fuzz` sets. Never part of the public API.
 
+use std::collections::BTreeMap;
+
 use serde_json::{Map, Value};
 
-use crate::{CallParams, Memo, Result, SnapshotKeys, StreamTarget, UploadConfig};
+use crate::{CallParams, Limits, Memo, Result, SnapshotKeys, StreamTarget, UploadConfig};
 
 pub use crate::component::Arguments;
 
@@ -160,4 +162,19 @@ pub fn marked_slot_record() -> oxblade::error::Result<Vec<u8>> {
         RenderBudget::new(Limits::default()).with_extension(StructuralRender::new().markers(true)),
     );
     Ok(env.render_marked_layers("slot", [], &request, None)?.to_bytes())
+}
+
+/// Parse an HTTP query string with Oxwire's nested-bracket grammar under the given limits.
+pub fn component_query(uri: &axum::http::Uri, normal_request: bool, limits: &Limits) -> Map<String, Value> {
+    crate::url::component_query(uri, normal_request, limits)
+}
+
+/// Parse an HTTP query string into literal key/value pairs under the given limits.
+pub fn literal_query(uri: &axum::http::Uri, limits: &Limits) -> BTreeMap<String, String> {
+    crate::url::literal_query(uri, limits)
+}
+
+/// Decode a JSON-bearing query string value under the given limits.
+pub fn decode_query_value(raw: Value, limits: &Limits) -> Result<Value> {
+    crate::url::decode_value(raw, limits)
 }

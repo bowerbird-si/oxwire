@@ -1,4 +1,4 @@
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::BTreeMap, ops::Range, sync::Arc};
 
 use oxblade::{
     check::{DiagnosticHandle, Fix, HtmlAttribute, HtmlAttributeValue, TemplateCheck, TemplateCheckContext},
@@ -33,7 +33,25 @@ pub(crate) fn for_components(config: &OxwireConfig) -> TemplateCheck {
 }
 
 fn check_view(cx: &mut TemplateCheckContext<'_, '_>, owner: &Registration, max_depth: usize) {
-    for attr in cx.html_attributes() {
+    let source = cx.source();
+    let text_ranges = text_only_ranges(source);
+    let attrs = cx.html_attributes();
+    let mut input_groups: BTreeMap<(u32, u32), Vec<usize>> = BTreeMap::new();
+    for (index, attr) in attrs.iter().enumerate() {
+        if attr.element.eq_ignore_ascii_case("input")
+            && !in_ranges(&text_ranges, attr.element_span.start as usize)
+        {
+            input_groups
+                .entry((attr.element_span.start, attr.element_span.end))
+                .or_default()
+                .push(index);
+        }
+    }
+
+    for attr in attrs {
+        if in_ranges(&text_ranges, attr.element_span.start as usize) {
+            continue;
+        }
         let Some(directive) = attr.name.strip_prefix("wire:") else {
             continue;
         };
@@ -53,7 +71,10 @@ fn check_view(cx: &mut TemplateCheckContext<'_, '_>, owner: &Registration, max_d
         let value = raw.trim();
         let span = subspan(span, raw.len() - raw.trim_start().len(), value.len());
         if model {
-            check_model(cx, owner, attr, value, span, max_depth);
+            let group = input_groups
+                .get(&(attr.element_span.start, attr.element_span.end))
+                .map(Vec::as_slice);
+            check_model(cx, owner, attr, group, value, span, max_depth);
         } else if !value.is_empty() {
             if !action_directive(directive) {
                 unchecked(cx, span, "This directive can be registered by the application");
@@ -310,6 +331,7 @@ fn check_model(
     cx: &mut TemplateCheckContext<'_, '_>,
     owner: &Registration,
     attr: &HtmlAttribute<'_>,
+    input_group: Option<&[usize]>,
     value: &str,
     span: Span,
     max_depth: usize,
@@ -324,6 +346,8 @@ fn check_model(
     }
     let shape = Shape::invoke(owner.shape);
     let path = Path::parse_with_limit(value, max_depth);
+    let input = input_group
+        .map(|indices| inspect_input(cx.source(), cx.html_attributes(), indices, attr.element_span));
     if let Ok(path) = &path {
         if path
             .segments()
@@ -337,86 +361,230 @@ fn check_model(
             );
             return;
         }
-        if path.segments().len() == 1 && owner.uploads.iter().any(|field| field.name == value) {
+        if path.segments().len() == 1
+            && let Some(field) = owner.uploads.iter().find(|field| field.name == value)
+        {
             if component_tag(attr.element) {
                 unchecked(cx, span, "The component tag determines the rendered input type");
                 return;
             }
-            if attr.element.eq_ignore_ascii_case("input") {
-                match is_file_input(cx, attr) {
-                    Ok(true) => return,
-                    Ok(false) => {}
-                    Err(note) => {
+            if let Some(input) = input {
+                match input.kind {
+                    InputType::File => {
+                        if !field.list {
+                            match input.multiple {
+                                InputMultiple::Absent => return,
+                                InputMultiple::Indeterminate(note) => {
+                                    unchecked(cx, span, note);
+                                    return;
+                                }
+                                InputMultiple::Present => {
+                                    cx.error(
+                                        "oxwire-invalid-model",
+                                        span,
+                                        format!(
+                                            "Cannot bind multiple file input to single-file upload `{value}` on `{}`",
+                                            owner.name
+                                        ),
+                                    )
+                                    .note("Remove the `multiple` attribute or declare the field as Vec<TemporaryUpload>");
+                                    return;
+                                }
+                            }
+                        }
+                        return;
+                    }
+                    InputType::Indeterminate(note) => {
                         unchecked(cx, span, note);
                         return;
                     }
+                    InputType::Other => {}
                 }
             }
         }
     }
     let result = path.and_then(|path| writable(shape, owner, path.segments()));
-    let Err(error) = result else { return };
-    let (code, message, note) = match error {
-        PathError::Protected => (
-            "oxwire-protected-model",
-            "Non-writable Oxwire model path",
-            "Choose an unlocked, browser-writable property for this binding",
-        ),
-        PathError::Unknown | PathError::Index => (
-            "oxwire-unknown-model",
-            "Unknown Oxwire model path",
-            "Use a declared wire property or a writable field of a nested form",
-        ),
-        _ => (
+    if let Err(error) = result {
+        let (code, message, note) = match error {
+            PathError::Protected => (
+                "oxwire-protected-model",
+                "Non-writable Oxwire model path",
+                "Choose an unlocked, browser-writable property for this binding",
+            ),
+            PathError::Unknown | PathError::Index => (
+                "oxwire-unknown-model",
+                "Unknown Oxwire model path",
+                "Use a declared wire property or a writable field of a nested form",
+            ),
+            _ => (
+                "oxwire-invalid-model",
+                "Invalid Oxwire model path",
+                "Use a dot-separated property path within the configured depth limit",
+            ),
+        };
+        let diagnostic = cx
+            .error(code, span, format!("{message} `{value}` on `{}`", owner.name))
+            .note(note);
+        if error == PathError::Unknown {
+            suggest(diagnostic, span, model_fix(shape, owner, value, max_depth));
+        }
+        return;
+    }
+    if let Some(input) = input
+        && input.kind == InputType::File
+    {
+        cx.error(
             "oxwire-invalid-model",
-            "Invalid Oxwire model path",
-            "Use a dot-separated property path within the configured depth limit",
-        ),
-    };
-    let diagnostic = cx
-        .error(code, span, format!("{message} `{value}` on `{}`", owner.name))
-        .note(note);
-    if error == PathError::Unknown {
-        suggest(diagnostic, span, model_fix(shape, owner, value, max_depth));
+            span,
+            format!(
+                "Cannot bind file input to non-upload Oxwire model path `{value}` on `{}`",
+                owner.name
+            ),
+        )
+        .note("Bind file inputs to a #[upload] Option<TemporaryUpload> or Vec<TemporaryUpload> field");
     }
 }
 
-fn is_file_input(
-    cx: &TemplateCheckContext<'_, '_>,
-    binding: &HtmlAttribute<'_>,
-) -> Result<bool, &'static str> {
-    let source = cx.source();
-    let mut end = binding.element_span.end as usize;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum InputType {
+    File,
+    Other,
+    Indeterminate(&'static str),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum InputMultiple {
+    Present,
+    Absent,
+    Indeterminate(&'static str),
+}
+
+#[derive(Clone, Copy)]
+struct InputAttributes {
+    kind: InputType,
+    multiple: InputMultiple,
+}
+
+fn inspect_input(
+    source: &str,
+    attrs: &[HtmlAttribute<'_>],
+    indices: &[usize],
+    element_span: Span,
+) -> InputAttributes {
+    let mut end = element_span.end as usize;
+    let mut blade_gap = false;
     let mut input_type = None;
-    for attr in cx
-        .html_attributes()
-        .iter()
-        .filter(|attr| attr.element_span == binding.element_span)
-    {
+    let mut duplicate_type = false;
+    let mut has_multiple = false;
+    let mut dynamic_type_attr = false;
+    let mut dynamic_multiple_attr = false;
+
+    for &index in indices {
+        let Some(attr) = attrs.get(index) else {
+            return indeterminate_input("Blade can change the rendered input attributes");
+        };
+        let start = attr.span.start as usize;
+        let attr_end = attr.span.end as usize;
         // Oxblade lists statically named attributes and skips tag directives and spreads.
         // Look between the reported spans for syntax that can change the rendered attributes.
-        if !skip_attribute_spacing(&source[end..attr.span.start as usize]).is_empty() {
-            return Err("Blade can change the rendered input attributes");
+        let Some(gap) = source.get(end..start) else {
+            return indeterminate_input("Blade can change the rendered input attributes");
+        };
+        if !skip_attribute_spacing(gap).is_empty() {
+            blade_gap = true;
         }
-        end = attr.span.end as usize;
-        if attr.name.eq_ignore_ascii_case("type") && input_type.replace(attr).is_some() {
-            return Err("The input has more than one type attribute");
+        end = attr_end;
+        if attr.name.eq_ignore_ascii_case("type") {
+            if input_type.replace(attr).is_some() {
+                duplicate_type = true;
+            }
+        } else if attr.name.eq_ignore_ascii_case("multiple") {
+            has_multiple = true;
+        } else if is_alpine_spread(attr.name) {
+            dynamic_type_attr = true;
+            dynamic_multiple_attr = true;
+        } else if is_alpine_bound_attr(attr.name, "type") {
+            dynamic_type_attr = true;
+        } else if is_alpine_bound_attr(attr.name, "multiple") {
+            dynamic_multiple_attr = true;
         }
     }
 
-    let tail = skip_attribute_spacing(&source[end..]);
+    let Some(tail) = source.get(end..).map(skip_attribute_spacing) else {
+        return indeterminate_input("Blade can change the rendered input attributes");
+    };
     if !tail.starts_with('>') && !tail.starts_with("/>") {
-        return Err("Blade can change the rendered input attributes");
+        blade_gap = true;
     }
 
-    match input_type.and_then(|attr| attr.value) {
-        Some(HtmlAttributeValue::Literal { raw, .. }) if raw.contains('&') => {
-            Err("HTML decoding determines the effective input type")
+    let kind = if blade_gap {
+        InputType::Indeterminate("Blade can change the rendered input attributes")
+    } else if duplicate_type {
+        InputType::Indeterminate("The input has more than one type attribute")
+    } else if dynamic_type_attr {
+        InputType::Indeterminate("Alpine can change the effective input type")
+    } else {
+        match input_type.and_then(|attr| attr.value.map(|value| (attr, value))) {
+            Some((attr, HtmlAttributeValue::Literal { raw, span })) => {
+                // In HTML5 an unquoted attribute value does not end at `/`, so `type=file/>`
+                // parses as `type="file/"` rather than `type="file"`.
+                if span.end == attr.span.end && source.as_bytes().get(span.end as usize) == Some(&b'/') {
+                    InputType::Other
+                } else if raw.contains('&') {
+                    InputType::Indeterminate("HTML decoding determines the effective input type")
+                } else if raw.eq_ignore_ascii_case("file") {
+                    InputType::File
+                } else {
+                    InputType::Other
+                }
+            }
+            Some((_, HtmlAttributeValue::Dynamic { .. })) | Some(_) => {
+                InputType::Indeterminate("Blade determines the effective input type")
+            }
+            None => InputType::Other,
         }
-        Some(HtmlAttributeValue::Literal { raw, .. }) => Ok(raw.eq_ignore_ascii_case("file")),
-        Some(HtmlAttributeValue::Dynamic { .. }) => Err("Blade determines the effective input type"),
-        _ => Ok(false),
+    };
+
+    let multiple = if blade_gap {
+        InputMultiple::Indeterminate("Blade can change the rendered input attributes")
+    } else if dynamic_multiple_attr {
+        InputMultiple::Indeterminate("Alpine can change whether the input accepts multiple files")
+    } else if has_multiple {
+        InputMultiple::Present
+    } else {
+        InputMultiple::Absent
+    };
+
+    InputAttributes { kind, multiple }
+}
+
+fn indeterminate_input(note: &'static str) -> InputAttributes {
+    InputAttributes {
+        kind: InputType::Indeterminate(note),
+        multiple: InputMultiple::Indeterminate(note),
     }
+}
+
+fn is_alpine_spread(name: &str) -> bool {
+    let base = name.split('.').next().unwrap_or_default();
+    base.eq_ignore_ascii_case("x-bind")
+}
+
+fn is_alpine_bound_attr(name: &str, target: &str) -> bool {
+    let base = name.split('.').next().unwrap_or_default();
+    if let Some(rest) = base.strip_prefix(':') {
+        return rest.eq_ignore_ascii_case(target);
+    }
+    if base.len() > 7
+        && base
+            .get(..7)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("x-bind:"))
+    {
+        return base
+            .get(7..)
+            .is_some_and(|rest| rest.eq_ignore_ascii_case(target));
+    }
+    false
 }
 
 fn skip_attribute_spacing(mut source: &str) -> &str {
@@ -430,6 +598,318 @@ fn skip_attribute_spacing(mut source: &str) -> &str {
         };
         source = rest;
     }
+}
+
+fn in_ranges(ranges: &[Range<usize>], pos: usize) -> bool {
+    let index = ranges.partition_point(|range| range.end <= pos);
+    ranges.get(index).is_some_and(|range| range.start <= pos)
+}
+
+fn is_text_only_element(name: &str) -> bool {
+    name.eq_ignore_ascii_case("textarea")
+        || name.eq_ignore_ascii_case("title")
+        || name.eq_ignore_ascii_case("script")
+        || name.eq_ignore_ascii_case("style")
+        || name.eq_ignore_ascii_case("xmp")
+        || name.eq_ignore_ascii_case("iframe")
+        || name.eq_ignore_ascii_case("noembed")
+        || name.eq_ignore_ascii_case("noframes")
+        || name.eq_ignore_ascii_case("noscript")
+        || name.eq_ignore_ascii_case("plaintext")
+}
+
+fn text_only_ranges(source: &str) -> Vec<Range<usize>> {
+    let mut ranges = Vec::new();
+    let bytes = source.as_bytes();
+    let mut i = 0usize;
+
+    while i < bytes.len() {
+        if let Some(next) = skip_blade_or_comment(source, i) {
+            i = next;
+            continue;
+        }
+        if bytes.get(i) == Some(&b'@')
+            && let Some(next) = skip_raw_directive(bytes, i)
+        {
+            i = next;
+            continue;
+        }
+        if bytes.get(i) == Some(&b'<') && bytes.get(i + 1).is_some_and(u8::is_ascii_alphabetic) {
+            let elem_start = i + 1;
+            let mut elem_end = elem_start + 1;
+            while bytes
+                .get(elem_end)
+                .is_some_and(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b':'))
+            {
+                elem_end += 1;
+            }
+            let valid_after = bytes
+                .get(elem_end)
+                .is_some_and(|b| b.is_ascii_whitespace() || matches!(b, b'>' | b'/' | b'{' | b'@' | b'<'));
+            if !valid_after {
+                i = elem_end;
+                continue;
+            }
+            let Some(element) = source.get(elem_start..elem_end) else {
+                break;
+            };
+            let (after_tag, self_closing) = scan_open_tag_end(source, elem_end);
+            i = after_tag;
+            if !self_closing && is_text_only_element(element) {
+                let body_start = i;
+                if element.eq_ignore_ascii_case("plaintext") {
+                    ranges.push(body_start..bytes.len());
+                    break;
+                }
+                let (body_end, after_close) = find_raw_end_tag(source, body_start, element.as_bytes());
+                if body_start < body_end {
+                    ranges.push(body_start..body_end);
+                }
+                i = after_close;
+            }
+            continue;
+        }
+        i += 1;
+    }
+
+    ranges
+}
+
+fn skip_blade_or_comment(source: &str, pos: usize) -> Option<usize> {
+    let rest = source.get(pos..)?;
+    if let Some(after) = rest.strip_prefix("{{--") {
+        return Some(after.find("--}}").map_or(source.len(), |n| pos + 4 + n + 4));
+    }
+    if let Some(after) = rest.strip_prefix("{{{") {
+        return Some(after.find("}}}").map_or(source.len(), |n| pos + 3 + n + 3));
+    }
+    if let Some(after) = rest.strip_prefix("{{") {
+        return Some(after.find("}}").map_or(source.len(), |n| pos + 2 + n + 2));
+    }
+    if let Some(after) = rest.strip_prefix("{!!") {
+        return Some(after.find("!!}").map_or(source.len(), |n| pos + 3 + n + 3));
+    }
+    if let Some(after) = rest.strip_prefix("<?=") {
+        return Some(after.find("?>").map_or(source.len(), |n| pos + 3 + n + 2));
+    }
+    if rest.len() >= 5
+        && rest
+            .get(..5)
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("<?php"))
+        && rest
+            .as_bytes()
+            .get(5)
+            .is_none_or(|b| b.is_ascii_whitespace() || *b == b'?')
+    {
+        return Some(
+            rest.get(5..)
+                .and_then(|after| after.find("?>"))
+                .map_or(source.len(), |n| pos + 5 + n + 2),
+        );
+    }
+    if let Some(after) = rest.strip_prefix("<!--") {
+        return Some(after.find("-->").map_or(source.len(), |n| pos + 4 + n + 3));
+    }
+    None
+}
+
+fn skip_raw_directive(bytes: &[u8], pos: usize) -> Option<usize> {
+    if let Some(after) = match_directive_keyword(bytes, pos, b"@verbatim") {
+        return Some(find_directive_closer(bytes, after, b"@endverbatim"));
+    }
+    if let Some(after) = match_directive_keyword(bytes, pos, b"@php") {
+        let mut look = after;
+        while bytes.get(look).is_some_and(|b| matches!(b, b' ' | b'\t')) {
+            look += 1;
+        }
+        return if bytes.get(look) == Some(&b'(') {
+            Some(skip_balanced_parens(bytes, look))
+        } else {
+            Some(find_directive_closer(bytes, after, b"@endphp"))
+        };
+    }
+    if let Some(after) = match_directive_keyword(bytes, pos, b"@code") {
+        let mut look = after;
+        while bytes.get(look).is_some_and(|b| matches!(b, b' ' | b'\t')) {
+            look += 1;
+        }
+        return if bytes.get(look) == Some(&b'(') {
+            Some(skip_balanced_parens(bytes, look))
+        } else {
+            Some(find_directive_closer(bytes, after, b"@endcode"))
+        };
+    }
+    None
+}
+
+fn match_directive_keyword(bytes: &[u8], pos: usize, keyword: &[u8]) -> Option<usize> {
+    if pos > 0 && bytes.get(pos - 1) == Some(&b'@') {
+        return None;
+    }
+    let end = pos.checked_add(keyword.len())?;
+    let slice = bytes.get(pos..end)?;
+    if !slice.eq_ignore_ascii_case(keyword) {
+        return None;
+    }
+    if bytes
+        .get(end)
+        .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
+    {
+        return None;
+    }
+    Some(end)
+}
+
+fn find_directive_closer(bytes: &[u8], mut i: usize, closer: &[u8]) -> usize {
+    while i < bytes.len() {
+        if bytes.get(i) == Some(&b'@')
+            && let Some(end) = match_directive_keyword(bytes, i, closer)
+        {
+            return end;
+        }
+        i += 1;
+    }
+    bytes.len()
+}
+
+fn skip_balanced_parens(bytes: &[u8], start: usize) -> usize {
+    let mut i = start;
+    let mut depth = 0usize;
+    let mut quote: Option<u8> = None;
+    let mut escaped = false;
+    while let Some(&b) = bytes.get(i) {
+        if let Some(q) = quote {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == q {
+                quote = None;
+            }
+        } else {
+            match b {
+                b'\'' | b'"' => quote = Some(b),
+                b'(' => depth += 1,
+                b')' => {
+                    depth = depth.saturating_sub(1);
+                    if depth == 0 {
+                        return i + 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+        i += 1;
+    }
+    bytes.len()
+}
+
+fn scan_open_tag_end(source: &str, mut i: usize) -> (usize, bool) {
+    let bytes = source.as_bytes();
+    while i < bytes.len() {
+        if let Some(next) = skip_blade_or_comment(source, i) {
+            i = next;
+            continue;
+        }
+        match bytes.get(i) {
+            Some(b'>') => return (i + 1, false),
+            Some(b'/') if bytes.get(i + 1) == Some(&b'>') => return (i + 2, true),
+            Some(&quote @ (b'"' | b'\'')) => {
+                i += 1;
+                while i < bytes.len() {
+                    if let Some(next) = skip_blade_or_comment(source, i) {
+                        i = next;
+                        continue;
+                    }
+                    if bytes.get(i) == Some(&quote) {
+                        i += 1;
+                        break;
+                    }
+                    i += 1;
+                }
+            }
+            Some(b'@') => {
+                // Skip Blade tag directives such as `@if($a > 0)` without letting `>` close the tag.
+                if let Some(next) = skip_tag_directive_parens(bytes, i) {
+                    i = next;
+                } else {
+                    i += 1;
+                }
+            }
+            Some(_) => i += 1,
+            None => break,
+        }
+    }
+    (bytes.len(), false)
+}
+
+fn skip_tag_directive_parens(bytes: &[u8], pos: usize) -> Option<usize> {
+    if bytes.get(pos) != Some(&b'@') || bytes.get(pos + 1) == Some(&b'@') {
+        return None;
+    }
+    if !bytes
+        .get(pos + 1)
+        .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
+    {
+        return None;
+    }
+    let mut end = pos + 2;
+    while bytes
+        .get(end)
+        .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
+    {
+        end += 1;
+    }
+    if bytes.get(end..end + 2) == Some(b"::")
+        && bytes
+            .get(end + 2)
+            .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
+    {
+        end += 3;
+        while bytes
+            .get(end)
+            .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
+        {
+            end += 1;
+        }
+    }
+    while bytes.get(end).is_some_and(u8::is_ascii_whitespace) {
+        end += 1;
+    }
+    (bytes.get(end) == Some(&b'(')).then(|| skip_balanced_parens(bytes, end))
+}
+
+fn find_raw_end_tag(source: &str, mut i: usize, tag: &[u8]) -> (usize, usize) {
+    let bytes = source.as_bytes();
+    while i < bytes.len() {
+        if let Some(rest) = source.get(i..).and_then(|s| s.strip_prefix("{{--")) {
+            i = rest.find("--}}").map_or(bytes.len(), |n| i + 4 + n + 4);
+            continue;
+        }
+        if bytes.get(i) == Some(&b'<')
+            && bytes.get(i + 1) == Some(&b'/')
+            && bytes
+                .get(i + 2..i + 2 + tag.len())
+                .is_some_and(|name| name.eq_ignore_ascii_case(tag))
+            && bytes
+                .get(i + 2 + tag.len())
+                .is_some_and(|b| b.is_ascii_whitespace() || matches!(b, b'>' | b'/'))
+        {
+            let body_end = i;
+            let mut close = i + 2 + tag.len();
+            while bytes.get(close).is_some_and(|b| *b != b'>') {
+                close += 1;
+            }
+            let after_close = if bytes.get(close) == Some(&b'>') {
+                close + 1
+            } else {
+                bytes.len()
+            };
+            return (body_end, after_close);
+        }
+        i += 1;
+    }
+    (bytes.len(), bytes.len())
 }
 
 fn writable(shape: Shape, owner: &Registration, segments: &[&str]) -> Result<(), PathError> {
@@ -514,6 +994,9 @@ fn unchecked(cx: &mut TemplateCheckContext<'_, '_>, span: Span, note: &str) {
 }
 
 fn subspan(span: Span, offset: usize, len: usize) -> Span {
-    let start = span.start + offset as u32;
-    Span::new(span.file, start, start + len as u32)
+    let offset = u32::try_from(offset).unwrap_or(u32::MAX);
+    let len = u32::try_from(len).unwrap_or(u32::MAX);
+    let start = span.start.saturating_add(offset).min(span.end);
+    let end = start.saturating_add(len).min(span.end);
+    Span::new(span.file, start, end)
 }

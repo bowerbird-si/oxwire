@@ -1280,11 +1280,12 @@ One repository, `bowerbird-si/oxwire`, kind `original`, `security_sensitive = tr
 
 ### oxblade integration
 
-Oxwire registers its tag namespace and directive handlers with oxblade 0.6.
-The compiler applies structural morph markers to eligible component templates.
-The definitive single-root check runs on rendered HTML, including in
-production. The integration does not statically check component actions
-or model paths ([follow-up #83](https://github.com/bowerbird-si/oxwire/issues/83)).
+Oxwire registers its tag namespace, directive handlers and a static template
+checker with oxblade 0.6.4+. The compiler applies structural morph markers to
+eligible component templates. The definitive single-root check runs on rendered
+HTML, including in production. `blade:check` statically checks literal `wire:`
+actions and `wire:model` paths on named views with a single registered Oxwire
+component owner, including file-input upload compatibility.
 
 **Async mounts inside a synchronous render.** One render admission permit
 covers the entire page or update bundle. The request task enters

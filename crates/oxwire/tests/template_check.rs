@@ -290,6 +290,11 @@ async fn leaves_indeterminate_upload_types_unchecked() {
         r#"<input type="file" TYPE="text" wire:model="attachment">"#,
         r#"<input {{ attributes }} wire:model="attachment">"#,
         r#"<input wire:model="attachment" {!! attributes !!}>"#,
+        r#"<input x-bind:type="inputType" wire:model="attachment">"#,
+        r#"<input :type="inputType" wire:model="attachment">"#,
+        r#"<input x-bind="inputAttrs" wire:model="attachment">"#,
+        r#"<input type="file" x-bind:multiple="allowMany" wire:model="attachment">"#,
+        r#"<input type="file" :multiple="allowMany" wire:model="attachment">"#,
     ] {
         let report = check(template).await;
         assert!(report.is_clean(), "{template}: {report}");
@@ -302,4 +307,65 @@ async fn leaves_indeterminate_upload_types_unchecked() {
         assert_eq!(bindings.len(), 1, "{template}: {report}");
         assert_eq!(bindings[0].kind, DiagnosticKind::Unchecked);
     }
+}
+
+#[tokio::test]
+async fn rejects_invalid_file_input_bindings_and_unquoted_slash_type() {
+    let report = check(r#"<input type="file" wire:model="form.title">"#).await;
+    let [binding] = report.report.diagnostics.as_slice() else {
+        panic!("{report}");
+    };
+    assert_eq!(binding.code, "oxwire-invalid-model");
+    assert_eq!(binding.kind, DiagnosticKind::Error);
+
+    let report = check(r#"<input type="file" multiple wire:model="attachment">"#).await;
+    let [binding] = report.report.diagnostics.as_slice() else {
+        panic!("{report}");
+    };
+    assert_eq!(binding.code, "oxwire-invalid-model");
+    assert_eq!(binding.kind, DiagnosticKind::Error);
+
+    let report = check(r#"<input wire:model="attachment" type=file/>"#).await;
+    let [binding] = report.report.diagnostics.as_slice() else {
+        panic!("{report}");
+    };
+    assert_eq!(binding.code, "oxwire-protected-model");
+    assert_eq!(binding.kind, DiagnosticKind::Error);
+
+    let report = check(
+        r#"<div>
+        <input type="file" wire:model="attachments">
+        <input type="file" multiple wire:model="attachments">
+        <input wire:model="attachment" type="file"/>
+        <input wire:model="attachment" type=file />
+        </div>"#,
+    )
+    .await;
+    assert!(report.is_clean(), "{report}");
+    assert!(report.report.diagnostics.is_empty(), "{report}");
+}
+
+#[tokio::test]
+async fn skips_text_only_html_element_contents_while_checking_opening_tags() {
+    let report = check(
+        r#"<div>
+        <textarea><button wire:click="example">Example</button></textarea>
+        <textarea wire:model="form.title"><button wire:click="example">Example</button></textarea>
+        <title><button wire:click="example">Example</button></title>
+        <iframe src="about:blank"><button wire:click="example">Example</button></iframe>
+        </div>"#,
+    )
+    .await;
+    assert!(report.is_clean(), "{report}");
+    assert!(report.report.diagnostics.is_empty(), "{report}");
+
+    let report = check(
+        r#"<textarea wire:model="form.titel"><button wire:click="example">Example</button></textarea>"#,
+    )
+    .await;
+    let [binding] = report.report.diagnostics.as_slice() else {
+        panic!("{report}");
+    };
+    assert_eq!(binding.code, "oxwire-unknown-model");
+    assert_eq!(binding.kind, DiagnosticKind::Error);
 }
