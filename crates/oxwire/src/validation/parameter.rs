@@ -9,7 +9,7 @@ pub(super) fn comparison_text(
     value: &RuleValue,
     budget: Option<&super::SharedValidationBudget>,
 ) -> Option<String> {
-    const PREFIX: &str = "RuleValue(String(";
+    const PREFIX: &str = "RuleValue(Value(String(";
     struct StringValue<'a>(String, Option<&'a super::SharedValidationBudget>);
     impl fmt::Write for StringValue<'_> {
         fn write_str(&mut self, text: &str) -> fmt::Result {
@@ -25,7 +25,7 @@ pub(super) fn comparison_text(
 
     let mut debug = StringValue(String::new(), budget);
     write!(&mut debug, "{value:?}").ok()?;
-    let quoted = debug.0.strip_prefix(PREFIX)?.strip_suffix("))")?;
+    let quoted = debug.0.strip_prefix(PREFIX)?.strip_suffix(")))")?;
     super::materialize(budget, quoted.len(), || {
         syn::parse_str::<syn::LitStr>(quoted).ok().map(|lit| lit.value())
     })

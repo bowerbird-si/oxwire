@@ -2812,7 +2812,7 @@ mod tests {
                 account: "main",
             };
             let data = json!(&state);
-            let InputValue::Object(input) = InputValue::from(data.clone()) else {
+            let Some(input) = InputValue::from(data.clone()).as_object().cloned() else {
                 panic!("expected object");
             };
             let original = Arc::new((data, input));

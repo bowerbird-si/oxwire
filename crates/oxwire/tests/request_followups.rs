@@ -324,18 +324,22 @@ fn app_with_update_tenant(
 #[test]
 fn parameterized_update_is_not_advertised_when_shadowed_or_unresolved() {
     oxwire::test::run(async {
-        for method in [laravel::http::Method::GET, laravel::http::Method::POST] {
-            let registered = method.clone();
-            let Err(error) = OxwireServiceProvider::router(app(move |routes| {
-                routes.on(&[registered], "/reports/actions", || async { "Not Livewire" });
-            }))
-            .await
-            else {
-                panic!("a literal {method} route hides the update POST");
-            };
-            assert_eq!(error.status().as_u16(), 500);
-            assert!(error.to_string().contains("/reports/actions"));
-        }
+        // Under per-method routing, a literal GET does not hide the update POST.
+        let _ = OxwireServiceProvider::router(app(|routes| {
+            routes.get("/reports/actions", || async { "Get only" });
+        }))
+        .await
+        .expect("a literal GET route must not shadow the update POST");
+
+        let Err(error) = OxwireServiceProvider::router(app(|routes| {
+            routes.post("/reports/actions", || async { "Not Livewire" });
+        }))
+        .await
+        else {
+            panic!("a literal POST route hides the update POST");
+        };
+        assert_eq!(error.status().as_u16(), 500);
+        assert!(error.to_string().contains("/reports/actions"));
 
         oxwire::test::<Picker>(&app(|_| {}))
             .mount(())
@@ -393,6 +397,26 @@ fn api_fallback_does_not_shadow_parameterized_update_route() -> Result<()> {
             .assert_ok()
             .assert_returned("routed");
 
+        let safe_get = Application::configure()
+            .replace_env(Env::default())
+            .with_env("APP_URL", "https://example.test")
+            .with_env("APP_KEY", "0123456789abcdef0123456789abcdef")
+            .with_env("SESSION_DRIVER", "memory")
+            .with_providers(|providers| {
+                providers.add(BladeServiceProvider::new(|_| BladeEngine::new()));
+                providers.add(OxwireServiceProvider::default());
+            })
+            .with_config(|config, _| {
+                config.section_mut::<OxwireConfig>().update_uri = Some("/{tenant}/actions".into());
+            })
+            .with_routing(|routing, _| {
+                routing.api(|api| {
+                    api.get("/actions", || async { "get-only api route" });
+                });
+            })
+            .create();
+        let _ = OxwireServiceProvider::router(safe_get).await?;
+
         let conflicting = Application::configure()
             .replace_env(Env::default())
             .with_env("APP_URL", "https://example.test")
@@ -407,12 +431,12 @@ fn api_fallback_does_not_shadow_parameterized_update_route() -> Result<()> {
             })
             .with_routing(|routing, _| {
                 routing.api(|api| {
-                    api.get("/actions", || async { "shadowing api route" });
+                    api.post("/actions", || async { "shadowing api route" });
                 });
             })
             .create();
         let Err(error) = OxwireServiceProvider::router(conflicting).await else {
-            panic!("an ordinary GET /api/actions route must still fail preflight");
+            panic!("an ordinary POST /api/actions route must still fail preflight");
         };
         assert_eq!(error.status().as_u16(), 500);
         assert!(error.to_string().contains("/api/actions"));
@@ -514,15 +538,16 @@ fn mount_refuses_a_named_domain_prefixed_catch_all_missed_at_boot()
                     );
                 });
                 routing.routes(|routes| {
+                    // Place the shadowing route beyond BOOT_ROUTE_LIMIT so boot
+                    // preflight skips it and mount-time resolution must catch it.
+                    for i in 0..1030 {
+                        routes.get(&format!("/filler/{i}"), || async { "filler" });
+                    }
                     routes.domain(HOST).group(|routes| {
                         routes.post("/pre-{*rest}", |request: Request| async move {
                             assert_eq!(request.route("rest"), Some("/actions"));
                             Response::default().with_header("x-shadow-handler", "yes")
                         });
-                        // These paths mask the two boot samples, but neither
-                        // masks the concrete URL for a tenant spelled "pre-".
-                        routes.get("/pre-oxwire/actions", || async { "First sample" });
-                        routes.get("/pre-oxwire-alt/actions", || async { "Second sample" });
                     });
                 });
             })
@@ -534,7 +559,7 @@ fn mount_refuses_a_named_domain_prefixed_catch_all_missed_at_boot()
             .await?;
         assert_eq!(real_post.headers()["x-shadow-handler"], "yes");
 
-        for (tenant, expected) in [("pre-oxwire", 200), ("pre-", 500)] {
+        for (tenant, expected) in [("acme", 200), ("pre-", 500)] {
             let page = router
                 .clone()
                 .oneshot(HttpRequest::get(format!("http://{HOST}/page/{tenant}/show")).body(Body::empty())?)
@@ -561,11 +586,16 @@ fn update_preflight_treats_ambiguous_routes_as_competitors() -> Result<()> {
         assert_eq!(error.status().as_u16(), 500);
         assert!(error.to_string().contains("/reports/actions"));
 
-        let optional = app(|routes| {
+        let optional_get = app(|routes| {
             routes.get("/reports/actions/{view?}", || async { "Report" });
         });
-        let Err(error) = OxwireServiceProvider::router(optional).await else {
-            panic!("the shortened optional route can take the path before Laravel checks the method");
+        let _ = OxwireServiceProvider::router(optional_get).await?;
+
+        let optional_post = app(|routes| {
+            routes.post("/reports/actions/{view?}", || async { "Report" });
+        });
+        let Err(error) = OxwireServiceProvider::router(optional_post).await else {
+            panic!("the shortened optional POST route takes the update path");
         };
         assert!(error.to_string().contains("/reports/actions"));
 
@@ -808,19 +838,28 @@ fn mount_refuses_ambiguous_trailing_get_shadowing_update_beyond_boot_limit()
                     for i in 0..1030 {
                         routes.get(&format!("/filler/{i}"), || async { "filler" });
                     }
-                    routes.get("/reports/{fallback}", || async { "shadowing trailing get" });
+                    routes.any("/reports/{fallback}", || async {
+                        Response::default().with_header("x-shadow-any", "yes")
+                    });
                     routes.fallback(|| async { "real fallback" });
                 });
             })
             .try_create()?;
 
         let router = OxwireServiceProvider::router(app).await?;
-        // Confirm Laravel selects the trailing GET /reports/{fallback} and rejects POST with 405.
+        // Confirm Laravel selects the trailing ANY /reports/{fallback} for POST /reports/actions.
         let shadowed_post = router
             .clone()
             .oneshot(HttpRequest::post(format!("http://{HOST}/reports/actions")).body(Body::empty())?)
             .await?;
-        assert_eq!(shadowed_post.status().as_u16(), 405);
+        assert_eq!(shadowed_post.status().as_u16(), 200);
+        assert_eq!(
+            shadowed_post
+                .headers()
+                .get("x-shadow-any")
+                .and_then(|value| value.to_str().ok()),
+            Some("yes")
+        );
 
         for (tenant, expected) in [("reports", 500), ("acme", 200), ("api", 200)] {
             let page = router
@@ -881,6 +920,12 @@ fn replay_allows_generic_page_when_named_domain_literal_masks_trailing_get()
                                 .layout("request-followups::guard-layout")
                                 .handler(),
                         );
+                        routes.get(
+                            "/finance/q1",
+                            oxwire::page::<Picker>()
+                                .layout("request-followups::guard-layout")
+                                .handler(),
+                        );
                     });
                     if with_named_domain {
                         routing.routes(|routes| {
@@ -900,68 +945,85 @@ fn replay_allows_generic_page_when_named_domain_literal_masks_trailing_get()
         let router_before = OxwireServiceProvider::router(build(false)?).await?;
         let router_after = OxwireServiceProvider::router(build(true)?).await?;
 
-        // Confirm Laravel serves the generic page at /reports/q1 (POST /reports/q1 masks the GET)
-        // and serves the named-domain GET at neighboring /reports/q2.
-        let q1_page = router_after
-            .clone()
-            .oneshot(HttpRequest::get(format!("http://{HOST}/reports/q1")).body(Body::empty())?)
-            .await?;
-        assert_eq!(q1_page.status().as_u16(), 200);
-        let q1_cookie = cookie_header(q1_page.headers());
-        let q1_html = String::from_utf8(to_bytes(q1_page.into_body(), 1_000_000).await?.to_vec())?;
-        let q1_csrf = html_attr(&q1_html, "data-csrf")?;
-        let q1_snapshot = html_attr(&q1_html, "wire:snapshot")?;
+        // Under per-method routing, named-domain POST /reports/q1 does NOT mask
+        // named-domain GET /reports/{fallback}: Laravel serves the named-domain GET
+        // on both /reports/q1 and /reports/q2, so snapshots mounted before the
+        // named-domain route was added must be rejected with 404 for both paths.
+        for path in ["/reports/q1", "/reports/q2"] {
+            let routed = router_after
+                .clone()
+                .oneshot(HttpRequest::get(format!("http://{HOST}{path}")).body(Body::empty())?)
+                .await?;
+            assert_eq!(routed.status().as_u16(), 200);
+            assert_eq!(
+                routed
+                    .headers()
+                    .get("x-named-get")
+                    .and_then(|value| value.to_str().ok()),
+                Some("yes"),
+                "path {path}"
+            );
+        }
 
-        let q2_routed = router_after
-            .clone()
-            .oneshot(HttpRequest::get(format!("http://{HOST}/reports/q2")).body(Body::empty())?)
-            .await?;
-        assert_eq!(q2_routed.status().as_u16(), 200);
-        assert_eq!(
-            q2_routed
-                .headers()
-                .get("x-named-get")
-                .and_then(|value| value.to_str().ok()),
-            Some("yes")
-        );
-
-        let q2_before = router_before
-            .oneshot(HttpRequest::get(format!("http://{HOST}/reports/q2")).body(Body::empty())?)
-            .await?;
-        assert_eq!(q2_before.status().as_u16(), 200);
-        let q2_cookie = cookie_header(q2_before.headers());
-        let q2_html = String::from_utf8(to_bytes(q2_before.into_body(), 1_000_000).await?.to_vec())?;
-        let q2_csrf = html_attr(&q2_html, "data-csrf")?;
-        let q2_snapshot = html_attr(&q2_html, "wire:snapshot")?;
-
-        let send_update = |cookie: String, csrf: String, snapshot: String, tag: &'static str| {
-            let router = router_after.clone();
+        let mount_before = |host: &'static str, path: &'static str| {
+            let router = router_before.clone();
             async move {
-                let payload = json!({
-                    "_token": csrf,
-                    "components": [{
-                        "snapshot": snapshot,
-                        "updates": {},
-                        "calls": [{"method": "record_replay", "params": [tag], "metadata": {}}]
-                    }]
-                })
-                .to_string();
-                let request = HttpRequest::post(format!("http://{HOST}/oxwire/update"))
-                    .header("cookie", cookie)
-                    .header("content-type", "application/json")
-                    .header("x-livewire", "1")
-                    .body(Body::from(payload))?;
-                Ok::<_, Box<dyn std::error::Error + Send + Sync>>(router.oneshot(request).await?)
+                let page = router
+                    .oneshot(HttpRequest::get(format!("http://{host}{path}")).body(Body::empty())?)
+                    .await?;
+                assert_eq!(page.status().as_u16(), 200);
+                let cookie = cookie_header(page.headers());
+                let html = String::from_utf8(to_bytes(page.into_body(), 1_000_000).await?.to_vec())?;
+                let csrf = html_attr(&html, "data-csrf")?;
+                let snapshot = html_attr(&html, "wire:snapshot")?;
+                Ok::<_, Box<dyn std::error::Error + Send + Sync>>((cookie, csrf, snapshot))
             }
         };
 
-        let q1_update = send_update(q1_cookie, q1_csrf, q1_snapshot, "masked-q1").await?;
-        assert_eq!(q1_update.status().as_u16(), 200);
-        assert_eq!(replay_tag_count("masked-q1"), 1);
+        let (q1_cookie, q1_csrf, q1_snapshot) = mount_before(HOST, "/reports/q1").await?;
+        let (q2_cookie, q2_csrf, q2_snapshot) = mount_before(HOST, "/reports/q2").await?;
+        let (other_cookie, other_csrf, other_snapshot) = mount_before(HOST, "/finance/q1").await?;
 
-        let q2_update = send_update(q2_cookie, q2_csrf, q2_snapshot, "masked-q2").await?;
+        let send_update =
+            |host: &'static str, cookie: String, csrf: String, snapshot: String, tag: &'static str| {
+                let router = router_after.clone();
+                async move {
+                    let payload = json!({
+                        "_token": csrf,
+                        "components": [{
+                            "snapshot": snapshot,
+                            "updates": {},
+                            "calls": [{"method": "record_replay", "params": [tag], "metadata": {}}]
+                        }]
+                    })
+                    .to_string();
+                    let request = HttpRequest::post(format!("http://{host}/oxwire/update"))
+                        .header("cookie", cookie)
+                        .header("content-type", "application/json")
+                        .header("x-livewire", "1")
+                        .body(Body::from(payload))?;
+                    Ok::<_, Box<dyn std::error::Error + Send + Sync>>(router.oneshot(request).await?)
+                }
+            };
+
+        let q1_update = send_update(HOST, q1_cookie, q1_csrf, q1_snapshot, "masked-q1").await?;
+        assert_eq!(q1_update.status().as_u16(), 404);
+        assert_eq!(replay_tag_count("masked-q1"), 0);
+
+        let q2_update = send_update(HOST, q2_cookie, q2_csrf, q2_snapshot, "masked-q2").await?;
         assert_eq!(q2_update.status().as_u16(), 404);
         assert_eq!(replay_tag_count("masked-q2"), 0);
+
+        let other_update = send_update(
+            HOST,
+            other_cookie,
+            other_csrf,
+            other_snapshot,
+            "unmatched-path-q1",
+        )
+        .await?;
+        assert_eq!(other_update.status().as_u16(), 200);
+        assert_eq!(replay_tag_count("unmatched-path-q1"), 1);
         Ok(())
     })
 }
@@ -1194,8 +1256,9 @@ fn web_only_prefixed_fallback_allows_updates_while_ordinary_trailing_get_still_s
         assert_eq!(update.status().as_u16(), 200);
         assert_eq!(replay_tag_count("web-only-fallback"), 1);
 
-        // With `/{tenant}/actions`, a web-only prefixed fallback must allow startup,
-        // whereas an ordinary `/reports/{fallback}` GET route must still block startup.
+        // With `/{tenant}/actions`, a web-only prefixed fallback or GET-only
+        // route allows startup under per-method routing, whereas an ordinary
+        // POST-accepting `/reports/{fallback}` route still blocks startup.
         let allowed_update = app(|routes| {
             routes.prefix("/reports").group(|routes| {
                 routes.fallback(|| async { "web-only reports fallback" });
@@ -1203,12 +1266,18 @@ fn web_only_prefixed_fallback_allows_updates_while_ordinary_trailing_get_still_s
         });
         let _ = OxwireServiceProvider::router(allowed_update).await?;
 
-        let shadowed_update = app(|routes| {
+        let allowed_get = app(|routes| {
             routes.get("/reports/{fallback}", || async { "ordinary trailing get" });
             routes.fallback(|| async { "real fallback" });
         });
+        let _ = OxwireServiceProvider::router(allowed_get).await?;
+
+        let shadowed_update = app(|routes| {
+            routes.any("/reports/{fallback}", || async { "ordinary trailing any" });
+            routes.fallback(|| async { "real fallback" });
+        });
         let Err(error) = OxwireServiceProvider::router(shadowed_update).await else {
-            panic!("ordinary GET /reports/{{fallback}} must still block conflicting update URL");
+            panic!("ordinary ANY /reports/{{fallback}} must still block conflicting update URL");
         };
         assert_eq!(error.status().as_u16(), 500);
         assert!(error.to_string().contains("/reports/actions"));

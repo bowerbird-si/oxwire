@@ -1047,7 +1047,7 @@ struct HeaderGuard;
 impl laravel::auth::RequestGuard for HeaderGuard {
     type User = Member;
 
-    async fn user(&self, request: &Request) -> Result<Option<Member>> {
+    async fn user(&self, request: &mut Request) -> Result<Option<Member>> {
         Ok((request.header("x-test-member") == Some("present")).then(member))
     }
 }

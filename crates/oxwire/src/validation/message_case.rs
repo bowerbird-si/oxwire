@@ -167,13 +167,17 @@ pub(super) fn reserve_native(
             .saturating_add(3)
     });
     let values = description.dependencies.iter().fold(0_usize, |bytes, path| {
-        let value_bytes = match field.get(path) {
-            Some(laravel::validation::InputValue::String(value)) => value.len(),
-            Some(laravel::validation::InputValue::File(file)) => file.client_name().len(),
-            // Native scalar spelling for these variants is fixed-size. The
-            // actual JSON numeric spelling is accounted for in input copies.
-            Some(_) | None => 32,
-        };
+        let value_bytes = field.get(path).map_or(32, |value| {
+            if let Some(text) = value.as_str() {
+                text.len()
+            } else if let Some(file) = value.as_file() {
+                file.client_name().len()
+            } else {
+                // Native scalar spelling for these variants is fixed-size. The
+                // actual JSON numeric spelling is accounted for in input copies.
+                32
+            }
+        });
         bytes.saturating_add(value_bytes)
     });
     let args = description.argument_bytes;
@@ -181,22 +185,26 @@ pub(super) fn reserve_native(
     // the submitted field (for example array key lists). Reserve its dynamic
     // data at the same boundary, rather than maintaining a per-kind list.
     fn payload(value: &laravel::validation::InputValue) -> usize {
-        use laravel::validation::InputValue;
-        match value {
-            InputValue::String(value) => value.len(),
-            InputValue::Number(value) => value.as_str().len(),
-            InputValue::File(file) => file.client_name().len(),
-            InputValue::Object(object) => object.iter().fold(0_usize, |bytes, (key, value)| {
+        if let Some(text) = value.as_str() {
+            text.len()
+        } else if let Some(number) = value.as_number() {
+            number.as_str().len()
+        } else if let Some(file) = value.as_file() {
+            file.client_name().len()
+        } else if let Some(object) = value.as_object() {
+            object.iter().fold(0_usize, |bytes, (key, value)| {
                 bytes
                     .saturating_add(key.len())
                     .saturating_add(2)
                     .saturating_add(payload(value))
-            }),
-            InputValue::Array(values) => values.iter().fold(
+            })
+        } else if let Some(values) = value.as_array() {
+            values.iter().fold(
                 values.len().saturating_mul(super::decimal_len(values.len()) + 2),
                 |bytes, value| bytes.saturating_add(payload(value)),
-            ),
-            _ => 0,
+            )
+        } else {
+            0
         }
     }
     let submitted = field.value.map_or(0, payload);

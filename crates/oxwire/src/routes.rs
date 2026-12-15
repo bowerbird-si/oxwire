@@ -222,9 +222,45 @@ impl RouteIdentity {
     }
 }
 
+struct MethodMatch {
+    index: usize,
+    pattern: Box<str>,
+}
+
 #[derive(Default)]
 struct Host {
-    paths: matchit::Router<Vec<usize>>,
+    methods: HashMap<Method, matchit::Router<MethodMatch>>,
+}
+
+impl Host {
+    fn match_method<'a>(
+        &'a self,
+        method: &Method,
+        path: &'a str,
+    ) -> Option<matchit::Match<'a, 'a, &'a MethodMatch>> {
+        let lookup = |target: &Method| self.methods.get(target)?.at(path).ok();
+        let found = lookup(method);
+        if *method != Method::HEAD {
+            return found;
+        }
+        // A `GET` route also answers `HEAD`; compare both trees and keep `HEAD` on a tie.
+        match (found, lookup(&Method::GET)) {
+            (Some(head), Some(get)) if is_more_specific(&get.value.pattern, &head.value.pattern) => Some(get),
+            (Some(head), _) => Some(head),
+            (None, get) => get,
+        }
+    }
+}
+
+/// Whether `left` outranks `right` in `matchit` for a path both patterns match: static segments
+/// beat wildcards, longer static prefixes beat shorter ones, and `{param}` beats `{*catchall}`.
+fn is_more_specific(left: &str, right: &str) -> bool {
+    let rank = |segment: &str| match segment.find('{') {
+        None => (usize::MAX, true),
+        Some(prefix) => (prefix, !segment[prefix + 1..].starts_with('*')),
+    };
+
+    left.split('/').map(rank).gt(right.split('/').map(rank))
 }
 
 #[derive(Clone)]
@@ -249,7 +285,7 @@ struct Matcher {
 impl Matcher {
     fn new(table: &RouteTable) -> Result<Self> {
         let mut entries = Vec::new();
-        let mut groups = HashMap::<_, HashMap<String, Vec<usize>>>::new();
+        let mut groups = HashMap::<_, HashMap<Method, HashMap<String, usize>>>::new();
         // Laravel records every ordinary route before every fallback. Real
         // Applications append the private `/_workflow/resume` sentinel as the
         // last ordinary route, and API route files add the private
@@ -298,25 +334,43 @@ impl Matcher {
                     .map(|m| m.parse().map_err(|error| laravel::Error::new(500, error)))
                     .collect::<Result<_>>()?
             };
-            let paths = groups.entry(info.domain.clone()).or_default();
-            for pattern in patterns(&info.uri) {
-                paths.entry(pattern).or_default().push(entries.len());
-            }
-            entries.push(Entry {
+            let entry = Entry {
                 identity: RouteIdentity::new(&info.uri, info.domain.as_deref()),
                 methods,
                 info: info.clone(),
                 has_policy: false,
-            });
+            };
+            let implicit = implicit_head(&entry);
+            let index = entries.len();
+            let by_method = groups.entry(info.domain.clone()).or_default();
+            for pattern in patterns(&info.uri) {
+                for method in &entry.methods {
+                    if *method == Method::HEAD && implicit {
+                        continue;
+                    }
+                    by_method
+                        .entry(method.clone())
+                        .or_default()
+                        .insert(pattern.clone(), index);
+                }
+            }
+            entries.push(entry);
         }
 
         let mut hosts = HashMap::new();
-        for (domain, paths) in groups {
+        for (domain, by_method) in groups {
             let mut host = Host::default();
-            for (pattern, entries) in paths {
-                host.paths
-                    .insert(pattern, entries)
-                    .map_err(|error| laravel::Error::new(500, error))?;
+            for (method, paths) in by_method {
+                let mut tree = matchit::Router::new();
+                for (pattern, index) in paths {
+                    let matched = MethodMatch {
+                        index,
+                        pattern: pattern.as_str().into(),
+                    };
+                    tree.insert(pattern, matched)
+                        .map_err(|error| laravel::Error::new(500, error))?;
+                }
+                host.methods.insert(method, tree);
             }
             hosts.insert(domain, host);
         }
@@ -346,16 +400,15 @@ impl Matcher {
             .collect();
         self.ambiguous.iter().any(|route| {
             if is_framework_api_fallback_route(route)
+                || !route_accepts_method(route, method)
                 || domain_captures(route.domain.as_deref(), host).is_none()
             {
                 return false;
             }
             if route.domain == winner.info.domain {
                 // Same host group: a strictly more specific ordinary route in
-                // the ambiguous suffix wins path lookup in Axum/matchit even
-                // when it only accepts GET/HEAD. An identical-shape route with
-                // the same method could not compile alongside `winner`, so it
-                // can only be a fallback or a different method on the same path.
+                // the ambiguous suffix wins per-method lookup in matchit when it
+                // accepts the requested method.
                 !winner_patterns.is_empty()
                     && patterns(&route.uri).into_iter().any(|candidate| {
                         winner_patterns
@@ -364,13 +417,11 @@ impl Matcher {
                     })
             } else if route.domain.is_some() && winner.info.domain.is_none() {
                 // Named-domain ordinary route takes priority over a generic-host
-                // route only if it wins path lookup within its own domain and
-                // accepts the requested method.
-                route_accepts_method(route, method)
-                    && patterns(&route.uri).into_iter().any(|candidate| {
-                        route_pattern_matches(&candidate, path)
-                            && self.candidate_wins_in_domain(&route.domain, &candidate, path)
-                    })
+                // route only if it wins per-method lookup within its own domain.
+                patterns(&route.uri).into_iter().any(|candidate| {
+                    route_pattern_matches(&candidate, path)
+                        && self.candidate_wins_in_domain(&route.domain, &candidate, path, method)
+                })
             } else {
                 // Winner is either on a named domain against a generic candidate
                 // (named domain beats generic), or on an earlier-registered named
@@ -380,25 +431,25 @@ impl Matcher {
         })
     }
 
-    fn candidate_wins_in_domain(&self, domain: &Option<String>, candidate: &str, path: &str) -> bool {
+    fn candidate_wins_in_domain(
+        &self,
+        domain: &Option<String>,
+        candidate: &str,
+        path: &str,
+        method: &Method,
+    ) -> bool {
         let Some(host) = self.hosts.get(domain) else {
             return true;
         };
-        let Ok(found) = host.paths.at(path) else {
+        let Some(found) = host.match_method(method, path) else {
             return true;
         };
-        let Some(&index) = found.value.first() else {
+        let winner_pattern = found.value.pattern.as_ref();
+        if strictly_more_specific(winner_pattern, candidate, path) {
             return true;
-        };
-        let domain_winner = &self.entries[index];
-        let winner_patterns: Vec<String> = patterns(&domain_winner.info.uri)
-            .into_iter()
-            .filter(|pattern| route_pattern_matches(pattern, path))
-            .collect();
-        !winner_patterns.is_empty()
-            && winner_patterns.iter().all(|winner_pattern| {
-                winner_pattern == candidate || strictly_more_specific(winner_pattern, candidate, path)
-            })
+        }
+        winner_pattern == candidate
+            && (*method != Method::HEAD || implicit_head(&self.entries[found.value.index]))
     }
 
     fn resolve(&self, host: &str, path: &str, method: &Method) -> Option<(usize, Params)> {
@@ -407,32 +458,10 @@ impl Matcher {
             let Some(mut params) = domain_captures(domain.as_deref(), host) else {
                 continue;
             };
-            let Ok(found) = routes.paths.at(path) else {
+            let Some(found) = routes.match_method(method, path) else {
                 continue;
             };
-            // First pick the most specific path, even if it lacks this
-            // method. Do not retry a less specific path in the same domain.
-            let chosen = found
-                .value
-                .iter()
-                .copied()
-                .find(|&index| {
-                    let methods = &self.entries[index].methods;
-                    methods.contains(method)
-                        && (*method != Method::HEAD || !implicit_head(&self.entries[index]))
-                })
-                .or_else(|| {
-                    (*method == Method::HEAD)
-                        .then(|| {
-                            found
-                                .value
-                                .iter()
-                                .copied()
-                                .find(|&index| self.entries[index].methods.contains(&Method::GET))
-                        })
-                        .flatten()
-                });
-            let Some(index) = chosen else { continue };
+            let index = found.value.index;
             let priority = (domain.is_none(), index);
             if best.as_ref().is_some_and(|(winner, _)| *winner <= priority) {
                 continue;
@@ -504,8 +533,7 @@ fn check_update_shadows(table: &RouteTable, update: &RouteInfo, matcher: &Matche
         if std::ptr::eq(route, update) {
             continue;
         }
-        let post = route_accepts_post(route);
-        if route.domain.is_some() && !post {
+        if !route_accepts_post(route) {
             continue;
         }
         // Take one intersection with this route, including shortened optional
@@ -533,16 +561,8 @@ fn check_update_shadows(table: &RouteTable, update: &RouteInfo, matcher: &Matche
                 continue;
             }
             let shadows = if route.domain.is_none() {
-                // In the generic group, a more specific path hides the update
-                // even if it is GET-only.
                 if pattern == &update.uri {
-                    post
-                } else if index >= matcher.entries.len() && !post {
-                    // An equal-shape trailing GET/HEAD record (such as an
-                    // application fallback `/actions/{fallback}` beside
-                    // `POST /actions/{tenant}`) cannot compile as an ordinary
-                    // route in the same host, so it cannot hide the update POST.
-                    strictly_more_specific(&update.uri, pattern, &path)
+                    true
                 } else {
                     competing_path(&update.uri, pattern, &path)
                 }
@@ -551,12 +571,12 @@ fn check_update_shadows(table: &RouteTable, update: &RouteInfo, matcher: &Matche
                 // It cannot prove the path safe.
                 true
             } else {
-                // The path winner in this same domain can mask the candidate
-                // even when that winner has no POST. Other domains cannot.
+                // Within a named domain, check whether this POST route actually
+                // matches the concrete sample path (e.g. prefixed trailing
+                // parameters cannot match an empty suffix).
                 matcher.hosts.get(&route.domain).is_some_and(|host| {
-                    host.paths
-                        .at(&path)
-                        .is_ok_and(|found| found.value.contains(&index))
+                    host.match_method(&Method::POST, &path)
+                        .is_some_and(|found| found.value.index == index)
                 })
             };
             if shadows {
@@ -1261,6 +1281,7 @@ mod tests {
         let mut routing = laravel::routing::Routing::default();
         routing.routes(|routes| {
             routes.post("/{tenant}/actions", report);
+            routes.get("/{section}/{item}", report);
             routes.get("/reports/{fallback}", report);
             routes.fallback(fallback);
         });
@@ -1279,13 +1300,48 @@ mod tests {
         .map_err(|errors| laravel::abort_with(500, errors.join("\n")))?;
         assert_eq!(
             table.iter().map(|route| route.uri.as_str()).collect::<Vec<_>>(),
-            ["/{tenant}/actions", "/reports/{fallback}", "/{fallback}"]
+            [
+                "/{tenant}/actions",
+                "/{section}/{item}",
+                "/reports/{fallback}",
+                "/{fallback}"
+            ]
         );
         let update = table.iter().next().ok_or_else(|| laravel::abort(500))?;
         let matcher = Matcher::new(&table)?;
         assert_eq!(matcher.ambiguous.len(), 2);
-        let Err(error) = check_update_shadows(&table, update, &matcher) else {
-            panic!("an ordinary ambiguous route must block startup");
+        // Under per-method routing, a trailing GET does not shadow a POST update
+        // route, but it still shadows a less-specific GET page route during replay.
+        check_update_shadows(&table, update, &matcher)?;
+        let (page_index, _) = matcher
+            .resolve("app.test", "/reports/q1", &Method::GET)
+            .ok_or_else(|| laravel::abort(500))?;
+        assert!(matcher.ambiguous_shadows_entry(page_index, "app.test", "/reports/q1", &Method::GET));
+
+        // A competing POST-accepting route still blocks startup preflight.
+        let mut post_routing = laravel::routing::Routing::default();
+        post_routing.routes(|routes| {
+            routes.post("/{tenant}/actions", report);
+            routes.any("/reports/{fallback}", report);
+            routes.fallback(fallback);
+        });
+        let (_, post_table) = table::compile(
+            post_routing.collect(),
+            None,
+            &laravel::http::MiddlewareConfig::default(),
+            &table::Serving {
+                boundary: Identity::new(),
+                leaf_boundary: Identity::new(),
+                unmatched: |request| Box::pin(async move { Err(request) }),
+            },
+            std::path::Path::new("public"),
+            &Arc::new(Assets::new(Vec::new(), false)),
+        )
+        .map_err(|errors| laravel::abort_with(500, errors.join("\n")))?;
+        let post_update = post_table.iter().next().ok_or_else(|| laravel::abort(500))?;
+        let post_matcher = Matcher::new(&post_table)?;
+        let Err(error) = check_update_shadows(&post_table, post_update, &post_matcher) else {
+            panic!("an ordinary competing ANY route must block startup");
         };
         assert!(error.to_string().contains("/reports/actions"));
         Ok(())
@@ -1304,6 +1360,7 @@ mod tests {
             routes.get("/reports/q2", report);
             routes.domain("blue.example.test").group(|routes| {
                 routes.post("/reports/q1", report);
+                routes.get("/reports/pinned", report);
                 routes.get("/reports/{fallback}", report);
             });
             routes.fallback(fallback);
@@ -1332,13 +1389,31 @@ mod tests {
             "named-domain trailing GET must be in matcher.ambiguous"
         );
 
+        // Under per-method routing, named-domain POST /reports/q1 does NOT mask
+        // named-domain GET /reports/{fallback}; both /reports/q1 and /reports/q2
+        // are shadowed on blue.example.test, while named-domain GET /reports/pinned
+        // wins over the trailing GET within its own domain.
         let (q1_index, _) = matcher
             .resolve("blue.example.test", "/reports/q1", &Method::GET)
             .ok_or_else(|| laravel::abort(500))?;
         assert_eq!(matcher.entries[q1_index].info.uri, "/reports/q1");
         assert!(
-            !matcher.ambiguous_shadows_entry(q1_index, "blue.example.test", "/reports/q1", &Method::GET),
-            "named-domain POST /reports/q1 masks the trailing GET on /reports/q1"
+            matcher.ambiguous_shadows_entry(q1_index, "blue.example.test", "/reports/q1", &Method::GET),
+            "POST /reports/q1 does not mask named-domain trailing GET under per-method routing"
+        );
+
+        let (pinned_index, _) = matcher
+            .resolve("blue.example.test", "/reports/pinned", &Method::GET)
+            .ok_or_else(|| laravel::abort(500))?;
+        assert_eq!(matcher.entries[pinned_index].info.uri, "/reports/pinned");
+        assert!(
+            !matcher.ambiguous_shadows_entry(
+                pinned_index,
+                "blue.example.test",
+                "/reports/pinned",
+                &Method::GET,
+            ),
+            "literal named-domain GET /reports/pinned beats trailing GET /reports/{{fallback}}"
         );
 
         let (q2_index, _) = matcher
@@ -1431,16 +1506,34 @@ mod tests {
     #[tokio::test]
     async fn named_post_requires_the_winning_path_in_its_own_domain() -> Result<()> {
         let domain = "blue.example.test";
+        // Under per-method routing, a named-domain GET never masks a named-domain POST.
+        let get_only = preflight_app("/actions", move |routes| {
+            routes.domain(domain).group(|routes| {
+                routes.get("/actions", report);
+            });
+        })?;
+        preflight(&get_only)?;
+        assert_eq!(
+            dispatched_post(get_only, "/actions").await?,
+            (Some(RouteIdentity::new("/actions", None)), vec![])
+        );
+
         let fixed = preflight_app("/actions", move |routes| {
             routes.domain(domain).group(|routes| {
                 routes.post("/{*rest}", report);
                 routes.get("/actions", report);
             });
         })?;
-        preflight(&fixed)?;
+        let Err(error) = preflight(&fixed) else {
+            panic!("named-domain POST /{{*rest}} wins POST /actions even alongside GET /actions");
+        };
+        assert!(error.to_string().contains("shadowed"));
         assert_eq!(
             dispatched_post(fixed, "/actions").await?,
-            (Some(RouteIdentity::new("/actions", None)), vec![])
+            (
+                Some(RouteIdentity::new("/{*rest}", Some(domain))),
+                vec![("rest".into(), "actions".into())],
+            )
         );
 
         let covered = preflight_app("/updates/{tenant}/actions", move |routes| {
@@ -1449,10 +1542,10 @@ mod tests {
                 routes.get("/updates/{tenant}/actions", report);
             });
         })?;
-        preflight(&covered)?;
+        assert!(preflight(&covered).is_err());
         assert_eq!(
             dispatched_post(covered, "/updates/other/actions").await?.0,
-            Some(RouteIdentity::new("/updates/{tenant}/actions", None))
+            Some(RouteIdentity::new("/{*rest}", Some(domain)))
         );
 
         let partially_covered = preflight_app("/{tenant}/actions", move |routes| {
@@ -1490,10 +1583,9 @@ mod tests {
     fn unrelated_literal_routes_do_not_multiply_boot_samples() -> Result<()> {
         let app = preflight_app("/updates/{a}/{b}/{c}/{d}/{e}/{f}/actions", |routes| {
             routes.domain("blue.example.test").group(|routes| {
-                routes.post("/{*rest}", report);
-                routes.get("/updates/{a}/{b}/{c}/{d}/{e}/{f}/actions", report);
+                routes.post("/other/{*rest}", report);
                 for i in 0..12 {
-                    routes.get(&format!("/unrelated/{i}/{i}/{i}/{i}/{i}/{i}/actions"), report);
+                    routes.post(&format!("/unrelated/{i}/{i}/{i}/{i}/{i}/{i}/actions"), report);
                 }
             });
         })?;
@@ -1514,6 +1606,8 @@ mod tests {
                     routes.on(&[Method::HEAD], "/items/{id:key}", report);
                     routes.get("/archive/{year?}/{month?}", report);
                     routes.get("/doc/pre-{id}", report);
+                    routes.get("/downloads/{id}/meta", report);
+                    routes.on(&[Method::HEAD], "/downloads/{*rest}", report);
                     routes.get("/files/{*rest}", report);
                     routes.get("/café/{{map}}/{record:slug?}", report);
                     routes.any("/any", report);
@@ -1543,6 +1637,8 @@ mod tests {
             (host, Method::GET, "/items/new"),
             (host, Method::POST, "/items/new"),
             (host, Method::GET, "/doc/pre-9"),
+            (host, Method::HEAD, "/downloads/7/meta"),
+            (host, Method::HEAD, "/downloads/a/b"),
             (host, Method::GET, "/files/a/b%2Fc"),
             (host, Method::GET, "/files/%FF"),
             (host, Method::GET, "/caf%C3%A9/%7Bmap%7D"),
