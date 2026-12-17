@@ -1,7 +1,6 @@
 use oxblade::{
     attributes::AttributeValue,
-    check::Signature,
-    extend::AttributeBagMethod,
+    extend::{AttributeBagMethod, Signature},
     shape::{Html, TypeDesc},
     value::{Arg, Object, Value},
 };

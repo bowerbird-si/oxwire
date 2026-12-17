@@ -153,7 +153,7 @@ struct Observe(Arc<Mutex<Vec<Value>>>);
 
 impl ValidationRule for Observe {
     async fn validate(&self, field: &Field<'_>) -> std::result::Result<(), RuleError> {
-        let Some(InputValue::Object(items)) = field.input.get("items") else {
+        let Some(items) = field.input.get("items").and_then(InputValue::as_object) else {
             panic!("missing items");
         };
         let observed = json!([
@@ -351,8 +351,8 @@ async fn dependent_parameter_representations_match_laravel() {
     compare!("wildcard", Some(Some(String::from("*"))), "blue");
     compare!("wildcard", json!("*"), "blue");
     compare!("wildcard", &json!("*"), "blue");
-    compare!("wildcard", InputValue::String("*".into()), "blue");
-    compare!("wildcard", Some(InputValue::String("*".into())), "blue");
+    compare!("wildcard", InputValue::from("*"), "blue");
+    compare!("wildcard", Some(InputValue::from("*")), "blue");
     compare!("wildcard", RuleValue::from("*"), "blue");
     compare!("wildcard", AppValue("*"), "blue");
     compare!("wildcard", Some(&AppValue("*")), "blue");
@@ -438,7 +438,7 @@ fn both_conditional_derives_accept_the_framework_conversion_contract() {
         json!("ship"),
         serde_json::Number::from(1),
         serde_json::Map::<String, Value>::new(),
-        InputValue::Null,
+        InputValue::from(Value::Null),
         &String::from("ship"),
         RuleValue::from("ship"),
         &RuleValue::from("ship"),

@@ -2583,7 +2583,7 @@ struct HeaderMemberGuard;
 impl laravel::auth::RequestGuard for HeaderMemberGuard {
     type User = Member;
 
-    async fn user(&self, request: &Request) -> Result<Option<Member>> {
+    async fn user(&self, request: &mut Request) -> Result<Option<Member>> {
         let Some(id) = request
             .header("x-guard-user")
             .and_then(|value| value.parse::<u64>().ok())

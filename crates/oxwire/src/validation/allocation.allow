@@ -186,7 +186,9 @@
 1|validation/literal.rs|'*' => encoded.push_str(&data.star),
 1|validation/literal.rs|'.' => encoded.push_str(&data.dot),
 2|validation/literal.rs|.collect()
+1|validation/literal.rs|.collect();
 1|validation/literal.rs|.collect::<Arc<[String]>>()
+1|validation/literal.rs|.map(|(key, value)| (key.clone(), InputValue::from(value.clone())))
 1|validation/literal.rs|Arc::<str>::from(self.public(&path.join(".")))
 1|validation/literal.rs|CUSTOM_REJECTION.scope(rejection.clone(), result).await
 1|validation/literal.rs|Cow::Owned(path.replace("\\.", &self.dot))
@@ -198,7 +200,6 @@
 1|validation/literal.rs|data.original = Some(Arc::new(original));
 1|validation/literal.rs|dot: self.dot.clone(),
 1|validation/literal.rs|format!("__value_{}_{index}__", &self.dot["__dot__".len()..])
-1|validation/literal.rs|if let InputValue::Object(original) = InputValue::from(Value::Object(input.clone())) {
 1|validation/literal.rs|input: Cow::Owned(self.input.as_ref().clone()),
 1|validation/literal.rs|let _ = write!(&mut prefix, "{rule:?}");
 1|validation/literal.rs|let dot = format!("__dot__{hash}");

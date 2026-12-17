@@ -40,7 +40,7 @@ impl AllocationTracker for Counter {
 struct Rejection;
 impl ValidationRule for Rejection {
     async fn validate(&self, field: &Field<'_>) -> std::result::Result<(), RuleError> {
-        let Some(InputValue::String(value)) = field.get("replacement") else {
+        let Some(value) = field.get("replacement").and_then(InputValue::as_str) else {
             panic!("test input is missing a replacement");
         };
         Err(reject_with(field, &":text ".repeat(512), &[("text", value)]))

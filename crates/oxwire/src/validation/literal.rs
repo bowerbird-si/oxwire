@@ -115,9 +115,11 @@ impl<'a> ParsedData<'a> {
                     .collect()
             }
             data.input = Cow::Owned(encode(input, &data));
-            if let InputValue::Object(original) = InputValue::from(Value::Object(input.clone())) {
-                data.original = Some(Arc::new(original));
-            }
+            let original: InputObject = input
+                .iter()
+                .map(|(key, value)| (key.clone(), InputValue::from(value.clone())))
+                .collect();
+            data.original = Some(Arc::new(original));
         }
         Ok(data)
     }
@@ -477,12 +479,14 @@ impl ValidationRule for PublicRule {
             public.input = input;
             if let Some((root, tail)) = segments.split_first() {
                 public.value = input.get(root).and_then(|value| {
-                    tail.iter().try_fold(value, |value, segment| match value {
-                        InputValue::Object(object) => object.get(segment),
-                        InputValue::Array(values) => {
+                    tail.iter().try_fold(value, |value, segment| {
+                        if let Some(object) = value.as_object() {
+                            object.get(segment)
+                        } else if let Some(values) = value.as_array() {
                             super::array_index(segment).and_then(|index| values.get(index))
+                        } else {
+                            None
                         }
-                        _ => None,
                     })
                 });
             }
@@ -542,7 +546,7 @@ struct RejectionBudget {
 /// struct CheckName;
 /// impl ValidationRule for CheckName {
 ///     async fn validate(&self, field: &Field<'_>) -> Result<(), RuleError> {
-///         let Some(InputValue::String(prefix)) = field.get("prefix") else { return Ok(()) };
+///         let Some(prefix) = field.get("prefix").and_then(InputValue::as_str) else { return Ok(()) };
 ///         Err(oxwire::reject_with(field, "The :attribute needs :prefix.", &[("prefix", prefix)]))
 ///     }
 /// }
@@ -648,17 +652,17 @@ struct NotRegex(regex::Regex);
 
 impl ValidationRule for NotRegex {
     async fn validate(&self, field: &Field<'_>) -> Result<(), RuleError> {
-        let valid = match field.value {
-            Some(InputValue::String(text)) => !self.0.is_match(text),
-            Some(InputValue::Number(number)) => {
-                let text = number.as_str();
-                if let Some(float) = number.as_f64().filter(|_| text.contains(['.', 'e', 'E'])) {
-                    !self.0.is_match(&super::php_float_text(float))
-                } else {
-                    !self.0.is_match(text)
-                }
+        let valid = if let Some(text) = field.value.and_then(InputValue::as_str) {
+            !self.0.is_match(text)
+        } else if let Some(number) = field.value.and_then(InputValue::as_number) {
+            let text = number.as_str();
+            if let Some(float) = number.as_f64().filter(|_| text.contains(['.', 'e', 'E'])) {
+                !self.0.is_match(&super::php_float_text(float))
+            } else {
+                !self.0.is_match(text)
             }
-            _ => false,
+        } else {
+            false
         };
         if valid {
             Ok(())

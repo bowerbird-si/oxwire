@@ -4,7 +4,7 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
-use laravel::validation::{Field, InputValue, Rule, RuleError, ValidationError, ValidationRule};
+use laravel::validation::{Field, Rule, RuleError, ValidationError, ValidationRule};
 use serde_json::Value;
 
 use super::{
@@ -462,11 +462,12 @@ pub(super) fn skips(rule: &Rule, field: &Field<'_>, nullable: bool) -> crate::Re
     Ok(!crate::runtime::user_callback(|| rule.implicit())?
         && match field.value {
             None => true,
-            Some(InputValue::Null) => nullable,
-            Some(InputValue::String(value)) => value
-                .trim_matches([' ', '\t', '\n', '\r', '\0', '\u{b}'])
-                .is_empty(),
-            _ => false,
+            Some(value) if value.is_null() => nullable,
+            Some(value) => value.as_str().is_some_and(|value| {
+                value
+                    .trim_matches([' ', '\t', '\n', '\r', '\0', '\u{b}'])
+                    .is_empty()
+            }),
         })
 }
 
