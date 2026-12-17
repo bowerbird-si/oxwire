@@ -114,6 +114,24 @@ fn app_with_provider(config: OxwireConfig, oxwire_provider: OxwireServiceProvide
                             budget.charge_work(1)
                         })
                         .unwrap_or_else(|error| panic!("{error}"))
+                        .directive_fn("spendWork", |args, _, context| {
+                            let amount = usize::try_from(args.integer(0)?).unwrap_or(0);
+                            let Some(budget) = context.request().budget.as_ref() else {
+                                panic!("admitted render must have a Blade budget");
+                            };
+                            budget.charge_work(amount)
+                        })
+                        .unwrap_or_else(|error| panic!("{error}"))
+                        .directive_fn("repeatText", |args, out, context| {
+                            let text = args.string(0)?;
+                            let count = usize::try_from(args.integer(1)?).unwrap_or(0);
+                            let Some(budget) = context.request().budget.as_ref() else {
+                                panic!("admitted render must have a Blade budget");
+                            };
+                            budget.charge_work(text.len().saturating_mul(count))?;
+                            out.escaped(&text.repeat(count))
+                        })
+                        .unwrap_or_else(|error| panic!("{error}"))
                         .helper(
                             "slow",
                             std::sync::Arc::new(|_| {
@@ -1194,7 +1212,7 @@ fn capture_rejects_new_mounts_and_reused_stubs_but_allows_literal_snapshot_text(
 }
 
 #[oxwire::component(
-    template = r#"<i>@if(heavy)@let(padding = str::repeat('x', 8192)){{ str::repeat('x', 2500) }}@endif @if(collection)@foreach(item in [1, 2, 3, 4]){{ item }}@endforeach @endif</i>"#
+    template = r#"<i>@if(heavy)@spendWork(18000)@repeatText('x', 2500)@endif @if(collection)@foreach(item in [1, 2, 3, 4]){{ item }}@endforeach @endif</i>"#
 )]
 #[derive(Default, Serialize, Deserialize)]
 struct BudgetWorker {
@@ -1234,7 +1252,7 @@ impl BudgetBranch {
     }
 }
 
-#[oxwire::component(template = "<i>@if(heavy){{ str::repeat('x', 1800) }}@endif</i>")]
+#[oxwire::component(template = "<i>@if(heavy)@repeatText('x', 1800)@endif</i>")]
 #[derive(Default, Serialize, Deserialize)]
 struct BudgetHook {
     heavy: bool,
