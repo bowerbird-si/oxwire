@@ -155,7 +155,7 @@ The order matters when more than one check could reject an update.
    router (500 if missing). Ingress requires
    the Livewire header and a JSON media type (404). It reads the body within
    the byte limit (413) before the web session and CSRF check (419 on the update
-   endpoint, mapped from Laravel for Rust 0.3's 403 `X-CSRF-Error: token-mismatch`
+   endpoint, mapped from Laravel for Rust 0.4's 403 `X-CSRF-Error: token-mismatch`
    while preserving the header; 403 on `/oxwire/upload`).
    Custom update middleware runs after CSRF and can return its own response.
 2. The handler checks the client's snapshot failure quota (429), then parses

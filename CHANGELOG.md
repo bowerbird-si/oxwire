@@ -6,6 +6,49 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-17
+
+Requires `laravel-rust` 0.4 and `oxblade` / `oxblade-laravel` 0.7.
+
+### Changed
+
+- **Breaking:** Update framework and template dependencies to `laravel-rust` 0.4 (was 0.3) and
+  `oxblade` / `oxblade-laravel` 0.7 (was 0.6.4). Public APIs now re-export and accept
+  `laravel-rust` 0.4 and `oxblade` 0.7 types.
+- Disable default features on `oxblade` and `oxblade-laravel` inside `oxwire`, requesting only
+  `check` and `structural` so applications do not inherit optional Blade dependencies (such as
+  Markdown or proc-macro derives) through `oxwire`, and switch native attribute-bag method
+  signatures to `oxblade::extend::Signature`.
+- Match `laravel-rust` 0.4's per-method routing and `HEAD`-over-`GET` specificity rules during
+  route replay and update-route shadow checks, and adapt validation helpers to `laravel-rust` 0.4's
+  opaque `InputValue` accessors and `RuleValue` representation.
+
+### Migration from 0.4
+
+Upgrade `laravel-rust`, `oxblade`, `oxblade-laravel`, and `oxwire` together:
+
+Before:
+
+```toml
+[dependencies]
+laravel = { package = "laravel-rust", version = "0.3" }
+oxblade-laravel = "0.6"
+oxwire = "0.4"
+```
+
+After:
+
+```toml
+[dependencies]
+laravel = { package = "laravel-rust", version = "0.4" }
+oxblade-laravel = "0.7"
+oxwire = "0.5"
+```
+
+If you disabled default features on `oxblade-laravel` in your application, `oxwire` no longer
+re-enables `oxblade`'s `markdown`, `format`, or `derive` features on your behalf; enable any Blade
+features your application uses directly.
+
 ## [0.4.0] - 2026-12-14
 
 Requires `laravel-rust` 0.3 and `oxblade` / `oxblade-laravel` 0.6.4 or later in the 0.6 series.

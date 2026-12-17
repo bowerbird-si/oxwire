@@ -2396,7 +2396,7 @@ dependencies = [
 
 [[package]]
 name = "oxwire"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2431,7 +2431,7 @@ dependencies = [
 
 [[package]]
 name = "oxwire-core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "hkdf",
  "hmac",
@@ -2464,7 +2464,7 @@ dependencies = [
 
 [[package]]
 name = "oxwire-macros"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "heck",
  "proc-macro-crate",

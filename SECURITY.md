@@ -10,7 +10,8 @@ the organisation's [SECURITY.md](https://github.com/bowerbird-si/package-kit/blo
 
 | Version | Supported until |
 | --- | --- |
-| 0.4.x | Until the next minor release |
+| 0.5.x | Until the next minor release |
+| 0.4.x | Security fixes until 2027-03-17 |
 | 0.2.x | Security fixes until 2027-03-11 |
 
 The latest minor gets fixes. If a Laravel for Rust minor forces a breaking
