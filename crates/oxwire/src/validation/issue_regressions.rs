@@ -311,3 +311,50 @@ async fn wildcard_expansions_keep_only_one_rows_parameters_alive() -> Result<()>
     assert_eq!(allocations.live.load(Ordering::Relaxed), 0);
     Ok(())
 }
+
+#[tokio::test]
+async fn lowercase_only_rules_keep_uppercase_and_titlecase_placeholders_literal() -> Result<()> {
+    let template = ":other / :Other / :OTHER | :value / :Value / :VALUE | :values / :Values / :VALUES";
+    let rules = ValidationRules::new()
+        .field(
+            "present_ready",
+            [("present_unless", Rule::present_unless("mode", "stop"))],
+        )
+        .field(
+            "missing_ready",
+            [("missing_unless", Rule::missing_unless("mode", "stop"))],
+        )
+        .field_with_paths(
+            "missing_deferred",
+            "missing_unless",
+            DeferredRuleKind::Implicit,
+            |p| Rule::missing_unless(p("mode"), "stop"),
+        )
+        .field(
+            "present_upper_only",
+            [("present_unless", Rule::present_unless("mode", "stop"))],
+        )
+        .attribute("mode", "launch mode")
+        .message("present_unless", template)
+        .message("missing_unless", template)
+        .message(
+            "present_upper_only.present_unless",
+            ":Other / :OTHER | :Value / :VALUE",
+        );
+    check(
+        json!({
+            "mode": "go",
+            "missing_ready": "here",
+            "missing_deferred": "here",
+        }),
+        rules,
+        &json!({
+            "present_ready": ["launch mode / :Other / :OTHER | stop / :Value / :VALUE | stops / :Values / :VALUES"],
+            "missing_ready": ["launch mode / :Other / :OTHER | stop / :Value / :VALUE | stops / :Values / :VALUES"],
+            "missing_deferred": ["launch mode / :Other / :OTHER | stop / :Value / :VALUE | stops / :Values / :VALUES"],
+            "present_upper_only": [":Other / :OTHER | :Value / :VALUE"],
+        }),
+    )
+    .await?;
+    Ok(())
+}

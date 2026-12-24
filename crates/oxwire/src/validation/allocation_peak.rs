@@ -37,13 +37,13 @@ impl AllocationTracker for Counter {
     }
 }
 
-struct Rejection;
+struct Rejection(&'static str);
 impl ValidationRule for Rejection {
     async fn validate(&self, field: &Field<'_>) -> std::result::Result<(), RuleError> {
         let Some(value) = field.get("replacement").and_then(InputValue::as_str) else {
             panic!("test input is missing a replacement");
         };
-        Err(reject_with(field, &":text ".repeat(512), &[("text", value)]))
+        Err(reject_with(field, &self.0.repeat(512), &[("text", value)]))
     }
 }
 
@@ -113,16 +113,38 @@ async fn validation_peak_stays_under_budget_plus_fixed_overhead() -> Result<()> 
         "4096 regex matches peak {peak}"
     );
 
-    let dynamic = serde_json::json!({"field": "x", "replacement": "a".repeat(16 * 1024)});
+    for (label, placeholder, fill) in [
+        ("custom rejection", ":text ", "a"),
+        ("custom uppercase rejection", ":TEXT ", "\u{0390}"),
+        ("custom titlecase rejection", ":Text ", "a"),
+    ] {
+        let dynamic = serde_json::json!({"field": "x", "replacement": fill.repeat(8 * 1024)});
+        let Value::Object(dynamic) = dynamic else {
+            unreachable!()
+        };
+        let custom =
+            ValidationRules::new().field("field", [("custom", Rule::custom(Rejection(placeholder)))]);
+        let (result, peak) = measure(&dynamic, &custom, SMALL).await;
+        assert_eq!(result.unwrap_err().status(), 413, "{label}");
+        assert!((1..=SMALL + EXTRA).contains(&peak), "{label} peak {peak}");
+    }
+
+    let dynamic = serde_json::json!({"field": "x", "replacement": "\u{0390}".repeat(8 * 1024)});
     let Value::Object(dynamic) = dynamic else {
         unreachable!()
     };
-    let custom = ValidationRules::new().field("field", [("custom", Rule::custom(Rejection))]);
-    let (result, peak) = measure(&dynamic, &custom, SMALL).await;
-    assert_eq!(result.unwrap_err().status(), 413);
+    let custom_override = ValidationRules::new()
+        .field("field", [("custom", Rule::custom(Rejection(":text ")))])
+        .message("custom", ":TEXT ".repeat(512));
+    let (result, peak) = measure(&dynamic, &custom_override, SMALL).await;
+    assert_eq!(
+        result.unwrap_err().status(),
+        413,
+        "custom override uppercase rejection"
+    );
     assert!(
         (1..=SMALL + EXTRA).contains(&peak),
-        "custom rejection peak {peak}"
+        "custom override uppercase rejection peak {peak}"
     );
 
     AllocationRegistry::disable_tracking();

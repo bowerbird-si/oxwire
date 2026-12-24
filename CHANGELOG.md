@@ -6,6 +6,48 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-24
+
+Requires `laravel-rust` 0.5 and `oxblade` / `oxblade-laravel` 0.8.
+
+### Changed
+
+- **Breaking:** Update framework and template dependencies to `laravel-rust` 0.5 (was 0.4) and
+  `oxblade` / `oxblade-laravel` 0.8 (was 0.7). Public APIs now re-export and accept
+  `laravel-rust` 0.5 and `oxblade` 0.8 types.
+- Preserve literal `:Other`, `:OTHER`, `:Value`, and `:VALUE` placeholders in `present_unless` and
+  `missing_unless` validation messages when rendered through `laravel-rust` 0.5's `lang::replace`,
+  which expands titlecase and uppercase placeholder variants for every parameter, and charge
+  `:Key` / `:KEY` (and `:Index` / `:INDEX` / `:Position` / `:POSITION`) placeholder expansion in
+  `oxwire::reject_with`'s validation budget.
+
+### Added
+
+- A Discord community badge, a "Questions and help" contact in the issue chooser and `SUPPORT.md`
+  (package kit v0.3.31).
+
+### Migration from 0.5
+
+Upgrade `laravel-rust`, `oxblade`, `oxblade-laravel`, and `oxwire` together:
+
+Before:
+
+```toml
+[dependencies]
+laravel = { package = "laravel-rust", version = "0.4" }
+oxblade-laravel = "0.7"
+oxwire = "0.5"
+```
+
+After:
+
+```toml
+[dependencies]
+laravel = { package = "laravel-rust", version = "0.5" }
+oxblade-laravel = "0.8"
+oxwire = "0.6"
+```
+
 ## [0.5.0] - 2026-12-17
 
 Requires `laravel-rust` 0.4 and `oxblade` / `oxblade-laravel` 0.7.

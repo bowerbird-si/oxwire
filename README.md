@@ -1,7 +1,7 @@
 # oxwire
 
 <!-- kit:badges -->
-[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/oxwire/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/oxwire/actions/workflows/ci.yml) [![status: alpha](https://img.shields.io/badge/status-alpha-orange?style=flat)](#status-and-licence) [![crates.io](https://img.shields.io/crates/v/oxwire?style=flat&logo=rust&label=crates.io)](https://crates.io/crates/oxwire) [![docs.rs](https://img.shields.io/docsrs/oxwire?style=flat&logo=docsdotrs&label=docs.rs)](https://docs.rs/oxwire) [![MSRV 1.99](https://img.shields.io/badge/MSRV-1.99-blue?style=flat&logo=rust)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/oxwire/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/oxwire/actions/workflows/ci.yml) [![status: alpha](https://img.shields.io/badge/status-alpha-orange?style=flat)](#status-and-licence) [![crates.io](https://img.shields.io/crates/v/oxwire?style=flat&logo=rust&label=crates.io)](https://crates.io/crates/oxwire) [![docs.rs](https://img.shields.io/docsrs/oxwire?style=flat&logo=docsdotrs&label=docs.rs)](https://docs.rs/oxwire) [![MSRV 1.99](https://img.shields.io/badge/MSRV-1.99-blue?style=flat&logo=rust)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE) [![Discord](https://img.shields.io/badge/community-Discord-5865F2?style=flat&logo=discord)](https://bowerbird.si/community)
 <!-- /kit:badges -->
 
 Oxwire renders server-driven Blade components in Laravel for Rust. It implements
@@ -12,9 +12,9 @@ unchanged JavaScript.
 
 ```toml
 [dependencies]
-laravel = { package = "laravel-rust", version = "0.4" }
-oxblade-laravel = "0.7"
-oxwire = "0.5"
+laravel = { package = "laravel-rust", version = "0.5" }
+oxblade-laravel = "0.8"
+oxwire = "0.6"
 serde = { version = "1", features = ["derive"] }
 ```
 
@@ -60,7 +60,7 @@ See [runtime and render capacity](https://github.com/bowerbird-si/oxwire/blob/ma
 
 ## Compatibility
 
-Oxwire uses crates.io releases of `oxblade` and `oxblade-laravel` 0.7.
+Oxwire uses crates.io releases of `oxblade` and `oxblade-laravel` 0.8.
 Keep any direct Blade dependencies in your application on the same minor version.
 Oxwire disables default features on both crates and requests only `structural`
 (for morph markers) and `check` (for `blade:check` static template checks).
@@ -69,13 +69,13 @@ Native attribute-bag methods use `oxblade::extend::Signature`.
 <!-- kit:compatibility -->
 | Crate | Framework | Lowest supported | Latest tested | MSRV |
 | --- | --- | --- | --- | --- |
-| `oxwire` | `laravel-rust` 0.4 | 0.4.0 | 0.4.0 | 1.99 |
+| `oxwire` | `laravel-rust` 0.5 | 0.5.0 | 0.5.0 | 1.99 |
 | `oxwire-core` | none | — | — | 1.99 |
 | `oxwire-macros` | none | — | — | 1.99 |
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-410 tests · 13 fuzz targets (counted by `kit readme`)
+411 tests · 13 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->

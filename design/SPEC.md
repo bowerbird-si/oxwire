@@ -1055,11 +1055,11 @@ As with Livewire's `Testable`, each step is a real in-process request. The provi
 registers a test page when the `testing` feature is on, and only requests carrying
 a private in-process extension can use it. The helper drives the prepared router
 from `OxwireServiceProvider::router(app)` with `tower::ServiceExt::oneshot`.
-Laravel for Rust 0.4's own test client uses the unwrapped router, which cannot
+Laravel for Rust 0.5's own test client uses the unwrapped router, which cannot
 replay the originating route. Updates carry the signed snapshot, cookies and
 CSRF token. `cross_site_commit().await.assert_csrf_rejected()` submits a request
 without a token and checks the update endpoint's mapped `419` response and
-`X-CSRF-Error: token-mismatch` header (mapped from Laravel for Rust 0.4's native
+`X-CSRF-Error: token-mismatch` header (mapped from Laravel for Rust 0.5's native
 `403` `TokenMismatch` rejection). Test-only
 setup logs in through the configured session guard and seeds cookies through
 the public Laravel response API. Do not enable `testing` in production builds.
@@ -1208,7 +1208,7 @@ bundles, not sibling mounts inside one render.
 | Rejected Oxwire mount props, including undeclared spread keys on authored or directive-generated tags | 422 | After Blade evaluates the attributes |
 | Invalid template or template authoring limit exceeded | 500 | Logged as an application render error. Includes spread expressions rejected by Blade before mount validation |
 | Too many MAC failures from one IP | 429 | checked before any MAC work |
-| Bad CSRF token | 419 (update) / 403 (upload) | Laravel for Rust 0.4's `PreventRequestForgery` returns `403` with `X-CSRF-Error: token-mismatch`; Oxwire maps pre-handler `TokenMismatch` on the update endpoint to `419` while keeping the header so Livewire's client prompts to reload |
+| Bad CSRF token | 419 (update) / 403 (upload) | Laravel for Rust 0.5's `PreventRequestForgery` returns `403` with `X-CSRF-Error: token-mismatch`; Oxwire maps pre-handler `TokenMismatch` on the update endpoint to `419` while keeping the header so Livewire's client prompts to reload |
 | Bad MAC, release mismatch, binding mismatch, unknown component | 419 | "page expired" |
 | Snapshot data that no longer decodes into the struct (a deploy changed it) | 419 | |
 | A locked, model or upload path written, or a container over them replaced | 419 | |
@@ -1276,12 +1276,12 @@ One repository, `bowerbird-si/oxwire`, kind `original`, `security_sensitive = tr
 | --- | --- | --- |
 | `oxwire-core` | Protocol types (request, snapshot, memo, effects), the transport encoding and snapshot writer, signing and key derivation, the `Wire` trait and the path type, limits, root-attribute splicing, the stream chunk format. No framework, no I/O. Most fuzz targets live here. | `serde`, `serde_json`, `hmac`, `sha2`, `hkdf`, `subtle` |
 | `oxwire-macros` | `#[component]`, `#[actions]`, `#[derive(Wire)]`, `#[derive(Rules)]`, `#[derive(WireModel)]` | `syn`, `quote` |
-| `oxwire` | The Laravel for Rust adapter: service provider, routes, middleware, `Cx`, the component registry, the lifecycle runner, models, validation, uploads, pagination, events, the oxblade integration (tag namespace, directives, block markers), assets and auto-injection, `oxwire::test` (feature `testing`) | `oxwire-core`, `oxwire-macros`, `laravel-rust = "0.4"`, `oxblade-laravel = "0.7"`, and `oxblade` and `inventory` where it uses their APIs |
+| `oxwire` | The Laravel for Rust adapter: service provider, routes, middleware, `Cx`, the component registry, the lifecycle runner, models, validation, uploads, pagination, events, the oxblade integration (tag namespace, directives, block markers), assets and auto-injection, `oxwire::test` (feature `testing`) | `oxwire-core`, `oxwire-macros`, `laravel-rust = "0.5"`, `oxblade-laravel = "0.8"`, and `oxblade` and `inventory` where it uses their APIs |
 
 ### oxblade integration
 
 Oxwire registers its tag namespace, directive handlers and a static template
-checker with oxblade 0.7+. The compiler applies structural morph markers to
+checker with oxblade 0.8+. The compiler applies structural morph markers to
 eligible component templates. The definitive single-root check runs on rendered
 HTML, including in production. `blade:check` statically checks literal `wire:`
 actions and `wire:model` paths on named views with a single registered Oxwire

@@ -214,7 +214,7 @@ pub(super) fn reserve_native(
             let bytes = match token {
                 "attribute" => label_bytes,
                 "Attribute" | "ATTRIBUTE" => label_bytes.saturating_mul(3).saturating_add(8),
-                "index" | "position" => 21,
+                "index" | "Index" | "INDEX" | "position" | "Position" | "POSITION" => 21,
                 // Native optional replacements (including date/value/other
                 // aliases) come from rule arguments, dependency labels or
                 // dependency values. Reserve each occurrence in the effective
@@ -316,6 +316,7 @@ enum Case {
     Lower,
     Upper,
     Initial,
+    Literal(String),
 }
 
 struct Marker<'a> {
@@ -358,9 +359,12 @@ impl<'a> Bridge<'a> {
                 (Case::Upper, name.to_uppercase()),
                 (Case::Initial, ucfirst(name)),
             ] {
-                if lowercase_only(kind) && !matches!(case, Case::Lower) {
-                    continue;
-                }
+                // Laravel for Rust 0.5 renders validation messages through
+                // `lang::replace`, which expands `:Key` and `:KEY` for every
+                // parameter. Shield uppercase/titlecase tokens on rules whose
+                // PHP replacers only substitute lowercase placeholders so the
+                // native renderer leaves them literal.
+                let preserve_literal = lowercase_only(kind) && !matches!(case, Case::Lower);
                 let token = format!(":{token}");
                 if !bridge.template.contains(&token) {
                     continue;
@@ -372,7 +376,7 @@ impl<'a> Bridge<'a> {
                     start.push('[');
                 }
                 let end = format!("]{nonce}\0");
-                let native = if value.is_some() {
+                let native = if value.is_some() || preserve_literal {
                     String::new()
                 } else {
                     format!(":{name}")
@@ -390,10 +394,14 @@ impl<'a> Bridge<'a> {
                 bridge.markers.push(Marker {
                     start,
                     end,
-                    case,
+                    case: if preserve_literal {
+                        Case::Literal(token)
+                    } else {
+                        case
+                    },
                     list: *name == "values" && !matches!(kind, "RequiredUnless" | "ProhibitedUnless")
                         || kind == "Prohibits",
-                    value,
+                    value: if preserve_literal { None } else { value },
                 });
             }
         }
@@ -416,9 +424,12 @@ impl<'a> Bridge<'a> {
                 let Some(end) = message[body..].find(&marker.end).map(|index| body + index) else {
                     break;
                 };
-                let value = marker.value.unwrap_or(&message[body..end]);
-                let bytes = match marker.case {
-                    Case::Lower => value.len(),
+                let value = match &marker.case {
+                    Case::Literal(literal) => literal.as_str(),
+                    _ => marker.value.unwrap_or(&message[body..end]),
+                };
+                let bytes = match &marker.case {
+                    Case::Lower | Case::Literal(_) => value.len(),
                     Case::Upper => value
                         .chars()
                         .flat_map(char::to_uppercase)
@@ -427,8 +438,8 @@ impl<'a> Bridge<'a> {
                     Case::Initial => value.len().saturating_mul(2),
                 };
                 reserve_presentation(budget, bytes)?;
-                let value = match marker.case {
-                    Case::Lower => std::borrow::Cow::Borrowed(value),
+                let value = match &marker.case {
+                    Case::Lower | Case::Literal(_) => std::borrow::Cow::Borrowed(value),
                     Case::Upper => std::borrow::Cow::Owned(value.to_uppercase()),
                     Case::Initial if marker.list && !paths.is_empty() => {
                         if initial_list.get().is_none() {

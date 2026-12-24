@@ -566,11 +566,21 @@ pub fn reject_with(field: &Field<'_>, template: &str, replacements: &[(&'static 
             bytes.saturating_add(match name {
                 "attribute" => label,
                 "Attribute" | "ATTRIBUTE" => label.saturating_mul(3).saturating_add(8),
-                "index" | "position" => 21,
-                _ => replacements
-                    .iter()
-                    .find(|(key, _)| *key == name)
-                    .map_or(0, |(_, value)| value.len()),
+                "index" | "Index" | "INDEX" | "position" | "Position" | "POSITION" => 21,
+                _ => {
+                    if let Some((_, value)) = replacements.iter().find(|(key, _)| *key == name) {
+                        value.len()
+                    } else {
+                        // Laravel for Rust 0.5's `lang::replace` also expands `:Key` and
+                        // `:KEY` for every parameter, which can expand UTF-8 up to 3x.
+                        replacements
+                            .iter()
+                            .filter(|(key, _)| !key.is_ascii() || key.eq_ignore_ascii_case(name))
+                            .map(|(_, value)| value.len().saturating_mul(3).saturating_add(8))
+                            .max()
+                            .unwrap_or(0)
+                    }
+                }
             })
         });
         // The native renderer's growable output can reserve spare capacity.

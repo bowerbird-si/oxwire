@@ -40,7 +40,7 @@ POST these bytes to the advertised update URI with `Content-Type: application/js
 optional `metadata`. Do not send `path`. The current client does not send it,
 and unrecognized framing fields produce a generic 404 so the endpoint does
 not disclose parser details. The header does not authenticate a caller.
-A stock CSRF `TokenMismatch` rejection on the update endpoint produces 419 with `X-CSRF-Error: token-mismatch` before framing is checked (Oxwire maps Laravel for Rust 0.4's 403 `TokenMismatch` response to 419 while preserving that header so the unchanged Livewire client prompts to reload).
+A stock CSRF `TokenMismatch` rejection on the update endpoint produces 419 with `X-CSRF-Error: token-mismatch` before framing is checked (Oxwire maps Laravel for Rust 0.5's 403 `TokenMismatch` response to 419 while preserving that header so the unchanged Livewire client prompts to reload).
 
 ## Keep the host in charge of the session
 
@@ -55,7 +55,7 @@ the inner Laravel app needs from the trusted, server-side host session.
    server's expected token, **never** the raw submitted token. Keep Laravel's
    web group so that it independently checks CSRF before Oxwire handles the
    update.
-2. Seed Laravel before its `StartSession` middleware. In Laravel for Rust 0.4,
+2. Seed Laravel before its `StartSession` middleware. In Laravel for Rust 0.5,
    import `SessionSeed` from `laravel_http::session`, using the direct
    `laravel-rust-http` dependency. Seed only server-derived values, and don't
    forward an independently supplied Laravel session cookie. The next example
