@@ -571,7 +571,7 @@ pub fn reject_with(field: &Field<'_>, template: &str, replacements: &[(&'static 
                     if let Some((_, value)) = replacements.iter().find(|(key, _)| *key == name) {
                         value.len()
                     } else {
-                        // Laravel for Rust 0.5's `lang::replace` also expands `:Key` and
+                        // Laravel for Rust 0.7's `lang::replace` also expands `:Key` and
                         // `:KEY` for every parameter, which can expand UTF-8 up to 3x.
                         replacements
                             .iter()

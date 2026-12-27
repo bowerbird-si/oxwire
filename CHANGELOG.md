@@ -6,6 +6,36 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-27
+
+Requires `laravel-rust` 0.7 and `oxblade` / `oxblade-laravel` 0.9.
+
+### Changed
+
+- **Breaking:** Update framework and template dependencies to `laravel-rust` 0.7 (was 0.5) and
+  `oxblade` / `oxblade-laravel` 0.9 (was 0.8). Public APIs now re-export and accept
+  `laravel-rust` 0.7 and `oxblade` 0.9 types.
+
+### Migration from 0.6
+Upgrade `laravel-rust`, `oxblade`, `oxblade-laravel`, and `oxwire` together:
+Before:
+
+```toml
+[dependencies]
+laravel = { package = "laravel-rust", version = "0.5" }
+oxblade-laravel = "0.8"
+oxwire = "0.6"
+```
+
+After:
+
+```toml
+[dependencies]
+laravel = { package = "laravel-rust", version = "0.7" }
+oxblade-laravel = "0.9"
+oxwire = "0.7"
+```
+
 ## [0.6.0] - 2026-12-24
 
 Requires `laravel-rust` 0.5 and `oxblade` / `oxblade-laravel` 0.8.

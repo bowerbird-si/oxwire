@@ -2,14 +2,14 @@
 
 Install Oxwire and register its service provider to serve your first Laravel for Rust component with the Livewire client.
 
-Use Rust 1.99 or later, Laravel for Rust 0.5 and oxblade-laravel 0.8.
+Use Rust 1.99 or later, Laravel for Rust 0.7 and oxblade-laravel 0.9.
 Add Oxwire from crates.io:
 
 ```toml
 [dependencies]
-laravel = { package = "laravel-rust", version = "0.5" }
-oxblade-laravel = "0.8"
-oxwire = "0.6"
+laravel = { package = "laravel-rust", version = "0.7" }
+oxblade-laravel = "0.9"
+oxwire = "0.7"
 serde = { version = "1", features = ["derive"] }
 ```
 
@@ -26,7 +26,7 @@ for the provider registrations and a complete Axum entry point.
 Serve the router from `OxwireServiceProvider::router(app).await`
 instead of calling `app.into_router()`. Oxwire's wrapper gives the update
 handler the finished route table so it can replay authorization from the
-original page. Laravel for Rust 0.5 does not expose that table to handlers.
+original page. Laravel for Rust 0.7 does not expose that table to handlers.
 See [laravel/rust-framework#421](https://github.com/laravel/rust-framework/issues/421).
 
 Set Laravel's `APP_KEY` and configure the `web` middleware group with sessions

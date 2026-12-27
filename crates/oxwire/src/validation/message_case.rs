@@ -359,7 +359,7 @@ impl<'a> Bridge<'a> {
                 (Case::Upper, name.to_uppercase()),
                 (Case::Initial, ucfirst(name)),
             ] {
-                // Laravel for Rust 0.5 renders validation messages through
+                // Laravel for Rust 0.7 renders validation messages through
                 // `lang::replace`, which expands `:Key` and `:KEY` for every
                 // parameter. Shield uppercase/titlecase tokens on rules whose
                 // PHP replacers only substitute lowercase placeholders so the

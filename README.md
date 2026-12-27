@@ -12,9 +12,9 @@ unchanged JavaScript.
 
 ```toml
 [dependencies]
-laravel = { package = "laravel-rust", version = "0.5" }
-oxblade-laravel = "0.8"
-oxwire = "0.6"
+laravel = { package = "laravel-rust", version = "0.7" }
+oxblade-laravel = "0.9"
+oxwire = "0.7"
 serde = { version = "1", features = ["derive"] }
 ```
 
@@ -60,7 +60,7 @@ See [runtime and render capacity](https://github.com/bowerbird-si/oxwire/blob/ma
 
 ## Compatibility
 
-Oxwire uses crates.io releases of `oxblade` and `oxblade-laravel` 0.8.
+Oxwire uses crates.io releases of `oxblade` and `oxblade-laravel` 0.9.
 Keep any direct Blade dependencies in your application on the same minor version.
 Oxwire disables default features on both crates and requests only `structural`
 (for morph markers) and `check` (for `blade:check` static template checks).
@@ -69,7 +69,7 @@ Native attribute-bag methods use `oxblade::extend::Signature`.
 <!-- kit:compatibility -->
 | Crate | Framework | Lowest supported | Latest tested | MSRV |
 | --- | --- | --- | --- | --- |
-| `oxwire` | `laravel-rust` 0.5 | 0.5.0 | 0.5.0 | 1.99 |
+| `oxwire` | `laravel-rust` 0.7 | 0.7.0 | 0.7.0 | 1.99 |
 | `oxwire-core` | none | — | — | 1.99 |
 | `oxwire-macros` | none | — | — | 1.99 |
 <!-- /kit:compatibility -->
